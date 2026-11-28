@@ -3259,6 +3259,16 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      add_invoice_item: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_item: Json;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       add_to_waitlist: {
         Args: {
           p_client_request_id: string;
@@ -3866,6 +3876,16 @@ export type Database = {
         Args: { p_id: string; p_lease_token: string };
         Returns: boolean;
       };
+      remove_invoice_item: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_item_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       remove_member: {
         Args: { p_membership_id: string; p_reason: string };
         Returns: Json;
@@ -4005,6 +4025,16 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      set_invoice_discount: {
+        Args: {
+          p_client_request_id: string;
+          p_discount: number;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       share_object_path: {
         Args: {
           p_owner_id: string;
@@ -4073,6 +4103,17 @@ export type Database = {
           p_date?: string;
           p_doctor_id?: string;
           p_mode: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      update_invoice_item: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_item: Json;
+          p_item_id: string;
           p_tenant_id: string;
         };
         Returns: Json;

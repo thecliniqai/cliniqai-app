@@ -114,6 +114,9 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "save.R.reschedule", kind: "save", maxRsc: 1, budget: "B-7", label: "Receptionist: reschedule", ...SAVE_CONFIRMED, owner: "09E-08" },
   { id: "save.R.cancel", kind: "save", maxRsc: 1, budget: "B-7", label: "Receptionist: cancel", ...SAVE_CONFIRMED, owner: "09E-08" },
   { id: "save.R.collect", kind: "save", budget: "B-7", label: "Receptionist: collect payment", ...SAVE_CONFIRMED, owner: "09E-08" },
+  // V2-10 10-03: the invoice line commands from the checkout drawer (one command each, the answer applied with setQueryData, no RSC refresh).
+  { id: "save.R.add-item", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: add a charge to an issued bill", ...SAVE_CONFIRMED, owner: "10-03", pr: true },
+  { id: "save.R.remove-item", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: remove a charge from an issued bill", ...SAVE_CONFIRMED, owner: "10-03" },
   { id: "save.D.start-consult", kind: "save", maxRsc: 2, budget: "B-7", label: "Doctor: start consult", ...SAVE_CONFIRMED, owner: "09E-08" },
   { id: "save.D.draft-autosave", kind: "save", budget: "B-6", label: "Doctor: draft autosave", ...SAVE_REVERSIBLE, owner: "09E-08" },
   { id: "save.D.add-diagnosis", kind: "save", budget: "B-6", label: "Doctor: add a diagnosis", ...SAVE_REVERSIBLE, owner: "09E-08" },

@@ -200,10 +200,9 @@ select set_eq(
            ('doctor_prescription_templates', 'doctor_prescription_templates_delete'),
            ('doctor_text_macros', 'doctor_text_macros_delete'),
            ('follow_ups', 'follow_ups_delete'), ('in_app_notifications', 'in_app_notifications_delete'),
-           ('invoice_items', 'invoice_items_delete'),
            ('prescription_items', 'prescription_items_delete'), ('schedule_blocks', 'schedule_blocks_delete'),
            ('webhook_subscriptions', 'webhook_subscriptions_delete')$$,
-  'the DELETE policies are exactly the 05-04 set minus patient_documents (000110: lab documents are append-only; no visits, prescriptions, queue_tokens, waitlist_entries, referrals, ...)');
+  'the DELETE policies are exactly the 05-04 set minus patient_documents (000110: lab documents are append-only) and invoice_items (000142: remove_invoice_item only; no visits, prescriptions, queue_tokens, waitlist_entries, referrals, ...)');
 select is_empty(
   $$select tablename from pg_policies where schemaname = 'public' and cmd = 'ALL'$$,
   'no FOR ALL policy is left on a public table (it would also grant DELETE)');
@@ -246,11 +245,11 @@ select is(pg_temp.as_user('de000000-0000-4000-8000-000000000105', null,
   $$delete from public.consultation_diagnoses where id = 'de000000-0000-4000-8000-000000002006'$$), '0',
   'a receptionist cannot remove a diagnosis');
 select is(pg_temp.as_user('de000000-0000-4000-8000-000000000105', null,
-  $$delete from public.invoice_items where id = 'de000000-0000-4000-8000-000000002001'$$), '1',
-  'a receptionist deletes an invoice item (was a silent no-op: no DELETE policy)');
+  $$delete from public.invoice_items where id = 'de000000-0000-4000-8000-000000002001'$$), 'denied',
+  'a receptionist cannot delete an invoice item directly (V2-10 000142: DELETE revoked; remove_invoice_item is the only way)');
 select is(pg_temp.as_user('de000000-0000-4000-8000-000000000103', null,
-  $$delete from public.invoice_items where id = 'de000000-0000-4000-8000-000000002001'$$), '0',
-  'a doctor cannot delete an invoice item (billing:collect, PO-3)');
+  $$delete from public.invoice_items where id = 'de000000-0000-4000-8000-000000002001'$$), 'denied',
+  'a doctor cannot delete an invoice item (no DELETE privilege, 000142)');
 select is(pg_temp.as_user('de000000-0000-4000-8000-000000000103', null,
   $$delete from public.follow_ups where id = 'de000000-0000-4000-8000-000000002007'$$), '1',
   'a doctor clears a follow-up (was a silent no-op: owner/admin-only policy)');
@@ -264,8 +263,8 @@ select is(pg_temp.as_user('de000000-0000-4000-8000-000000000301', null,
   $$delete from public.consultation_diagnoses where id = 'de000000-0000-4000-8000-000000002006'$$), '0',
   'a dual member with no active clinic deletes nothing');
 select is(pg_temp.as_user('de000000-0000-4000-8000-000000000201', null,
-  $$delete from public.invoice_items where id = 'de000000-0000-4000-8000-000000002001'$$), '0',
-  'clinic B''s owner cannot delete a clinic-A invoice item');
+  $$delete from public.invoice_items where id = 'de000000-0000-4000-8000-000000002001'$$), 'denied',
+  'clinic B''s owner cannot delete a clinic-A invoice item (no DELETE privilege, 000142)');
 
 -- 4. Deleting the tenant cascades every row of the clinic -----------------------------------------------------------
 select cmp_ok((select count(*)::int from pg_temp.tenant_rows('de000000-0000-4000-8000-00000000000a') where n > 0), '>=', 11,

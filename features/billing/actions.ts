@@ -1,7 +1,21 @@
 "use server";
 
 import { resolveServiceContext } from "@/lib/auth/context";
-import type { CreateInvoiceInput, CollectPaymentRequest, RecordPaymentRequest, CompleteAndBillRequest, AddInvoiceItemInput, SignAndBillContext } from "./schema";
+import type {
+  CreateInvoiceInput,
+  CollectPaymentRequest,
+  RecordPaymentRequest,
+  CompleteAndBillRequest,
+  AddInvoiceItemInput,
+  AddInvoiceItemRequest,
+  UpdateInvoiceItemInput,
+  UpdateInvoiceItemRequest,
+  RemoveInvoiceItemInput,
+  RemoveInvoiceItemRequest,
+  SetInvoiceDiscountInput,
+  SetInvoiceDiscountRequest,
+  SignAndBillContext,
+} from "./schema";
 import { contextFailureToAppError } from "@/lib/commands/context-error";
 import { toCommandResult } from "@/lib/commands/command-result";
 import type { Result as CommandResult } from "@/lib/errors/app-error";
@@ -17,6 +31,7 @@ import { expectedVersionError } from "@/lib/errors/expected-version";
 
 export type {
   CreateInvoiceValue,
+  InvoiceLinesValue,
   RecordPaymentResult,
   GetVisitBillingResult,
   CompleteAndBillResult,
@@ -73,18 +88,44 @@ export async function getVisitBillingDetails(visitId: string): Promise<GetVisitB
   return billingService.getVisitBillingDetails(resolved.ctx, visitId);
 }
 
-export async function addInvoiceItem(input: AddInvoiceItemInput): Promise<Result<typeof billingService.addInvoiceItem>> {
+/**
+ * The invoice line commands (V2-10 10-03, migration 000142): add, change or remove one charge, or set the discount, as one command each. `billing:collect`
+ * (sensitive). The screen sends the invoice version it shows; a call without one is refused (never "nothing compared"). Returns a `Result` for `useCommand`.
+ */
+export async function addInvoiceItem(input: AddInvoiceItemRequest): Promise<CommandResult<billingService.InvoiceLinesValue>> {
   await markAction("billing.add_invoice_item");
   const resolved = await resolveServiceContext("billing:collect", "full", { sensitive: "billing.invoice_item.add" });
-  if (!resolved.ok) return { success: false, error: resolved.error };
-  return billingService.addInvoiceItem(resolved.ctx, input);
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const invalid = expectedVersionError(input?.expected_version);
+  if (invalid) return { ok: false, error: invalid };
+  return billingService.addInvoiceItem(resolved.ctx, input as AddInvoiceItemInput);
 }
 
-export async function deleteInvoiceItem(itemId: string): Promise<Result<typeof billingService.deleteInvoiceItem>> {
-  await markAction("billing.delete_invoice_item");
-  const resolved = await resolveServiceContext("billing:collect", "full", { sensitive: "billing.invoice_item.delete" });
-  if (!resolved.ok) return { success: false, error: resolved.error };
-  return billingService.deleteInvoiceItem(resolved.ctx, itemId);
+export async function updateInvoiceItem(input: UpdateInvoiceItemRequest): Promise<CommandResult<billingService.InvoiceLinesValue>> {
+  await markAction("billing.update_invoice_item");
+  const resolved = await resolveServiceContext("billing:collect", "full", { sensitive: "billing.invoice_item.update" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const invalid = expectedVersionError(input?.expected_version);
+  if (invalid) return { ok: false, error: invalid };
+  return billingService.updateInvoiceItem(resolved.ctx, input as UpdateInvoiceItemInput);
+}
+
+export async function removeInvoiceItem(input: RemoveInvoiceItemRequest): Promise<CommandResult<billingService.InvoiceLinesValue>> {
+  await markAction("billing.remove_invoice_item");
+  const resolved = await resolveServiceContext("billing:collect", "full", { sensitive: "billing.invoice_item.remove" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const invalid = expectedVersionError(input?.expected_version);
+  if (invalid) return { ok: false, error: invalid };
+  return billingService.removeInvoiceItem(resolved.ctx, input as RemoveInvoiceItemInput);
+}
+
+export async function setInvoiceDiscount(input: SetInvoiceDiscountRequest): Promise<CommandResult<billingService.InvoiceLinesValue>> {
+  await markAction("billing.set_invoice_discount");
+  const resolved = await resolveServiceContext("billing:collect", "full", { sensitive: "billing.invoice.discount" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const invalid = expectedVersionError(input?.expected_version);
+  if (invalid) return { ok: false, error: invalid };
+  return billingService.setInvoiceDiscount(resolved.ctx, input as SetInvoiceDiscountInput);
 }
 
 /**

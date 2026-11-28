@@ -638,14 +638,12 @@ export const TARGETS: readonly Target[] = [
     fixture: { id: q(FX.row(14)), tenant_id: A, invoice_id: q(FX.invoice), item_type: "'consultation'", description: "'Synthetic item'" },
     insert: { id: q(FX.row(15)), tenant_id: A, invoice_id: q(FX.invoice), item_type: "'consultation'", description: "'Synthetic item'" },
     update: "description",
-    rules: {
-      select: billingRead(ownVisitOfInvoice),
-      insert: billingWrite(ownVisitOfInvoice),
-      update: billingWrite(ownVisitOfInvoice),
-      delete: perm("billing:collect"),
-    },
+    // V2-10 10-03 (000142, D-4): the line commands (add/update/remove_invoice_item, set_invoice_discount; definer) and step_create_invoice are the only
+    // writers; INSERT, UPDATE and DELETE are revoked from authenticated and the write policies dropped.
+    rules: { select: billingRead(ownVisitOfInvoice), insert: rpcOnly, update: rpcOnly, delete: rpcOnly },
     note:
-      "DELETE billing:collect since 05-04 (before: no DELETE policy, the service's item delete was a silent no-op). " +
+      "V2-10 000142: written only by the invoice line commands and step_create_invoice (SECURITY DEFINER, billing:collect; lines lock once any payment exists). " +
+      "DELETE billing:collect from 05-04 until 000142 (before: no DELETE policy, the service's item delete was a silent no-op). " +
       "05-11d (N-3): line total = price x quantity (computed), price >= 0, keys never change; no write to a paid or " +
       "cancelled invoice's items, and an invoice with payments is never lowered to the amount collected " +
       "(invoice_items_integrity_guard; reverify_integrity.test.sql). The fixture invoice is draft with a zero item",

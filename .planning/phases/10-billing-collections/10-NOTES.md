@@ -28,12 +28,21 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-19 | The drawer was converted to `lib/money` for every amount it shows (`inr()` = `formatINR(toPaise(x))`) and its consultation fee to `MoneyInput`; its other number inputs (discount, amount to collect, custom charge) stay for 10-03. Both files left the `money-format` exemption list (now empty; the fixture of the drawer is a finding again). | F-3; the remaining inputs belong to 10-03's line-command rewrite. |
 | E-21 | (orchestrator) Accept 10-02's lane rows at their measured values (open 2/2, save 57/33) instead of the plan's 1/1 and ≤2/≤2. | The extra open call is the existing Rx reconcile and the save cost is 09E-08's known post-commit PDF work (same as `save.D.sign-finish`); cutting them is outside V2-10 scope; ceilings recorded, none raised. |
 | E-20 | Lane: `open.D.sign-and-bill` is a new kind `open` (a sheet's own read; RSC enforced as a save, `latency-run.ts`); `save.D.sign-and-bill` is the same press as `save.D.sign-finish` on the new path. Their ceilings were merged into `latency-ceilings.json` from this plan's lane summary with a script reading the JSON (the ceilings tool rewrites every row from one summary, which would have dropped the others). `save.D.sign-finish` now waits for the context before its click. | Rows at the measured value (lane rule); no other ceiling touched. |
+| E-22 | (10-03) `private.invoices_row_version` (000123) is replaced: it also moves the version of the invoice a line command marked in its transaction (`clinicos.invoice_lines_changed`, a transaction-local setting set by `private.invoice_lines_open`). | Without it a ₹0 line or a description-only edit would not move `row_version` and a stale screen could not be told; no API path runs `set_config`, and a set value can only move a version (a refusal), never skip one. |
+| E-23 | (10-03) `invoice.item_add` / `invoice.item_remove` become command-only audit actions (out of `private.audit_client_actions`, `AUDIT_ACTIONS`), with the new `invoice.item_update` and `invoice.discount_set`; metadata keys `item_id`, `line_total`, `discount` added. No line description in audit metadata or in the stored command result (000099 F-5). | Direct writes are gone, so a member-planted row would be a forgery; free text could carry PHI. |
+| E-24 | (10-03) `remove_invoice_item` keeps the last line (`ITEM_COUNT_INVALID`, "cancel the bill instead"); `add_invoice_item` refuses a 51st line. | Keeps create_invoice's 1-50 rule for every live bill; a bill of no lines is a cancel (10-04). |
+| E-25 | (10-03) The drawer has no line-edit (quantity/price) control, so `updateInvoiceItem` has no screen caller yet; the action, command and tests exist. The drawer gains an issued-bill discount field with Apply (`set_invoice_discount`). | The plan's "every line edit" is add/remove/discount on today's drawer; inventing a quantity editor is UI scope. |
+| E-26 | (10-03) The drawer's bill is a TanStack query `[tenant, "checkout", visit]` (new prop `tenantId`; fetched when the drawer opens, `enabled: false`, `gcTime 0`), written from each line command's answer with `setQueryData`; the drawer's existing reloads write the same query. | Plan 10-03 step 4 (result applied with setQueryData) without a second read; no live re-read (D-14). |
+| E-27 | (10-03) pgTAP `billing_rpc_only` and `reverify_integrity` check `invoice_items_integrity_guard` on the definer path (owner role, the caller's JWT claims), which is how the commands write; their user-path probes now expect 42501 `permission denied for table invoice_items`; `billing_rpc_only` section 3 follows D-4 (a charge after a part payment is INVOICE_LOCKED). | The guard stays as defence in depth; its user path no longer exists. |
+| E-28 | (10-03) `removeInvoiceItem`'s guard leg-3 positive control is exempt (`LEG3_CONTROL_EXEMPT`): the world's fresh invoice has one line and the last line is kept. | Its success path is covered by pgTAP and the new Vitest file; forged variants still run. |
+| E-29 | (10-03) Lane rows at the measured 5 calls / depth 4 (plan 1 / 1): 3 are the R-S sensitive-action checks (`memberships`, `session_is_live`, `my_tenant_access`, required for billing writes by `lib/auth/sensitive-actions.ts`), 1 the command, 1 Today's own re-read of the billing signal (the board's bill chip shows the new total). Ceilings for the two new rows merged from the 10-03 summary (no other row touched). | Same reasoning as E-21; dropping the sensitive checks would contradict 09D R-S. |
+| E-30 | (10-03) Balance Due in the drawer uses `text-danger-fg` instead of `text-rose-600`. | axe color-contrast (serious) found by the new drawer a11y spec; a token, no new palette class. |
 
 ## Forward-fix items
 
 - F-1 (10-01, fixed): the receipt PDF has drawn `₹` as `¹` since v1 (Helvetica/WinAnsi has no U+20B9); now `Rs.` via `formatINRAscii`. 10-05: embed a font with `₹` and switch the PDF to `formatINR`.
-- F-2 (10-03): deleting or lowering invoice items below the discount now fails with 23514 `invoices_discount_within_subtotal` (direct item writes until 10-03); the item commands should raise a named P0001 reason first.
-- F-3 (10-02/10-03): `checkout-drawer.tsx` and `sign-and-bill-modal.tsx` still build `₹` text by hand; remove them from the `money-format` exempt list when rewritten.
+- F-2 (10-03, fixed): deleting or lowering invoice items below the discount failed with 23514 `invoices_discount_within_subtotal`; the line commands now raise `DISCOUNT_EXCEEDS_SUBTOTAL` (P0001) first (pgTAP section 6, Vitest F-2 case).
+- F-3 (10-02/10-03, done): both files left the `money-format` exempt list in 10-02; 10-03 moved the drawer's remaining number inputs (discount, amount to collect, custom charge fee) onto `MoneyInput` (E-19 done).
 - F-5 (10-04): `sign_and_bill_context.invoice.paid` is the sum of payments; once `invoice_refunds` exists it must be net of refunds (`private.invoice_balance`).
 - F-4 (10-04, when `void` is first written): live-invoice predicates that still read `status <> 'cancelled'` (000126 `complete_and_bill`/`collect_payment` ALREADY_BILLED and lookup at :780, :897; 000124 consult_screen, 000125 today_board) and the zod enums `z.enum(["draft","issued","paid","cancelled"])` in `features/billing/service.ts` (:144, :386) and `receipt-document.tsx` (:63) must admit/exclude `void`.
 
@@ -219,3 +228,91 @@ RSC per sample: open 0,0,0,0,0; sign-and-bill 1,1,1,1,1 (maxRsc 1). `open.D.sign
 ### Security-sensitive files
 `supabase/migrations/000141_sign_and_bill_context.sql`, `supabase/tests/database/sign_and_bill_context.test.sql`, `features/billing/{service,actions,schema}.ts`,
 `tests/security/guard-manifest.ts`, `tests/security/guard/valid-inputs.ts`.
+
+## 10-03 Invoice line commands; locked after payment
+
+Migration `supabase/migrations/000142_invoice_item_commands.sql` (security-sensitive). Executor: Claude (Opus), one run on the local stack (recycled before the run by the
+orchestrator; not recycled during it).
+
+### Changes
+- **Migration 000142**: `public.add_invoice_item(tenant, invoice, item jsonb, request, expected_version)`, `update_invoice_item(tenant, invoice, item_id, item jsonb, …)`
+  (description / unit_price / quantity only), `remove_invoice_item(tenant, invoice, item_id, …)`, `set_invoice_discount(tenant, invoice, discount, …)`: SECURITY DEFINER,
+  `search_path ''`, `lock_timeout 2s`, EXECUTE authenticated only. Order: actor; active full clinic (else `INVOICE_NOT_FOUND` P0002); `billing:collect` (else 42501
+  `FORBIDDEN`); input through `private.invoice_items_normalize` (create_invoice's reasons); `private.command_claim` (replay before the compare); `private.invoice_lines_open`
+  (invoice `FOR UPDATE`, `ROW_CHANGED`, `INVOICE_LOCKED` when not issued or any payment exists, D-4); invariants (1-50 lines `ITEM_COUNT_INVALID`, `INVOICE_TOTAL_INVALID`,
+  F-2 `DISCOUNT_EXCEEDS_SUBTOTAL`; `INVOICE_ITEM_NOT_FOUND` P0002); one write; audit `invoice.item_add|item_update|item_remove|discount_set` via `private.log_command_audit`;
+  `private.command_complete` (scalar result: header, `row_version`, the line, `versions`). New private DEFINER steps `invoice_lines_open`, `invoice_lines_result` (no API grant).
+  `private.invoices_row_version` replaced (E-22). `private.audit_client_actions`, `private.audit_metadata_keys`, `private.log_command_audit` replaced (E-23).
+  `REVOKE INSERT, UPDATE, DELETE ON public.invoice_items FROM anon, authenticated`; policies `invoice_items_insert`, `invoice_items_update`, `invoice_items_delete` dropped
+  (`invoice_items_select` stays). Integrity guard, sync trigger and the 000123 billing statement triggers unchanged and still run on the definer path.
+- **Service/actions/schema** (`features/billing/*`): `addInvoiceItem`, `updateInvoiceItem`, `removeInvoiceItem`, `setInvoiceDiscount` on `callCommand` (Result with
+  `InvoiceLinesValue`; fixed texts `INVOICE_LINE_MESSAGES`, `INVOICE_LOCKED_MESSAGE` "… Refund or void to change this bill."); the direct writes, `deleteInvoiceItem`,
+  `invoiceItemRefusal` and `INVOICE_BELOW_COLLECTED_MESSAGE` deleted. Actions: `billing:collect`, sensitive (`billing.invoice_item.add|update|remove`,
+  `billing.invoice.discount`), `expectedVersionError` at run time, `*Request` types require `expected_version`. `lib/db/errors.ts`: `INVOICE_LOCKED`,
+  `DISCOUNT_EXCEEDS_SUBTOTAL` → CONFLICT. `lib/audit/audit.ts`, `lib/auth/sensitive-actions.ts`, `lib/query/keys.ts` (`checkout`) updated.
+- **Drawer** (`components/queue/checkout-drawer.tsx`, caller `components/today/today-board.tsx` passes `tenantId`): bill in a TanStack query (E-26); add / remove / discount
+  through one `useConfirmedCommand` (pending only, `setQueryData` from the answer, `ROW_CHANGED` or `INVOICE_LOCKED` shows the fixed text and re-reads the bill);
+  lines read-only once any payment exists ("Money was already taken on this bill. Refund or void to change this bill.", no remove, add or discount); discount, amount to
+  collect and custom-charge fee on `MoneyInput` (E-19 done); remove buttons named `Remove <description>`; `data-checkout-drawer`; Balance Due colour token (E-30).
+- **Registries**: `expected-migration.ts` 000141 → 000142; `npm run db:types` (+41 lines); schema snapshot written, `--check` PASS (3028 lines); `assert-pgtap-report.mjs`
+  FLOOR 9950 → 10009 (+ invoice_item_commands 59; 84 files) and REQUIRED_FILES; `assert-vitest-report.mjs` REQUIRED_FILES + `tests/billing/invoice-item-commands-db.spec.ts`;
+  guard manifest (− deleteInvoiceItem, + updateInvoiceItem, removeInvoiceItem, setInvoiceDiscount), `valid-inputs.ts` (versions read per fresh invoice),
+  `LEG3_CONTROL_EXEMPT` (E-28); command catalog: `expectCommandCatalog` for the four commands and two steps in the new Vitest file; `tests/authz/table-matrix.ts`
+  (`invoice_items` I/U/D `rpc_only`) regenerated (`npm run authz:gen`: authz_matrix, authz_completeness, AUTHZ-MATRIX.md); `definer_functions.test.sql` rows.
+- **Lane**: `save.R.add-item` (`@budget`, maxRsc 0) and `save.R.remove-item` (maxRsc 0) in `latency-budgets.ts` / `latency-saves.ts`; ceilings merged (E-29).
+
+### Deviations
+- Lane rows measured 5 / 4, not the plan's 1 / 1 (E-29). No quantity/price editor on the drawer (E-25). The drawer's xpath locator in older specs still works.
+- Expand/contract: the previous app build's direct line writes are refused (42501) once 000142 is applied; deploy the app with the migration (staging step in PO-ACTIONS 10-P1).
+
+### Grep hits
+- Affected-test discovery (`grep -rln "addInvoiceItem\|deleteInvoiceItem\|removeInvoiceItem\|invoice_items\|checkout-drawer\|invoice.item_\|EXPECTED_MIGRATION\|guard-manifest\|sensitive-actions\|audit_client_actions\|AUDIT_ACTIONS\|queryKeys" tests`,
+  non-e2e): 30 files; changed: `tests/billing/{invoice-totals-db,billing-error-messages}.spec.ts`, `tests/integration/delete-paths.spec.ts`,
+  `tests/auth/sensitive-actions-db.spec.ts`, `tests/authz/table-matrix{.ts,.spec.ts}`, `tests/security/{guard-manifest.ts,guard/valid-inputs.ts,expected-version-required.spec.ts}`.
+  `tests/integration/per-visit-billing.spec.ts` needed no change (it bills through the commands). pgTAP files writing `invoice_items` as authenticated: `authz_matrix`,
+  `authz_completeness` (generated), `billing_rpc_only`, `reverify_integrity` (E-27), `delete_rules`, `domain_policies`, `definer_functions`. Seeds that insert items as the
+  superuser or service role (`access_lock_rls`, `clinic_versions`, `today_signals`, `stale_write_refusal`, e2e helpers, `tests/e2e/live/stale-write.spec.ts`) are unchanged.
+- `grep -rn "from(\"invoice_items\")" app features lib components` → reads only (receipt route, `invoiceWithItems`, PDF generator, receipt PDF data, DPDP export): **no direct
+  write to `invoice_items` from any request path**.
+
+### Commands run (counts copied from tool output)
+- `npx supabase db reset --local`: `Finished supabase db reset on branch v2/phase-10-billing.` (twice: the second after adding `lock_timeout` to `invoice_lines_result`).
+- `npx supabase test db supabase/tests/database/invoice_item_commands.test.sql`: `Files=1, Tests=59` `Result: PASS`.
+- Full pgTAP `npm run test:pgtap` + gate: `pgtap-report-gate: files=84 tests=10009 passed=10009 failed=0 skipped/todo=0 floor=10009 required=84` / `PASS`.
+- Vitest `tests/billing/invoice-item-commands-db.spec.ts`: `Tests  12 passed (12)`. Affected run (tests/api probes, tests/audit, sensitive-actions-db, tests/authz,
+  tests/billing, tests/ci, dpdp-rights, export-dto, delete-paths, per-visit-billing, tests/query, stale-write-services, schedule-range, tests/security, tests/commands,
+  tests/money): `Test Files  1 failed | 104 passed (105)` `Tests  3 failed | 2575 passed (2578)` (the 3: `tests/authz/table-matrix.spec.ts` planned rules for
+  invoice_items, updated); re-run `tests/authz/table-matrix.spec.ts` `Tests  32 passed (32)`; after the last edits `tests/db/error-map.spec.ts tests/billing tests/authz
+  tests/audit`: `Test Files  21 passed (21)` `Tests  409 passed (409)`.
+- `npm run typecheck`: clean (0 errors). `npx eslint .`: `✖ 385 problems (0 errors, 385 warnings)` (391 at 10-02). `npm run inventory`: `0 flagged, 7 noted`.
+  `npm run ci:ui-policy`: `money-format [enforce] 0 finding(s)` `ui-policy: PASS`.
+- `npm run e2e:build`: exit 0 (`output scan clean (1873 files)`). `npx playwright test tests/e2e/billing/invoice-lines.spec.ts tests/e2e/m0/checkout-collect.spec.ts
+  tests/e2e/live/stale-write.spec.ts --project=desktop-chrome --project=pixel-7 --project=iphone-15 --retries=0`: `22 passed (2.4m)`. `tests/e2e/a11y/front-desk-screens.spec.ts
+  tests/e2e/pwa/13-idempotent-retry.spec.ts tests/e2e/pwa/ui-checks-06-06.spec.ts tests/e2e/shell/bootstrap.spec.ts tests/e2e/shell/confirm-saves.spec.ts` (three projects):
+  `21 skipped` `77 passed (5.7m)`. New a11y spec `tests/e2e/a11y/checkout-drawer-lines.spec.ts` (360/820/1280, issued and part-paid): first run `color-contrast (1)
+  <span class="text-rose-600">₹700</span>` (E-30), fixed. Final run after the last build: `invoice-lines` + `checkout-collect` + `a11y/checkout-drawer-lines`, three projects:
+  `18 passed (1.9m)`.
+
+### Lane rows (`npm run perf:latency -- --grep "save.R.add-item|save.R.remove-item|save.R.collect"`, 300 ms, 5 samples: `11 passed (3.4m)`; copy in `evidence/10-03/lane-rows-300ms.json`)
+```
+{"id":"save.R.add-item","calls":{"median":5,"max":5},"depth":{"median":4,"max":4},"ms":{"median":1023.5,"max":1041.8},"targetMs":500,"verdict":"over target","ceiling":null,"rsc":[0,0,0,0,0]}
+{"id":"save.R.collect","calls":{"median":9,"max":9},"depth":{"median":7,"max":7},"ms":{"median":2110.1,"max":2136.6},"targetMs":500,"verdict":"over target","ceiling":{"maxCalls":10,"maxDepth":9,"source":".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.R.collect"},"rsc":[0,0,0,0,0]}
+{"id":"save.R.remove-item","calls":{"median":5,"max":5},"depth":{"median":4,"max":4},"ms":{"median":1015.3,"max":1024.2},"targetMs":500,"verdict":"over target","ceiling":null,"rsc":[0,0,0,0,0]}
+```
+Calls by path (add, last sample): `GET /rest/v1/memberships x1; POST /rest/v1/rpc/session_is_live x1; POST /rest/v1/rpc/my_tenant_access x1; POST /rest/v1/rpc/add_invoice_item x1;
+POST /rest/v1/rpc/today_board x1`. `save.R.collect` did not rise. Ceilings for the two new rows: 5 / 4 each.
+
+### Fails-without (High: tampering a paid bill through a direct line write, T-10-01)
+Local-only copy of the pgTAP file (`supabase/tests/database/zz_fails_without_10_03.test.sql`, deleted after the run) with the 000056/000052 grant and the three write policies
+restored right after `begin;` (inside the file's rolled-back transaction); `npx supabase test db` on it:
+```
+# Failed test 8: "a receptionist's direct line insert on a partly paid invoice is refused (42501, T-10-01)"
+#         have: ok
+#         want: error:42501:permission denied for table invoice_items
+```
+(also red: 6 privileges, 7 policies, 9/10 update and delete). The real file: `Files=1, Tests=59` `Result: PASS`.
+
+### Security-sensitive files
+`supabase/migrations/000142_invoice_item_commands.sql`, `supabase/tests/database/invoice_item_commands.test.sql`, `features/billing/{service,actions,schema}.ts`,
+`lib/db/errors.ts`, `lib/audit/audit.ts`, `lib/auth/sensitive-actions.ts`, `tests/security/guard-manifest.ts`, `tests/security/guard/valid-inputs.ts`,
+`supabase/tests/database/{billing_rpc_only,reverify_integrity,delete_rules,domain_policies,definer_functions,authz_matrix,authz_completeness}.test.sql`.

@@ -182,14 +182,17 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/billing/actions.ts#collectPayment": "billing:collect",
   "features/billing/actions.ts#completeAndBillConsultation": "consultations:edit",
   "features/billing/actions.ts#createInvoice": "billing:collect",
-  "features/billing/actions.ts#deleteInvoiceItem": "billing:collect",
   "features/billing/actions.ts#getInvoiceReceiptPdfSignedUrl": "appointments:view",
   // V2-10 10-02 (D-10): Sign & Bill's one read on open (public.sign_and_bill_context, INVOKER; the database also requires the visit's own doctor).
   "features/billing/actions.ts#getSignAndBillContext": "consultations:edit",
   "features/billing/actions.ts#getVisitBillingDetails": "appointments:view",
   "features/billing/actions.ts#recordPayment": "billing:collect",
+  // V2-10 10-03 (migration 000142): the invoice line commands (definer; the direct invoice_items writes and deleteInvoiceItem are gone).
+  "features/billing/actions.ts#removeInvoiceItem": "billing:collect",
   "features/billing/actions.ts#sendConsolidatedConsultationWhatsApp": "prescriptions:view",
+  "features/billing/actions.ts#setInvoiceDiscount": "billing:collect",
   "features/billing/actions.ts#shareReceiptViaWhatsApp": "billing:view",
+  "features/billing/actions.ts#updateInvoiceItem": "billing:collect",
   "features/billing/reports-actions.ts#getDailyCollectionReport": "billing:view",
   "features/billing/subscription.ts#getSubscriptionOverview": "clinic:manage",
   "features/clinics/actions.ts#createClinic":
@@ -339,6 +342,8 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-09b 09B-04b: a macro belongs to its doctor (RLS: doctor_id = auth.uid()) and the world holds none for the leg's caller, who differs per leg; a success needs the caller's own macro. The success path, the refusal of another doctor's macro and of another clinic's, and the shape rules are covered by tests/consultation/macros.spec.ts and supabase/tests/database/doctor_text_macros.test.sql. The forged-id variants still run (B's id: not found).",
   "features/consultation/macros-actions.ts#deleteDoctorMacro":
     "V2-09b 09B-04b: as updateDoctorMacro: the world holds no macro of the leg's caller; the success path and the refusals are covered by tests/consultation/macros.spec.ts and supabase/tests/database/doctor_text_macros.test.sql. The forged-id variants still run (B's id: not found).",
+  "features/billing/actions.ts#removeInvoiceItem":
+    "V2-10 10-03: the world's fresh invoice has one line, and remove_invoice_item keeps the last line of a bill (ITEM_COUNT_INVALID: cancel the bill instead), so a control cannot succeed without a second line. The success path, the stale refusal, the lock after payment and the other clinic are covered by supabase/tests/database/invoice_item_commands.test.sql and tests/billing/invoice-item-commands-db.spec.ts. The forged-id variants still run (B's ids: not found).",
   "features/staff/actions.ts#removeStaff":
     "V2-05 05-05: the world's tenant-A membership is the caller's own, which remove_member refuses (SELF_REMOVAL), and removing any other member of the shared world would change the later legs; the successful path is covered by supabase/tests/database/remove_member.test.sql and tests/integration/auth/remove-member.spec.ts. The forged-id variants still run (B's membership: not found).",
 };

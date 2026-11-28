@@ -107,8 +107,10 @@ import {
   collectPayment,
   completeAndBillConsultation,
   createInvoice,
-  deleteInvoiceItem,
   recordPayment,
+  removeInvoiceItem,
+  setInvoiceDiscount,
+  updateInvoiceItem,
 } from "@/features/billing/actions";
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateSoapAction } from "@/features/ai/actions";
@@ -158,7 +160,9 @@ const CASES: Record<string, Call> = {
     updateClinicProfileAction(formData({ name: "Synthetic Sensitive Clinic", timezone: "Asia/Kolkata", specialties: "general_physician" })),
   "features/billing/actions.ts#createInvoice": () => createInvoice({} as never),
   "features/billing/actions.ts#addInvoiceItem": () => addInvoiceItem({} as never),
-  "features/billing/actions.ts#deleteInvoiceItem": () => deleteInvoiceItem(randomUUID()),
+  "features/billing/actions.ts#updateInvoiceItem": () => updateInvoiceItem({} as never),
+  "features/billing/actions.ts#removeInvoiceItem": () => removeInvoiceItem({} as never),
+  "features/billing/actions.ts#setInvoiceDiscount": () => setInvoiceDiscount({} as never),
   "features/billing/actions.ts#recordPayment": () => recordPayment({} as never),
   "features/billing/actions.ts#collectPayment": () => collectPayment({} as never),
   "features/billing/actions.ts#completeAndBillConsultation": () => completeAndBillConsultation({} as never),

@@ -167,7 +167,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.prescriptions": "rpc_only",
   "public.prescription_items": "rpc_only", // V2-09c 000117: change_prescription is the writer
   "public.invoices": "rpc_only",
-  "public.invoice_items": "perm(billing:collect)",
+  "public.invoice_items": "rpc_only", // V2-10 10-03 (000142): remove_invoice_item only (was perm(billing:collect) since 05-04)
   "public.payments": "rpc_only",
   "public.queue_token_counters": "rpc_only",
   "public.clinic_locations": "rpc_only", // V2-07 07-00 (000095): read-only for members
@@ -242,8 +242,8 @@ describe("the DELETE column (final since 05-04)", () => {
       return expectedOutcome(t, "delete", principal(principalId));
     };
     expect(outcome("public.consultation_diagnoses", "doctor_a")).toBe("1");
-    expect(outcome("public.invoice_items", "receptionist_a")).toBe("1");
-    expect(outcome("public.invoice_items", "doctor_a")).toBe("0");
+    // V2-10 10-03 (000142): an invoice line is removed only by remove_invoice_item (the DELETE privilege is revoked), so no principal deletes one directly.
+    for (const id of ["receptionist_a", "doctor_a"]) expect(outcome("public.invoice_items", id)).toBe("denied");
     // V2-09c 000117: an Rx item is removed only by change_prescription (the DELETE privilege is revoked), so no principal deletes one directly.
     for (const id of ["doctor_a", "receptionist_a", "dual_hdr_a", "dual_hdr_b", "dual_no_hdr"]) {
       expect(outcome("public.prescription_items", id)).toBe("denied");
@@ -309,8 +309,8 @@ const TARGET_SIU_05_02B: Record<string, [string, string, string]> = {
   ],
   "public.invoice_items": [
     "(perm(billing:view) OR perm(consultations:edit) AND ownVisit(@invoice))",
-    "(perm(billing:collect) OR perm(consultations:edit) AND ownVisit(@invoice))",
-    "(perm(billing:collect) OR perm(consultations:edit) AND ownVisit(@invoice))",
+    "rpc_only", // V2-10 10-03 (000142): add_invoice_item / step_create_invoice only
+    "rpc_only", // V2-10 10-03 (000142): update_invoice_item only
   ],
   // 05-11b M-INVOICE: payments are written only by record_payment (billing:collect, SECURITY DEFINER).
   "public.payments": ["(perm(billing:view) OR perm(consultations:edit) AND ownVisit(@invoice))", "rpc_only", "rpc_only"],

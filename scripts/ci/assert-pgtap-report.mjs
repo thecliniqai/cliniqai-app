@@ -172,6 +172,8 @@
  *          generate_tenant_invoice_number cases become four: dropped, and receptionist / doctor / anon refused on private.next_invoice_number)
  *          − definer_functions 3 (109 → 106: the dropped function's two dual-member legs and its locked-clinic leg) = 9920 (82 files).
  *   9950 — V2-10 10-02 (000141 sign_and_bill_context): 9920 + sign_and_bill_context 30 (new file, every one required) = 9950 (83 files).
+ *  10009 — V2-10 10-03 (000142 invoice_item_commands): 9950 + invoice_item_commands 59 (new file, every one required; billing_rpc_only, reverify_integrity,
+ *           delete_rules, domain_policies, definer_functions and authz_matrix rewritten for the revoked item writes, counts unchanged) = 10009 (84 files).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -183,7 +185,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 9950;
+export const FLOOR = 10009;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -328,6 +330,7 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/billing_invariants.test.sql",
   // V2-10 10-02 (000141)
   "supabase/tests/database/sign_and_bill_context.test.sql",
+  "supabase/tests/database/invoice_item_commands.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

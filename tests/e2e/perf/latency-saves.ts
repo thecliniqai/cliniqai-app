@@ -176,6 +176,43 @@ async function seedBookedOn(date: string, time: string, label: string): Promise<
   return { visitId, name };
 }
 
+/** A completed visit of clinic A with an issued, unpaid bill of two charges (₹500 + ₹200), its drawer open (V2-10 10-03 rows). */
+async function openIssuedBill(page: Page, label: string): Promise<{ drawer: Locator; description: string }> {
+  const { tenantA } = run();
+  const name = `E2E Synthetic ${label} ${testTag()}`;
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
+  const visitId = await seedVisit({
+    tenantId: tenantA.id,
+    patientId: patient.id,
+    doctorId: doctorId(),
+    createdBy: tenantA.users.receptionist.id,
+    status: "completed",
+    signedAt: new Date().toISOString(),
+  });
+  await seedQueueToken(tenantA.id, visitId);
+  const admin = getAdminClient();
+  const { data: invoice } = await admin
+    .from("invoices")
+    .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, invoice_number: `E2E-PERF-${testTag()}`, subtotal: 700, total_amount: 700, status: "issued" })
+    .select("id")
+    .single()
+    .throwOnError();
+  await admin
+    .from("invoice_items")
+    .insert([
+      { tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: 500, quantity: 1, total_price: 500 },
+      { tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "procedure", description: "Synthetic dressing", unit_price: 200, quantity: 1, total_price: 200 },
+    ])
+    .throwOnError();
+  await openToday(page);
+  await page.waitForLoadState("networkidle");
+  await openBill(page, name);
+  const drawer = page.getByRole("heading", { name: "Patient Checkout & Billing" }).locator("xpath=ancestor::div[contains(@class,'fixed')][1]");
+  await expect(drawer.getByRole("button", { name: "Remove Synthetic dressing" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  return { drawer, description: `Synthetic nebulization ${testTag().slice(-6)}` };
+}
+
 // --- what the held-POST spec reads from the database -------------------------------------------------------------------------------
 
 async function visitOfPatient(name: string): Promise<{ id: string; status: string; scheduled_at: string | null; signed_at: string | null } | null> {
@@ -393,6 +430,37 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       const { drawer } = state as { drawer: Locator };
       return clickSave(page, drawer.getByRole("button", { name: "Collect ₹200 & Checkout" }), {
         confirmed: { selector: 'h1, h2, h3, h4, [role="heading"]', text: "Patient Checkout Complete" },
+      });
+    },
+  },
+  // V2-10 10-03: a charge added to / removed from an issued, unpaid bill through the drawer (one line command each; the answer applied with setQueryData).
+  {
+    id: "save.R.add-item",
+    role: "receptionist",
+    prepare: async (page) => {
+      const { drawer, description } = await openIssuedBill(page, "PerfAddItem");
+      await drawer.getByRole("textbox", { name: "Custom procedure or service" }).fill(description);
+      await drawer.getByRole("textbox", { name: "Fee" }).fill("150");
+      return { drawer, description };
+    },
+    act: async (page, state) => {
+      const { drawer, description } = state as { drawer: Locator; description: string };
+      return clickSave(page, drawer.getByRole("button", { name: "Add", exact: true }), {
+        confirmed: { selector: `[aria-label="Remove ${description}"]` },
+      });
+    },
+  },
+  {
+    id: "save.R.remove-item",
+    role: "receptionist",
+    prepare: async (page) => {
+      const { drawer } = await openIssuedBill(page, "PerfRemoveItem");
+      return { drawer };
+    },
+    act: async (page, state) => {
+      const { drawer } = state as { drawer: Locator };
+      return clickSave(page, drawer.getByRole("button", { name: "Remove Synthetic dressing" }), {
+        confirmed: { selector: '[aria-label="Remove Synthetic dressing"]', absent: true },
       });
     },
   },

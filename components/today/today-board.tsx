@@ -405,7 +405,7 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
           if (reading) queryClient.setQueryData<TodayBoard>(queryKeys.today(tenantId, mode), (old) => (old ? withVitals(old, vitalsRow.visitId, reading) : old));
         }} />}
       {collectRow && (
-        <CheckoutDrawer isOpen onClose={() => setCollectRow(null)} onSuccess={live.refreshNow} queueItem={toCheckoutTarget(collectRow)} />
+        <CheckoutDrawer tenantId={tenantId} isOpen onClose={() => setCollectRow(null)} onSuccess={live.refreshNow} queueItem={toCheckoutTarget(collectRow)} />
       )}
 
       <ResponsiveSheet open={!twoPane && selectedRow !== null} onOpenChange={(open) => !open && select(null)}>

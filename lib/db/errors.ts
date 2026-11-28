@@ -162,6 +162,10 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // V2-09e 09E-07 (migration 000126, R-19): the row version the screen showed is not the row's now; nothing was written. The text is fixed
   // (`ROW_CHANGED_MESSAGE`, added to every command's messages by `callCommand`).
   ROW_CHANGED: "CONFLICT",
+  // V2-10 10-03 (migration 000142): the invoice line commands. A bill with any payment (or not issued) cannot change its lines or discount (D-4); a change
+  // that would leave the discount above the charges (F-2, before the 23514 CHECK). INVOICE_ITEM_NOT_FOUND is P0002 (-> NOT_FOUND).
+  INVOICE_LOCKED: "CONFLICT",
+  DISCOUNT_EXCEEDS_SUBTOTAL: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

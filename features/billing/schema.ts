@@ -133,12 +133,46 @@ export const completeAndBillSchema = z.object({
   client_request_id: z.string().uuid("Invalid request ID"),
 });
 
-export const addInvoiceItemSchema = z.object({
+/**
+ * The invoice line commands (V2-10 10-03, migration 000142). Each carries one `client_request_id` per logical submit and the invoice's `row_version` the screen
+ * shows (`expected_version`): a stale one is refused with `ROW_CHANGED`, a bill with any payment with `INVOICE_LOCKED`. The server actions require the version
+ * (`*Request`); left out of the object (system and test callers of the services), nothing is compared.
+ */
+const lineCommandFields = {
   invoice_id: z.string().uuid("Invalid invoice ID"),
+  client_request_id: z.string().uuid("Invalid request ID"),
+  expected_version: z.number().int().nonnegative().nullable().optional(),
+};
+
+export const addInvoiceItemSchema = z.object({
+  ...lineCommandFields,
   item_type: z.enum(["consultation", "procedure", "medicine", "other"]).default("procedure"),
   description: invoiceItemDescriptionSchema,
   unit_price: invoiceItemPriceSchema,
   quantity: invoiceItemQuantitySchema.default(1),
+});
+
+export const updateInvoiceItemSchema = z.object({
+  ...lineCommandFields,
+  item_id: z.string().uuid("Invalid item ID"),
+  changes: z
+    .object({
+      description: invoiceItemDescriptionSchema.optional(),
+      unit_price: invoiceItemPriceSchema.optional(),
+      quantity: invoiceItemQuantitySchema.optional(),
+    })
+    .strict()
+    .refine((c) => c.description !== undefined || c.unit_price !== undefined || c.quantity !== undefined, "Nothing to change"),
+});
+
+export const removeInvoiceItemSchema = z.object({
+  ...lineCommandFields,
+  item_id: z.string().uuid("Invalid item ID"),
+});
+
+export const setInvoiceDiscountSchema = z.object({
+  ...lineCommandFields,
+  discount: z.coerce.number().min(0, "Discount cannot be negative").max(INVOICE_ITEM_LIMITS.priceMax * 99, "Discount is too large"),
 });
 
 export type InvoiceItemInput = z.infer<typeof invoiceItemSchema>;
@@ -151,7 +185,15 @@ export type RecordPaymentRequest = RecordPaymentInput & { expected_invoice_versi
 export type CompleteAndBillInput = z.infer<typeof completeAndBillSchema>;
 /** What the Sign & Bill screen sends (V2-10 10-02): the input with the visit version it shows (from `sign_and_bill_context`). */
 export type CompleteAndBillRequest = CompleteAndBillInput & { expected_version: number };
-export type AddInvoiceItemInput = z.infer<typeof addInvoiceItemSchema>;
+export type AddInvoiceItemInput = z.input<typeof addInvoiceItemSchema>;
+export type UpdateInvoiceItemInput = z.input<typeof updateInvoiceItemSchema>;
+export type RemoveInvoiceItemInput = z.input<typeof removeInvoiceItemSchema>;
+export type SetInvoiceDiscountInput = z.input<typeof setInvoiceDiscountSchema>;
+/** What a screen sends to the line commands (V2-10 10-03): the input with the invoice version it shows. */
+export type AddInvoiceItemRequest = AddInvoiceItemInput & { expected_version: number };
+export type UpdateInvoiceItemRequest = UpdateInvoiceItemInput & { expected_version: number };
+export type RemoveInvoiceItemRequest = RemoveInvoiceItemInput & { expected_version: number };
+export type SetInvoiceDiscountRequest = SetInvoiceDiscountInput & { expected_version: number };
 
 
 /**
