@@ -52,6 +52,8 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-43 | (10-04) Guard leg-3 positive controls of `cancelInvoice`, `refundPayment`, `voidInvoice` are exempt (`LEG3_CONTROL_EXEMPT`). | A successful control would cancel or void the world's one shared invoice (or cannot refund: no payment); covered by pgTAP + Vitest; forged variants still run. |
 | E-44 | (10-04) Receipt: `total_paid` stays the sum of payments; new `Refunded` line, a `Refund Details` section (negative amounts, method, kind) and the stamp VOID / CANCELLED / PAID / BALANCE DUE. The reason code is not printed. `receiptRefunds` throws on a read error (500, never a wrong receipt). | "The receipt tells the truth"; 10-05 owns the rest of the receipt work. |
 | E-45 | (10-04) Lane rows `save.O.refund` / `save.R.cancel-invoice` at the measured 5 calls / depth 4 (plan 1 / 1); ceilings merged for these two rows only. | Same cause as E-29: 3 R-S sensitive-action checks, the command, Today's own billing-signal re-read. |
+| E-46 | (orchestrator) Accept E-45: `save.O.refund` / `save.R.cancel-invoice` ceilings at the measured 5 / 4. | Same cause as E-31 (R-S sensitive-action checks and the own-signal re-read); none raised. |
+| E-47 | (orchestrator) F-6 (a payment does not move `invoices.row_version`) is fixed in 10-05, not deferred. | A stale correction sheet must be refused after another device collects; cheap to fix in the next migration. |
 
 ## Forward-fix items
 
