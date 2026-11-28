@@ -532,6 +532,38 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
     },
   },
   {
+    // V2-10 10-05 (P2-10): a receipt opened from a collections register row: its one read (the payload the PDF is drawn from) to the receipt on screen.
+    id: "open.R.receipt",
+    role: "receptionist",
+    prepare: async (page) => {
+      const { tenantA } = run();
+      const name = `E2E Synthetic PerfReceipt ${testTag()}`;
+      const number = `E2E-PERF-RCPT-${testTag()}`;
+      const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
+      const visitId = await seedVisit({ tenantId: tenantA.id, patientId: patient.id, doctorId: doctorId(), createdBy: tenantA.users.receptionist.id, status: "completed" });
+      const admin = getAdminClient();
+      const { data: invoice } = await admin
+        .from("invoices")
+        .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, invoice_number: number, subtotal: 650, total_amount: 650, status: "issued" })
+        .select("id")
+        .single()
+        .throwOnError();
+      await admin
+        .from("invoice_items")
+        .insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: 650, quantity: 1, total_price: 650 })
+        .throwOnError();
+      await admin.from("payments").insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, amount: 650, payment_method: "cash", recorded_by: tenantA.users.receptionist.id }).throwOnError();
+      await page.goto("/billing/collections");
+      await page.waitForLoadState("networkidle");
+      return { number };
+    },
+    act: async (page, state) => {
+      const { number } = state as { number: string };
+      const button = page.getByRole("button", { name: `Receipt of ${number}` }).filter({ visible: true }).first();
+      return clickSave(page, button, { confirmed: { selector: "[data-receipt-ready]" } });
+    },
+  },
+  {
     id: "save.R.cancel-invoice",
     role: "receptionist",
     prepare: async (page) => {

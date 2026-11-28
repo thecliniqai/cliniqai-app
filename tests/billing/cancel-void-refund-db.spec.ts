@@ -183,8 +183,8 @@ describe("cancel, refund, void: through the services", () => {
     const receipt = await compileAndArchiveReceiptPdf(ctxFor(owner), invoiceId);
     const text = pdfText(receipt!.buffer);
     expect(text).toContain("REFUND DETAILS");
-    // pdfkit writes the minus and the amount as two runs on one line.
-    expect(text).toMatch(/-\s*Rs\. 200/);
+    // V2-10 10-05: ₹ and the U+2212 minus in the embedded font.
+    expect(text).toMatch(/Refund\s+UPI[\s\S]*?−₹200/);
     expect(text).toContain("BALANCE DUE");
   });
 
@@ -228,7 +228,7 @@ describe("cancel, refund, void: through the services", () => {
     expect((await refundsOf(invoiceId)).map((r) => `${r.amount}:${r.kind}:${r.payment_method}`)).toEqual(["150:refund:cash", "500:void:card"]);
     const text = pdfText((await compileAndArchiveReceiptPdf(ctx, invoiceId))!.buffer);
     expect(text).toContain("VOID");
-    expect(text).toMatch(/VOID REFUND\s+CARD\s+-\s*Rs\. 500/);
+    expect(text).toMatch(/Void refund\s+Card[\s\S]*?−₹500/);
     expect(await getVisitBillingDetails(ctxFor(receptionist), visitId)).toMatchObject({ success: true, invoice: null });
     const again = await refundPayment(ctx, { invoice_id: invoiceId, amount: 1, payment_method: "cash", reason: "other", client_request_id: randomUUID() });
     expect(again).toMatchObject({ ok: false, error: { reason: "INVOICE_NOT_REFUNDABLE", message: INVOICE_CORRECTION_MESSAGES.INVOICE_NOT_REFUNDABLE } });

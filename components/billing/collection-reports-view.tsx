@@ -15,7 +15,8 @@ import {
   RefreshCw,
   AlertCircle,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { Button, buttonClassName } from "@/components/ui/button";
 import {
   CollectionReportData,
   getDailyCollectionReport,
@@ -32,8 +33,8 @@ export interface CollectionReportsViewProps {
 export function CollectionReportsView({ initialData }: CollectionReportsViewProps) {
   const timeZone = useClinicTimeZone();
   const [data, setData] = useState<CollectionReportData>(initialData);
-  const [startDate, setStartDate] = useState<string>(initialData.dateRange.start);
-  const [endDate, setEndDate] = useState<string>(initialData.dateRange.end);
+  const [startDate, setStartDate] = useState<string>(initialData.dateRange.start || todayInTz(timeZone));
+  const [endDate, setEndDate] = useState<string>(initialData.dateRange.end || todayInTz(timeZone));
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [methodFilter, setMethodFilter] = useState<"all" | "cash" | "upi" | "card">("all");
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
@@ -114,6 +115,9 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <Link href="/billing/collections" className={buttonClassName({ variant: "secondary", size: "sm" })}>
+            Collections register
+          </Link>
           <Button
             variant="outline"
             size="sm"
@@ -225,7 +229,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
         {/* Total Collections */}
         <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
           <div className="flex items-center justify-between text-slate-500 mb-2">
-            <span className="text-xs font-medium uppercase tracking-wider">Total Collection</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Net Collection</span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
               <IndianRupee className="w-4 h-4" />
             </div>
@@ -234,7 +238,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             {formatINR(toPaise(data.summary.totalCollection))}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {data.summary.paymentsCount} payments across {data.summary.invoicesCount} invoices
+            {data.summary.paymentsCount} payments and refunds · {data.summary.invoicesCount} bills created
           </p>
         </div>
 
@@ -400,7 +404,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                               : "bg-indigo-50 text-indigo-700 border border-indigo-200"
                         }`}
                       >
-                        {p.payment_method}
+                        {p.kind === "payment" ? p.payment_method : `${p.kind === "void" ? "void refund" : "refund"} · ${p.payment_method}`}
                       </span>
                     </td>
                     <td className="py-3 px-4 tabular-nums text-[11px] text-slate-500">

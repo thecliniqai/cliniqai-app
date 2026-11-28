@@ -36,6 +36,7 @@ import {
   test,
   waitForServiceWorker,
 } from "./fixtures";
+import { awaitHydrated } from "../support/hydrated";
 import { readRunData, runPassword, storageStatePath } from "../support/run-data";
 import { freshMember, otherDevice, uiSignIn, expectSignedOut } from "../support/password-journeys";
 import { run, seedPatient, seedVisit, testTag } from "../support/m0-data";
@@ -219,7 +220,12 @@ function serverSignOuts(offset: number): string[] {
 }
 
 async function menuItem(page: Page, name: string) {
-  await page.getByRole("button", { name: /^Account menu/ }).click();
+  // The account button's handler is attached at hydration: a click before it is lost (V2-10 10-05 PR-lane run, desktop-chrome under load: "menu not
+  // found" once; awaitHydrated, 09B-02b).
+  const button = page.getByRole("button", { name: /^Account menu/ });
+  await button.evaluate((el) => el.setAttribute("data-e2e-account-button", ""));
+  await awaitHydrated(page, "[data-e2e-account-button]");
+  await button.click();
   await expect(page.getByRole("menu")).toBeVisible();
   return page.getByRole("menuitem", { name, exact: true });
 }

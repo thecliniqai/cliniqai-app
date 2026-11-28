@@ -211,6 +211,17 @@ export async function getSignAndBillContext(visitId: string): Promise<CommandRes
   return billingService.getSignAndBillContext(resolved.ctx, visitId);
 }
 
+/**
+ * The receipt's words for the in-app view and its print copy (V2-10 10-05): the payload the PDF is drawn from, nothing stored. `appointments:view` (as the
+ * receipt route; RLS narrows a doctor to the receipts of their own visits).
+ */
+export async function getReceiptView(invoiceId: string): Promise<billingService.GetReceiptViewResult> {
+  await markAction("billing.get_receipt_view");
+  const resolved = await resolveServiceContext("appointments:view");
+  if (!resolved.ok) return { success: false, error: resolved.error };
+  return billingService.getReceiptView(resolved.ctx, invoiceId);
+}
+
 export async function getInvoiceReceiptPdfSignedUrl(invoiceId: string): Promise<GetReceiptPdfResult> {
   await markAction("billing.get_invoice_receipt_pdf_signed_url");
   const resolved = await resolveServiceContext("appointments:view");

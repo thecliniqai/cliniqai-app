@@ -106,7 +106,7 @@ test("@golden the owner refunds ₹200 of a paid ₹650 bill: balance ₹200, Is
 
   const text = await receiptText(page, bill.invoiceId);
   expect(text).toContain("REFUND DETAILS");
-  expect(text).toMatch(/REFUND\s+UPI\s+-\s*Rs\. 200/);
+  expect(text).toMatch(/Refund\s+UPI[\s\S]*?−₹200/);
   expect(text).toContain("BALANCE DUE");
 });
 
@@ -129,7 +129,7 @@ test("@golden the owner voids a paid ₹650 bill: everything goes back, VOID on 
 
   const text = await receiptText(page, bill.invoiceId);
   expect(text).toContain("VOID");
-  expect(text).toMatch(/VOID REFUND\s+CASH\s+-\s*Rs\. 650/);
+  expect(text).toMatch(/Void refund\s+Cash[\s\S]*?−₹650/);
 
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
   // The visit has no live bill now: Today offers to bill it again.

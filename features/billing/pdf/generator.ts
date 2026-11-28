@@ -9,7 +9,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { uploadFile, downloadFile, getSignedUrl, getStorageProviderForDb, VIEW_LINK_TTL_SECONDS } from "@/lib/storage";
 import { ReceiptDocument, ReceiptPdfPayload } from "./receipt-document";
 import { invoiceMoney } from "../invoice-money";
-import { receiptRefunds } from "./receipt-refunds";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -39,7 +38,7 @@ async function streamToBuffer(stream: unknown): Promise<Buffer> {
 }
 
 /**
- * Compiles a clinic payment receipt into an A4 PDF document on the server,
+ * Compiles a clinic payment receipt into a PDF (the clinic's paper, A4 or A5) on the server,
  * uploads it via the unified storage abstraction (lib/storage/),
  * generates a 5-minute signed URL (`VIEW_LINK_TTL_SECONDS`, 06-09b N-1), and records an audit log entry.
  */
@@ -135,93 +134,78 @@ async function renderAndArchiveReceipt(
 }
 
 /**
- * Compiles ReceiptPdfPayload by reading the invoice, patient, tenant, items, and payments through the given client.
+ * The receipt's payload from the database rows (V2-10 10-05, D-12: rendered on demand, never stored as the truth), read through the given client in the
+ * tenant (a user client: RLS applies; the shared-link path passes the system client with the token's tenant). ONE builder for every receipt (the route,
+ * the in-app view, Sign & Bill's post-commit receipt and the shared link), so they cannot disagree:
+ *   1. the invoice with its clinic (name, address, phone, registration, GSTIN, zone and the 09C print settings: paper, letterhead mode, margins), patient,
+ *      visit (doctor id), lines, payments and refunds in one embedded read;
+ *   2. the doctor's name and qualifications from the doctor directory (the visit doctor's membership row), never a signed-in user's token metadata (09D A-12;
+ *      "Clinician" when the row cannot be read).
+ * Money by the rule of private.invoice_balance (`invoiceMoney`, proven equal by tests/billing/cancel-void-refund-db.spec.ts). Null when the invoice is not
+ * in the tenant (or RLS hides it). A read error throws (the caller answers 500, never a wrong receipt).
  */
-async function compileReceiptPayload(
-  invoiceIdOrVisitId: string,
+export async function compileReceiptPayload(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
-  tenantId: string
+  tenantId: string,
+  invoiceIdOrVisitId: string
 ): Promise<ReceiptPdfPayload | null> {
-  // 1. Fetch invoice
-  const { data: invoice } = await supabase
+  const invoiceRead = supabase
     .from("invoices")
-    .select("*")
+    .select(
+      "id, invoice_number, status, created_at, subtotal, discount, tax, total_amount, patient_id, visit_id," +
+        " patient:patients!invoices_tenant_patient_fkey(id, full_name, age, sex, phone, address)," +
+        " visit:visits!invoices_tenant_visit_fkey(doctor_id)," +
+        " items:invoice_items!invoice_items_tenant_invoice_fkey(id, description, item_type, unit_price, quantity, total_price, created_at)," +
+        " payments:payments!payments_tenant_invoice_fkey(id, amount, payment_method, reference_number, recorded_at)," +
+        " refunds:invoice_refunds!invoice_refunds_tenant_invoice_fkey(id, amount, payment_method, kind, recorded_at)," +
+        " clinic:tenants!invoices_tenant_id_fkey(id, name, address, phone, registration_number, gstin, logo_url, timezone, rx_paper_size," +
+        " rx_letterhead_mode, letterhead_top_margin, letterhead_bottom_margin)"
+    )
     .eq("tenant_id", tenantId)
     .or(`id.eq.${invoiceIdOrVisitId},visit_id.eq.${invoiceIdOrVisitId}`)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-
+  const { data: invoice, error: invoiceErr } = await invoiceRead;
+  if (invoiceErr) throw new Error("receipt invoice could not be read");
   if (!invoice) return null;
+  const tenant = invoice.clinic;
 
-  // 2. Fetch tenant
-  const { data: tenant } = await supabase
-    .from("tenants")
-    .select("id, name, address, phone, registration_number, logo_url, timezone")
-    .eq("id", tenantId)
-    .single();
-
-  // 3. Fetch patient
-  const { data: patient } = await supabase
-    .from("patients")
-    .select("id, full_name, age, sex, phone, address")
-    .eq("id", invoice.patient_id)
-    .eq("tenant_id", tenantId)
-    .single();
-
-  // 4. Fetch doctor
   let doctorInfo: { name: string; qualifications?: string | null; registration_no?: string | null } | null = null;
-  if (invoice.visit_id) {
-    const { data: visit } = await supabase
-      .from("visits")
-      .select("doctor_id")
-      .eq("id", invoice.visit_id)
+  const doctorId: string | null = invoice.visit?.doctor_id ?? null;
+  if (doctorId) {
+    const { data: doctorMember } = await supabase
+      .from("memberships")
+      .select("full_name, qualifications, medical_council_reg_no")
       .eq("tenant_id", tenantId)
+      .eq("user_id", doctorId)
       .maybeSingle();
-
-    if (visit?.doctor_id) {
-      const { data: doctorMember } = await supabase
-        .from("memberships")
-        .select("full_name, qualifications, medical_council_reg_no")
-        .eq("tenant_id", tenantId)
-        .eq("user_id", visit.doctor_id)
-        .maybeSingle();
-
-      if (doctorMember) {
-        doctorInfo = {
-          name: doctorMember.full_name || "Clinician",
-          qualifications: doctorMember.qualifications || null,
-          registration_no: doctorMember.medical_council_reg_no || null,
-        };
-      }
-    }
+    doctorInfo = {
+      name: doctorMember?.full_name || "Clinician",
+      qualifications: doctorMember?.qualifications || null,
+      registration_no: doctorMember?.medical_council_reg_no || null,
+    };
   }
 
-  // 5. Fetch items
-  const { data: items } = await supabase
-    .from("invoice_items")
-    .select("*")
-    .eq("invoice_id", invoice.id)
-    .eq("tenant_id", tenantId)
-    .order("created_at", { ascending: true });
+  const byTime = <T extends { recorded_at?: string; created_at?: string; id: string }>(a: T, b: T) =>
+    (a.recorded_at ?? a.created_at ?? "").localeCompare(b.recorded_at ?? b.created_at ?? "") || a.id.localeCompare(b.id);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const items = [...((invoice.items ?? []) as any[])].sort(byTime);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const payments = [...((invoice.payments ?? []) as any[])].sort(byTime);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const refunds = [...((invoice.refunds ?? []) as any[])].sort(byTime).map((r: any) => ({
+    id: r.id,
+    amount: Number(r.amount),
+    payment_method: r.payment_method,
+    kind: r.kind,
+    recorded_at: r.recorded_at,
+  }));
+  const money = invoiceMoney(invoice.total_amount, payments, refunds, invoice.status);
+  const patient = invoice.patient;
 
-  // 6. Fetch payments
-  const { data: payments } = await supabase
-    .from("payments")
-    .select("*")
-    .eq("invoice_id", invoice.id)
-    .eq("tenant_id", tenantId)
-    .order("recorded_at", { ascending: true });
-
-  // V2-10 10-04 (D-2): the refunds, and the money by the rule of private.invoice_balance.
-  const refunds = await receiptRefunds(supabase, tenantId, invoice.id);
-  const money = invoiceMoney(invoice.total_amount, payments || [], refunds, invoice.status);
-  const totalPaid = money.paidTotal;
-  const totalAmount = Number(invoice.total_amount);
-  const balanceDue = money.balanceDue;
-
-  const payload: ReceiptPdfPayload = {
+  return {
     tenant_id: tenantId,
     invoice_id: invoice.id,
     invoice_number: invoice.invoice_number,
@@ -232,6 +216,7 @@ async function compileReceiptPayload(
       address: tenant?.address || null,
       phone: tenant?.phone || null,
       registration_number: tenant?.registration_number || null,
+      gstin: tenant?.gstin || null,
       logo_url: tenant?.logo_url || null,
       timezone: tenant?.timezone || null,
     },
@@ -244,8 +229,7 @@ async function compileReceiptPayload(
       address: typeof patient?.address === "string" ? patient.address : null,
     },
     doctor: doctorInfo,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    items: (items || []).map((it: any) => ({
+    items: items.map((it) => ({
       id: it.id,
       description: it.description,
       item_type: it.item_type,
@@ -256,9 +240,8 @@ async function compileReceiptPayload(
     subtotal: Number(invoice.subtotal),
     discount: Number(invoice.discount),
     tax: Number(invoice.tax),
-    total_amount: totalAmount,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    payments: (payments || []).map((p: any) => ({
+    total_amount: Number(invoice.total_amount),
+    payments: payments.map((p) => ({
       id: p.id,
       amount: Number(p.amount),
       payment_method: p.payment_method,
@@ -266,13 +249,17 @@ async function compileReceiptPayload(
       recorded_at: p.recorded_at,
     })),
     refunds,
-    total_paid: totalPaid,
+    total_paid: money.paidTotal,
     total_refunded: money.refundedTotal,
-    balance_due: balanceDue,
+    balance_due: money.balanceDue,
     status: invoice.status,
+    paper_size: tenant?.rx_paper_size === "A5" ? "A5" : "A4",
+    letterhead_mode: tenant?.rx_letterhead_mode === "preprinted_letterhead" ? "preprinted_letterhead" : "blank_paper",
+    letterhead_margins:
+      tenant && Number.isFinite(tenant.letterhead_top_margin) && Number.isFinite(tenant.letterhead_bottom_margin)
+        ? { top: Number(tenant.letterhead_top_margin), bottom: Number(tenant.letterhead_bottom_margin) }
+        : null,
   };
-
-  return payload;
 }
 
 /**
@@ -282,7 +269,7 @@ export async function compileAndArchiveReceiptPdf(
   ctx: ServiceContext,
   invoiceIdOrVisitId: string
 ): Promise<GenerateReceiptPdfResult | null> {
-  const payload = await compileReceiptPayload(invoiceIdOrVisitId, ctx.db, ctx.tenantId);
+  const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceIdOrVisitId);
   if (!payload) return null;
   return generateAndArchiveReceiptPdf(ctx, payload);
 }
@@ -316,7 +303,7 @@ export async function compileAndGenerateReceiptPdf(
   supabase: any,
   tenantId: string
 ): Promise<{ payload: ReceiptPdfPayload; buffer: Buffer; storagePath: string; signedUrl: string } | null> {
-  const payload = await compileReceiptPayload(invoiceIdOrVisitId, supabase, tenantId);
+  const payload = await compileReceiptPayload(supabase, tenantId, invoiceIdOrVisitId);
   if (!payload) return null;
   const res = await renderAndArchiveReceipt(supabase, payload);
 

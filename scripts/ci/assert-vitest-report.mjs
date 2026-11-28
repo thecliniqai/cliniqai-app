@@ -137,6 +137,8 @@
  *   unchanged — V2-10 10-02: REQUIRED_FILES + tests/billing/sign-and-bill-context.spec.ts (8). The suite only grew.
  *   unchanged — V2-10 10-03: REQUIRED_FILES + tests/billing/invoice-item-commands-db.spec.ts (12). The suite only grew.
  *   unchanged — V2-10 10-04: REQUIRED_FILES + tests/billing/cancel-void-refund-db.spec.ts (12). The suite only grew.
+ *   unchanged — V2-10 10-05: REQUIRED_FILES + tests/billing/collections-db.spec.ts (6), tests/billing/receipt-content.spec.ts (5), tests/pagination/keyset.spec.ts (5).
+ *          The suite only grew.
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -581,6 +583,10 @@ const REQUIRED_FILES = [
   "tests/billing/sign-and-bill-context.spec.ts",
   "tests/billing/invoice-item-commands-db.spec.ts",
   "tests/billing/cancel-void-refund-db.spec.ts",
+  // V2-10 10-05: the collections register (service, paging, CSV, the daily summary on the same read), the receipt's words / PDF / print view, the keyset cursor.
+  "tests/billing/collections-db.spec.ts",
+  "tests/billing/receipt-content.spec.ts",
+  "tests/pagination/keyset.spec.ts",
 ];
 
 const file = process.argv[2];

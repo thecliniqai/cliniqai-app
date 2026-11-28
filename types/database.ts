@@ -3368,6 +3368,17 @@ export type Database = {
           slot_start: string;
         }[];
       };
+      billing_collections: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_from: string;
+          p_limit?: number;
+          p_tenant_id: string;
+          p_to: string;
+        };
+        Returns: Json;
+      };
       cancel_invoice: {
         Args: {
           p_client_request_id: string;

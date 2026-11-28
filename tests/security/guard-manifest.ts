@@ -123,6 +123,12 @@ export type RouteGuard =
    */
   | { kind: "session-substance-search"; permission: Permission; keys: readonly string[] }
   /**
+   * V2-10 10-05 (T-10-04, T-10-06): a CSV export of the session's clinic `GET /api/billing/collections/csv?from=&to=…`. The denial legs of session(P); the
+   * least-privileged holder of the permission answers 200 `text/csv` with `Cache-Control: private, no-store` and nothing of tenant B, also when the query
+   * names tenant B (`tenant`, `tenantId`: not filters); a locked clinic 403.
+   */
+  | { kind: "session-csv"; permission: Permission }
+  /**
    * V2-09e 09E-02 (T-09E-14, T-09E-15): the real-user timing ingest `POST /api/rum`. A cross-origin call 403 before any session work; no session 401; a
    * signed-in user with no membership 403 (membership lookup only); a member's valid batch answers 204 with `no-store`, no body and no cookie, and its only
    * data access is the one `ops_ingest_rum` call; a body naming a tenant or any other key (a forged `tenantId`, a uuid as the screen), a malformed one and an
@@ -185,6 +191,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/billing/actions.ts#completeAndBillConsultation": "consultations:edit",
   "features/billing/actions.ts#createInvoice": "billing:collect",
   "features/billing/actions.ts#getInvoiceReceiptPdfSignedUrl": "appointments:view",
+  // V2-10 10-05: the receipt's words for the in-app view and its print copy (the PDF route's permission).
+  "features/billing/actions.ts#getReceiptView": "appointments:view",
   "features/billing/actions.ts#getInvoiceSheet": "billing:view",
   // V2-10 10-02 (D-10): Sign & Bill's one read on open (public.sign_and_bill_context, INVOKER; the database also requires the visit's own doctor).
   "features/billing/actions.ts#getSignAndBillContext": "consultations:edit",
@@ -413,6 +421,8 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     access: ["rpc:readiness_probe"],
   },
   "app/api/invoices/[id]/receipt-pdf/route.ts#GET": SESSION_RECEIPT,
+  // V2-10 10-05: the collections register's CSV of the current filter (billing:view; the rows of public.billing_collections, page by page).
+  "app/api/billing/collections/csv/route.ts#GET": { kind: "session-csv", permission: "billing:view" },
   "app/api/patients/[id]/export/route.ts#GET": { kind: "session", permission: "exports:create", resource: "patient" },
   "app/api/patients/search/route.ts#GET": {
     kind: "session-search",

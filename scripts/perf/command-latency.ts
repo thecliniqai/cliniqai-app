@@ -15,7 +15,7 @@
  * call failed (a failing call would time the error path): a miss is a finding to fix (an index, a lock), not a reason to move
  * the target. V2-09e R-16, H-1: the medicine catalogue's first and last brand shards on the full-size synthetic catalogue (93,911 brands, the lane's
  * perf-* rows, upserted and deleted by this run) have their own target, p95 under 200 ms; 09E-12: the Schedule's range read (42 days, 3 clinicians, 600 visits,
- * slots), p95 under 100 ms; 09E-13: the session bootstrap is a read (p95 under 50 ms). Output: p50, p95, p99 per call, the ratio of the command's p95 to the baseline's, the node version and the CPU
+ * slots), p95 under 100 ms; V2-10 10-05: the collections register on 10,000 payments and 500 refunds in 30 days, p95 under 100 ms (kind range); 09E-13: the session bootstrap is a read (p95 under 50 ms). Output: p50, p95, p99 per call, the ratio of the command's p95 to the baseline's, the node version and the CPU
  * count. No names, no ids, no data.
  *
  * Safety: follows scripts/seed-local-dev.ts. Reads `.env.test` and `npx supabase status` only (never `.env`), then refuses to run
@@ -551,6 +551,85 @@ async function main(): Promise<void> {
     await measure(`reference: reference_shard (medicines, last brand shard ${lastShard}, full size)`, "reference", async () => () =>
       owner.client.rpc("reference_shard", { p_tenant_id: t.tenantId, p_catalogue: "medicines", p_shard: lastShard }),
     );
+    // V2-10 10-05 (D-13, T-10-08), last (its 10,500 rows must not weigh on the reads above): the collections register's one read on 10,000 payments and 500 refunds in the last 30 days (500 bills of 20 payments
+    // each, one refund on every bill), seeded in bulk with the service role outside the timed region. The first page of the 30 days (50 rows, the totals of
+    // all 10,500 movements, the bills of the range) and a page from the middle (a keyset cursor), alternately. Target: p95 under 100 ms (as the range read).
+    {
+      const patientId = await desk.seedPatient(t);
+      const DAY = 86_400_000;
+      const visits = Array.from({ length: 500 }, () => ({
+        id: randomUUID(),
+        tenant_id: t.tenantId,
+        patient_id: patientId,
+        doctor_id: t.userId,
+        origin_type: "walk_in",
+        status: "completed",
+        created_by: t.userId,
+        // Before the register's range and never on today's board (the other reads of this run must not see 500 visits).
+        created_at: new Date(Date.now() - 60 * DAY).toISOString(),
+      }));
+      const bills = visits.map((v, i) => ({
+        id: randomUUID(),
+        tenant_id: t.tenantId,
+        visit_id: v.id,
+        patient_id: patientId,
+        invoice_number: `INV-LAT-${i}`,
+        subtotal: 1000,
+        total_amount: 1000,
+        status: "issued",
+        created_at: new Date(Date.now() - (i % 30) * DAY).toISOString(),
+      }));
+      for (let i = 0; i < visits.length; i += 250) {
+        const { error } = await admin.from("visits").insert(visits.slice(i, i + 250));
+        if (error) throw new Error(`prepare collections: visits insert failed: ${error.message}`);
+      }
+      for (let i = 0; i < bills.length; i += 250) {
+        const { error } = await admin.from("invoices").insert(bills.slice(i, i + 250));
+        if (error) throw new Error(`prepare collections: invoices insert failed: ${error.message}`);
+      }
+      const payments = Array.from({ length: 10_000 }, (_, i) => ({
+        tenant_id: t.tenantId,
+        invoice_id: bills[i % 500]!.id,
+        amount: 10,
+        payment_method: (["cash", "upi", "card"] as const)[i % 3],
+        recorded_by: t.userId,
+        recorded_at: new Date(Date.now() - ((i * 7919) % (30 * 1440)) * 60_000).toISOString(),
+      }));
+      for (let i = 0; i < payments.length; i += 1000) {
+        const { error } = await admin.from("payments").insert(payments.slice(i, i + 1000));
+        if (error) throw new Error(`prepare collections: payments insert failed: ${error.message}`);
+      }
+      const refunds = bills.map((b, i) => ({
+        tenant_id: t.tenantId,
+        invoice_id: b.id,
+        amount: 5,
+        payment_method: "cash",
+        reason: "other",
+        kind: "refund",
+        recorded_by: t.userId,
+        command_id: randomUUID(),
+        recorded_at: new Date(Date.now() - ((i * 104729) % (30 * 1440)) * 60_000).toISOString(),
+      }));
+      const { error: refundError } = await admin.from("invoice_refunds").insert(refunds);
+      if (refundError) throw new Error(`prepare collections: refunds insert failed: ${refundError.message}`);
+      type Cursor = { at: string; id: string; dir: string } | null;
+      const range = { p_tenant_id: t.tenantId, p_from: ymd(-31), p_to: ymd(0), p_filters: {} as Record<string, string> };
+      const first = await owner.client.rpc("billing_collections", range);
+      if (first.error || !first.data) throw new Error(`prepare collections: first page failed: ${first.error?.message ?? "NULL"}`);
+      const count = (first.data as { totals: { count: number } }).totals.count;
+      if (count < 10_500) throw new Error(`prepare collections: expected at least 10,500 movements in the range, got ${count}`);
+      let cursor = (first.data as { next_cursor: Cursor }).next_cursor;
+      for (let page = 0; page < 100 && cursor; page++) {
+        const next = await owner.client.rpc("billing_collections", { ...range, p_cursor: cursor });
+        if (next.error) throw new Error(`prepare collections: paging failed: ${next.error.message}`);
+        cursor = (next.data as { next_cursor: Cursor }).next_cursor;
+      }
+      const middle = cursor;
+      await measure("range: billing_collections (10,000 payments + 500 refunds, 30 days)", "range", async (i) => () =>
+        owner.client.rpc("billing_collections", i % 2 === 0 ? range : { ...range, p_cursor: middle }),
+      );
+    }
+
   } finally {
     if (perfCatalogueLoaded) {
       const { deletePerfCatalogue } = await import("../../tests/e2e/support/perf-catalogue");

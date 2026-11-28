@@ -21,6 +21,9 @@ const DEPLOYMENT_ID = deploymentIdFrom(process.env) ?? undefined;
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@react-pdf/renderer"],
+  // V2-10 10-05 (F-1): the receipt PDF's embedded font files are read from disk at render time (`lib/pdf/fonts.ts`); every server bundle may render a
+  // receipt (the receipt route, Sign & Bill's post-commit receipt, the shared-receipt link), so they are traced into all of them.
+  outputFileTracingIncludes: { "/**/*": ["./lib/pdf/fonts/*.woff2"] },
   deploymentId: DEPLOYMENT_ID,
   // With a deploymentId Next uses one constant BUILD_ID for every build; null keeps Next's random id per build, which
   // the e2e lane's stale-build guard compares (`.next/BUILD_ID` vs `e2e-build-stamp.json`, RL-16).

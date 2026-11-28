@@ -266,6 +266,26 @@
       "maxCalls": 5,
       "maxDepth": 4,
       "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.R.cancel-invoice"
+    },
+    "in-app.O.collections": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections"
+    },
+    "in-app.O.collections-next-page": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections-next-page"
+    },
+    "full.O.collections": {
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.O.collections"
+    },
+    "open.R.receipt": {
+      "maxCalls": 2,
+      "maxDepth": 2,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#open.R.receipt"
     }
   }
 }

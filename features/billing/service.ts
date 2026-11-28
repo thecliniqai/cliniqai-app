@@ -43,9 +43,11 @@ import { enqueueMessage } from "@/lib/jobs/enqueue";
 import type { InteractiveButton } from "@/lib/messaging/types";
 import {
   compileAndArchiveReceiptPdf,
+  compileReceiptPayload,
   generateAndArchiveReceiptPdf,
   receiptArchived,
 } from "./pdf/generator";
+import type { ReceiptPdfPayload } from "./pdf/receipt-document";
 import { callCommand } from "@/lib/commands/call-command";
 import { commandVersionsSchema, type CommandVersions } from "@/lib/commands/command-versions";
 import { errorTag, log } from "@/lib/log";
@@ -56,7 +58,6 @@ import { ROW_CHANGED_MESSAGE, versionArg } from "@/lib/errors/row-changed";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { roundRupees, toPaise } from "@/lib/money";
 import { invoiceMoney } from "./invoice-money";
-import { receiptRefunds } from "./pdf/receipt-refunds";
 
 // Billing use-cases. Tenant and actor come only from `ctx` (ADR-0005 D1); each use-case checks the permission its
 // server action checked before the move, and completeAndBillConsultation calls the consultation, invoice, payment and
@@ -1351,167 +1352,43 @@ export type GetReceiptPdfResult =
   | { success: true; signedUrl: string; invoiceNumber: string }
   | { success: false; error: string };
 
+export type GetReceiptViewResult =
+  | { success: true; payload: ReceiptPdfPayload }
+  | { success: false; error: string };
+
 /**
- * Generates or retrieves signed PDF URL for an invoice payment receipt.
+ * The receipt's words for the in-app view and its print copy (V2-10 10-05, P2-10): the same payload the PDF is drawn from (`compileReceiptPayload`, one
+ * builder), read on the user's client in the session's tenant (RLS applies: a doctor sees only the receipts of their own visits). `appointments:view`, as the
+ * receipt route. Nothing is stored or audited here: the PDF route archives and audits when the PDF itself is fetched (download, share).
+ */
+export async function getReceiptView(ctx: ServiceContext, invoiceId: string): Promise<GetReceiptViewResult> {
+  try {
+    assertPerm(ctx.role, "appointments:view");
+    if (!z.string().uuid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
+    const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
+    if (!payload) return { success: false, error: "Invoice not found or access denied." };
+    return { success: true, payload };
+  } catch (err: unknown) {
+    return { success: false, error: clientErrorMessage(err, "Failed to load the receipt.", "billing.receipt_view.failed") };
+  }
+}
+
+/**
+ * Generates or retrieves signed PDF URL for an invoice payment receipt (V2-10 10-05: through the one receipt builder, `compileReceiptPayload`).
  */
 export async function getInvoiceReceiptPdfSignedUrl(
   ctx: ServiceContext,
   invoiceId: string
 ): Promise<GetReceiptPdfResult> {
-  const supabase = ctx.db;
-
   try {
     assertPerm(ctx.role, "appointments:view");
-    const session = ctx;
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: invoice, error: invoiceErr } = await (
-      supabase.from("invoices") as any
-    )
-      .select("*")
-      .eq("id", invoiceId)
-      .eq("tenant_id", session.tenantId)
-      .single();
-
-    if (invoiceErr || !invoice) {
+    if (!z.string().uuid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
+    const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
+    if (!payload || payload.invoice_id !== invoiceId) {
       return { success: false, error: "Invoice not found or access denied." };
     }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: tenant } = await (supabase.from("tenants") as any)
-      .select("id, name, address, phone, registration_number, logo_url")
-      .eq("id", session.tenantId)
-      .single();
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: patient } = await (supabase.from("patients") as any)
-      .select("id, full_name, age, sex, phone, address")
-      .eq("id", invoice.patient_id)
-      .eq("tenant_id", session.tenantId)
-      .single();
-
-    let doctorInfo: {
-      name: string;
-      qualifications?: string | null;
-      registration_no?: string | null;
-    } | null = null;
-    if (invoice.visit_id) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: visit } = await (supabase.from("visits") as any)
-        .select("doctor_id")
-        .eq("id", invoice.visit_id)
-        .eq("tenant_id", session.tenantId)
-        .maybeSingle();
-
-      if (visit?.doctor_id) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { data: doctorMember } = await (
-          supabase.from("memberships") as any
-        )
-          .select("qualifications, medical_council_reg_no")
-          .eq("tenant_id", session.tenantId)
-          .eq("user_id", visit.doctor_id)
-          .maybeSingle();
-
-        doctorInfo = {
-          name: "Doctor",
-          qualifications: doctorMember?.qualifications || null,
-          registration_no: doctorMember?.medical_council_reg_no || null,
-        };
-      }
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: items } = await (supabase.from("invoice_items") as any)
-      .select("*")
-      .eq("invoice_id", invoiceId)
-      .eq("tenant_id", session.tenantId)
-      .order("created_at", { ascending: true });
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: payments } = await (supabase.from("payments") as any)
-      .select("*")
-      .eq("invoice_id", invoiceId)
-      .eq("tenant_id", session.tenantId)
-      .order("recorded_at", { ascending: true });
-
-    // V2-10 10-04 (D-2): the refunds, and the money by the rule of private.invoice_balance.
-    const refunds = await receiptRefunds(supabase, session.tenantId, invoice.id);
-    const money = invoiceMoney(invoice.total_amount, payments || [], refunds, invoice.status);
-    const totalPaid = money.paidTotal;
-    const totalAmount = Number(invoice.total_amount);
-    const balanceDue = money.balanceDue;
-
-    const { signedUrl } = await generateAndArchiveReceiptPdf(ctx, {
-      tenant_id: session.tenantId,
-      invoice_id: invoice.id,
-      invoice_number: invoice.invoice_number,
-      receipt_number: `REC-${invoice.invoice_number}`,
-      date: invoice.created_at,
-      clinic: {
-        name: tenant?.name || "Clinic",
-        address: tenant?.address || null,
-        phone: tenant?.phone || null,
-        registration_number: tenant?.registration_number || null,
-        logo_url: tenant?.logo_url || null,
-      },
-      patient: {
-        full_name: patient?.full_name || "Patient",
-        age: patient?.age || null,
-        sex: patient?.sex || null,
-        phone: patient?.phone || null,
-        uhid: patient?.id ? patient.id.slice(0, 8).toUpperCase() : null,
-        address: typeof patient?.address === "string" ? patient.address : null,
-      },
-      doctor: doctorInfo,
-      items: (items || []).map(
-        (it: {
-          id: string;
-          description: string;
-          item_type: string;
-          unit_price: number;
-          quantity: number;
-          total_price: number;
-        }) => ({
-          id: it.id,
-          description: it.description,
-          item_type: it.item_type,
-          unit_price: Number(it.unit_price),
-          quantity: Number(it.quantity),
-          total_price: Number(it.total_price),
-        })
-      ),
-      subtotal: Number(invoice.subtotal),
-      discount: Number(invoice.discount),
-      tax: Number(invoice.tax),
-      total_amount: totalAmount,
-      payments: (payments || []).map(
-        (p: {
-          id: string;
-          amount: number;
-          payment_method: "cash" | "upi" | "card";
-          reference_number?: string | null;
-          recorded_at: string;
-        }) => ({
-          id: p.id,
-          amount: Number(p.amount),
-          payment_method: p.payment_method,
-          reference_number: p.reference_number || null,
-          recorded_at: p.recorded_at,
-        })
-      ),
-      refunds,
-      total_paid: totalPaid,
-      total_refunded: money.refundedTotal,
-      balance_due: balanceDue,
-      status: invoice.status,
-    });
-
-    return {
-      success: true,
-      signedUrl,
-      invoiceNumber: invoice.invoice_number,
-    };
+    const { signedUrl } = await generateAndArchiveReceiptPdf(ctx, payload);
+    return { success: true, signedUrl, invoiceNumber: payload.invoice_number };
   } catch (err: unknown) {
     return {
       success: false,

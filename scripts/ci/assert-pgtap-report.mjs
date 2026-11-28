@@ -177,6 +177,7 @@
  *  10179 — V2-10 10-04 (000143 cancel_void_refund): 10009 + cancel_void_refund 69 (new file, every one required) + authz_matrix 96 (6624 → 6720: the
  *           invoice_refunds table's cells, generated) + composite_fks 4 (113 → 117: the two invoice_refunds FKs, a refused and a control leg each)
  *           + authz_helpers 1 (77 → 78: billing:refund owner and admin only) = 10179 (85 files).
+ *  10226 — V2-10 10-05 (000144 billing_collections): 10179 + billing_collections 47 (new file, every one required; F-6 case included) = 10226 (86 files).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -188,7 +189,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10179;
+export const FLOOR = 10226;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -335,6 +336,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/sign_and_bill_context.test.sql",
   "supabase/tests/database/invoice_item_commands.test.sql",
   "supabase/tests/database/cancel_void_refund.test.sql",
+  // V2-10 10-05 (000144)
+  "supabase/tests/database/billing_collections.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

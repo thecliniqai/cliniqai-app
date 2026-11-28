@@ -122,7 +122,7 @@ test.describe("doctor", () => {
     await page.goto("/today");
     await characteriseVisibility(page, testInfo, "Billing navigation for a doctor", /Billing/);
 
-    for (const path of ["/billing/reports", "/billing/register"]) {
+    for (const path of ["/billing/reports", "/billing/register", "/billing/collections"]) {
       await page.goto(path);
       await expect(page).toHaveURL((url) => !url.pathname.startsWith("/billing"));
       await expect(page.getByText("Daily collection", { exact: false })).toHaveCount(0);

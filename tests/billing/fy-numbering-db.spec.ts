@@ -15,7 +15,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { indianFyAt } from "@/lib/fy";
-import { formatINRAscii, toPaise } from "@/lib/money";
+import { formatINR, toPaise } from "@/lib/money";
 import { createInvoice } from "@/features/billing/service";
 import { compileAndArchiveReceiptPdf } from "@/features/billing/pdf/generator";
 import { seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
@@ -79,10 +79,11 @@ describe("FY numbering: tracer", () => {
     expect(receipt).not.toBeNull();
     const text = pdfText(receipt!.buffer);
     expect(text).toContain(`INV/${fyNow}/00001`);
-    expect(text).toContain(formatINRAscii(toPaise(650)));
-    expect(formatINRAscii(toPaise(650))).toBe("Rs. 650");
-    // The standard PDF font has no ₹ glyph: before 10-01 the receipt drew "¹650.00" (U+20B9 cut to its low byte 0xB9).
+    // V2-10 10-05 (F-1): the receipt embeds a font with ₹, so it prints formatINR (before 10-01 the standard font drew "¹650.00"; 10-01 printed "Rs. 650").
+    expect(text).toContain(formatINR(toPaise(650)));
+    expect(formatINR(toPaise(650))).toBe("₹650");
     expect(text).not.toContain("¹");
+    expect(text).not.toContain("Rs.");
   });
 
   it("an injected instant takes its own FY (1 Apr 00:00 IST → the new FY), and a rolled-back command leaves no number behind", () => {
