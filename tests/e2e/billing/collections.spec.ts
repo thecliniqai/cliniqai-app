@@ -26,7 +26,7 @@ test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "desktop-c
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
 /** A clinic of the test's own (owner signed in on `page`): one bill with `payments` payments today (₹1..₹n; even ones UPI) and one ₹2 cash refund. */
-async function seedRegister(page: Page, payments: number, paper: "A4" | "A5" = "A4") {
+async function seedRegister(page: Page, payments: number, paper: "A4" | "A5" = "A4", total = 5000) {
   const tag = testTag();
   const owner = await seedTenantWithOwner(`E2E Synthetic Ledger ${tag}`);
   const admin = getAdminClient();
@@ -37,13 +37,13 @@ async function seedRegister(page: Page, payments: number, paper: "A4" | "A5" = "
   const number = `E2E-COLL-${tag}`;
   const { data: invoice } = await admin
     .from("invoices")
-    .insert({ tenant_id: owner.tenantId, visit_id: visitId, patient_id: patient.id, invoice_number: number, subtotal: 5000, total_amount: 5000, status: "issued" })
+    .insert({ tenant_id: owner.tenantId, visit_id: visitId, patient_id: patient.id, invoice_number: number, subtotal: total, total_amount: total, status: "issued" })
     .select("id")
     .single()
     .throwOnError();
   await admin
     .from("invoice_items")
-    .insert({ tenant_id: owner.tenantId, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: 5000, quantity: 1, total_price: 5000 })
+    .insert({ tenant_id: owner.tenantId, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: total, quantity: 1, total_price: total })
     .throwOnError();
   const start = Date.parse(`${todayInTz("Asia/Kolkata")}T00:02:00+05:30`);
   await admin
@@ -84,7 +84,11 @@ test("paging by cursor, a method filter in the URL that survives a reload, and t
   await pages.getByRole("link", { name: "Next" }).click();
   await expect(pages.getByText("Showing 51–56 of 56")).toBeVisible();
   await expect(page).toHaveURL(/[?&]cursor=[A-Za-z0-9_-]+/);
+  // 10-06 (independent review 4): a cursor link carries the dates it was read in, and Next exists only while the read answers a next cursor.
+  const day = todayInTz("Asia/Kolkata");
+  await expect(page).toHaveURL(new RegExp(`[?&]from=${day}&to=${day}&`));
   await expect(visibleRows(page)).toHaveText(["₹6", "₹5", "₹4", "₹3", "₹2", "₹1"]);
+  await expect(pages.getByRole("button", { name: "Next" })).toBeDisabled();
   await pages.getByRole("link", { name: "Previous" }).click();
   await expect(pages.getByText("Showing 1–50 of 56")).toBeVisible();
   await expect(visibleRows(page).first()).toHaveText("−₹2");
@@ -115,6 +119,32 @@ test("paging by cursor, a method filter in the URL that survives a reload, and t
   await page.getByRole("button", { name: "Remove filter Method: UPI" }).click();
   await expect(page).not.toHaveURL(/method=/);
   await expect(pages.getByText("Showing 1–50 of 56")).toBeVisible();
+});
+
+test("10-06: the daily summary never exports or filters a cut list: past 1,000 movements it says so, and its CSV is the server's export of every row (audited, no phone)", async ({ page }) => {
+  const s = await seedRegister(page, 1003, "A4", 600_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/billing/reports");
+  const notice = page.locator("[data-collections-truncated]");
+  await expect(notice).toContainText("Showing the newest 1,000 of 1,004 payments and refunds");
+  const today = todayInTz("Asia/Kolkata");
+  const link = page.locator("[data-collections-csv]");
+  const href = await link.getAttribute("href");
+  expect(href).toBe(`/api/billing/collections/csv?from=${today}&to=${today}`);
+  const csv = await page.request.get(href!);
+  expect(csv.status()).toBe(200);
+  expect(csv.headers()["cache-control"]).toMatch(/private.*no-store|no-store.*private/);
+  const lines = (await csv.text()).split("\n");
+  expect(lines[0]).not.toContain("Phone");
+  expect(lines.filter((l) => l.includes(`"${s.number}"`))).toHaveLength(1004);
+  // L-4(a): the export wrote one audit row with the range and the row count only.
+  const { data: audits } = await getAdminClient()
+    .from("audit_logs")
+    .select("metadata")
+    .eq("tenant_id", s.owner.tenantId)
+    .eq("action", "invoice.collections_export")
+    .throwOnError();
+  expect(audits).toEqual([{ metadata: { date_from: today, date_to: today, row_count: 1004, filter_keys: [] } }]);
 });
 
 test("the register at 360, 820 and 1280 px: no serious or critical axe violation", async ({ page }) => {

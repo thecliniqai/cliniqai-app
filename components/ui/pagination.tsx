@@ -24,6 +24,12 @@ export interface PaginationProps {
   onPageChange?: (page: number) => void;
   /** Accessible name of the navigation landmark. */
   label?: string;
+  /**
+   * Keyset pagination (V2-10 10-06): whether a previous / next page exists, from the cursors the read answered, instead of the page number and the total
+   * (rows inserted or removed between reads move the total, the cursors do not lie).
+   */
+  hasPrevious?: boolean;
+  hasNext?: boolean;
   className?: string;
 }
 
@@ -35,10 +41,10 @@ export function pageRange(page: number, pageSize: number, total: number): { firs
   return { first, last: Math.min(total, current * pageSize), pages };
 }
 
-export function Pagination({ page, pageSize, total, hrefFor, onPageChange, label = "Pagination", className }: PaginationProps) {
+export function Pagination({ page, pageSize, total, hrefFor, onPageChange, label = "Pagination", className, ...cursors }: PaginationProps) {
   const { first, last, pages } = pageRange(page, pageSize, total);
-  const hasPrevious = page > 1;
-  const hasNext = page < pages;
+  const hasPrevious = cursors.hasPrevious ?? page > 1;
+  const hasNext = cursors.hasNext ?? page < pages;
   const previousRef = useRef<HTMLButtonElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const pressed = useRef<"previous" | "next" | null>(null);

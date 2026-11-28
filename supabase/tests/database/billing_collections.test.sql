@@ -102,7 +102,8 @@ $f$;
 -- 1. Grants and shape -------------------------------------------------------------------------------------------------------
 select is((select p.prosecdef::text || ':' || p.provolatile::text || ':' || array_to_string(p.proconfig, ',') from pg_proc p
             where p.oid = 'public.billing_collections(uuid,date,date,jsonb,jsonb,integer)'::regprocedure),
-  'false:s:search_path=""', 'billing_collections is a STABLE INVOKER function with search_path pinned');
+  'false:s:search_path="",plan_cache_mode=force_custom_plan',
+  'billing_collections is a STABLE INVOKER function with search_path pinned (10-06, 000145: and planned per call)');
 select is((select string_agg(a.grantee::regrole::text || ':' || a.privilege_type, ',' order by a.grantee::regrole::text)
              from pg_proc p cross join lateral aclexplode(p.proacl) a
             where p.oid = 'public.billing_collections(uuid,date,date,jsonb,jsonb,integer)'::regprocedure and a.grantee <> p.proowner),

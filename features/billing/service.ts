@@ -910,6 +910,7 @@ export const INVOICE_CORRECTION_MESSAGES = {
   METHOD_INVALID: "Choose how the money goes back.",
   INVOICE_HAS_PAYMENTS: "Money was taken on this bill, so it cannot be cancelled. Refund or void it instead.",
   REFUND_EXCEEDS_PAID: "The refund is more than what was collected on this bill.",
+  REFUND_METHOD_EXCEEDS_COLLECTED: "The refund is more than what was collected by this method. Choose the method the patient paid with.",
   INVOICE_NOT_REFUNDABLE: "This bill is already cancelled or void.",
   LOCK_TIMEOUT: "This bill is being updated. Try again.",
   IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
@@ -1013,7 +1014,8 @@ export async function cancelInvoice(ctx: ServiceContext, input: CancelInvoiceInp
 
 /**
  * Refunds part of what was collected on a bill (`public.refund_payment`, 000143; D-3, D-5): one refund row, never above the payments (`REFUND_EXCEEDS_PAID`,
- * checked under the invoice lock); a paid bill whose balance reappears is issued again. `billing:refund` (owner, admin).
+ * checked under the invoice lock) nor above what the chosen method collected net (`REFUND_METHOD_EXCEEDS_COLLECTED`, 000145, L-2); a paid bill whose
+ * balance reappears is issued again. `billing:refund` (owner, admin).
  */
 export async function refundPayment(ctx: ServiceContext, input: RefundPaymentInput): Promise<Result<InvoiceCorrectionValue>> {
   if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
@@ -1035,7 +1037,10 @@ export async function refundPayment(ctx: ServiceContext, input: RefundPaymentInp
   );
 }
 
-/** Voids a bill (`public.void_invoice`, 000143; D-3): everything still held is refunded in one row by the method given, then the bill is void. `billing:refund`. */
+/**
+ * Voids a bill (`public.void_invoice`, 000143; D-3): everything still held is refunded, then the bill is void. `billing:refund`. V2-10 10-06 (000145, L-2): the
+ * database refunds each method's money by that method (one row per method); `payment_method` is still accepted (API stable) and ignored.
+ */
 export async function voidInvoice(ctx: ServiceContext, input: VoidInvoiceInput): Promise<Result<InvoiceCorrectionValue>> {
   if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
   const parsed = voidInvoiceSchema.safeParse(input);

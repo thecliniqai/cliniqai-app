@@ -5,7 +5,7 @@ import type { KeysetCursor } from "@/lib/pagination/keyset";
 import type { Versions } from "@/lib/live/domains";
 
 /**
- * The collections register's shapes (V2-10 10-05, D-13): the URL filters, the database answer of `public.billing_collections` (migration 000144) and the
+ * The collections register's shapes (V2-10 10-05, D-13): the URL filters, the database answer of `public.billing_collections` (migrations 000144, 000145) and the
  * paise form the screens use. Shared by the server page, the CSV route and the client register (no server-only import here).
  */
 export const COLLECTION_METHODS = ["cash", "upi", "card"] as const;
@@ -68,13 +68,16 @@ export const collectionsRowSchema = z.object({
   ),
   next_cursor: cursorRow,
   prev_cursor: cursorRow,
-  totals: z.object({
-    count: z.number(),
-    collected: money,
-    refunded: money,
-    net: money,
-    by_method: z.object({ cash: methodTotals, upi: methodTotals, card: methodTotals }),
-  }),
+  // Null only when asked not to compute them (`totals: false`, the CSV's later pages; 10-06).
+  totals: z
+    .object({
+      count: z.number(),
+      collected: money,
+      refunded: money,
+      net: money,
+      by_method: z.object({ cash: methodTotals, upi: methodTotals, card: methodTotals }),
+    })
+    .nullable(),
   invoices: z.object({ count: z.number(), billed: money, outstanding: money }).nullable(),
 });
 

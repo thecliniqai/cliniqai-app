@@ -32,7 +32,7 @@ const SAFE_RECEIPT_NAME = /^Receipt-[0-9A-Za-z-]+\.pdf$/;
  * drawn from, nothing stored), with
  * - Print: the browser prints the receipt alone (`ReceiptPrintPortal` + `receipt-print.css`) on the clinic's paper (A4 or A5) and margins;
  * - Share PDF on a device that can share files (`navigator.canShare({ files })`: WhatsApp, Mail, Drive, print), Download PDF everywhere else: the 09C button
- *   over the receipt route (`private, no-store`; the bytes are held in memory while the sheet is open, never stored).
+ *   over the receipt route (`private, no-store`; fetched only when pressed (10-06), the bytes held in memory while the sheet is open, never stored).
  * The WhatsApp receipt link (the checkout drawer's) is unchanged.
  */
 export function ReceiptModal({ isOpen, onClose, invoiceId }: ReceiptModalProps) {

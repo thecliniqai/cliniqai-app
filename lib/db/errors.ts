@@ -171,6 +171,8 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   INVOICE_HAS_PAYMENTS: "CONFLICT",
   REFUND_EXCEEDS_PAID: "CONFLICT",
   INVOICE_NOT_REFUNDABLE: "CONFLICT",
+  // V2-10 10-06 (migration 000145, L-2): a refund by a method above what that method collected net on the bill (money goes back the way it came).
+  REFUND_METHOD_EXCEEDS_COLLECTED: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

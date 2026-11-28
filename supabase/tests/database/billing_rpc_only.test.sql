@@ -172,7 +172,8 @@ select is((select count(*)::int from public.audit_logs where tenant_id = 'b11b00
 -- was taken: this invoice already has a 200 payment, so a new charge is INVOICE_LOCKED (refund or void, then bill again; 10-04).
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',
   $$select public.add_invoice_item('b11b0000-0000-4000-8000-00000000020a', 'b11b0000-0000-4000-8000-000000002005',
-      '{"item_type":"procedure","description":"Synthetic dressing","unit_price":150,"quantity":1}'::jsonb, gen_random_uuid())$$, true),
+      '{"item_type":"procedure","description":"Synthetic dressing","unit_price":150,"quantity":1}'::jsonb, gen_random_uuid(),
+      (select i.row_version from public.invoices i where i.id = 'b11b0000-0000-4000-8000-000000002005'))$$, true),
   'error:P0001:INVOICE_LOCKED', 'a 150 charge after a partial payment is refused (add_invoice_item, D-4)');
 select is(pg_temp.invoice_state(), '500.00/500.00/issued', 'subtotal and total are unchanged');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',

@@ -21,10 +21,10 @@ import {
   CollectionReportData,
   getDailyCollectionReport,
 } from "@/features/billing/reports-actions";
-import { formatCollectionReportCsv } from "@/features/billing/csv-utils";
 import { ReceiptModal } from "./receipt-modal";
 import { addDaysYmd, startOfMonthYmd, todayInTz } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
+import { formatCount } from "@/lib/datetime/format";
 
 export interface CollectionReportsViewProps {
   initialData: CollectionReportData;
@@ -74,16 +74,12 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
     });
   };
 
-  const handleExportCsv = () => {
-    const csvContent = formatCollectionReportCsv(data);
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Collections_${data.dateRange.start}_to_${data.dateRange.end}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  // V2-10 10-06 (independent review 2, adversarial L-1): the CSV is the server's export of EVERY row of the range (and the method chosen), through the same
+  // database read as the register (`/api/billing/collections/csv`: CSV-injection-safe cells, `private, no-store`, audited), never a file built here from
+  // the listed page (at most 1,000 rows).
+  const csvParams = new URLSearchParams({ from: data.dateRange.start, to: data.dateRange.end });
+  if (methodFilter !== "all") csvParams.set("method", methodFilter);
+  const csvHref = `/api/billing/collections/csv?${csvParams.toString()}`;
 
   const handlePrint = () => {
     window.print();
@@ -96,8 +92,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
     return (
       p.patient_name.toLowerCase().includes(q) ||
       p.invoice_number.toLowerCase().includes(q) ||
-      (p.reference_number && p.reference_number.toLowerCase().includes(q)) ||
-      (p.patient_phone && p.patient_phone.includes(q))
+      (p.reference_number && p.reference_number.toLowerCase().includes(q))
     );
   });
 
@@ -118,15 +113,15 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
           <Link href="/billing/collections" className={buttonClassName({ variant: "secondary", size: "sm" })}>
             Collections register
           </Link>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            className="gap-1.5 text-xs font-medium text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
+          <a
+            href={csvHref}
+            download
+            data-collections-csv=""
+            className={buttonClassName({ variant: "outline", size: "sm", className: "gap-1.5 text-xs font-medium text-slate-700 bg-white border-slate-200 hover:bg-slate-50" })}
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
             <span>Export CSV</span>
-          </Button>
+          </a>
 
           <Button
             variant="outline"
@@ -350,6 +345,17 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
           </div>
         </div>
 
+        {/* 10-06: the list is the newest 1,000 of a long range; the search and the method filter apply to the listed rows only, and say so. */}
+        {data.listing.truncated && (
+          <p role="status" data-collections-truncated="" className="px-4 py-2.5 text-xs text-amber-800 bg-amber-50 border-b border-amber-200 print:hidden">
+            Showing the newest {formatCount(data.listing.listed)} of {formatCount(data.listing.total)} payments and refunds; search and
+            the method filter look at these only. The totals above cover the whole range, and Export CSV has every row.{" "}
+            <Link href="/billing/collections" className="font-semibold underline">
+              Open the Collections register
+            </Link>
+          </p>
+        )}
+
         {/* Table Body */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -390,9 +396,6 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-medium text-slate-900">{p.patient_name}</div>
-                      {p.patient_phone && (
-                        <div className="text-[11px] text-slate-400">{p.patient_phone}</div>
-                      )}
                     </td>
                     <td className="py-3 px-4">
                       <span

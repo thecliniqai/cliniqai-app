@@ -48,7 +48,7 @@ async function seedRefundedBill(): Promise<string> {
   await admin.from("invoices").update({ status: "paid" }).eq("id", invoice!.id).throwOnError();
   await admin
     .from("invoice_refunds")
-    .insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, amount: 100, payment_method: "upi", reason: "billing_error", kind: "refund", recorded_by: tenantA.users.owner.id, command_id: crypto.randomUUID() })
+    .insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, amount: 100, payment_method: "cash", reason: "billing_error", kind: "refund", recorded_by: tenantA.users.owner.id, command_id: crypto.randomUUID() })
     .throwOnError();
   await admin.from("invoices").update({ status: "issued" }).eq("id", invoice!.id).throwOnError();
   return name;
@@ -70,10 +70,15 @@ test("invoice sheet with the refund form open: no serious or critical axe violat
     await showLane(page, "Done");
     await rowOf(page, name).getByRole("button", { name: `View bill of ${name}` }).click();
     const sheet = page.locator("[data-invoice-sheet]");
-    await expect(sheet.locator("[data-invoice-refunds]")).toContainText("Refund · UPI · Billing mistake");
+    await expect(sheet.locator("[data-invoice-refunds]")).toContainText("Refund · Cash · Billing mistake");
     await sheet.getByRole("button", { name: "Refund…" }).click();
-    await expect(sheet.getByLabel(/^Amount to refund/)).toBeVisible();
+    const amount = sheet.getByLabel(/^Amount to refund/);
+    await expect(amount).toBeVisible();
     await expect(sheet.getByRole("radiogroup", { name: "Reason (required)" })).toBeVisible();
+    // 10-06 (item 5): the form with an amount above what can be refunded (kept after blur, marked, its reason announced) is clean too.
+    await amount.fill("999");
+    await amount.blur();
+    await expect(sheet.locator("[data-money-input-error]")).toHaveText("More than can be refunded");
     expect(await sheetViolations(page), `invoice sheet at ${size.width}px`).toEqual([]);
     await sheet.getByRole("button", { name: "Close", exact: true }).click();
   }

@@ -29,8 +29,8 @@ import { useConfirmedCommand } from "@/lib/query/mutations";
  * `[tenant, "invoice-sheet", invoice]` and dropped when it closes (billing is a changed-elsewhere domain, D-14: no live re-read).
  *
  * - Cancel bill: nothing collected net (`billing:collect`: the desk);
- * - Refund: part of what is held, never more than the refundable shown (`billing:refund`: owner, admin);
- * - Void bill: everything still held is refunded, then the bill is void (`billing:refund`).
+ * - Refund: part of what is held, by a method that collected it and never more than that method holds (`billing:refund`: owner, admin);
+ * - Void bill: everything still held is refunded, each method's share by that method (10-06, L-2), then the bill is void (`billing:refund`).
  * Each needs a reason (closed codes). Every correction is a confirmed save (`useConfirmedCommand`, 09E-08): a pending state only, the command's answer applied
  * with `setQueryData`; `ROW_CHANGED` (or a bill that moved under the sheet) shows the fixed text and the bill is read again. The database decides every
  * rule; the buttons here only hide what the role cannot do.
@@ -66,25 +66,70 @@ const STATUS_LABELS: Record<InvoiceSheetData["invoice"]["status"], string> = {
   cancelled: "Cancelled",
   void: "Void",
 };
-const BILL_MOVED = new Set(["ROW_CHANGED", "INVOICE_HAS_PAYMENTS", "REFUND_EXCEEDS_PAID", "INVOICE_NOT_REFUNDABLE", "INVOICE_NOT_FOUND"]);
+const BILL_MOVED = new Set([
+  "ROW_CHANGED",
+  "INVOICE_HAS_PAYMENTS",
+  "REFUND_EXCEEDS_PAID",
+  "REFUND_METHOD_EXCEEDS_COLLECTED",
+  "INVOICE_NOT_REFUNDABLE",
+  "INVOICE_NOT_FOUND",
+]);
+const METHODS: readonly PaymentMethod[] = ["cash", "upi", "card"];
+
+/**
+ * What each method still holds on the bill (V2-10 10-06, L-2, as `private.invoice_method_held`): its payments minus its refunds, in paise. A refund by a
+ * method is capped at this; a void refunds each method's money by that method, in the order cash, UPI, card, together exactly the net paid.
+ */
+export function heldByMethod(data: Pick<InvoiceSheetData, "payments" | "refunds">): Record<PaymentMethod, number> {
+  const held: Record<PaymentMethod, number> = { cash: 0, upi: 0, card: 0 };
+  for (const p of data.payments) held[p.method] += p.amountPaise;
+  for (const r of data.refunds) held[r.method] -= r.amountPaise;
+  return held;
+}
+
+/** The refund rows a void writes (the database's split: each method's money by that method, capped at the net paid). */
+export function voidSplit(data: Pick<InvoiceSheetData, "payments" | "refunds">, netPaidPaise: number): Array<{ method: PaymentMethod; amountPaise: number }> {
+  const held = heldByMethod(data);
+  const out: Array<{ method: PaymentMethod; amountPaise: number }> = [];
+  let left = netPaidPaise;
+  for (const method of METHODS) {
+    if (left <= 0) break;
+    if (held[method] <= 0) continue;
+    const part = Math.min(held[method], left);
+    out.push({ method, amountPaise: part });
+    left -= part;
+  }
+  return out;
+}
 
 /** The sheet after a correction's answer: the money and status from the command, the refund row it wrote (no read-back). */
 function withCorrection(old: InvoiceSheetData | undefined, value: InvoiceCorrectionValue, sent: Correction): InvoiceSheetData | undefined {
   if (!old) return old;
-  const refunds =
-    value.refundId && value.refundAmount > 0
-      ? [
-          ...old.refunds,
-          {
-            id: value.refundId,
-            amountPaise: toPaise(value.refundAmount),
-            method: (sent.method ?? "cash") as PaymentMethod,
+  const recordedAt = new Date().toISOString();
+  // A void writes one row per method that held money (10-06, L-2); the first carries the answered id.
+  const written =
+    !value.refundId || value.refundAmount <= 0
+      ? []
+      : sent.action === "void"
+        ? voidSplit(old, old.invoice.netPaidPaise).map((part, i) => ({
+            id: i === 0 ? value.refundId! : `${value.refundId}-${part.method}`,
+            amountPaise: part.amountPaise,
+            method: part.method,
             reason: sent.reason,
-            kind: sent.action === "void" ? ("void" as const) : ("refund" as const),
-            recordedAt: new Date().toISOString(),
-          },
-        ]
-      : old.refunds;
+            kind: "void" as const,
+            recordedAt,
+          }))
+        : [
+            {
+              id: value.refundId,
+              amountPaise: toPaise(value.refundAmount),
+              method: (sent.method ?? "cash") as PaymentMethod,
+              reason: sent.reason,
+              kind: "refund" as const,
+              recordedAt,
+            },
+          ];
+  const refunds = written.length > 0 ? [...old.refunds, ...written] : old.refunds;
   return {
     ...old,
     invoice: {
@@ -137,7 +182,7 @@ function Body({ tenantId, invoiceId, canCollect, canRefund }: Omit<InvoiceSheetP
       const base = { invoice_id: c.invoiceId, reason: c.reason, expected_version: c.expectedVersion, client_request_id: clientRequestId };
       if (c.action === "cancel") return cancelInvoice(base);
       if (c.action === "refund") return refundPayment({ ...base, amount: fromPaise(c.amountPaise ?? 0), payment_method: (c.method ?? "cash") as PaymentMethod });
-      return voidInvoice({ ...base, payment_method: c.method ?? null });
+      return voidInvoice(base);
     },
     keyOf: (c) => JSON.stringify(c),
     onValue: (value, sent, qc) => {
@@ -190,9 +235,15 @@ function Body({ tenantId, invoiceId, canCollect, canRefund }: Omit<InvoiceSheetP
   const mayCancel = open && canCollect && inv.netPaidPaise === 0;
   const mayRefund = open && canRefund && inv.netPaidPaise > 0;
   const mayVoid = open && canRefund;
-  const needsMethod = action === "refund" || (action === "void" && inv.netPaidPaise > 0);
-  const amountOk = action !== "refund" || (amount !== null && amount > 0 && amount <= inv.netPaidPaise);
+  // 10-06 (L-2): money goes back the way it came. A refund is by one of the methods that still hold money, capped at that method's share; a void
+  // refunds each method's share by that method (no choice to make).
+  const held = heldByMethod(data);
+  const refundMethods = METHODS.filter((m) => held[m] > 0);
+  const needsMethod = action === "refund";
+  const refundCap = method === "" ? inv.netPaidPaise : Math.min(inv.netPaidPaise, held[method]);
+  const amountOk = action !== "refund" || (amount !== null && amount > 0 && amount <= refundCap);
   const ready = action !== null && reason !== "" && amountOk && (!needsMethod || method !== "");
+  const split = voidSplit(data, inv.netPaidPaise);
 
   const submit = () => {
     if (!ready || action === null || !reason) return;
@@ -335,13 +386,24 @@ function Body({ tenantId, invoiceId, canCollect, canRefund }: Omit<InvoiceSheetP
               ? "Nothing was collected on this bill. Cancelling it keeps its number; the visit can be billed again."
               : action === "void"
                 ? inv.netPaidPaise > 0
-                  ? `${formatINR(inv.netPaidPaise)} still held on this bill goes back to the patient, then the bill is void.`
+                  ? `${formatINR(inv.netPaidPaise)} still held on this bill goes back to the patient (${split
+                      .map((part) => `${METHOD_LABELS[part.method]} ${formatINR(part.amountPaise)}`)
+                      .join(", ")}), then the bill is void.`
                   : "Nothing is held on this bill. Voiding it keeps its number; the visit can be billed again."
                 : `Up to ${formatINR(inv.netPaidPaise)} can be refunded.`}
           </p>
           {action === "refund" && (
-            <Field label="Amount to refund" required hint={`At most ${formatINR(inv.netPaidPaise)}`}>
-              <MoneyInput value={amount} onValueChange={setAmount} maxPaise={inv.netPaidPaise} />
+            <Field
+              label="Amount to refund"
+              required
+              hint={method === "" ? `At most ${formatINR(inv.netPaidPaise)}` : `At most ${formatINR(refundCap)} by ${METHOD_LABELS[method]}`}
+            >
+              <MoneyInput
+                value={amount}
+                onValueChange={setAmount}
+                maxPaise={refundCap}
+                overMaxMessage={method === "" ? "More than can be refunded" : `More than was collected by ${METHOD_LABELS[method]}`}
+              />
             </Field>
           )}
           {needsMethod && (
@@ -354,7 +416,7 @@ function Body({ tenantId, invoiceId, canCollect, canRefund }: Omit<InvoiceSheetP
                 aria-labelledby="invoice-sheet-method"
                 value={method}
                 onValueChange={(v) => setMethod((v as PaymentMethod) || "")}
-                items={(["cash", "upi", "card"] as const).map((m) => ({ value: m, label: METHOD_LABELS[m] }))}
+                items={refundMethods.map((m) => ({ value: m, label: METHOD_LABELS[m] }))}
               />
             </div>
           )}

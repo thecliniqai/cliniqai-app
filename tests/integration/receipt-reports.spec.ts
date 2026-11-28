@@ -15,7 +15,6 @@ import { ReceiptPdfPayload } from "@/features/billing/pdf/receipt-document";
 import {
   getDailyCollectionReport,
 } from "@/features/billing/reports-service";
-import { formatCollectionReportCsv } from "@/features/billing/csv-utils";
 import { ctxFor } from "../helpers/context";
 import { signedUrlLifetimeSeconds } from "../helpers/signed-url";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -274,14 +273,10 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
     expect(data.summary.paymentsCount).toBe(3);
     expect(data.summary.outstandingReceivables).toBe(0);
 
-    // Verify CSV export formatting
-    const csv = formatCollectionReportCsv(data);
-    expect(csv).toContain("Date & Time,Invoice #,Patient Name");
-    expect(csv).toContain("Karan Johar");
-    expect(csv).toContain("1050.00");
-    expect(csv).toContain("Total Cash Received,400.00");
-    expect(csv).toContain("Total UPI Received,350.00");
-    expect(csv).toContain("Total Card Received,300.00");
+    // V2-10 10-06: the page lists every movement of a short range (the CSV is the server's export, tests/billing/collections-db.spec.ts), and no phone.
+    expect(data.listing).toEqual({ listed: 3, total: 3, truncated: false });
+    expect(data.payments.map((p) => p.patient_name)).toContain("Karan Johar");
+    expect(data.payments.every((p) => !("patient_phone" in p))).toBe(true);
   });
 
   it("4. Blocks cross-tenant receipt access and ensures strict financial reporting isolation", async () => {

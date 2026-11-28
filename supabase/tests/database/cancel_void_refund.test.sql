@@ -8,7 +8,8 @@
 --      INVOICE_HAS_PAYMENTS; a fully refunded bill can be cancelled;
 --   5. refund: over-refund refused with nothing written; a refund of a paid bill makes it issued and it is collected again within the balance only;
 --      the version moves even when the status does not; stale refused with no row, audit or signal; replay with a stale version answers the stored result;
---   6. void: a partly refunded bill refunds only the rest; nothing held needs no method; money held without a method is METHOD_INVALID; void frees the visit;
+--   6. void: a partly refunded bill refunds only the rest; nothing held needs no method; money held is refunded by the method that collected it (10-06);
+--      void frees the visit;
 --   7. closed bills: cancelled and void refuse payments, line edits and every correction;
 --   8. reads: invoice_balance, today_board's invoice paid net and its id, sign_and_bill_context paid net (F-5), invoice_sheet (another clinic, roles, shape);
 --   9. the correction actions are command-only (log_audit refuses them).
@@ -222,19 +223,19 @@ select is(pg_temp.err(pg_temp.refund('101', '1', 0, pg_temp.ver('1'))) || ' ' ||
   'error:P0001:AMOUNT_INVALID error:P0001:AMOUNT_INVALID error:P0001:METHOD_INVALID', 'refund: ₹0, three decimals and an unknown method are refused');
 create temp table c143_v1 as select pg_temp.ver('1') as v;
 select pg_temp.fresh();
-create temp table c143_refund as select pg_temp.refund('101', '1', 200, (select v from c143_v1), 'c1430000-0000-4000-8000-00000000a001', 'upi') as out;
+create temp table c143_refund as select pg_temp.refund('101', '1', 200, (select v from c143_v1), 'c1430000-0000-4000-8000-00000000a001', 'cash') as out;
 select is((select (out::jsonb - 'versions' - 'refund_id')::text from c143_refund),
   jsonb_build_object('invoice_id', pg_temp.inv('1'), 'invoice_number', 'INV-C143-1', 'invoice_status', 'issued', 'total_amount', 1000.00, 'paid_total', 1000.00,
                      'refunded_total', 200.00, 'net_paid', 800.00, 'balance_due', 200.00, 'row_version', (select v from c143_v1) + 1, 'replayed', false,
                      'refund_amount', 200)::text,
   'refund: the owner refunds ₹200 of a paid ₹1,000 bill; it is issued again with a balance of ₹200 (D-2)');
 select is((select r.amount::text || ':' || r.payment_method || ':' || r.reason || ':' || r.kind || ':' || r.recorded_by::text from public.invoice_refunds r where r.invoice_id = pg_temp.inv('1')),
-  '200.00:upi:billing_error:refund:c1430000-0000-4000-8000-000000000101', 'refund: one invoice_refunds row (amount, method, reason code, kind, the owner)');
+  '200.00:cash:billing_error:refund:c1430000-0000-4000-8000-000000000101', 'refund: one invoice_refunds row (amount, method, reason code, kind, the owner)');
 select is((select (a.metadata ->> 'amount') || ':' || (a.metadata ->> 'refund_id') || ':' || (a.metadata ->> 'old_status') || ':' || (a.metadata ->> 'new_status')
              from public.audit_logs a where a.action = 'invoice.refund' and a.entity_id = pg_temp.inv('1')),
   '200:' || ((select out from c143_refund)::jsonb ->> 'refund_id') || ':paid:issued', 'refund: one invoice.refund audit row with the amount and the refund');
 select is(pg_temp.signals(), 1, 'refund: one billing signal for the transaction (the refund row and the status change share it)');
-select is((pg_temp.refund('101', '1', 200, (select v from c143_v1), 'c1430000-0000-4000-8000-00000000a001', 'upi')::jsonb - 'replayed')::text,
+select is((pg_temp.refund('101', '1', 200, (select v from c143_v1), 'c1430000-0000-4000-8000-00000000a001', 'cash')::jsonb - 'replayed')::text,
   ((select out from c143_refund)::jsonb - 'replayed')::text, 'refund: the same request id with the now stale version replays the stored result');
 select is(pg_temp.refunds('1'), '1:200.00', 'refund: the replay wrote nothing');
 select is(pg_temp.err(pg_temp.refund('101', '1', 10, (select v from c143_v1))), 'error:P0001:ROW_CHANGED', 'refund: a stale version is refused');
@@ -242,8 +243,8 @@ select is(pg_temp.refunds('1') || ':' || pg_temp.audits('invoice.refund', '1'), 
 select is(pg_temp.err(pg_temp.pay('104', '1', 200.01)), 'error:P0001:OVERPAYMENT', 'collect again: more than the balance reappeared is OVERPAYMENT');
 select is((pg_temp.pay('104', '1', 150)::jsonb ->> 'paid_total') || ':' || pg_temp.status('1'), '950.00:issued', 'collect again: ₹150 of the ₹200 balance (paid_total is net of refunds)');
 select is((pg_temp.pay('104', '1', 50)::jsonb ->> 'invoice_status') || ':' || pg_temp.balance('1'), 'paid:1200.00:200.00:1000.00:0.00', 'collect again: the last ₹50 makes it paid; invoice_balance agrees');
-select is(pg_temp.err(pg_temp.as_user('104', format($q$ select public.add_invoice_item(%L, %L, '{"item_type":"other","description":"After refund","unit_price":1}'::jsonb, gen_random_uuid())::text $q$,
-                                                    'c1430000-0000-4000-8000-00000000000a', pg_temp.inv('1')))),
+select is(pg_temp.err(pg_temp.as_user('104', format($q$ select public.add_invoice_item(%L, %L, '{"item_type":"other","description":"After refund","unit_price":1}'::jsonb, gen_random_uuid(), %s)::text $q$,
+                                                    'c1430000-0000-4000-8000-00000000000a', pg_temp.inv('1'), pg_temp.ver('1')))),
   'error:P0001:INVOICE_LOCKED', 'a refunded bill''s lines stay locked (D-4: refund or void, then bill again)');
 create temp table c143_v7 as select pg_temp.ver('7') as v;
 select is((pg_temp.refund('103', '7', 50, (select v from c143_v7))::jsonb ->> 'row_version')::bigint, (select v from c143_v7) + 1, 'refund: the admin refunds too, and the version moves');
@@ -263,12 +264,13 @@ select is((select (out::jsonb ->> 'invoice_status') || ':' || (out::jsonb ->> 'r
                   || ':' || (out::jsonb ->> 'balance_due') from c143_void),
   'void:150.00:200.00:0.00:0', 'void: a partly refunded bill refunds only the rest (₹150), then it is void with nothing held and no balance');
 select is((select string_agg(r.amount::text || ':' || r.kind || ':' || r.payment_method, ',' order by r.recorded_at, r.amount) from public.invoice_refunds r where r.invoice_id = pg_temp.inv('3')),
-  '50.00:refund:cash,150.00:void:card', 'void: one void row for what was still held, after the earlier refund');
+  '50.00:refund:cash,150.00:void:cash', 'void: one void row for what was still held, after the earlier refund (by the method that collected it: 10-06 L-2, the given card is ignored)');
 select is((select a.actor_role || ':' || (a.metadata ->> 'amount') || ':' || (a.metadata ->> 'reason') || ':' || (a.metadata ->> 'new_status')
              from public.audit_logs a where a.action = 'invoice.void' and a.entity_id = pg_temp.inv('3')),
   'admin:150.00:duplicate:void', 'void: one invoice.void audit row with the amount returned');
 select is(pg_temp.signals(), 1, 'void: one billing signal for the transaction');
-select is(pg_temp.err(pg_temp.void('101', '9', null, pg_temp.ver('9'))), 'error:P0001:METHOD_INVALID', 'void: money held and no method is METHOD_INVALID');
+select is((pg_temp.void('101', '9', null, pg_temp.ver('9'))::jsonb ->> 'refund_amount') || ':' || pg_temp.refunds('9'), '200.00:1:200.00',
+  'void: money held and no method is refunded by the method that collected it (10-06 L-2; before: METHOD_INVALID)');
 select is((select (r::jsonb ->> 'invoice_status') || ':' || coalesce(r::jsonb ->> 'refund_id', 'none') || ':' || (r::jsonb ->> 'refund_amount')
              from (select pg_temp.void('101', '8', null, pg_temp.ver('8')) r) x), 'void:none:0', 'void: nothing held needs no method and writes no refund row');
 select is((select (out::jsonb ->> 'existing') from (select pg_temp.bill('104', '8') as out) x), 'false', 'void frees the visit: a new bill is created for it');
@@ -276,8 +278,8 @@ select is((select (out::jsonb ->> 'existing') from (select pg_temp.bill('104', '
 -- 7. Closed bills ---------------------------------------------------------------------------------------------------------------------------------
 select is(pg_temp.err(pg_temp.pay('104', '4', 10)) || ' ' || pg_temp.err(pg_temp.pay('104', '3', 10)),
   'error:P0001:INVOICE_NOT_PAYABLE error:P0001:INVOICE_NOT_PAYABLE', 'a cancelled and a void bill refuse a payment');
-select is(pg_temp.err(pg_temp.as_user('104', format($q$ select public.add_invoice_item(%L, %L, '{"item_type":"other","description":"Closed","unit_price":1}'::jsonb, gen_random_uuid())::text $q$,
-                                                    'c1430000-0000-4000-8000-00000000000a', pg_temp.inv('3')))),
+select is(pg_temp.err(pg_temp.as_user('104', format($q$ select public.add_invoice_item(%L, %L, '{"item_type":"other","description":"Closed","unit_price":1}'::jsonb, gen_random_uuid(), %s)::text $q$,
+                                                    'c1430000-0000-4000-8000-00000000000a', pg_temp.inv('3'), pg_temp.ver('3')))),
   'error:P0001:INVOICE_LOCKED', 'a void bill refuses a line edit');
 select is(pg_temp.err(pg_temp.refund('101', '3', 1, pg_temp.ver('3'))) || ' ' || pg_temp.err(pg_temp.void('101', '4', 'cash', pg_temp.ver('4')))
           || ' ' || pg_temp.err(pg_temp.cancel('101', '3', pg_temp.ver('3'))),

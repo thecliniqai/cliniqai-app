@@ -127,11 +127,16 @@ describe("refunds: concurrency (T-10-02)", () => {
   it("20 parallel refunds of ₹100 on a ₹1,000 paid bill: exactly 10 succeed, 10 are REFUND_EXCEEDS_PAID, and the refunds total ₹1,000", { timeout: 60_000 }, async () => {
     const { invoiceId } = await seedBill(1000, 1000);
     const ctx = ctxFor(owner);
-    const results = await Promise.all(
-      Array.from({ length: 20 }, () =>
-        refundPayment(ctx, { invoice_id: invoiceId, amount: 100, payment_method: "cash", reason: "duplicate", client_request_id: randomUUID() })
-      )
-    );
+    // 10-06 (L-3): the version is required, so each of the 20 desks reads the bill's version and sends it, and reads it again after a ROW_CHANGED (another
+    // refund landed first): the contention is on the cap under the invoice lock, as before.
+    const refundUntilAnswered = async () => {
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const r = await refundPayment(ctx, { invoice_id: invoiceId, amount: 100, payment_method: "cash", reason: "duplicate", client_request_id: randomUUID(), expected_version: (await header(invoiceId)).version });
+        if (r.ok || r.error.reason !== "ROW_CHANGED") return r;
+      }
+      throw new Error("a refund was refused ROW_CHANGED 60 times");
+    };
+    const results = await Promise.all(Array.from({ length: 20 }, () => refundUntilAnswered()));
     const ok = results.filter((r) => r.ok);
     const refused = results.filter((r) => !r.ok);
     expect(ok).toHaveLength(10);
@@ -151,15 +156,22 @@ describe("cancel, refund, void: through the services", () => {
     const { invoiceId } = await seedBill(650, 650);
     const before = await header(invoiceId);
     const byDesk = await refundPayment(ctxFor(receptionist), {
-      invoice_id: invoiceId, amount: 200, payment_method: "upi", reason: "billing_error", client_request_id: randomUUID(), expected_version: before.version,
+      invoice_id: invoiceId, amount: 200, payment_method: "cash", reason: "billing_error", client_request_id: randomUUID(), expected_version: before.version,
     });
     expect(byDesk).toMatchObject({ ok: false, error: { code: "FORBIDDEN", message: BILLING_REFUND_FORBIDDEN_MESSAGE } });
     const byDoctor = await voidInvoice(ctxFor(doctor), { invoice_id: invoiceId, reason: "billing_error", payment_method: "cash", client_request_id: randomUUID(), expected_version: before.version });
     expect(byDoctor).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
 
+    // 10-06 (L-2): the bill was paid in cash; a UPI refund is refused with its fixed text and writes nothing.
+    const byUpi = await refundPayment(ctxFor(owner), {
+      invoice_id: invoiceId, amount: 200, payment_method: "upi", reason: "billing_error", client_request_id: randomUUID(), expected_version: before.version,
+    });
+    expect(byUpi).toMatchObject({ ok: false, error: { code: "CONFLICT", reason: "REFUND_METHOD_EXCEEDS_COLLECTED", message: INVOICE_CORRECTION_MESSAGES.REFUND_METHOD_EXCEEDS_COLLECTED } });
+    expect(await refundsOf(invoiceId)).toEqual([]);
+
     const requestId = randomUUID();
     const res = await refundPayment(ctxFor(owner), {
-      invoice_id: invoiceId, amount: 200, payment_method: "upi", reason: "billing_error", client_request_id: requestId, expected_version: before.version,
+      invoice_id: invoiceId, amount: 200, payment_method: "cash", reason: "billing_error", client_request_id: requestId, expected_version: before.version,
     });
     expect(res).toMatchObject({
       ok: true,
@@ -167,7 +179,7 @@ describe("cancel, refund, void: through the services", () => {
     });
     if (!res.ok) throw new Error("unreachable");
     expect(res.value.versions?.billing).toEqual(expect.any(Number));
-    expect(await refundsOf(invoiceId)).toEqual([{ amount: 200, payment_method: "upi", reason: "billing_error", kind: "refund", recorded_by: owner.userId }]);
+    expect(await refundsOf(invoiceId)).toEqual([{ amount: 200, payment_method: "cash", reason: "billing_error", kind: "refund", recorded_by: owner.userId }]);
     expect(await auditRows(owner.tenantId, "invoice.refund", invoiceId)).toEqual([
       expect.objectContaining({ actor_id: owner.userId, actor_role: "owner", metadata: expect.objectContaining({ amount: 200, reason: "billing_error", refund_id: res.value.refundId }) }),
     ]);
@@ -175,7 +187,7 @@ describe("cancel, refund, void: through the services", () => {
 
     // The sheet's read and the drawer's bill agree with the command (the one money rule).
     const sheet = await getInvoiceSheet(ctxFor(receptionist), invoiceId);
-    expect(sheet).toMatchObject({ ok: true, value: { invoice: { status: "issued", paidPaise: 65000, refundedPaise: 20000, netPaidPaise: 45000, balancePaise: 20000 }, refunds: [{ amountPaise: 20000, method: "upi", reason: "billing_error", kind: "refund" }] } });
+    expect(sheet).toMatchObject({ ok: true, value: { invoice: { status: "issued", paidPaise: 65000, refundedPaise: 20000, netPaidPaise: 45000, balancePaise: 20000 }, refunds: [{ amountPaise: 20000, method: "cash", reason: "billing_error", kind: "refund" }] } });
     const { visitId } = await admin.from("invoices").select("visit_id").eq("id", invoiceId).single().then((r) => ({ visitId: r.data!.visit_id as string }));
     expect(await getVisitBillingDetails(ctxFor(receptionist), visitId)).toMatchObject({ success: true, totalPaid: 450, balanceDue: 200 });
 
@@ -184,7 +196,7 @@ describe("cancel, refund, void: through the services", () => {
     const text = pdfText(receipt!.buffer);
     expect(text).toContain("REFUND DETAILS");
     // V2-10 10-05: ₹ and the U+2212 minus in the embedded font.
-    expect(text).toMatch(/Refund\s+UPI[\s\S]*?−₹200/);
+    expect(text).toMatch(/Refund\s+Cash[\s\S]*?−₹200/);
     expect(text).toContain("BALANCE DUE");
   });
 
@@ -221,16 +233,16 @@ describe("cancel, refund, void: through the services", () => {
     const ctx = ctxFor(owner);
     const r1 = await refundPayment(ctx, { invoice_id: invoiceId, amount: 150, payment_method: "cash", reason: "billing_error", client_request_id: randomUUID(), expected_version: (await header(invoiceId)).version });
     expect(r1).toMatchObject({ ok: true, value: { netPaid: 500 } });
-    const noMethod = await voidInvoice(ctx, { invoice_id: invoiceId, reason: "duplicate", payment_method: null, client_request_id: randomUUID(), expected_version: (await header(invoiceId)).version });
-    expect(noMethod).toMatchObject({ ok: false, error: { reason: "METHOD_INVALID", message: INVOICE_CORRECTION_MESSAGES.METHOD_INVALID } });
+    // 10-06 (L-2): the method given is ignored: the ₹500 still held was collected in cash and goes back in cash (before: a card row; a missing method
+    // was METHOD_INVALID).
     const res = await voidInvoice(ctx, { invoice_id: invoiceId, reason: "duplicate", payment_method: "card", client_request_id: randomUUID(), expected_version: (await header(invoiceId)).version });
     expect(res).toMatchObject({ ok: true, value: { status: "void", refundAmount: 500, refundedTotal: 650, netPaid: 0, balanceDue: 0 } });
-    expect((await refundsOf(invoiceId)).map((r) => `${r.amount}:${r.kind}:${r.payment_method}`)).toEqual(["150:refund:cash", "500:void:card"]);
+    expect((await refundsOf(invoiceId)).map((r) => `${r.amount}:${r.kind}:${r.payment_method}`)).toEqual(["150:refund:cash", "500:void:cash"]);
     const text = pdfText((await compileAndArchiveReceiptPdf(ctx, invoiceId))!.buffer);
     expect(text).toContain("VOID");
-    expect(text).toMatch(/Void refund\s+Card[\s\S]*?−₹500/);
+    expect(text).toMatch(/Void refund\s+Cash[\s\S]*?−₹500/);
     expect(await getVisitBillingDetails(ctxFor(receptionist), visitId)).toMatchObject({ success: true, invoice: null });
-    const again = await refundPayment(ctx, { invoice_id: invoiceId, amount: 1, payment_method: "cash", reason: "other", client_request_id: randomUUID() });
+    const again = await refundPayment(ctx, { invoice_id: invoiceId, amount: 1, payment_method: "cash", reason: "other", client_request_id: randomUUID(), expected_version: (await header(invoiceId)).version });
     expect(again).toMatchObject({ ok: false, error: { reason: "INVOICE_NOT_REFUNDABLE", message: INVOICE_CORRECTION_MESSAGES.INVOICE_NOT_REFUNDABLE } });
   });
 });
@@ -238,8 +250,8 @@ describe("cancel, refund, void: through the services", () => {
 describe("the TypeScript money twin", () => {
   it("invoiceMoney equals private.invoice_balance on the same rows (paid, partly refunded, void)", async () => {
     const cases = [await seedBill(999.99, 500.5), await seedBill(1250, 1250), await seedBill(300, 300)];
-    await refundPayment(ctxFor(owner), { invoice_id: cases[1].invoiceId, amount: 333.33, payment_method: "upi", reason: "other", client_request_id: randomUUID() });
-    await voidInvoice(ctxFor(owner), { invoice_id: cases[2].invoiceId, reason: "other", payment_method: "cash", client_request_id: randomUUID() });
+    expect(await refundPayment(ctxFor(owner), { invoice_id: cases[1].invoiceId, amount: 333.33, payment_method: "cash", reason: "other", client_request_id: randomUUID(), expected_version: (await header(cases[1].invoiceId)).version })).toMatchObject({ ok: true });
+    expect(await voidInvoice(ctxFor(owner), { invoice_id: cases[2].invoiceId, reason: "other", payment_method: "cash", client_request_id: randomUUID(), expected_version: (await header(cases[2].invoiceId)).version })).toMatchObject({ ok: true });
     for (const { invoiceId } of cases) {
       const [{ data: inv }, { data: pays }, { data: refs }] = await Promise.all([
         admin.from("invoices").select("total_amount, status").eq("id", invoiceId).single(),

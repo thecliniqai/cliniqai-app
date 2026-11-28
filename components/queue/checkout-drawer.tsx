@@ -171,6 +171,11 @@ export function CheckoutDrawer({
 
   // Payment Recording state
   const [amountToPay, setAmountToPay] = useState<number>(0);
+  // V2-10 10-06 (item 5): an amount or discount that was typed but is not accepted (above the balance, not an amount) is never read as ₹0: the field keeps
+  // it, marked, with its reason, and Collect / Apply stay disabled until it is corrected.
+  const [amountInvalid, setAmountInvalid] = useState(false);
+  const [discountInvalid, setDiscountInvalid] = useState(false);
+  const [discountDraftInvalid, setDiscountDraftInvalid] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "upi" | "card">("cash");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
@@ -324,6 +329,7 @@ export function CheckoutDrawer({
   useEffect(() => {
     if (!invoice) {
       setAmountToPay(draftNetPayable);
+      setAmountInvalid(false);
     }
   }, [invoice, draftNetPayable]);
 
@@ -1003,8 +1009,11 @@ export function CheckoutDrawer({
                   <Field label="Special Discount" htmlFor="checkoutDiscount">
                     <MoneyInput
                       id="checkoutDiscount"
-                      value={toPaise(discount)}
-                      onValueChange={(paise) => setDiscount(paise === null ? 0 : fromPaise(paise))}
+                      value={discountInvalid ? null : toPaise(discount)}
+                      onValueChange={(paise, { empty }) => {
+                        setDiscountInvalid(paise === null && !empty);
+                        if (paise !== null || empty) setDiscount(paise === null ? 0 : fromPaise(paise));
+                      }}
                       className="font-medium text-gray-900 rounded-xl"
                     />
                   </Field>
@@ -1014,15 +1023,18 @@ export function CheckoutDrawer({
                     <div className="flex items-center gap-2">
                       <MoneyInput
                         id="invoiceDiscount"
-                        value={toPaise(discountDraft ?? invoice.discount)}
-                        onValueChange={(paise) => setDiscountDraft(paise === null ? 0 : fromPaise(paise))}
+                        value={discountDraftInvalid ? null : toPaise(discountDraft ?? invoice.discount)}
+                        onValueChange={(paise, { empty }) => {
+                          setDiscountDraftInvalid(paise === null && !empty);
+                          if (paise !== null || empty) setDiscountDraft(paise === null ? 0 : fromPaise(paise));
+                        }}
                         className="font-medium text-gray-900 rounded-xl"
                       />
                       <Button
                         type="button"
                         variant="outline"
                         onClick={handleApplyDiscount}
-                        disabled={lineCommand.pending || discountDraft === null || discountDraft === invoice.discount}
+                        disabled={lineCommand.pending || discountDraftInvalid || discountDraft === null || discountDraft === invoice.discount}
                         className="h-11 px-4 text-xs font-semibold rounded-xl"
                       >
                         Apply
@@ -1092,9 +1104,13 @@ export function CheckoutDrawer({
                     <Field label="Amount to Collect" htmlFor="collectAmount" required>
                       <MoneyInput
                         id="collectAmount"
-                        value={toPaise(amountToPay)}
+                        value={amountInvalid ? null : toPaise(amountToPay)}
                         maxPaise={toPaise(balanceDue)}
-                        onValueChange={(paise) => setAmountToPay(paise === null ? 0 : fromPaise(paise))}
+                        overMaxMessage="More than the balance"
+                        onValueChange={(paise) => {
+                          setAmountInvalid(paise === null);
+                          if (paise !== null) setAmountToPay(fromPaise(paise));
+                        }}
                         className="font-bold text-lg text-gray-900 h-12 rounded-xl"
                         required
                       />
@@ -1105,7 +1121,10 @@ export function CheckoutDrawer({
                         <span>Partial payment selected. Remaining balance will stay due.</span>
                         <button
                           type="button"
-                          onClick={() => setAmountToPay(balanceDue)}
+                          onClick={() => {
+                            setAmountInvalid(false);
+                            setAmountToPay(balanceDue);
+                          }}
                           className="font-bold underline cursor-pointer hover:text-amber-900"
                         >
                           Reset to Full ({inr(balanceDue)})
@@ -1208,7 +1227,7 @@ export function CheckoutDrawer({
 
                     <Button
                       type="submit"
-                      disabled={isPending || amountToPay <= 0 || (!invoice && consultationFee === null)}
+                      disabled={isPending || amountInvalid || discountInvalid || amountToPay <= 0 || (!invoice && consultationFee === null)}
                       className="h-11 px-6 rounded-xl bg-accent text-white hover:bg-accent-hover font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
                     >
                       {isPending ? (

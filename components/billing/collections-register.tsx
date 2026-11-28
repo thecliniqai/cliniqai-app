@@ -93,12 +93,13 @@ export function CollectionsRegister({ tenantId, filters, pageNumber, data, error
   const removeFilter = (id: string) => go(id === "dates" ? { from: undefined, to: undefined } : { [id]: undefined });
   const csvHref = `/api/billing/collections/csv${urlWith(COLLECTION_FILTER_SPEC, { ...filters, from, to })}`;
 
+  // 10-06 (independent review 4): Next / Previous exist when the read answered a cursor (not from the count), and a cursor link carries the dates of the
+  // range it was read in (a "today" page's cursor must not apply to the next clinic day after midnight).
   const hrefFor = (target: number) => {
     if (!data) return pathname;
-    if (target <= 1) return `${pathname}${urlWith(COLLECTION_FILTER_SPEC, filters)}`;
     const cursor = target > pageNumber ? data.nextCursor : data.prevCursor;
-    if (!cursor) return `${pathname}${urlWith(COLLECTION_FILTER_SPEC, filters)}`;
-    return `${pathname}${urlWith(COLLECTION_FILTER_SPEC, filters, {}, { cursor: encodeCursor(cursor), page: String(target) })}`;
+    if (target <= 1 || !cursor) return `${pathname}${urlWith(COLLECTION_FILTER_SPEC, filters)}`;
+    return `${pathname}${urlWith(COLLECTION_FILTER_SPEC, { ...filters, from: data.range.from, to: data.range.to }, {}, { cursor: encodeCursor(cursor), page: String(target) })}`;
   };
 
   const columns: DataColumn<CollectionRow>[] = [
@@ -234,7 +235,15 @@ export function CollectionsRegister({ tenantId, filters, pageNumber, data, error
             empty={<EmptyState title="No payments or refunds" description="Nothing was collected or refunded for this filter." headingLevel={3} />}
           />
           {data.totals.count > 0 && (
-            <Pagination page={pageNumber} pageSize={COLLECTIONS_PAGE_SIZE} total={data.totals.count} hrefFor={hrefFor} label="Collections pages" />
+            <Pagination
+              page={pageNumber}
+              pageSize={COLLECTIONS_PAGE_SIZE}
+              total={data.totals.count}
+              hasPrevious={data.prevCursor !== null}
+              hasNext={data.nextCursor !== null}
+              hrefFor={hrefFor}
+              label="Collections pages"
+            />
           )}
         </>
       )}

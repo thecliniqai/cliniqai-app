@@ -33,6 +33,8 @@ export const AUDIT_ACTIONS = [
   "staff.member.update",
   "invoice.payment_recorded",
   "invoice.generate_receipt_pdf",
+  // V2-10 10-06 (migration 000145, L-4(a)): the collections CSV export (the range, the row count and the filter names; no PHI).
+  "invoice.collections_export",
   "schedule_block.create",
   "schedule_block.delete",
   "vitals.record",
@@ -180,6 +182,11 @@ export const AUDIT_METADATA_KEYS = [
   // V2-10 10-04 (migration 000143): cancel, refund, void.
   "amount",
   "refund_id",
+  // V2-10 10-06 (migration 000145): the collections export.
+  "date_from",
+  "date_to",
+  "row_count",
+  "filter_keys",
   "late_arrival",
   "old_scheduled_at",
   "new_scheduled_at",

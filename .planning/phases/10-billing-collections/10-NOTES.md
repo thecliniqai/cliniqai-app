@@ -65,6 +65,18 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-56 | (10-05) `idx_payments_tenant_recorded_id (tenant_id, recorded_at, id) INCLUDE (amount, payment_method, invoice_id)` replaces `idx_payments_tenant_recorded`. | The register's keyset and totals; the INCLUDE lets the totals scan stay in the index. |
 | E-57 | (10-05) "Balance Due" is always printed on the receipt (₹0 when settled); refunds print as "Refund"/"Void refund" with the method and clinic-local time. | Journey 7 asks for the ₹0 balance on the receipt. |
 | E-58 | (10-05) Lane rows at the measured values: in-app.O.collections 1/1, in-app.O.collections-next-page 1/1, full.O.collections 4/3, open.R.receipt 2/2 (plan 1/1: the receipt's read is the invoice embed then the doctor's membership row). Ceilings merged for these four rows only. | Lane rule (rows at the measured value); none raised. |
+| E-59 | (10-06) `public.billing_collections` carries `SET plan_cache_mode = force_custom_plan`. | With the filters as constants the planner drops the unused branch pair and the `IS NULL OR` tests; the cached generic plan measured about 1.5x slower on every filter (bench below). |
+| E-60 | (10-06, L-3) A NULL `p_expected_version` on the line and correction commands is `INPUT_INVALID` (P0001), raised in the shared steps after the lock and after `INVOICE_NOT_FOUND`. | Another clinic's bill keeps its NOT_FOUND answer (no existence oracle); the claim/replay stays first; the actions refuse a missing version earlier anyway (VALIDATION_FAILED). |
+| E-61 | (10-06, L-2) A void split over several methods writes one row per method; the first carries the request id as `command_id`, each further row `md5(request_id || ':void:' || method)::uuid`. `void_invoice`'s `p_method` stays in the signature and the request hash and is ignored; the audit `payment_method` lists the methods (`cash,upi`). | `invoice_refunds` is unique on (tenant, command_id); no table change; the action and service keep their API. |
+| E-62 | (10-06, item 7) A live bill at ₹0 is `paid`: in `invoice_items_sync_invoice` (line commands), `set_invoice_discount` and once at the end of `step_create_invoice` (the sync rule is suspended while the step inserts lines, `clinicos.invoice_creating`). This narrows 05-11d N-3 ("paid only from record_payment") for the ₹0 case only. | A running total can pass through ₹0 (a discount above the first line) and a paid bill refuses its next line (`INVOICE_ITEMS_LOCKED`); pgTAP case. |
+| E-63 | (10-06, L-4(a)) The export audit action is `invoice.collections_export` (member action, entity `clinic`), not `billing.collections_export`. | `public.log_audit` reserves the `billing.` prefix (platform billing) and refuses it from members. |
+| E-64 | (10-06, item 9, L-4(c)) The receipt route renders on demand (`renderReceiptPdf`, no Storage upsert) and keeps one `invoice.generate_receipt_pdf` audit row per PDF handed out (now only on Download/Share press). `generateAndArchiveReceiptPdf` stays for Sign & Bill's post-commit receipt (its replay check `receiptArchived` reads the stored copy; `tests/billing/complete-and-bill-rpc.spec.ts` asserts it). | D-12; the archive is a real dependency of Sign & Bill only. |
+| E-65 | (10-06) The share button fetches a `source` PDF (the receipt) only when pressed; a browser that drops the gesture across the fetch (NotAllowedError) keeps the file and the next press shares it. The prescription keeps its 09C prefetch. | Opening a receipt no longer renders/audits a PDF; Safari's gesture rule. |
+| E-66 | (10-06, item 2) /billing/reports still lists at most the newest 1,000 movements but says so (`listing`), with search/method applying to the listed rows only; Export CSV is a link to `/api/billing/collections/csv?from&to(&method)`. `formatCollectionReportCsv` and the phone field are deleted. | The CSV is the server's (every row, injection-safe, audited); no client-built export from a cut page; minimal PHI. |
+| E-67 | (10-06, item 5) `MoneyInput.onValueChange(paise, { empty })`; a typed amount not accepted stays after blur with its reason (`overMaxMessage`, "Enter an amount"); the drawer keeps invalid flags (collect amount, both discounts) that disable Collect/Apply instead of mapping null to 0; an empty discount is ₹0. | "never map null to 0 silently". |
+| E-68 | (10-06, L-2 UI) The invoice sheet offers only the methods that still hold money for a refund, caps the amount at that method's share, and shows a void's per-method split (no method picker); the post-void sheet applies the same split locally (`voidSplit`, the SQL rule). | Mirrors `private.invoice_method_held`; no extra read after a void. |
+| E-69 | (10-06) Independent finding 1 (Sign & Bill version before the flush) is refuted and not changed: "Finish visit" fires the flush before the sheet opens and Next.js runs a client's server actions one at a time, so the context read is queued behind the flush. The e2e case holding the flush 3 s on the network passes on the unchanged code (desktop, pixel-7, iPhone 15). | Verified, not assumed; a refetch would add a read and weaken the stale check for nothing. |
+| E-70 | (10-06) The 20-parallel refund Vitest re-reads the version and retries on ROW_CHANGED (the version is now required); still exactly 10 succeed and 10 are REFUND_EXCEEDS_PAID. | Keeps the cap-under-contention meaning with L-3. |
 
 ## Forward-fix items
 
@@ -79,6 +91,9 @@ from tool output; evidence lives in `evidence/` and the CI run.
 - F-9 (10-05, open, for 10-06): `command-latency` read: today_board p95 392 ms (09E evidence 157-213 ms) with the collections block moved last, so not caused by 000144; likely 10-04's today_board calling `private.invoice_balance` per row (the per-call RLS cost E-51 measured). Other reads over their targets are as in 09E evidence.
 - F-10 (10-05, for the close): in-app.O.billing-reports now measures 1 call / depth 1 (ceiling 3 / 3) and full.R.billing-reports 4 / 3 (6 / 3): ceilings can be lowered from the close's evidence run.
 - F-11 (10-05, fixed): two PR-lane failures outside billing, root-caused: `consult/save-classes` "remove and edit" (pixel-7, 1 in 4 standalone) read the database after `networkidle` but before the Rx line's call was sent: now waits for the line's pending marker to clear; `pwa/05-cache-audit` "Switch user" (desktop-chrome, once under load) clicked the account button before hydration: now `awaitHydrated` first.
+- F-12 (10-06, open, low): the server action `getInvoiceReceiptPdfSignedUrl` (no UI caller; tests only) still archives a receipt copy via `generateAndArchiveReceiptPdf`; remove it or move it to `renderReceiptPdf` when V2-11 touches receipts.
+- F-7 (10-05): fixed in 10-06 (L-4(a), `invoice.collections_export`).
+- F-10 (10-05): done in 10-06 (item 8).
 
 ## 10-01 Money, FY numbering and header invariants (tracer)
 
@@ -546,3 +561,82 @@ applies); `npx supabase test db` on it:
 `supabase/migrations/000144_billing_collections.sql`, `supabase/tests/database/billing_collections.test.sql`, `features/billing/{collections-service,collections-schema,service,actions,reports-service,csv-utils}.ts`,
 `features/billing/pdf/{generator.ts,receipt-document.tsx,receipt-content.ts}`, `app/api/billing/collections/csv/route.ts`, `app/api/invoices/[id]/receipt-pdf/route.ts`,
 `app/(dashboard)/billing/collections/{layout,page}.tsx`, `lib/pagination/{keyset,url-filters}.ts`, `tests/security/{guard-manifest.ts,guard/engine.ts,guard-routes.spec.ts}`, `next.config.ts`.
+
+## 10-06 Review fixes
+
+Migration `supabase/migrations/000145_review_fixes_10.sql` (security-sensitive). Executor: Claude (Opus), one run on the local stack (recycled by the
+orchestrator before the run; not recycled during it). The one fix round for the isolated review (items 1-9) and the adversarial review (M-1, L-1..L-4).
+Decisions E-59..E-70; forward-fix F-12 (open), F-7 and F-10 closed.
+
+### Findings → outcome
+
+| Finding | Outcome | Test | Fails-without |
+|---|---|---|---|
+| M-1 (Medium) per-row `collections_bill_matches` | fixed: helper dropped; totals sum movements per bill+method and join each bill once (one-time filter on `v_bill_filter`), page/probes join the bill by key; `plan_cache_mode = force_custom_plan` (E-59); `totals: false` key, the CSV reads totals once | pgTAP `review_fixes_10` 1-8, `billing_collections` 47 (test 1 updated for the new config entry only); `command-latency.ts` status + doctor rows | 000144's function (helper and body, created as `zz_old_billing_collections` in a rolled-back transaction) on the same 10,000-payment seed, as superuser (no statement timeout): `{"status":"paid"} L50 p50 11553.7 ms`, `{"doctor":...} L50 p50 30995.0 ms`; the new function on the same seed: `47.8 ms`, `53.2 ms` |
+| Independent 1 (Medium) Sign & Bill version before the flush | **skipped, refuted** (E-69): Next.js runs a client's server actions one at a time; the context read queues behind Finish's flush | e2e `consult/sign-and-bill` "10-06: a waiting visit…" (flush held 3 s on the network; the visit is `in_consultation` when the sheet answers; Sign succeeds; desktop, pixel-7, iPhone 15) | n/a: the test passes on the unchanged code (first attempt with an 8 s hold: the sheet did not open until the flush answered, which is the proof) |
+| Independent 2 (Medium) + L-1 + item 3 reports page | fixed (E-66): CSV is a link to the server route (method passed), `formatCollectionReportCsv` deleted, phone gone from search/display/CSV/type, truncation notice from `listing` | e2e `billing/collections` "10-06: the daily summary…" (1,003 payments + 1 refund: notice, CSV href, 1,004 rows, no Phone, one audit row); Vitest `integration/receipt-reports` 3 | with the four UI/service files checked out from HEAD and rebuilt: `Error: expect(locator).toContainText(expected) failed  Expected substring: "Showing the newest 1,000 of 1,004 payments and refunds"  Error: element(s) not found` |
+| Independent 4 pagination | fixed: `Pagination` `hasPrevious/hasNext` from the cursors; cursor links carry `from/to` of `data.range` | e2e `billing/collections` paging (URL `from=…&to=…&cursor`, Next disabled at the end) | (Low) |
+| Independent 5 MoneyInput | fixed (E-67) | e2e `billing/corrections` refund (₹700 stays after blur, `aria-invalid`, "More than can be refunded", Refund disabled); a11y `invoice-sheet` with the error shown | (Low) |
+| Independent 6 summary bills | fixed: live bills only | pgTAP `review_fixes_10` 30 | (Low) |
+| Independent 7 ₹0 bill | fixed (E-62) | pgTAP `review_fixes_10` 25-29 | (Low) |
+| Independent 8 ceilings | fixed: `in-app.O.billing-reports` 3/3 → 1/1, `full.R.billing-reports` 6/3 → 4/3 (10-05 evidence) | lane rows below | n/a |
+| Independent 9 + L-4(c) receipt archive per open | fixed (E-64, E-65): share fetches on press; the route renders without upload | Vitest `security/pdf-route-guards` "renders on demand and stores no copy" | (Low) |
+| L-2 refund method | fixed (E-61, E-68): `REFUND_METHOD_EXCEEDS_COLLECTED` (lib/db/errors.ts, CONFLICT), void split by method | pgTAP `review_fixes_10` 9-17 (reviewer's cash/UPI/card case); `cancel_void_refund` updated (UPI refund → cash, void rows by the collected method, void with no method now refunds); Vitest `cancel-void-refund-db` (fixed text); e2e corrections (Cash only offered, void shows the split) | (Low) |
+| L-3 NULL version | fixed (E-60) | pgTAP `review_fixes_10` 18-24 (all 7 commands, nothing written, other clinic NOT_FOUND, replay first); `billing_rpc_only` 15 and `cancel_void_refund` now pass a version; Vitest 20-parallel refunds re-read the version (E-70) | (Low) |
+| L-4(a) export audit | fixed (E-63): `invoice.collections_export`, metadata `date_from, date_to, row_count, filter_keys`; an unaudited export is not delivered | pgTAP `review_fixes_10` 31-32; e2e daily-summary CSV (audit row equality) | (Low) |
+| L-4(b) receipt route headers | fixed: `private, no-store` on every answer | Vitest `security/pdf-route-guards` "every refusal of the receipt PDF is private and no-store" | (Low) |
+
+### Changes
+- **000145**: `public.billing_collections` replaced (above); `private.collections_bill_matches` dropped; `private.invoice_lines_open` / `private.invoice_correction_open`
+  (NULL version INPUT_INVALID after NOT_FOUND); new `private.invoice_method_held` (INVOKER, no grant); `public.refund_payment`, `public.void_invoice`,
+  `public.set_invoice_discount`, `private.step_create_invoice`, `private.invoice_items_sync_invoice` replaced; `private.audit_client_actions`,
+  `private.audit_metadata_keys` extended. Same signatures; no table, policy, index or data change.
+- **TS**: `components/ui/{money-input,pagination}.tsx`; `components/billing/{collection-reports-view,collections-register,invoice-sheet,receipt-modal}.tsx`;
+  `components/clinical/share-pdf-button.tsx`; `components/queue/checkout-drawer.tsx`; `components/consultation/sign-and-bill-modal.tsx` (discount null guard,
+  comment for E-69 only); `features/billing/{collections-schema,collections-service,csv-utils,reports-service,service}.ts`, `pdf/generator.ts`
+  (`renderReceiptPdf`); `app/api/billing/collections/csv/route.ts` (audit); `app/api/invoices/[id]/receipt-pdf/route.ts`; `lib/audit/audit.ts`; `lib/db/errors.ts`.
+- **Registries**: `expected-migration.ts` 000144 → 000145; schema snapshot written, `--check` PASS (3086 lines); `npm run db:types` no diff (no public
+  signature change); pgTAP FLOOR 10226 → 10258 (+ review_fixes_10 32; 87 files) and REQUIRED_FILES; no new Vitest file (assert-vitest unchanged); guard
+  manifest unchanged (no action or route added or removed); command catalog unchanged (no new command); grants.test.sql unchanged (16 PASS: the new helper has no grant).
+- `scripts/perf/command-latency.ts`: status and doctor filter rows; the range ends at `ymd(1)` (UTC vs IST date: the seeded rows after IST midnight were
+  missed, "expected at least 10,500 movements, got 10466" on the first run tonight).
+
+### Commands run (counts copied from tool output)
+- `npx supabase db reset --local`: `Finished supabase db reset on branch v2/phase-10-billing.` (final, before the snapshot and the gate).
+- Affected pgTAP during the work: `billing_collections` 47, `cancel_void_refund` 69, `invoice_item_commands` 59, `billing_rpc_only` 23, `review_fixes_10` 32 PASS;
+  `billing_invariants` 37, `sign_and_bill_context` 30, `definer_functions` 106, `grants` 16, `audit_v2` 24, `billing_access` 45, `actor_bindings_audit` 34 PASS.
+- Full `npm run test:pgtap`: `Files=87, Tests=10258` `Result: PASS`; gate `pgtap-report-gate: files=87 tests=10258 passed=10258 failed=0 skipped/todo=0 floor=10258 required=87` / `PASS`.
+- Vitest: `tests/billing tests/security tests/audit tests/integration tests/api tests/authz tests/money tests/pagination tests/db tests/commands`:
+  `Test Files  1 failed | 113 passed (114)` `Tests  3 failed | 2815 passed (2818)` (cancel-void-refund-db: L-2/L-3 expectations, updated) → that file with
+  sensitive-actions, table-matrix, invoice-item-commands: `Test Files  4 passed (4)` `Tests  118 passed (118)`; consultation/workspace-sealed, queue,
+  compliance/dpdp-rights, setup, visits, clinic-versions: `Test Files  28 passed (28)` `Tests  497 passed (497)`; final pdf-route-guards, receipt-reports,
+  collections-db, audit, cancel-void-refund-db, receipt-content, readiness-probe: `Test Files  9 passed (9)` `Tests  93 passed (93)`.
+- `npm run typecheck`: clean. `npx eslint .`: `✖ 381 problems (0 errors, 381 warnings)` (381 at 10-05). `npm run inventory`: exit 0, `flagged: 0`, `noted: 9`.
+  `npm run ci:ui-policy`: `money-format [enforce] 0 finding(s)`, `ui-policy: PASS`.
+- `npm run e2e:build`: exit 0, `output scan clean (1952 files)` (final build). E2E (billing/*, consult/sign-and-bill, journeys 07 and 08, m0/checkout-collect,
+  a11y invoice-sheet, checkout-drawer-lines, sign-and-bill-screens, consult/rx-share; desktop-chrome, pixel-7, iphone-15, `--retries=0`): first run
+  `2 failed` `6 skipped` `62 passed (7.1m)` (the new waiting-visit case asserted `waiting` after the sheet opened: the finding's premise; rewritten, E-69);
+  final run `6 skipped` `71 passed (7.3m)`.
+- `npx tsx scripts/perf/command-latency.ts --out .planning/phases/10-billing-collections/evidence/10-06/command-latency.json` (final shape; the script exits 1 on
+  reads outside billing over their 09E targets in this environment, as at 10-05, F-9: today_board p95 503.2 ms, schedule_range p95 494.1 ms vs its 100 ms):
+  `billing_collections … p50 66 ms p95 104.8 ms p99 123.8 ms`; `status filter … p50 63.5 ms p95 75.2 ms p99 93.1 ms`; `doctor filter … p50 66.1 ms p95 95.1 ms p99 120.4 ms`.
+  The run before the per-bill grouping: unfiltered `p95 82.8 ms`, status `p95 106.8 ms`, doctor `p95 120.5 ms`. p95 of the unfiltered row moves 72-105 ms between
+  runs on this VM with no code change to its path; the filtered rows went from ~10-30 s (000144) to under 100 ms p95 on the final run.
+
+### Lane rows (`npm run perf:latency -- --grep "in-app.O.collections|full.O.collections|open.R.receipt|in-app.O.billing-reports|full.R.billing-reports|save.R.collect|save.O.refund"`: `16 passed (6.6m)`; copy in `evidence/10-06/lane-rows-300ms.json`)
+```
+{"id":"full.O.collections","calls":{"median":4,"max":4},"depth":{"median":3,"max":3},"ms":{"median":995,"max":1090},"verdict":"within target"}
+{"id":"full.R.billing-reports","calls":{"median":4,"max":4},"depth":{"median":3,"max":3},"ms":{"median":806,"max":927},"ceiling":{"maxCalls":4,"maxDepth":3},"verdict":"within target"}
+{"id":"in-app.O.billing-reports","calls":{"median":1,"max":1},"depth":{"median":1,"max":1},"ms":{"median":409.2,"max":420.6},"ceiling":{"maxCalls":1,"maxDepth":1},"verdict":"within target"}
+{"id":"in-app.O.collections","calls":{"median":1,"max":1},"depth":{"median":1,"max":1},"ms":{"median":397,"max":433.9},"verdict":"within target"}
+{"id":"in-app.O.collections-next-page","calls":{"median":1,"max":1},"depth":{"median":1,"max":1},"ms":{"median":441.2,"max":455.6},"verdict":"within target"}
+{"id":"open.R.receipt","calls":{"median":2,"max":2},"depth":{"median":2,"max":2},"ms":{"median":1088.9,"max":1114.8},"verdict":"over target"}
+{"id":"save.O.refund","calls":{"median":5,"max":5},"depth":{"median":4,"max":4},"ms":{"median":1019.3,"max":1053.6},"verdict":"over target"}
+{"id":"save.R.collect","calls":{"median":9,"max":9},"depth":{"median":7,"max":7},"ms":{"median":2086.3,"max":2101.1},"ceiling":{"maxCalls":10,"maxDepth":9},"verdict":"over target"}
+```
+All within their ceilings (calls/depth); the two lowered ceilings hold at the measured value. No ceiling raised.
+
+### Security-sensitive files
+`supabase/migrations/000145_review_fixes_10.sql`, `supabase/tests/database/{review_fixes_10,cancel_void_refund,billing_rpc_only,billing_collections}.test.sql`,
+`lib/db/errors.ts`, `lib/audit/audit.ts`, `features/billing/{service,collections-service,reports-service,csv-utils}.ts`, `features/billing/pdf/generator.ts`,
+`app/api/billing/collections/csv/route.ts`, `app/api/invoices/[id]/receipt-pdf/route.ts`.

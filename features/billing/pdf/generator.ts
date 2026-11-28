@@ -72,6 +72,39 @@ export async function generateAndArchiveReceiptPdf(
   return result;
 }
 
+/** The receipt's PDF bytes from its payload (nothing stored). */
+async function renderReceiptBuffer(payload: ReceiptPdfPayload): Promise<Buffer> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const doc = React.createElement(ReceiptDocument, { payload }) as any;
+  const instance = pdf(doc);
+  const stream = await instance.toBuffer();
+  return streamToBuffer(stream);
+}
+
+/**
+ * The receipt route's PDF (V2-10 10-06, L-4(c) / independent review 9; D-12 "rendered on demand"): drawn from the payload on every request and NOT uploaded
+ * to Storage (the stored copy went stale after a refund, and every view re-uploaded it). The route is fetched when the person presses Download or Share
+ * (the share button no longer prefetches), so one `invoice.generate_receipt_pdf` audit row per PDF handed out. The archive (`generateAndArchiveReceiptPdf`)
+ * stays for Sign & Bill's post-commit receipt, which its replay check (`receiptArchived`) reads.
+ */
+export async function renderReceiptPdf(ctx: ServiceContext, payload: ReceiptPdfPayload): Promise<Buffer> {
+  if (payload.tenant_id !== ctx.tenantId) {
+    throw new Error("Receipt payload does not belong to the active clinic.");
+  }
+  const buffer = await renderReceiptBuffer(payload);
+  try {
+    await recordAudit(ctx, {
+      action: "invoice.generate_receipt_pdf",
+      entityType: "invoice",
+      entityId: payload.invoice_id,
+      metadata: { invoice_number: payload.invoice_number, total_amount: payload.total_amount },
+    });
+  } catch (auditErr) {
+    log.warn({ event: "billing.receipt_pdf_audit.failed", code: errorTag(auditErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
+  }
+  return buffer;
+}
+
 /** Renders, uploads and signs a receipt through the given client. No audit: callers own that. */
 async function renderAndArchiveReceipt(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -79,11 +112,7 @@ async function renderAndArchiveReceipt(
   payload: ReceiptPdfPayload
 ): Promise<GenerateReceiptPdfResult> {
   // 1. Render React-PDF document to binary buffer server-side
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const doc = React.createElement(ReceiptDocument, { payload }) as any;
-  const instance = pdf(doc);
-  const stream = await instance.toBuffer();
-  const buffer = await streamToBuffer(stream);
+  const buffer = await renderReceiptBuffer(payload);
 
   // 2. Define deterministic storage path: ${tenant_id}/receipts/inv_${invoice_id}.pdf
   const storagePath = `${payload.tenant_id}/receipts/inv_${payload.invoice_id}.pdf`;

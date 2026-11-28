@@ -6,6 +6,8 @@
  *   bill is written at ₹650 (database checked, also after a reload of the consult);
  * - @golden stale: between open and submit the desk checks the visit out through the command API (another device). Sign says "This changed on another
  *   device. The latest is shown.", nothing is signed and no invoice exists (database checked), and the fee the doctor typed is kept;
+ * - 10-06 (independent review 1, refuted): a waiting visit typed into and finished without Start, the flush held 3 s: the sheet's context read is queued
+ *   behind the flush (Next.js server actions run one at a time), so it holds the started visit's version and Sign is not refused;
  * - a clinic with no fee set: the field starts empty, Sign asks for the fee and writes nothing (never ₹500);
  * - PWA-06b: the first send is lost on the network; the sheet retries once with the same request id (both POSTs carry it) and one bill exists.
  * Synthetic data only. 0 retries: a case that only passes on retry is a defect.
@@ -142,6 +144,35 @@ test("@golden stale: the desk checks the visit out between open and Sign; Sign i
   // The doctor's input is kept across the re-read; no Retry of the refused send is offered.
   await expect(fee).toHaveValue("700");
   await expect(dialog.locator('[data-save-status="error"]').getByRole("button", { name: "Retry" })).toHaveCount(0);
+});
+
+test("10-06: a waiting visit the doctor types into and finishes without Start: the draft flush starts it before the sheet's read, and Sign is not refused", async ({ page }) => {
+  const s = await signedInConsult(page, { consultation: 650, followup: 300 }, "waiting");
+  const notes = page.getByLabel("History of Present Illness & Clinical Notes");
+  await expect(notes).toBeVisible();
+  // The reviewer's race, forced: Finish starts the draft flush (the save carrying the note, which starts the visit) and opens the sheet; the flush is held
+  // back 3 s on the network. The sheet's context read is a server action too, and Next.js runs a client's actions one at a time, so it is answered after
+  // the flush: it reads the started visit's version, and Sign is not refused.
+  const marker = "E2E synthetic note typed before Start";
+  await page.route("**/*", async (route) => {
+    const r = route.request();
+    if (r.method() === "POST" && r.headers()["next-action"] && (r.postData() ?? "").includes(marker)) {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+    }
+    return route.fallback();
+  });
+  await notes.fill(marker);
+  const dialog = await openSignAndBill(page);
+  // The flush landed before the sheet's read answered: the visit is started.
+  expect((await visitOf(s.visitId)).status).toBe("in_consultation");
+
+  await dialog.getByRole("button", { name: /Sign & Route to Reception/ }).click();
+  await expect(page.getByRole("heading", { name: "Consultation Finalized & Signed" })).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByText(ROW_CHANGED_MESSAGE)).toHaveCount(0);
+  const after = await visitOf(s.visitId);
+  expect(after.status).toBe("completed");
+  expect(after.signed_at).not.toBeNull();
+  expect((await invoicesOf(s.visitId)).map((i) => [i.total_amount, i.status])).toEqual([[650, "issued"]]);
 });
 
 test("a clinic with no fee set: the fee field starts empty and Sign asks for it; nothing is written (never ₹500)", async ({ page }) => {

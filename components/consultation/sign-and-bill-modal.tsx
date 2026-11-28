@@ -257,6 +257,10 @@ export function SignAndBillModal({
       return;
     }
     if (discountTooLarge) return;
+    // 10-06 (item 5): an entered discount that is not an amount is never read as ₹0 (the field shows why).
+    if (discount === null) return;
+    // 10-06 (independent review 1, verified not to occur): "Finish visit" fires the draft flush (which starts a waiting visit) before this sheet opens, and
+    // Next.js runs a client's server actions one at a time, so the context read is queued behind that flush and already holds the started visit's version.
     const expectedVersion = context.visit.rowVersion;
 
     startTransition(async () => {
@@ -633,7 +637,8 @@ export function SignAndBillModal({
                       id="discount"
                       value={discount}
                       disabled={!context}
-                      onValueChange={setDiscount}
+                      onValueChange={(paise, { empty }) => setDiscount(empty ? 0 : paise)}
+
                       className="font-semibold"
                     />
                   </Field>

@@ -17,13 +17,11 @@ export interface CollectionReportPaymentItem {
   amount: number;
   payment_method: "cash" | "upi" | "card";
   reference_number: string | null;
-  notes: string | null;
   recorded_at: string;
   invoice_id: string;
   invoice_number: string;
   invoice_status: string;
   patient_name: string;
-  patient_phone: string | null;
   doctor_name: string | null;
 }
 
@@ -40,6 +38,11 @@ export interface CollectionReportData {
     outstandingReceivables: number;
   };
   payments: CollectionReportPaymentItem[];
+  /**
+   * V2-10 10-06 (independent review 2): how many movements are listed out of the range's total. The page lists at most 1,000 (the newest); the totals are
+   * always of the whole range, and the CSV is the server's export of every row, so a long range is never filtered or exported from a cut list.
+   */
+  listing: { listed: number; total: number; truncated: boolean };
   /** The clinic versions of the same statement (the changed-elsewhere basis), or null. */
   versions?: Versions | null;
 }
@@ -51,7 +54,8 @@ export type GetCollectionReportResult =
 /**
  * The daily summary of /billing/reports (V2-10 10-05: read through the collections register's one database read, `public.billing_collections`, so the
  * summary, the register and its CSV agree). Payments and refunds of the range (refunds negative), the totals net of refunds by method, and the bills
- * created in the range (count, average, outstanding balance). At most 1,000 rows are listed; the totals are always of the whole range. `billing:view`.
+ * created in the range (count, average, outstanding balance; live bills only). At most 1,000 rows are listed (`listing` says when more exist); the totals are
+ * always of the whole range. No phone or notes (minimal PHI: the register never carried them, 10-06). `billing:view`.
  */
 export async function getDailyCollectionReport(
   ctx: ServiceContext,
@@ -75,13 +79,11 @@ export async function getDailyCollectionReport(
       amount: rupees(r.amountPaise),
       payment_method: r.method,
       reference_number: r.reference,
-      notes: null,
       recorded_at: r.at,
       invoice_id: r.invoiceId,
       invoice_number: r.invoiceNumber,
       invoice_status: r.invoiceStatus,
       patient_name: r.patientName,
-      patient_phone: null,
       doctor_name: r.doctorName,
     }));
     const t = page.totals;
@@ -102,6 +104,7 @@ export async function getDailyCollectionReport(
           outstandingReceivables: rupees(bills.outstandingPaise),
         },
         payments,
+        listing: { listed: payments.length, total: t.count, truncated: page.nextCursor !== null },
         versions: page.versions,
       },
     };

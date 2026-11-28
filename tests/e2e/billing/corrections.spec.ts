@@ -2,7 +2,8 @@
  * Bill corrections on screen (V2-10 10-04; D-3, D-5; threat T-10-02). The invoice sheet opens from the Today row's bill chip ("View bill of <name>").
  *
  * - refund: the owner refunds ₹200 of a paid ₹650 bill: the sheet shows the refund, a ₹200 balance and Issued (also after a reload), the database holds one
- *   refund row and an issued bill, and the receipt PDF lists the refund;
+ *   refund row and an issued bill, and the receipt PDF lists the refund; the money goes back by the method that collected it (10-06, L-2: a cash bill
+ *   offers Cash only), and an amount above what can be refunded stays in the field, marked, with its reason, after blur (10-06, item 5);
  * - void: the owner voids a paid ₹650 bill: everything held goes back, the sheet says Void, the receipt is stamped VOID and the visit shows "Not billed"
  *   (Bill again) on Today;
  * - the receptionist sees no Refund and no Void (D-5), and on an unpaid bill cancels it. The receptionist's direct call of refundPayment / voidInvoice is
@@ -85,8 +86,19 @@ test("@golden the owner refunds ₹200 of a paid ₹650 bill: balance ₹200, Is
   await expect(sheet.locator("[data-invoice-stamp]")).toHaveText("Paid");
 
   await sheet.getByRole("button", { name: "Refund…" }).click();
-  await sheet.getByLabel(/^Amount to refund/).fill("200");
-  await sheet.getByRole("radio", { name: "UPI" }).click();
+  // 10-06 (item 5): more than the bill holds stays typed after blur, marked invalid with the reason, and Refund stays disabled.
+  const amount = sheet.getByLabel(/^Amount to refund/);
+  await amount.fill("700");
+  await amount.blur();
+  await expect(amount).toHaveValue("700");
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await expect(sheet.getByText("More than can be refunded")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Refund", exact: true })).toBeDisabled();
+  await amount.fill("200");
+  // 10-06 (L-2): the bill was paid in cash, so the money goes back in cash only.
+  await expect(sheet.getByRole("radio", { name: "UPI" })).toHaveCount(0);
+  await expect(sheet.getByRole("radio", { name: "Card" })).toHaveCount(0);
+  await sheet.getByRole("radio", { name: "Cash" }).click();
   await sheet.getByRole("radio", { name: "Billing mistake" }).click();
   await sheet.getByRole("button", { name: "Refund ₹200" }).click();
 
@@ -95,18 +107,18 @@ test("@golden the owner refunds ₹200 of a paid ₹650 bill: balance ₹200, Is
   await expect(totals).toContainText("Refunded−₹200");
   await expect(totals).toContainText("Balance₹200");
   await expect(sheet.locator("[data-invoice-stamp]")).toHaveText("Issued");
-  expect(await invoiceRow(bill.invoiceId)).toEqual({ status: "issued", refunds: ["200:upi:refund"] });
+  expect(await invoiceRow(bill.invoiceId)).toEqual({ status: "issued", refunds: ["200:cash:refund"] });
 
   // After a reload the sheet reads the same bill from the database.
   await page.reload();
   await openToday(page);
   const again = await openSheet(page, bill.name);
-  await expect(again.locator("[data-invoice-refunds]")).toContainText("Refund · UPI · Billing mistake");
+  await expect(again.locator("[data-invoice-refunds]")).toContainText("Refund · Cash · Billing mistake");
   await expect(again.locator("[data-invoice-totals]")).toContainText("Balance₹200");
 
   const text = await receiptText(page, bill.invoiceId);
   expect(text).toContain("REFUND DETAILS");
-  expect(text).toMatch(/Refund\s+UPI[\s\S]*?−₹200/);
+  expect(text).toMatch(/Refund\s+Cash[\s\S]*?−₹200/);
   expect(text).toContain("BALANCE DUE");
 });
 
@@ -117,8 +129,9 @@ test("@golden the owner voids a paid ₹650 bill: everything goes back, VOID on 
   const sheet = await openSheet(page, bill.name);
 
   await sheet.getByRole("button", { name: "Void bill…" }).click();
-  await expect(sheet.getByText("₹650 still held on this bill goes back to the patient, then the bill is void.")).toBeVisible();
-  await sheet.getByRole("radio", { name: "Cash" }).click();
+  // 10-06 (L-2): no method to choose: each method's money goes back by that method.
+  await expect(sheet.getByText("₹650 still held on this bill goes back to the patient (Cash ₹650), then the bill is void.")).toBeVisible();
+  await expect(sheet.getByRole("radio", { name: "Cash" })).toHaveCount(0);
   await sheet.getByRole("radio", { name: "Charged twice" }).click();
   await sheet.getByRole("button", { name: "Void bill", exact: true }).click();
 

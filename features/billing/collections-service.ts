@@ -25,6 +25,20 @@ import {
  * the register, its export and the summary agree. Money in integer paise (D-1).
  */
 export async function readCollections(ctx: ServiceContext, query: CollectionsQuery): Promise<Result<CollectionsPage>> {
+  const read = await readPage(ctx, query, true);
+  if (!read.ok) return read;
+  const { totals, ...page } = read.value;
+  if (!totals) {
+    log.error({ event: "billing.collections.failed", code: "shape", requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: COLLECTIONS_MESSAGES.FAILED }) };
+  }
+  return { ok: true, value: { ...page, totals } };
+}
+
+type PageWithoutTotals = Omit<CollectionsPage, "totals"> & { totals: CollectionsPage["totals"] | null };
+
+/** One page; `withTotals: false` asks the database not to compute the whole-filter totals (10-06: the CSV reads them once, on its first page). */
+async function readPage(ctx: ServiceContext, query: CollectionsQuery, withTotals: boolean): Promise<Result<PageWithoutTotals>> {
   if (!hasPerm(ctx.role, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: COLLECTIONS_MESSAGES.FORBIDDEN }) };
   if (query.from !== undefined || query.to !== undefined) {
     const from = query.from ?? query.to!;
@@ -40,6 +54,7 @@ export async function readCollections(ctx: ServiceContext, query: CollectionsQue
   if (query.kind) filters.kind = query.kind;
   if (query.status) filters.status = query.status;
   if (query.doctor) filters.doctor = query.doctor;
+  if (!withTotals) filters.totals = false;
   const from = query.from ?? query.to ?? null;
   const to = query.to ?? query.from ?? null;
 
@@ -90,11 +105,13 @@ export async function readCollections(ctx: ServiceContext, query: CollectionsQue
       })),
       nextCursor: cursorFromRow(d.next_cursor),
       prevCursor: cursorFromRow(d.prev_cursor),
-      totals: {
-        count: d.totals.count,
-        ...totals(d.totals),
-        byMethod: { cash: totals(d.totals.by_method.cash), upi: totals(d.totals.by_method.upi), card: totals(d.totals.by_method.card) },
-      },
+      totals: d.totals
+        ? {
+            count: d.totals.count,
+            ...totals(d.totals),
+            byMethod: { cash: totals(d.totals.by_method.cash), upi: totals(d.totals.by_method.upi), card: totals(d.totals.by_method.card) },
+          }
+        : null,
       invoices: d.invoices
         ? { count: d.invoices.count, billedPaise: toPaise(d.invoices.billed), outstandingPaise: toPaise(d.invoices.outstanding) }
         : null,
@@ -113,7 +130,10 @@ function versionsOf(raw: Record<string, number> | null): Versions | null {
   return out;
 }
 
-/** Every row of a filter, page by page through the cursor (the CSV export; at most `maxRows`, then `truncated`). */
+/**
+ * Every row of a filter, page by page through the cursor (the CSV export; at most `maxRows`, then `truncated`). The whole-filter totals are read once, with
+ * the first page; the later pages ask for rows only (10-06, M-1: the totals were recomputed on every page).
+ */
 export async function readAllCollections(
   ctx: ServiceContext,
   query: Omit<CollectionsQuery, "cursor" | "limit">,
@@ -124,7 +144,7 @@ export async function readAllCollections(
   const rows = [...first.value.rows];
   let cursor = first.value.nextCursor;
   while (cursor && rows.length < maxRows) {
-    const next = await readCollections(ctx, { ...query, cursor, limit: 1000 });
+    const next = await readPage(ctx, { ...query, cursor, limit: 1000 }, false);
     if (!next.ok) return next;
     rows.push(...next.value.rows);
     cursor = next.value.nextCursor;

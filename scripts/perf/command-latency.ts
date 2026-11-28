@@ -15,7 +15,7 @@
  * call failed (a failing call would time the error path): a miss is a finding to fix (an index, a lock), not a reason to move
  * the target. V2-09e R-16, H-1: the medicine catalogue's first and last brand shards on the full-size synthetic catalogue (93,911 brands, the lane's
  * perf-* rows, upserted and deleted by this run) have their own target, p95 under 200 ms; 09E-12: the Schedule's range read (42 days, 3 clinicians, 600 visits,
- * slots), p95 under 100 ms; V2-10 10-05: the collections register on 10,000 payments and 500 refunds in 30 days, p95 under 100 ms (kind range); 09E-13: the session bootstrap is a read (p95 under 50 ms). Output: p50, p95, p99 per call, the ratio of the command's p95 to the baseline's, the node version and the CPU
+ * slots), p95 under 100 ms; V2-10 10-05: the collections register on 10,000 payments and 500 refunds in 30 days, p95 under 100 ms (kind range; 10-06: also with the status and the doctor filter); 09E-13: the session bootstrap is a read (p95 under 50 ms). Output: p50, p95, p99 per call, the ratio of the command's p95 to the baseline's, the node version and the CPU
  * count. No names, no ids, no data.
  *
  * Safety: follows scripts/seed-local-dev.ts. Reads `.env.test` and `npx supabase status` only (never `.env`), then refuses to run
@@ -613,7 +613,8 @@ async function main(): Promise<void> {
       const { error: refundError } = await admin.from("invoice_refunds").insert(refunds);
       if (refundError) throw new Error(`prepare collections: refunds insert failed: ${refundError.message}`);
       type Cursor = { at: string; id: string; dir: string } | null;
-      const range = { p_tenant_id: t.tenantId, p_from: ymd(-31), p_to: ymd(0), p_filters: {} as Record<string, string> };
+      // ymd() is a UTC date; the clinic's (IST) today can be the next one (after 18:30 UTC), so the range ends a day later (10-06: it missed the newest rows).
+      const range = { p_tenant_id: t.tenantId, p_from: ymd(-31), p_to: ymd(1), p_filters: {} as Record<string, string> };
       const first = await owner.client.rpc("billing_collections", range);
       if (first.error || !first.data) throw new Error(`prepare collections: first page failed: ${first.error?.message ?? "NULL"}`);
       const count = (first.data as { totals: { count: number } }).totals.count;
@@ -627,6 +628,22 @@ async function main(): Promise<void> {
       const middle = cursor;
       await measure("range: billing_collections (10,000 payments + 500 refunds, 30 days)", "range", async (i) => () =>
         owner.client.rpc("billing_collections", i % 2 === 0 ? range : { ...range, p_cursor: middle }),
+      );
+      // V2-10 10-06 (M-1): the bill filters (status, doctor) on the same volume. Every seeded bill is issued and the owner's, so each filter matches at least
+      // the 10,500 seeded movements (the worst case: the whole range joined to its bills). 000144's per-row helper took about 10 s here; target as above.
+      const byStatus = { ...range, p_filters: { status: "issued" } };
+      const byDoctor = { ...range, p_filters: { doctor: t.userId } };
+      for (const [label, args] of [["status", byStatus], ["doctor", byDoctor]] as const) {
+        const firstFiltered = await owner.client.rpc("billing_collections", args);
+        if (firstFiltered.error || !firstFiltered.data) throw new Error(`prepare collections (${label}): first page failed: ${firstFiltered.error?.message ?? "NULL"}`);
+        const filteredCount = (firstFiltered.data as { totals: { count: number } }).totals.count;
+        if (filteredCount < 10_500) throw new Error(`prepare collections (${label}): expected at least 10,500 movements, got ${filteredCount}`);
+      }
+      await measure("range: billing_collections, status filter (10,000 payments + 500 refunds, 30 days)", "range", async (i) => () =>
+        owner.client.rpc("billing_collections", i % 2 === 0 ? byStatus : { ...byStatus, p_cursor: middle }),
+      );
+      await measure("range: billing_collections, doctor filter (10,000 payments + 500 refunds, 30 days)", "range", async (i) => () =>
+        owner.client.rpc("billing_collections", i % 2 === 0 ? byDoctor : { ...byDoctor, p_cursor: middle }),
       );
     }
 

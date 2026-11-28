@@ -44,6 +44,7 @@ async function BillingReportsPage() {
           outstandingReceivables: 0,
         },
         payments: [],
+        listing: { listed: 0, total: 0, truncated: false },
       };
 
   return (

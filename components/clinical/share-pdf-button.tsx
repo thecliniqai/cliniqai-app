@@ -8,8 +8,8 @@ import { reportClientError } from "@/lib/log/client";
 /**
  * "Share PDF" (V2-09c 09C-05, R-14, PWA-12, PWA §4 D-6): the prescription's PDF through the device's own share sheet (WhatsApp, Mail, Drive, AirDrop, print).
  *
- * The file is fetched from the PDF route into MEMORY when the button mounts, because Safari only opens the share sheet inside the tap itself (an await before
- * `navigator.share` loses the gesture). It is shared as a `File` named by the server (`Prescription-{date}-v{n}.pdf`, no patient name: PWA D-7) when
+ * The prescription's file is fetched from the PDF route into MEMORY when the button mounts, because Safari only opens the share sheet inside the tap itself (an
+ * await before `navigator.share` loses the gesture). A `source` PDF (the receipt, V2-10 10-06) is fetched only when pressed (see the `idle` phase). It is shared as a `File` named by the server (`Prescription-{date}-v{n}.pdf`, no patient name: PWA D-7) when
  * `navigator.canShare({ files })` says the device can take it, and the button is "Download PDF" everywhere else. Nothing is written to any storage API (no
  * cache, no IndexedDB, no localStorage); the route answers `no-store`; the bytes are dropped when the button unmounts. The bytes never leave this component
  * except into the share sheet or the download the person asked for.
@@ -18,6 +18,12 @@ type Phase =
   | { kind: "loading" }
   /** V2-10 10-05: a `source` PDF on a device that cannot share files at all: a plain download link, nothing fetched until it is pressed. */
   | { kind: "link" }
+  /**
+   * V2-10 10-06 (independent review 9, L-4(c)): a `source` PDF on a device that can share files: nothing is fetched until "Share PDF" is pressed (opening
+   * the receipt no longer renders, audits or downloads its PDF). The press fetches the file, then opens the share sheet; a browser that drops the gesture
+   * across the fetch (Safari) leaves the file ready, and the next press shares it at once.
+   */
+  | { kind: "idle"; fetching: boolean }
   | { kind: "ready"; file: File; canShare: boolean }
   | { kind: "error" };
 
@@ -77,8 +83,8 @@ export function SharePdfButton({ visitId, source, variant = "secondary", size, c
   useEffect(() => {
     // V2-10 10-05: for a `source` PDF (the receipt), a device that cannot share a PDF file at all (desktop browsers) gets a download link instead of a
     // prefetch: nothing is rendered or fetched until the person asks. The prescription keeps its prefetch (09C), unchanged.
-    if (source && !canSharePdfFiles()) {
-      const id = setTimeout(() => setPhase({ kind: "link" }), 0);
+    if (source) {
+      const id = setTimeout(() => setPhase(canSharePdfFiles() ? { kind: "idle", fetching: false } : { kind: "link" }), 0);
       return () => clearTimeout(id);
     }
     const controller = new AbortController();
@@ -122,6 +128,51 @@ export function SharePdfButton({ visitId, source, variant = "secondary", size, c
         <Download aria-hidden="true" className="size-4" />
         <span>Download PDF</span>
       </a>
+    );
+  }
+  if (phase.kind === "idle") {
+    const fetchAndShare = async () => {
+      setNotice(null);
+      setPhase({ kind: "idle", fetching: true });
+      let file: File;
+      try {
+        const res = await fetch(src, { cache: "no-store", credentials: "same-origin" });
+        if (!res.ok || !res.headers.get("content-type")?.startsWith("application/pdf")) throw new Error("pdf_unavailable");
+        const blob = await res.blob();
+        file = new File([blob], fileNameFromDisposition(res.headers.get("content-disposition"), safeName, fallbackName), { type: "application/pdf" });
+      } catch (err: unknown) {
+        reportClientError(errorEvent, err);
+        setPhase({ kind: "error" });
+        return;
+      }
+      try {
+        await navigator.share({ files: [file], title: shareTitle });
+        setPhase({ kind: "ready", file, canShare: true });
+      } catch (err) {
+        // Closing the share sheet is not a failure; a gesture lost across the fetch leaves the file ready for a second press.
+        if (err instanceof DOMException && (err.name === "AbortError" || err.name === "NotAllowedError")) {
+          setPhase({ kind: "ready", file, canShare: true });
+          return;
+        }
+        reportClientError("prescriptions.share_pdf.failed", err);
+        setNotice("The share sheet could not open. Download the PDF instead.");
+        setPhase({ kind: "ready", file, canShare: false });
+      }
+    };
+    return (
+      <Button
+        type="button"
+        variant={variant}
+        size={size}
+        className={className}
+        data-share-pdf="share"
+        loading={phase.fetching}
+        disabled={phase.fetching}
+        startIcon={<Share2 />}
+        onClick={() => void fetchAndShare()}
+      >
+        Share PDF
+      </Button>
     );
   }
   if (phase.kind === "loading") {
