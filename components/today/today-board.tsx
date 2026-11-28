@@ -63,6 +63,7 @@ import { VisitDetail } from "./visit-detail";
 // The checkout drawer (a large v1 component) and the vitals sheet are needed only once a row asks for them: their code loads
 // then, not with the board (the route's first-load JS, `npm run ci:route-js`).
 const CheckoutDrawer = dynamic(() => import("@/components/queue/checkout-drawer").then((m) => m.CheckoutDrawer), { ssr: false });
+const InvoiceSheet = dynamic(() => import("@/components/billing/invoice-sheet").then((m) => m.InvoiceSheet), { ssr: false });
 const VitalsSheet = dynamic(() => import("./vitals-sheet").then((m) => m.VitalsSheet), { ssr: false });
 
 /** The current address with one sheet parameter added (R-13). */
@@ -92,6 +93,10 @@ export interface TodayBoardViewProps {
   canWalkIn: boolean;
   /** The role holds `consultations:edit` (Call in, Start consultation, Open consult). */
   canConsult: boolean;
+  /** V2-10 10-04: the role holds `billing:collect` (the invoice sheet's Cancel bill). */
+  canCollect?: boolean;
+  /** V2-10 10-04: the role holds `billing:refund` (the invoice sheet's Refund and Void bill; owner, admin). */
+  canRefund?: boolean;
   mode: TodayMode;
   /** The modes the role may open (an owner has two). */
   modes: readonly TodayMode[];
@@ -141,7 +146,7 @@ export function TodayBoardView(props: TodayBoardViewProps) {
   return <TodayBoardLoaded {...props} board={data} />;
 }
 
-function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult, mode, modes, snapshotPanel = null, openAmendments = [] }: TodayBoardViewProps & { board: TodayBoard }) {
+function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult, canCollect = false, canRefund = false, mode, modes, snapshotPanel = null, openAmendments = [] }: TodayBoardViewProps & { board: TodayBoard }) {
   const router = useRouter();
   const zone = board.timeZone === "Asia/Kolkata" ? "IST" : board.timeZone;
   const dateLine = `${formatClinicDateWithWeekday(board.today)} · clinic time (${zone})`;
@@ -170,6 +175,7 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
   const [message, setMessage] = useState("");
   const [vitalsRow, setVitalsRow] = useState<TodayRow | null>(null);
   const [collectRow, setCollectRow] = useState<TodayRow | null>(null);
+  const [invoiceRow, setInvoiceRow] = useState<TodayRow | null>(null);
 
   const rows = useMemo(() => withPendingCheckIns(board.rows, pending), [board.rows, pending]);
 
@@ -262,6 +268,7 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
     },
     onRecordVitals: setVitalsRow,
     onCollect: setCollectRow,
+    onOpenInvoice: setInvoiceRow,
   };
   // The doctor's Next card carries the first waiting patient's Call in (not while a filter narrows the list).
   const next = mode === "doctor" && !filtering ? nextUp(lanes) : null;
@@ -406,6 +413,17 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
         }} />}
       {collectRow && (
         <CheckoutDrawer tenantId={tenantId} isOpen onClose={() => setCollectRow(null)} onSuccess={live.refreshNow} queueItem={toCheckoutTarget(collectRow)} />
+      )}
+
+      {invoiceRow && invoiceRow.invoiceId && (
+        <InvoiceSheet
+          tenantId={tenantId}
+          invoiceId={invoiceRow.invoiceId}
+          title={invoiceRow.name}
+          onOpenChange={(open) => !open && setInvoiceRow(null)}
+          canCollect={canCollect}
+          canRefund={canRefund}
+        />
       )}
 
       <ResponsiveSheet open={!twoPane && selectedRow !== null} onOpenChange={(open) => !open && select(null)}>

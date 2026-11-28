@@ -58,9 +58,31 @@ export interface ReceiptPdfPayload {
     recorded_at: string;
   }>;
 
+  /**
+   * V2-10 10-04 (D-3, D-12): money returned on this bill (refund rows, and the void row that returned what was still held), oldest first. Absent: none.
+   */
+  refunds?: Array<{
+    id?: string;
+    amount: number;
+    payment_method: "cash" | "upi" | "card";
+    kind: "refund" | "void";
+    recorded_at: string;
+  }>;
+
+  /** Σ payments (rupees). */
   total_paid: number;
+  /** Σ refunds (rupees); absent or 0 when nothing was returned. */
+  total_refunded?: number;
+  /** total − payments + refunds, 0 for a cancelled or void bill (the rule of private.invoice_balance, migration 000143). */
   balance_due: number;
-  status: "draft" | "issued" | "paid" | "cancelled";
+  status: "draft" | "issued" | "paid" | "cancelled" | "void";
+}
+
+/** The status stamp of a receipt (V2-10 10-04): a closed bill says so; otherwise paid or a balance due. */
+export function receiptStamp(payload: Pick<ReceiptPdfPayload, "status" | "balance_due">): "VOID" | "CANCELLED" | "PAID" | "BALANCE DUE" {
+  if (payload.status === "void") return "VOID";
+  if (payload.status === "cancelled") return "CANCELLED";
+  return payload.status === "paid" || payload.balance_due <= 0 ? "PAID" : "BALANCE DUE";
 }
 
 const styles = StyleSheet.create({
@@ -124,6 +146,10 @@ const styles = StyleSheet.create({
   statusIssued: {
     backgroundColor: "#FEF3C7",
     color: "#D97706",
+  },
+  statusClosed: {
+    backgroundColor: "#FEE2E2",
+    color: "#B91C1C",
   },
   patientBox: {
     flexDirection: "row",
@@ -312,7 +338,9 @@ const styles = StyleSheet.create({
 });
 
 export const ReceiptDocument: React.FC<{ payload: ReceiptPdfPayload }> = ({ payload }) => {
-  const isPaid = payload.status === "paid" || payload.balance_due <= 0;
+  const stamp = receiptStamp(payload);
+  const refunds = payload.refunds ?? [];
+  const totalRefunded = payload.total_refunded ?? 0;
 
   return (
     <Document>
@@ -339,8 +367,13 @@ export const ReceiptDocument: React.FC<{ payload: ReceiptPdfPayload }> = ({ payl
 
           <View style={styles.receiptBadgeContainer}>
             <Text style={styles.receiptTitle}>Payment Receipt</Text>
-            <Text style={[styles.statusBadge, isPaid ? styles.statusPaid : styles.statusIssued]}>
-              {isPaid ? "PAID" : "BALANCE DUE"}
+            <Text
+              style={[
+                styles.statusBadge,
+                stamp === "PAID" ? styles.statusPaid : stamp === "BALANCE DUE" ? styles.statusIssued : styles.statusClosed,
+              ]}
+            >
+              {stamp}
             </Text>
             <View style={{ marginTop: 6, alignItems: "flex-end" }}>
               <Text style={{ fontSize: 8, color: "#64748B" }}>
@@ -459,6 +492,12 @@ export const ReceiptDocument: React.FC<{ payload: ReceiptPdfPayload }> = ({ payl
                 {formatINRAscii(toPaise(payload.total_paid))}
               </Text>
             </View>
+            {totalRefunded > 0 && (
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>Refunded:</Text>
+                <Text style={[styles.totalValue, { color: "#E11D48" }]}>{formatINRAscii(-toPaise(totalRefunded))}</Text>
+              </View>
+            )}
             {payload.balance_due > 0 && (
               <View style={styles.totalRow}>
                 <Text style={[styles.totalLabel, { color: "#D97706", fontFamily: "Helvetica-Bold" }]}>
@@ -490,6 +529,24 @@ export const ReceiptDocument: React.FC<{ payload: ReceiptPdfPayload }> = ({ payl
                     })}
                   </Text>
                   <Text style={styles.paymentAmount}>{formatINRAscii(toPaise(p.amount))}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* V2-10 10-04: money returned (refunds and the void's return), as negative amounts */}
+        {refunds.length > 0 && (
+          <View>
+            <Text style={styles.sectionTitle}>Refund Details</Text>
+            <View style={styles.paymentsBox}>
+              {refunds.map((r, idx) => (
+                <View key={r.id || idx} style={styles.paymentRow}>
+                  <Text style={styles.paymentText}>
+                    <Text style={{ fontFamily: "Helvetica-Bold" }}>{r.kind === "void" ? "VOID REFUND" : "REFUND"}</Text>{" "}
+                    <Text style={{ textTransform: "uppercase" }}>{r.payment_method}</Text>
+                  </Text>
+                  <Text style={styles.paymentAmount}>{formatINRAscii(-toPaise(r.amount))}</Text>
                 </View>
               ))}
             </View>

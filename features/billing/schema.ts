@@ -195,6 +195,111 @@ export type UpdateInvoiceItemRequest = UpdateInvoiceItemInput & { expected_versi
 export type RemoveInvoiceItemRequest = RemoveInvoiceItemInput & { expected_version: number };
 export type SetInvoiceDiscountRequest = SetInvoiceDiscountInput & { expected_version: number };
 
+/**
+ * Bill corrections (V2-10 10-04, migration 000143; D-3). The reason is a closed code (never free text: the audit row and the stored result carry no PHI).
+ * Cancel: nothing collected net (billing:collect). Refund: part of what was collected (billing:refund). Void: everything still held is refunded, then the
+ * bill is void (billing:refund). Each carries one `client_request_id` per logical submit and the invoice version the sheet shows.
+ */
+export const CORRECTION_REASONS = ["billing_error", "duplicate", "patient_request", "service_not_given", "other"] as const;
+export type CorrectionReason = (typeof CORRECTION_REASONS)[number];
+export const CORRECTION_REASON_LABELS: Record<CorrectionReason, string> = {
+  billing_error: "Billing mistake",
+  duplicate: "Charged twice",
+  patient_request: "Patient asked",
+  service_not_given: "Service not given",
+  other: "Other",
+};
+const correctionFields = {
+  invoice_id: z.string().uuid("Invalid invoice ID"),
+  reason: z.enum(CORRECTION_REASONS, { errorMap: () => ({ message: "Choose a reason." }) }),
+  client_request_id: z.string().uuid("Invalid request ID"),
+  expected_version: z.number().int().nonnegative().nullable().optional(),
+};
+export const cancelInvoiceSchema = z.object(correctionFields);
+export const refundPaymentSchema = z.object({
+  ...correctionFields,
+  /** Rupees (2 decimals), as the database holds them. */
+  amount: z.coerce.number().positive("Enter the amount to refund.").max(INVOICE_ITEM_LIMITS.priceMax * 99, "The amount is too large."),
+  payment_method: z.enum(["cash", "upi", "card"], { errorMap: () => ({ message: "Choose how the money goes back." }) }),
+});
+export const voidInvoiceSchema = z.object({
+  ...correctionFields,
+  /** How the money still held goes back; required by the database only when anything is held. */
+  payment_method: z.enum(["cash", "upi", "card"]).nullable().optional(),
+});
+export type CancelInvoiceInput = z.input<typeof cancelInvoiceSchema>;
+export type RefundPaymentInput = z.input<typeof refundPaymentSchema>;
+export type VoidInvoiceInput = z.input<typeof voidInvoiceSchema>;
+/** What the invoice sheet sends: the input with the invoice version it shows (required by the actions). */
+export type CancelInvoiceRequest = CancelInvoiceInput & { expected_version: number };
+export type RefundPaymentRequest = RefundPaymentInput & { expected_version: number };
+export type VoidInvoiceRequest = VoidInvoiceInput & { expected_version: number };
+
+const sheetMoney = z.number();
+/** `public.invoice_sheet` (migration 000143) as the database answers it: rupees as numbers. Unknown keys are dropped. */
+export const invoiceSheetRowSchema = z.object({
+  invoice: z.object({
+    id: z.string().uuid(),
+    visit_id: z.string().uuid().nullable(),
+    invoice_number: z.string(),
+    status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
+    subtotal: sheetMoney,
+    discount: sheetMoney,
+    tax: sheetMoney,
+    total_amount: sheetMoney,
+    paid_total: sheetMoney,
+    refunded_total: sheetMoney,
+    net_paid: sheetMoney,
+    balance_due: sheetMoney,
+    row_version: z.number().int().nonnegative(),
+    created_at: z.string(),
+  }),
+  items: z.array(
+    z.object({
+      id: z.string().uuid(),
+      item_type: z.string(),
+      description: z.string(),
+      unit_price: sheetMoney,
+      quantity: z.number().int(),
+      total_price: sheetMoney,
+    }),
+  ),
+  payments: z.array(z.object({ id: z.string().uuid(), amount: sheetMoney, payment_method: z.enum(["cash", "upi", "card"]), recorded_at: z.string() })),
+  refunds: z.array(
+    z.object({
+      id: z.string().uuid(),
+      amount: sheetMoney,
+      payment_method: z.enum(["cash", "upi", "card"]),
+      reason: z.enum(CORRECTION_REASONS),
+      kind: z.enum(["refund", "void"]),
+      recorded_at: z.string(),
+    }),
+  ),
+});
+
+/** The invoice sheet on the device (V2-10 10-04): money in integer paise (D-1), ids, statuses. No patient field. */
+export interface InvoiceSheet {
+  invoice: {
+    id: string;
+    visitId: string | null;
+    invoiceNumber: string;
+    status: "draft" | "issued" | "paid" | "cancelled" | "void";
+    subtotalPaise: number;
+    discountPaise: number;
+    taxPaise: number;
+    totalPaise: number;
+    paidPaise: number;
+    refundedPaise: number;
+    netPaidPaise: number;
+    balancePaise: number;
+    rowVersion: number;
+    createdAt: string;
+  };
+  items: Array<{ id: string; itemType: string; description: string; unitPricePaise: number; quantity: number; totalPaise: number }>;
+  payments: Array<{ id: string; amountPaise: number; method: PaymentMethod; recordedAt: string }>;
+  refunds: Array<{ id: string; amountPaise: number; method: PaymentMethod; reason: CorrectionReason; kind: "refund" | "void"; recordedAt: string }>;
+}
+
 
 /**
  * A file-name-safe form of an invoice number (V2-10 10-01): `INV/2026-27/00001` → `INV-2026-27-00001`. The slashes of the

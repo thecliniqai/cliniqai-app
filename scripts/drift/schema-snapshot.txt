@@ -390,6 +390,17 @@ column public.invoice_items.quantity integer not_null=t default=1 identity=- gen
 column public.invoice_items.tenant_id uuid not_null=t default=- identity=- generated=-
 column public.invoice_items.total_price numeric(10,2) not_null=t default=0.00 identity=- generated=-
 column public.invoice_items.unit_price numeric(10,2) not_null=t default=0.00 identity=- generated=-
+column public.invoice_refunds.amount numeric(10,2) not_null=t default=- identity=- generated=-
+column public.invoice_refunds.command_id uuid not_null=t default=- identity=- generated=-
+column public.invoice_refunds.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column public.invoice_refunds.invoice_id uuid not_null=t default=- identity=- generated=-
+column public.invoice_refunds.kind text not_null=t default=- identity=- generated=-
+column public.invoice_refunds.payment_id uuid not_null=f default=- identity=- generated=-
+column public.invoice_refunds.payment_method text not_null=t default=- identity=- generated=-
+column public.invoice_refunds.reason text not_null=t default=- identity=- generated=-
+column public.invoice_refunds.recorded_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column public.invoice_refunds.recorded_by uuid not_null=t default=- identity=- generated=-
+column public.invoice_refunds.tenant_id uuid not_null=t default=- identity=- generated=-
 column public.invoices.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column public.invoices.discount numeric(10,2) not_null=t default=0.00 identity=- generated=-
 column public.invoices.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
@@ -1052,6 +1063,16 @@ constraint public.invoice_items.invoice_items_tenant_id_fkey FOREIGN KEY (tenant
 constraint public.invoice_items.invoice_items_tenant_invoice_fkey FOREIGN KEY (tenant_id, invoice_id) REFERENCES invoices(tenant_id, id) ON DELETE CASCADE
 constraint public.invoice_items.invoice_items_total_matches CHECK ((total_price = round((unit_price * (quantity)::numeric), 2)))
 constraint public.invoice_items.invoice_items_unit_price_nonnegative CHECK ((unit_price >= (0)::numeric))
+constraint public.invoice_refunds.invoice_refunds_amount_check CHECK (((amount > (0)::numeric) AND (amount < (100000000)::numeric)))
+constraint public.invoice_refunds.invoice_refunds_kind_check CHECK ((kind = ANY (ARRAY['refund'::text, 'void'::text])))
+constraint public.invoice_refunds.invoice_refunds_payment_method_check CHECK ((payment_method = ANY (ARRAY['cash'::text, 'upi'::text, 'card'::text])))
+constraint public.invoice_refunds.invoice_refunds_pkey PRIMARY KEY (id)
+constraint public.invoice_refunds.invoice_refunds_reason_check CHECK ((reason = ANY (ARRAY['billing_error'::text, 'duplicate'::text, 'patient_request'::text, 'service_not_given'::text, 'other'::text])))
+constraint public.invoice_refunds.invoice_refunds_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES auth.users(id)
+constraint public.invoice_refunds.invoice_refunds_tenant_command_id UNIQUE (tenant_id, command_id)
+constraint public.invoice_refunds.invoice_refunds_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint public.invoice_refunds.invoice_refunds_tenant_invoice_fkey FOREIGN KEY (tenant_id, invoice_id) REFERENCES invoices(tenant_id, id) ON DELETE RESTRICT
+constraint public.invoice_refunds.invoice_refunds_tenant_payment_fkey FOREIGN KEY (tenant_id, payment_id) REFERENCES payments(tenant_id, id) ON DELETE RESTRICT
 constraint public.invoices.invoices_discount_nonnegative CHECK ((discount >= (0)::numeric))
 constraint public.invoices.invoices_discount_within_subtotal CHECK ((discount <= subtotal))
 constraint public.invoices.invoices_pkey PRIMARY KEY (id)
@@ -1101,6 +1122,7 @@ constraint public.payments.payments_recorded_by_fkey FOREIGN KEY (recorded_by) R
 constraint public.payments.payments_recorded_by_one_actor CHECK (((recorded_by IS NULL) <> (recorded_by_system IS NULL)))
 constraint public.payments.payments_recorded_by_system_known CHECK (((recorded_by_system IS NULL) OR (recorded_by_system = 'system:payment_webhook'::text)))
 constraint public.payments.payments_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint public.payments.payments_tenant_id_id_key UNIQUE (tenant_id, id)
 constraint public.payments.payments_tenant_invoice_fkey FOREIGN KEY (tenant_id, invoice_id) REFERENCES invoices(tenant_id, id) ON DELETE RESTRICT
 constraint public.plan_entitlements.plan_entitlements_key_fkey FOREIGN KEY (key) REFERENCES entitlement_keys(key) ON DELETE RESTRICT
 constraint public.plan_entitlements.plan_entitlements_limit_value_check CHECK (((limit_value IS NULL) OR (limit_value >= 0)))
@@ -1349,8 +1371,8 @@ function authz.active_tenant_id() returns uuid lang=plpgsql security_definer=t v
 function authz.billing_tenant_ids() returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=b1489eb63450f74a128858fffd82e794
 function authz.full_tenant_ids() returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=802025000a831fa9bfda576ecfb5c272
 function authz.member_tenant_ids() returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=8094cc9399e7d93d14e8a75e23f68c42
-function authz.permission_keys() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=f9032f0e1089e1445e3a742918005918
-function authz.role_has_permission(p_role text, p_perm text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=52690dd0cb8049b6adc57d0444ea83da
+function authz.permission_keys() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=d7ec076855a3301a35211576b6b2fcda
+function authz.role_has_permission(p_role text, p_perm text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=6173579d0f16e543bff8f181fe17a271
 function authz.tenant_ids_with(p_perm text) returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=d0919a591f797246d43823d0fb648e12
 function authz.today_topic_allowed(p_topic text) returns boolean lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=48a7549e9d88c039772ce857ff631bf7
 function billing_internal.entitlement_limit(p_tenant uuid, p_key text, p_now timestamp with time zone) returns bigint lang=sql security_definer=f volatility=s config=search_path="" body_md5=4d7e98bc38ee2e0935456a7d71fce744
@@ -1420,7 +1442,7 @@ function private.allergy_substance_ids(p_allergies text[]) returns text[] lang=s
 function private.api_keys_scope_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=634bd80665ad8b47dbb4e2fa0a1aa78c
 function private.audit_client_actions() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=0d3e37af3bc8887a2b2cce81fbb47f5f
 function private.audit_logs_actor_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=398fea5d583e2a0c02e276e519b2be57
-function private.audit_metadata_keys() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=2dd998030e9607c7c109d560de10b833
+function private.audit_metadata_keys() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=9cd93272be8b63390eaa60689f2a9618
 function private.available_slots_core(p_tenant_id uuid, p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) returns TABLE(slot_start timestamp with time zone, slot_end timestamp with time zone) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=fc001d98757af3ce8f34857804fff6f5
 function private.clinic_bump(p_tenant_ids uuid[], p_domain text) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=934dd17c93757198769d4af9f50a5a1c
 function private.clinic_versions_seed() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=11c71c16a14a789c6789c5cd2d4166f7
@@ -1434,6 +1456,7 @@ function private.cv_clinical_notes_update() returns trigger lang=plpgsql securit
 function private.cv_follow_ups_change() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=6b8fa5b46d7aa610242675aec59ef652
 function private.cv_follow_ups_update() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=6e0974e59cf4cff1eb9ff4bca99d412a
 function private.cv_invoice_items() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=903392ca009f717945a527a77e8dba4c
+function private.cv_invoice_refunds() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=903392ca009f717945a527a77e8dba4c
 function private.cv_invoices_insert() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=903392ca009f717945a527a77e8dba4c
 function private.cv_invoices_update() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=1949978583a3218c84db022c68981f92
 function private.cv_memberships_change() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=226cf783b206dfb32d5921fd0bced67a
@@ -1464,15 +1487,18 @@ function private.invitation_enqueue_send(p_invitation_id uuid, p_tenant uuid, p_
 function private.invitation_inviter_role(p_tenant uuid) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=088c32de5a46a03f1cd5176937cccacc
 function private.invitation_manager_role(p_invitation_id uuid) returns text lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=331cfe36512e6a93d53a0e2e30975f87
 function private.invitation_system_caller() returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=b33a53bc52b6bb3f80f5beee8890ad3c
-function private.invoice_items_integrity_guard() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2a62bf04efb8ac06230fed9f6d077d7a
+function private.invoice_balance(p_invoice_id uuid) returns TABLE(total_amount numeric, paid_total numeric, refunded_total numeric, net_paid numeric, balance_due numeric) lang=sql security_definer=f volatility=s config=search_path="" body_md5=98ba0bcaebae8d5296627cc873f3999b
+function private.invoice_correction_open(p_tenant_id uuid, p_invoice_id uuid, p_expected_version bigint) returns invoices lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=474309f6a554e0f8aa551b8975d65df7
+function private.invoice_correction_result(p_tenant_id uuid, p_invoice_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5712b7e06f10b51be913a875bb6af026
+function private.invoice_items_integrity_guard() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=4f8001d7e818d329a136616969b8f1a5
 function private.invoice_items_normalize(p_items jsonb) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=5e7402d7435978378323bd4d907f1a4c
-function private.invoice_items_sync_invoice() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=b82d3d630d44c615bd5dcf0368ba1bf8
+function private.invoice_items_sync_invoice() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=ea61d3c606a7fcb47c56688b5d8d0241
 function private.invoice_lines_open(p_tenant_id uuid, p_invoice_id uuid, p_expected_version bigint) returns invoices lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5412e8bd3fca4095951edeb5a8f299f5
-function private.invoice_lines_result(p_tenant_id uuid, p_invoice_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=b035c8aa92098fc81728ee1a461ab825
+function private.invoice_lines_result(p_tenant_id uuid, p_invoice_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=452920161a3d01ba44a90881ffafa86d
 function private.invoices_insert_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=9e99b683ef5df552abc6ed4429d5f956
 function private.invoices_row_version() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=97717206e13327c1068d11476d6d4670
 function private.is_iana_timezone(p_name text) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=3ba7184e1f8a6435ac0ff493cb7773b2
-function private.log_command_audit(p_tenant uuid, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) returns bigint lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=40fd837ce1da7a0a149112812118d509
+function private.log_command_audit(p_tenant uuid, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) returns bigint lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2487f7779df6f5f439565cc8031e718a
 function private.log_system_audit(p_tenant uuid, p_system_actor text, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) returns bigint lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=43454c84b959bca41bce09ae79e83f95
 function private.message_params_ok(p_params jsonb, p_allowed text[], p_max integer) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=e10f676cdbfd121d4e73600b2347b949
 function private.message_subject(p_patient_id uuid, p_visit_id uuid, OUT visit_tenant uuid, OUT visit_patient uuid, OUT patient_tenant uuid) returns record lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=ebd0a35b0126da7755b4a29aa82d2881
@@ -1512,7 +1538,8 @@ function private.step_create_visit(p_tenant_id uuid, p_patient_id uuid, p_doctor
 function private.step_enqueue_booking_message(p_tenant_id uuid, p_visit_id uuid, p_patient_id uuid, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_timezone text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=258249a9509dddf25269247f45cb7f52
 function private.step_enqueue_visit_message(p_tenant_id uuid, p_visit_id uuid, p_patient_id uuid, p_template_id text, p_params jsonb, p_dedupe_key text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a146c78c40d7279b81e30ff7de970691
 function private.step_promote_waitlist(p_tenant_id uuid, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_timezone text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=f5d798829680de0461e39f388319654b
-function private.step_record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reference text, p_notes text, p_command_id uuid, p_system_actor text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6017701be758fe938bf6d5f0a466a9d7
+function private.step_record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reference text, p_notes text, p_command_id uuid, p_system_actor text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=39dfffadd4e2bd6a64176e484eed4e76
+function private.step_record_refund(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reason text, p_kind text, p_command_id uuid) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=f96e0c05e17a7ca583d4e979f6c2bfba
 function private.step_sign_consultation(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=253fee604f47dc339007cbc1a5cc3096
 function private.step_start_consultation(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=2e34f968d4a7a3f8e2f3200fa5bb314f
 function private.tenants_create_default_location() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=76c204abc91170246f73551f6a08b87b
@@ -1537,6 +1564,7 @@ function public.ai_preflight(p_feature text, p_visit_id uuid) returns text lang=
 function public.ai_release(p_reservation uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=199e81dc685bba11e2f1b67e94851ac7
 function public.ai_reserve(p_feature text, p_visit_id uuid, p_timeout_s integer) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=e2c219dfea379facf0f1091dceef692e
 function public.available_slots(p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) returns TABLE(slot_start timestamp with time zone, slot_end timestamp with time zone) lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=da1b9d21955d44090b8dd67eda53af1c
+function public.cancel_invoice(p_tenant_id uuid, p_invoice_id uuid, p_reason text, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=786043408489544e1dfc8085c5bd8ff5
 function public.cancel_visit(p_tenant_id uuid, p_visit_id uuid, p_reason_code text, p_client_request_id uuid, p_reason_note text, p_notify boolean, p_promote_waitlist boolean, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=3a7f73ae88758916e003040607e97501
 function public.change_member_role(p_membership_id uuid, p_role text) returns memberships lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=56513894c378b055578a75ff0c5cf811
 function public.change_prescription(p_tenant_id uuid, p_visit_id uuid, p_changes jsonb, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=4a1eac7cd3e80690abbb5f9e1054fd18
@@ -1544,7 +1572,7 @@ function public.check_in_visit(p_tenant_id uuid, p_visit_id uuid, p_priority tex
 function public.claim_jobs(p_kinds text[], p_batch integer, p_lease_seconds integer, p_worker text, p_per_tenant integer) returns TABLE(id uuid, kind text, tenant_id uuid, payload jsonb, attempts integer, max_attempts integer, lease_token uuid, run_at timestamp with time zone, claim_order integer) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a989ea795a0a4f28ec1b54a5850537b9
 function public.clinic_live_state(p_tenant_id uuid) returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=17b234c77a94a3adece7ae9587f94d32
 function public.clinical_notes_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=489d6b77ee5caeba3a0315e87f2f5707
-function public.collect_payment(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_amount numeric, p_method text, p_reference text, p_notes text, p_client_request_id uuid, p_discount numeric, p_tax numeric, p_expected_invoice_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=89356a6f917d7a76833957fa0a3645b8
+function public.collect_payment(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_amount numeric, p_method text, p_reference text, p_notes text, p_client_request_id uuid, p_discount numeric, p_tax numeric, p_expected_invoice_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a5bf014fa762f899051729e2c0ec5c7e
 function public.communication_metadata_strip_tokens(p jsonb) returns jsonb lang=sql security_definer=f volatility=i config=search_path="" body_md5=699c303067ef7c6e5ac6a23949259380
 function public.communication_payload_redact(p jsonb) returns jsonb lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=e5a03ebc6b0a124b256fe7c73d684772
 function public.communication_queue_apply_dlr(p_external_message_id text, p_status text, p_at timestamp with time zone, p_reason_code text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e24095fda52f0c8d19095845be9f31f1
@@ -1552,7 +1580,7 @@ function public.communication_queue_claim(p_id uuid) returns SETOF communication
 function public.communication_queue_dead_letter(p_id uuid, p_error_code text) returns void lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=4ab6583a2339ddebe26d9de673ed4287
 function public.communication_queue_finish(p_id uuid, p_success boolean, p_external_message_id text, p_error text) returns TABLE(new_status text, new_retry_count integer) lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=52497391e4e0451f612c75e144c4c8df
 function public.communication_queue_scrub_payload() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=fb0edb07f8fe206c580ea92f55c0dda2
-function public.complete_and_bill(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_discount numeric, p_tax numeric, p_payment jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=262e44b4f740866403835a7a566e43ec
+function public.complete_and_bill(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_discount numeric, p_tax numeric, p_payment jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=260b4cfa1bfee35d13b6beb1f0c1b385
 function public.complete_job(p_id uuid, p_lease_token uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5b1d8a829ebe6feb6dfdba9f9add9361
 function public.complete_visit(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=7bf19e0469533440aaa17e3b7c8691f7
 function public.confirm_appointment(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=44aee3bd38ba938e8a3ee6cfacb57783
@@ -1585,6 +1613,7 @@ function public.inbound_webhook_finish(p_provider text, p_dedupe_key text, p_out
 function public.invitation_accept_context(p_token_hash text) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=6dc072c1db3d1aae564e620d94a1693d
 function public.invitation_issue_token(p_invitation_id uuid, p_token_version integer) returns text lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=2f4be3c0b9b9dc42244f7a1b17c156c8
 function public.invite_staff(p_tenant uuid, p_email text, p_role text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=35bc0e1eee69d2616b96f16eece1bb63
+function public.invoice_sheet(p_tenant_id uuid, p_invoice_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=99bb3eb3c780e778834b250801b02e3d
 function public.is_platform_admin() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=af70fe3e8a794856bb34c32b19b5d4d6
 function public.is_safe_storage_key(p_path text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=7a398bad0569219987cdf11d3c9b2487
 function public.is_valid_weekly_schedule(p_schedule jsonb) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=70d8e5967b9f88ca8cc3926225d8527f
@@ -1609,11 +1638,12 @@ function public.prescription_items_fill_tenant() returns trigger lang=plpgsql se
 function public.promote_waitlist_entry(p_tenant_id uuid, p_entry_id uuid, p_scheduled_at timestamp with time zone, p_client_request_id uuid, p_doctor_id uuid, p_duration_minutes integer, p_overbook boolean) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=71edf37ba51f0829a036af847023e446
 function public.readiness_probe(p_expected_migration text) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=9f9173b2ceaa83871c8578e0a619a107
 function public.record_patient_allergies(p_tenant_id uuid, p_patient_id uuid, p_allergies jsonb, p_expected jsonb, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=93a2da37f906c10842adbef24192b31b
-function public.record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reference text, p_command_id uuid, p_notes text, p_system_actor text, p_expected_invoice_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6d985bebc0b48b2c1bbf42fa69adc638
+function public.record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reference text, p_command_id uuid, p_notes text, p_system_actor text, p_expected_invoice_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=fa068c2b85357c967e93f935423e9e9f
 function public.reference_shard(p_tenant_id uuid, p_catalogue text, p_shard integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=524eef4f2eb75aad817a9ad5a1f2e870
 function public.referral_directory_search(p_query text) returns TABLE(id uuid, name text) lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=783421be63887859903f9dba77ee449f
 function public.referral_source_clinics(p_ids uuid[]) returns TABLE(id uuid, name text, phone text) lang=sql security_definer=t volatility=s config=search_path="" body_md5=09808d6285a2365415daca842756abd2
 function public.referrals_target_update_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=f79e6bdc4f0750532696da1cc28a8f67
+function public.refund_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reason text, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=972f14dc6147d0bcf0d962952f2ef2d0
 function public.register_and_book(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_overbook boolean, p_client_request_id uuid, p_reason text, p_override_off_duty boolean, p_override_block boolean) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=da81fe7d6fd015374f3b5da0ec8d5497
 function public.register_patient(p_tenant_id uuid, p_patient jsonb, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=d1e89c32d47e2c66e4903102e640625e
 function public.release_job(p_id uuid, p_lease_token uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=830646140fd502bc31c9c625ec1568eb
@@ -1644,17 +1674,18 @@ function public.share_token_hash(p_token text) returns text lang=sql security_de
 function public.share_token_object(p_token text, p_kinds text[]) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=68f72ec2192951050739baf2afd79933
 function public.share_token_resource(p_tenant_id uuid, p_type text, p_resource_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=49ba9f24043600e599c87b27216a5e2b
 function public.share_type_roles(p_type text) returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=fbfbeb6ae6fd3fb8ce2ee9d41c23b5b5
-function public.sign_and_bill_context(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=0dc30baf6d67dad229b045668172b32d
+function public.sign_and_bill_context(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=0844b09a2cb805e0233fa0d11eb0567f
 function public.sign_consultation(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=36dd0dd595ba73ddddeb5a78b1e1c06f
 function public.slot_suggestion_context(p_doctor_id uuid, p_patient_id uuid) returns TABLE(avg_consult_minutes integer, consult_samples integer, preferred_band text) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=bf958ef39132b22474750d87dbce88a2
 function public.start_consultation(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=fe5086dea21ab9184bc88c2a8bb4979c
 function public.start_job(p_id uuid, p_lease_token uuid) returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=643c9082f0a2c4993b6a14af853fcffe
 function public.tenant_access_for_system(p_tenant uuid) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=21b8e3014c3091e4804cf3c71e11f875
 function public.tenant_local_date(p_tenant uuid, p_at timestamp with time zone) returns date lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=37da67f026e0f7eb758481de0c10f21a
-function public.today_board(p_tenant_id uuid, p_mode text, p_doctor_id uuid, p_date date) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=923025d9715d451f07fe773763b1a631
+function public.today_board(p_tenant_id uuid, p_mode text, p_doctor_id uuid, p_date date) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=5ff186a53d036cb7646b73054d1a5d34
 function public.update_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item_id uuid, p_item jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5b041c827f07e97cb896dbf055ffcb06
 function public.view_patient_record(p_tenant_id uuid, p_patient_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=fbb1f9507d60b1daa4ea885a3b1d9b0d
 function public.visit_slot(p_at timestamp with time zone, p_mins integer) returns tstzrange lang=sql security_definer=f volatility=i config=search_path="" body_md5=e4a78976db24c3e25f52b7e407ede353
+function public.void_invoice(p_tenant_id uuid, p_invoice_id uuid, p_reason text, p_method text, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=dc32c97a43b7af09cb77e7272c2fb4cc
 function public.webhook_delivery_claim(p_id uuid) returns TABLE(id uuid, tenant_id uuid, subscription_id uuid, event_type text, payload text, retry_count integer, max_retries integer, subscription_tenant_id uuid, endpoint_url text, signing_secret text, is_active boolean) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e478b0593cdc926c110d41ce14d2e526
 function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_status_code integer, p_error_code text, p_duration_ms integer, p_retryable boolean) returns TABLE(new_status text, next_retry_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=cdd25042f6bc5f0539b0ca8d7d361f3f
 grant column public.api_keys.name UPDATE to authenticated
@@ -1733,6 +1764,7 @@ grant function platform.set_comp(p_tenant uuid, p_until timestamp with time zone
 grant function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) EXECUTE to authenticated
 grant function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) EXECUTE to service_role
 grant function private.allergy_substance_ids(p_allergies text[]) EXECUTE to authenticated
+grant function private.invoice_balance(p_invoice_id uuid) EXECUTE to authenticated
 grant function private.is_iana_timezone(p_name text) EXECUTE to authenticated
 grant function private.is_iana_timezone(p_name text) EXECUTE to service_role
 grant function private.log_system_audit(p_tenant uuid, p_system_actor text, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) EXECUTE to service_role
@@ -1751,6 +1783,7 @@ grant function public.ai_release(p_reservation uuid) EXECUTE to authenticated
 grant function public.ai_release(p_reservation uuid) EXECUTE to service_role
 grant function public.ai_reserve(p_feature text, p_visit_id uuid, p_timeout_s integer) EXECUTE to authenticated
 grant function public.available_slots(p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) EXECUTE to authenticated
+grant function public.cancel_invoice(p_tenant_id uuid, p_invoice_id uuid, p_reason text, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.cancel_visit(p_tenant_id uuid, p_visit_id uuid, p_reason_code text, p_client_request_id uuid, p_reason_note text, p_notify boolean, p_promote_waitlist boolean, p_expected_version bigint) EXECUTE to authenticated
 grant function public.change_member_role(p_membership_id uuid, p_role text) EXECUTE to authenticated
 grant function public.change_member_role(p_membership_id uuid, p_role text) EXECUTE to service_role
@@ -1810,6 +1843,7 @@ grant function public.inbound_webhook_finish(p_provider text, p_dedupe_key text,
 grant function public.invitation_accept_context(p_token_hash text) EXECUTE to service_role
 grant function public.invitation_issue_token(p_invitation_id uuid, p_token_version integer) EXECUTE to service_role
 grant function public.invite_staff(p_tenant uuid, p_email text, p_role text) EXECUTE to authenticated
+grant function public.invoice_sheet(p_tenant_id uuid, p_invoice_id uuid) EXECUTE to authenticated
 grant function public.is_platform_admin() EXECUTE to authenticated
 grant function public.is_safe_storage_key(p_path text) EXECUTE to authenticated
 grant function public.is_safe_storage_key(p_path text) EXECUTE to service_role
@@ -1850,6 +1884,7 @@ grant function public.reference_shard(p_tenant_id uuid, p_catalogue text, p_shar
 grant function public.referral_directory_search(p_query text) EXECUTE to authenticated
 grant function public.referral_source_clinics(p_ids uuid[]) EXECUTE to authenticated
 grant function public.referrals_target_update_guard() EXECUTE to service_role
+grant function public.refund_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reason text, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.register_and_book(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_overbook boolean, p_client_request_id uuid, p_reason text, p_override_off_duty boolean, p_override_block boolean) EXECUTE to authenticated
 grant function public.register_patient(p_tenant_id uuid, p_patient jsonb, p_client_request_id uuid) EXECUTE to authenticated
 grant function public.release_job(p_id uuid, p_lease_token uuid) EXECUTE to service_role
@@ -1897,6 +1932,7 @@ grant function public.update_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p
 grant function public.view_patient_record(p_tenant_id uuid, p_patient_id uuid) EXECUTE to authenticated
 grant function public.visit_slot(p_at timestamp with time zone, p_mins integer) EXECUTE to authenticated
 grant function public.visit_slot(p_at timestamp with time zone, p_mins integer) EXECUTE to service_role
+grant function public.void_invoice(p_tenant_id uuid, p_invoice_id uuid, p_reason text, p_method text, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.webhook_delivery_claim(p_id uuid) EXECUTE to service_role
 grant function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_status_code integer, p_error_code text, p_duration_ms integer, p_retryable boolean) EXECUTE to service_role
 grant schema authz USAGE to authenticated
@@ -2186,6 +2222,15 @@ grant table public.invoice_items SELECT to service_role
 grant table public.invoice_items TRIGGER to service_role
 grant table public.invoice_items TRUNCATE to service_role
 grant table public.invoice_items UPDATE to service_role
+grant table public.invoice_refunds DELETE to service_role
+grant table public.invoice_refunds INSERT to service_role
+grant table public.invoice_refunds MAINTAIN to service_role
+grant table public.invoice_refunds REFERENCES to service_role
+grant table public.invoice_refunds SELECT to authenticated
+grant table public.invoice_refunds SELECT to service_role
+grant table public.invoice_refunds TRIGGER to service_role
+grant table public.invoice_refunds TRUNCATE to service_role
+grant table public.invoice_refunds UPDATE to service_role
 grant table public.invoices DELETE to service_role
 grant table public.invoices INSERT to service_role
 grant table public.invoices MAINTAIN to service_role
@@ -2569,6 +2614,10 @@ index public.idx_invitations_revoked_by CREATE INDEX idx_invitations_revoked_by 
 index public.idx_invitations_tenant_id CREATE INDEX idx_invitations_tenant_id ON public.invitations USING btree (tenant_id)
 index public.idx_invitations_token_hash CREATE INDEX idx_invitations_token_hash ON public.invitations USING btree (token_hash)
 index public.idx_invoice_items_tenant_invoice CREATE INDEX idx_invoice_items_tenant_invoice ON public.invoice_items USING btree (tenant_id, invoice_id)
+index public.idx_invoice_refunds_recorded_by CREATE INDEX idx_invoice_refunds_recorded_by ON public.invoice_refunds USING btree (recorded_by)
+index public.idx_invoice_refunds_tenant_invoice CREATE INDEX idx_invoice_refunds_tenant_invoice ON public.invoice_refunds USING btree (tenant_id, invoice_id)
+index public.idx_invoice_refunds_tenant_payment CREATE INDEX idx_invoice_refunds_tenant_payment ON public.invoice_refunds USING btree (tenant_id, payment_id)
+index public.idx_invoice_refunds_tenant_recorded CREATE INDEX idx_invoice_refunds_tenant_recorded ON public.invoice_refunds USING btree (tenant_id, recorded_at, id)
 index public.idx_invoices_tenant_created CREATE INDEX idx_invoices_tenant_created ON public.invoices USING btree (tenant_id, created_at)
 index public.idx_invoices_tenant_patient CREATE INDEX idx_invoices_tenant_patient ON public.invoices USING btree (tenant_id, patient_id)
 index public.idx_invoices_tenant_visit CREATE INDEX idx_invoices_tenant_visit ON public.invoices USING btree (tenant_id, visit_id)
@@ -2660,6 +2709,8 @@ index public.invitations_one_pending_per_address CREATE UNIQUE INDEX invitations
 index public.invitations_pkey CREATE UNIQUE INDEX invitations_pkey ON public.invitations USING btree (id)
 index public.invitations_token_hash_key CREATE UNIQUE INDEX invitations_token_hash_key ON public.invitations USING btree (token_hash)
 index public.invoice_items_pkey CREATE UNIQUE INDEX invoice_items_pkey ON public.invoice_items USING btree (id)
+index public.invoice_refunds_pkey CREATE UNIQUE INDEX invoice_refunds_pkey ON public.invoice_refunds USING btree (id)
+index public.invoice_refunds_tenant_command_id CREATE UNIQUE INDEX invoice_refunds_tenant_command_id ON public.invoice_refunds USING btree (tenant_id, command_id)
 index public.invoices_one_live_per_visit CREATE UNIQUE INDEX invoices_one_live_per_visit ON public.invoices USING btree (tenant_id, visit_id) WHERE (status <> ALL (ARRAY['cancelled'::text, 'void'::text]))
 index public.invoices_pkey CREATE UNIQUE INDEX invoices_pkey ON public.invoices USING btree (id)
 index public.invoices_tenant_id_id_key CREATE UNIQUE INDEX invoices_tenant_id_id_key ON public.invoices USING btree (tenant_id, id)
@@ -2673,6 +2724,7 @@ index public.patients_pkey CREATE UNIQUE INDEX patients_pkey ON public.patients 
 index public.patients_tenant_id_id_key CREATE UNIQUE INDEX patients_tenant_id_id_key ON public.patients USING btree (tenant_id, id)
 index public.payments_pkey CREATE UNIQUE INDEX payments_pkey ON public.payments USING btree (id)
 index public.payments_tenant_command_id CREATE UNIQUE INDEX payments_tenant_command_id ON public.payments USING btree (tenant_id, command_id) WHERE (command_id IS NOT NULL)
+index public.payments_tenant_id_id_key CREATE UNIQUE INDEX payments_tenant_id_id_key ON public.payments USING btree (tenant_id, id)
 index public.plan_entitlements_pkey CREATE UNIQUE INDEX plan_entitlements_pkey ON public.plan_entitlements USING btree (plan_id, key)
 index public.plan_prices_pkey CREATE UNIQUE INDEX plan_prices_pkey ON public.plan_prices USING btree (id)
 index public.plan_prices_provider_plan_key CREATE UNIQUE INDEX plan_prices_provider_plan_key ON public.plan_prices USING btree (provider, provider_plan_id)
@@ -2775,6 +2827,7 @@ policy public.in_app_notifications.in_app_notifications_select cmd=r permissive=
 policy public.in_app_notifications.in_app_notifications_update cmd=w permissive=t roles=authenticated using=((tenant_id IN ( SELECT authz.full_tenant_ids() AS full_tenant_ids)) AND ((recipient_user_id = ( SELECT auth.uid() AS uid)) OR ((recipient_user_id IS NULL) AND ((recipient_role IS NULL) OR (EXISTS ( SELECT 1    FROM memberships m   WHERE ((m.tenant_id = in_app_notifications.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid)) AND ((m.role = in_app_notifications.recipient_role) OR ((m.role = ANY (ARRAY['owner'::text, 'admin'::text])) AND (in_app_notifications.recipient_role = ANY (ARRAY['owner'::text, 'admin'::text, 'receptionist'::text]))))))))))) check=((tenant_id IN ( SELECT authz.full_tenant_ids() AS full_tenant_ids)) AND ((recipient_user_id = ( SELECT auth.uid() AS uid)) OR ((recipient_user_id IS NULL) AND ((recipient_role IS NULL) OR (EXISTS ( SELECT 1    FROM memberships m   WHERE ((m.tenant_id = in_app_notifications.tenant_id) AND (m.user_id = ( SELECT auth.uid() AS uid)) AND ((m.role = in_app_notifications.recipient_role) OR ((m.role = ANY (ARRAY['owner'::text, 'admin'::text])) AND (in_app_notifications.recipient_role = ANY (ARRAY['owner'::text, 'admin'::text, 'receptionist'::text])))))))))))
 policy public.invitations.invitations_select cmd=r permissive=t roles=authenticated using=(tenant_id IN ( SELECT authz.tenant_ids_with('staff:invite'::text) AS tenant_ids_with)) check=-
 policy public.invoice_items.invoice_items_select cmd=r permissive=t roles=authenticated using=((tenant_id IN ( SELECT authz.tenant_ids_with('billing:view'::text) AS tenant_ids_with)) OR ((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (EXISTS ( SELECT 1    FROM (invoices i      JOIN visits v ON (((v.tenant_id = i.tenant_id) AND (v.id = i.visit_id))))   WHERE ((i.tenant_id = invoice_items.tenant_id) AND (i.id = invoice_items.invoice_id) AND (v.doctor_id = ( SELECT auth.uid() AS uid))))))) check=-
+policy public.invoice_refunds.invoice_refunds_select cmd=r permissive=t roles=authenticated using=((tenant_id IN ( SELECT authz.tenant_ids_with('billing:view'::text) AS tenant_ids_with)) OR ((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (EXISTS ( SELECT 1    FROM (invoices i      JOIN visits v ON (((v.tenant_id = i.tenant_id) AND (v.id = i.visit_id))))   WHERE ((i.tenant_id = invoice_refunds.tenant_id) AND (i.id = invoice_refunds.invoice_id) AND (v.doctor_id = ( SELECT auth.uid() AS uid))))))) check=-
 policy public.invoices.invoices_insert cmd=a permissive=t roles=authenticated using=- check=((tenant_id IN ( SELECT authz.tenant_ids_with('billing:collect'::text) AS tenant_ids_with)) OR ((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (EXISTS ( SELECT 1    FROM visits v   WHERE ((v.tenant_id = invoices.tenant_id) AND (v.id = invoices.visit_id) AND (v.doctor_id = ( SELECT auth.uid() AS uid)))))))
 policy public.invoices.invoices_select cmd=r permissive=t roles=authenticated using=((tenant_id IN ( SELECT authz.tenant_ids_with('billing:view'::text) AS tenant_ids_with)) OR ((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (EXISTS ( SELECT 1    FROM visits v   WHERE ((v.tenant_id = invoices.tenant_id) AND (v.id = invoices.visit_id) AND (v.doctor_id = ( SELECT auth.uid() AS uid))))))) check=-
 policy public.memberships.memberships_select cmd=r permissive=t roles=authenticated using=(((user_id = ( SELECT auth.uid() AS uid)) AND (tenant_id IN ( SELECT authz.member_tenant_ids() AS member_tenant_ids))) OR (tenant_id IN ( SELECT authz.tenant_ids_with('staff:view'::text) AS tenant_ids_with))) check=-
@@ -2895,6 +2948,7 @@ relation public.follow_ups kind=r rls=t force_rls=f
 relation public.in_app_notifications kind=r rls=t force_rls=f
 relation public.invitations kind=r rls=t force_rls=f
 relation public.invoice_items kind=r rls=t force_rls=f
+relation public.invoice_refunds kind=r rls=t force_rls=f
 relation public.invoices kind=r rls=t force_rls=f
 relation public.memberships kind=r rls=t force_rls=f
 relation public.opd_diagnoses kind=r rls=t force_rls=f
@@ -2967,6 +3021,7 @@ trigger public.invoice_items.invoice_items_clinic_version_insert CREATE TRIGGER 
 trigger public.invoice_items.invoice_items_clinic_version_update CREATE TRIGGER invoice_items_clinic_version_update AFTER UPDATE ON public.invoice_items REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_invoice_items()
 trigger public.invoice_items.invoice_items_integrity_guard CREATE TRIGGER invoice_items_integrity_guard BEFORE INSERT OR DELETE OR UPDATE ON public.invoice_items FOR EACH ROW EXECUTE FUNCTION private.invoice_items_integrity_guard()
 trigger public.invoice_items.invoice_items_sync_invoice CREATE TRIGGER invoice_items_sync_invoice AFTER INSERT OR DELETE OR UPDATE ON public.invoice_items FOR EACH ROW EXECUTE FUNCTION private.invoice_items_sync_invoice()
+trigger public.invoice_refunds.invoice_refunds_clinic_version_insert CREATE TRIGGER invoice_refunds_clinic_version_insert AFTER INSERT ON public.invoice_refunds REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_invoice_refunds()
 trigger public.invoices.a_fill_default_location CREATE TRIGGER a_fill_default_location BEFORE INSERT ON public.invoices FOR EACH ROW EXECUTE FUNCTION private.fill_default_location()
 trigger public.invoices.invoices_clinic_version_insert CREATE TRIGGER invoices_clinic_version_insert AFTER INSERT ON public.invoices REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_invoices_insert()
 trigger public.invoices.invoices_clinic_version_update CREATE TRIGGER invoices_clinic_version_update AFTER UPDATE ON public.invoices REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_invoices_update()

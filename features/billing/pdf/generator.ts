@@ -8,6 +8,8 @@ import { Database } from "@/lib/db/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { uploadFile, downloadFile, getSignedUrl, getStorageProviderForDb, VIEW_LINK_TTL_SECONDS } from "@/lib/storage";
 import { ReceiptDocument, ReceiptPdfPayload } from "./receipt-document";
+import { invoiceMoney } from "../invoice-money";
+import { receiptRefunds } from "./receipt-refunds";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -212,14 +214,12 @@ async function compileReceiptPayload(
     .eq("tenant_id", tenantId)
     .order("recorded_at", { ascending: true });
 
-  const totalPaid = Math.round(
-    (((payments || []).reduce((acc: number, curr: { amount: number }) => acc + Number(curr.amount), 0) +
-      Number.EPSILON) *
-      100)
-  ) / 100;
-
+  // V2-10 10-04 (D-2): the refunds, and the money by the rule of private.invoice_balance.
+  const refunds = await receiptRefunds(supabase, tenantId, invoice.id);
+  const money = invoiceMoney(invoice.total_amount, payments || [], refunds, invoice.status);
+  const totalPaid = money.paidTotal;
   const totalAmount = Number(invoice.total_amount);
-  const balanceDue = Math.max(0, Math.round((totalAmount - totalPaid + Number.EPSILON) * 100) / 100);
+  const balanceDue = money.balanceDue;
 
   const payload: ReceiptPdfPayload = {
     tenant_id: tenantId,
@@ -265,7 +265,9 @@ async function compileReceiptPayload(
       reference_number: p.reference_number || null,
       recorded_at: p.recorded_at,
     })),
+    refunds,
     total_paid: totalPaid,
+    total_refunded: money.refundedTotal,
     balance_due: balanceDue,
     status: invoice.status,
   };

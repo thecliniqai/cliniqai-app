@@ -5,6 +5,8 @@ import { isUuid } from "@/lib/utils/filter-values";
 import { generateAndArchiveReceiptPdf } from "@/features/billing/pdf/generator";
 import { ReceiptPdfPayload } from "@/features/billing/pdf/receipt-document";
 import { invoiceFileStem } from "@/features/billing/schema";
+import { invoiceMoney } from "@/features/billing/invoice-money";
+import { receiptRefunds } from "@/features/billing/pdf/receipt-refunds";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { timedRoute } from "@/lib/observability/server-timing";
@@ -114,14 +116,12 @@ async function handleGet(
       .eq("tenant_id", membership.tenantId)
       .order("recorded_at", { ascending: true });
 
-    const totalPaid = Math.round(
-      ((payments || []).reduce((acc: number, curr: { amount: number }) => acc + Number(curr.amount), 0) +
-        Number.EPSILON) *
-        100
-    ) / 100;
-
+    // 8b. V2-10 10-04 (D-2): the refunds, and the money by the rule of private.invoice_balance (the receipt tells the truth after a refund or a void).
+    const refunds = await receiptRefunds(supabase, membership.tenantId, invoice.id);
+    const money = invoiceMoney(invoice.total_amount, payments || [], refunds, invoice.status);
+    const totalPaid = money.paidTotal;
     const totalAmount = Number(invoice.total_amount);
-    const balanceDue = Math.max(0, Math.round((totalAmount - totalPaid + Number.EPSILON) * 100) / 100);
+    const balanceDue = money.balanceDue;
 
     // 9. Build payload
     const { searchParams } = new URL(request.url);
@@ -169,7 +169,9 @@ async function handleGet(
         reference_number: p.reference_number || null,
         recorded_at: p.recorded_at,
       })),
+      refunds,
       total_paid: totalPaid,
+      total_refunded: money.refundedTotal,
       balance_due: balanceDue,
       status: invoice.status,
     };

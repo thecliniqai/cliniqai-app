@@ -169,6 +169,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.invoices": "rpc_only",
   "public.invoice_items": "rpc_only", // V2-10 10-03 (000142): remove_invoice_item only (was perm(billing:collect) since 05-04)
   "public.payments": "rpc_only",
+  "public.invoice_refunds": "rpc_only", // V2-10 10-04 (000143): refund_payment / void_invoice only; refunds are never deleted
   "public.queue_token_counters": "rpc_only",
   "public.clinic_locations": "rpc_only", // V2-07 07-00 (000095): read-only for members
   "public.queue_tokens": "rpc_only",
@@ -314,6 +315,8 @@ const TARGET_SIU_05_02B: Record<string, [string, string, string]> = {
   ],
   // 05-11b M-INVOICE: payments are written only by record_payment (billing:collect, SECURITY DEFINER).
   "public.payments": ["(perm(billing:view) OR perm(consultations:edit) AND ownVisit(@invoice))", "rpc_only", "rpc_only"],
+  // V2-10 10-04 (000143): refunds are written only by refund_payment and void_invoice (billing:refund, SECURITY DEFINER); read as payments.
+  "public.invoice_refunds": ["(perm(billing:view) OR perm(consultations:edit) AND ownVisit(@invoice))", "rpc_only", "rpc_only"],
 };
 
 describe("the clinical, front-desk and financial S/I/U rules (target since 05-02b)", () => {

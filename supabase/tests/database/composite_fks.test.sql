@@ -18,7 +18,7 @@ begin;
 -- grants are widened for this transaction only; the narrowing is proven in consult_draft_save.test.sql.
 grant update on table public.clinical_notes to authenticated;
 grant insert, update, delete on table public.follow_ups to authenticated;
-select plan(113);
+select plan(117);
 
 -- Fixtures (synthetic) -------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values ('cf000000-0000-4000-8000-000000000101', 'cfk-doctor-a@example.test'), ('cf000000-0000-4000-8000-000000000201', 'cfk-owner-b@example.test');
@@ -49,6 +49,9 @@ insert into public.webhook_subscriptions (id, tenant_id, endpoint_url, event_typ
 -- One tenant-A child row per child table.
 insert into public.invoice_items (id, tenant_id, invoice_id, item_type, description) values ('cf000000-0000-4000-8000-000000002001', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001006', 'consultation', 'Synthetic item');
 insert into public.payments (id, tenant_id, invoice_id, amount, payment_method, recorded_by) values ('cf000000-0000-4000-8000-000000002002', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001006', 100, 'cash', 'cf000000-0000-4000-8000-000000000101');
+-- 10-04 (000143): a tenant-B payment (the payment FK's bad parent) and one tenant-A refund of A's payment.
+insert into public.payments (id, tenant_id, invoice_id, amount, payment_method, recorded_by) values ('cf000000-0000-4000-8000-000000002015', 'cf000000-0000-4000-8000-00000000000b', 'cf000000-0000-4000-8000-000000001007', 100, 'cash', 'cf000000-0000-4000-8000-000000000201');
+insert into public.invoice_refunds (id, tenant_id, invoice_id, payment_id, amount, payment_method, reason, kind, recorded_by, command_id) values ('cf000000-0000-4000-8000-000000002016', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001006', 'cf000000-0000-4000-8000-000000002002', 10, 'cash', 'billing_error', 'refund', 'cf000000-0000-4000-8000-000000000101', gen_random_uuid());
 insert into public.prescription_items (id, prescription_id, medicine_name, dosage, duration) values ('cf000000-0000-4000-8000-000000002003', 'cf000000-0000-4000-8000-000000001008', 'Synthetic medicine', '1-0-1', '5 days');
 insert into public.consultation_diagnoses (id, tenant_id, visit_id, patient_id, diagnosis_name) values ('cf000000-0000-4000-8000-000000002004', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 'cf000000-0000-4000-8000-000000001001', 'Synthetic diagnosis');
 insert into public.consultations (id, tenant_id, patient_id, doctor_id) values ('cf000000-0000-4000-8000-000000002005', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001001', 'cf000000-0000-4000-8000-000000000101');
@@ -112,6 +115,9 @@ insert into cfk_case values
   ('invoices_tenant_patient_fkey', 'invoices', $w$id = 'cf000000-0000-4000-8000-000000001006'$w$, jsonb_build_object('id', gen_random_uuid(), 'invoice_number', 'CFK-0099', 'visit_id', 'cf000000-0000-4000-8000-000000001004'), jsonb_build_object('patient_id', 'cf000000-0000-4000-8000-000000001002'), 'FOREIGN KEY (tenant_id, patient_id) REFERENCES patients(tenant_id, id) ON DELETE RESTRICT', true),
   ('invoices_tenant_visit_fkey', 'invoices', $w$id = 'cf000000-0000-4000-8000-000000001006'$w$, jsonb_build_object('id', gen_random_uuid(), 'invoice_number', 'CFK-0099', 'visit_id', 'cf000000-0000-4000-8000-000000001004'), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
   ('payments_tenant_invoice_fkey', 'payments', $w$id = 'cf000000-0000-4000-8000-000000002002'$w$, jsonb_build_object('id', gen_random_uuid()), jsonb_build_object('invoice_id', 'cf000000-0000-4000-8000-000000001007'), 'FOREIGN KEY (tenant_id, invoice_id) REFERENCES invoices(tenant_id, id) ON DELETE RESTRICT', true),
+  -- 10-04 (000143): a refund names an invoice (and optionally a payment) of its own clinic.
+  ('invoice_refunds_tenant_invoice_fkey', 'invoice_refunds', $w$id = 'cf000000-0000-4000-8000-000000002016'$w$, jsonb_build_object('id', gen_random_uuid(), 'command_id', gen_random_uuid(), 'payment_id', null), jsonb_build_object('invoice_id', 'cf000000-0000-4000-8000-000000001007'), 'FOREIGN KEY (tenant_id, invoice_id) REFERENCES invoices(tenant_id, id) ON DELETE RESTRICT', true),
+  ('invoice_refunds_tenant_payment_fkey', 'invoice_refunds', $w$id = 'cf000000-0000-4000-8000-000000002016'$w$, jsonb_build_object('id', gen_random_uuid(), 'command_id', gen_random_uuid()), jsonb_build_object('payment_id', 'cf000000-0000-4000-8000-000000002015'), 'FOREIGN KEY (tenant_id, payment_id) REFERENCES payments(tenant_id, id) ON DELETE RESTRICT', true),
   ('prescriptions_tenant_patient_fkey', 'prescriptions', $w$id = 'cf000000-0000-4000-8000-000000001008'$w$, jsonb_build_object('id', gen_random_uuid(), 'version', 2), jsonb_build_object('patient_id', 'cf000000-0000-4000-8000-000000001002'), 'FOREIGN KEY (tenant_id, patient_id) REFERENCES patients(tenant_id, id) ON DELETE RESTRICT', true),
   ('prescriptions_tenant_visit_fkey', 'prescriptions', $w$id = 'cf000000-0000-4000-8000-000000001008'$w$, jsonb_build_object('id', gen_random_uuid(), 'version', 2), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
   ('prescriptions_tenant_doctor_fkey', 'prescriptions', $w$id = 'cf000000-0000-4000-8000-000000001008'$w$, jsonb_build_object('id', gen_random_uuid(), 'version', 2), jsonb_build_object('doctor_id', 'cf000000-0000-4000-8000-000000000201'), 'FOREIGN KEY (doctor_id, tenant_id) REFERENCES memberships(user_id, tenant_id) ON DELETE RESTRICT', true),
@@ -154,7 +160,7 @@ select set_eq(
       from pg_constraint c
      where c.contype = 'f' and c.connamespace = 'public'::regnamespace and cardinality(c.conkey) > 1$$,
   $$select tbl || ' ' || fk || ' ' || defn from cfk_case$$,
-  'the composite tenant FKs are exactly the 38 of 05-03 plus clinical_notes (05-02a), the visit signer (05-11a) the three location FKs (07-00) and doctor_text_macros (000115) (columns, parent, delete action)');
+  'the composite tenant FKs are exactly the 38 of 05-03 plus clinical_notes (05-02a), the visit signer (05-11a) the three location FKs (07-00) doctor_text_macros (000115) and the two invoice_refunds FKs (000143) (columns, parent, delete action)');
 select is((select count(*)::int from pg_constraint c join pg_namespace n on n.oid = c.connamespace
             where c.contype = 'f' and not c.convalidated and n.nspname in ('public', 'ops', 'private')), 0,
   'no foreign key in public/ops/private is left NOT VALID');

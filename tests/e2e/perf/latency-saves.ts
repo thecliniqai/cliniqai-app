@@ -11,7 +11,7 @@ import { expect } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { freeBookingDate, invoicesOf, istInstant, run, seedPatient, seedPrescription, seedQueueToken, seedVisit, testTag } from "../support/m0-data";
 import { seedBookedToday, seedWaitingToday, todayName } from "../support/today-data";
-import { filterToday, openBill, openToday, rowInLane } from "../support/today-page";
+import { filterToday, openBill, openToday, rowInLane, showLane } from "../support/today-page";
 import { appointmentOf, bookingSheet, moveSheet, openSchedule, slotsLoaded } from "../support/schedule-page";
 import { rxField } from "../support/rx-entry";
 import { PERF_FAMILY } from "../support/perf-catalogue";
@@ -211,6 +211,55 @@ async function openIssuedBill(page: Page, label: string): Promise<{ drawer: Loca
   await expect(drawer.getByRole("button", { name: "Remove Synthetic dressing" })).toBeVisible();
   await page.waitForLoadState("networkidle");
   return { drawer, description: `Synthetic nebulization ${testTag().slice(-6)}` };
+}
+
+/**
+ * V2-10 10-04: a completed visit of clinic A with an issued ₹650 bill (`paid` collected in cash; a full payment makes it paid), and its invoice sheet open
+ * from the Today row's bill chip, with the correction `action` chosen.
+ */
+async function openInvoiceSheet(page: Page, label: string, paid: number, action: "Refund…" | "Cancel bill…"): Promise<Locator> {
+  const { tenantA } = run();
+  const name = `E2E Synthetic ${label} ${testTag()}`;
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
+  const visitId = await seedVisit({
+    tenantId: tenantA.id,
+    patientId: patient.id,
+    doctorId: doctorId(),
+    createdBy: tenantA.users.receptionist.id,
+    status: "completed",
+    signedAt: new Date().toISOString(),
+  });
+  await seedQueueToken(tenantA.id, visitId);
+  const admin = getAdminClient();
+  const { data: invoice } = await admin
+    .from("invoices")
+    .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, invoice_number: `E2E-PERF-${testTag()}`, subtotal: 650, total_amount: 650, status: "issued" })
+    .select("id")
+    .single()
+    .throwOnError();
+  await admin
+    .from("invoice_items")
+    .insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: 650, quantity: 1, total_price: 650 })
+    .throwOnError();
+  if (paid > 0) {
+    await admin.from("payments").insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, amount: paid, payment_method: "cash", recorded_by: tenantA.users.receptionist.id }).throwOnError();
+    if (paid >= 650) await admin.from("invoices").update({ status: "paid" }).eq("id", invoice!.id).throwOnError();
+  }
+  await openToday(page);
+  await page.waitForLoadState("networkidle");
+  await filterToday(page, name);
+  await showLane(page, "Done");
+  await rowInLaneAny(page, name).getByRole("button", { name: `View bill of ${name}` }).click();
+  const sheet = page.locator("[data-invoice-sheet]");
+  await expect(sheet.locator("[data-invoice-totals]")).toBeVisible();
+  await sheet.getByRole("button", { name: action }).click();
+  await page.waitForLoadState("networkidle");
+  return sheet;
+}
+
+/** The row of `name` in whichever lane is on screen. */
+function rowInLaneAny(page: Page, name: string): Locator {
+  return page.locator("[data-queue-row]").filter({ hasText: name });
 }
 
 // --- what the held-POST spec reads from the database -------------------------------------------------------------------------------
@@ -461,6 +510,39 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       const { drawer } = state as { drawer: Locator };
       return clickSave(page, drawer.getByRole("button", { name: "Remove Synthetic dressing" }), {
         confirmed: { selector: '[aria-label="Remove Synthetic dressing"]', absent: true },
+      });
+    },
+  },
+  // V2-10 10-04: the invoice sheet's corrections (one confirmed command each; the answer applied with setQueryData, no RSC refresh).
+  {
+    id: "save.O.refund",
+    role: "owner",
+    prepare: async (page) => {
+      const sheet = await openInvoiceSheet(page, "PerfRefund", 650, "Refund…");
+      await sheet.getByLabel(/^Amount to refund/).fill("100");
+      await sheet.getByRole("radio", { name: "Cash" }).click();
+      await sheet.getByRole("radio", { name: "Billing mistake" }).click();
+      return { sheet };
+    },
+    act: async (page, state) => {
+      const { sheet } = state as { sheet: Locator };
+      return clickSave(page, sheet.getByRole("button", { name: "Refund ₹100" }), {
+        confirmed: { selector: "[data-invoice-refunds]", text: "Refund · Cash · Billing mistake" },
+      });
+    },
+  },
+  {
+    id: "save.R.cancel-invoice",
+    role: "receptionist",
+    prepare: async (page) => {
+      const sheet = await openInvoiceSheet(page, "PerfCancelBill", 0, "Cancel bill…");
+      await sheet.getByRole("radio", { name: "Charged twice" }).click();
+      return { sheet };
+    },
+    act: async (page, state) => {
+      const { sheet } = state as { sheet: Locator };
+      return clickSave(page, sheet.getByRole("button", { name: "Cancel bill", exact: true }), {
+        confirmed: { selector: "[data-invoice-stamp]", text: "Cancelled" },
       });
     },
   },

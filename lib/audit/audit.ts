@@ -90,6 +90,10 @@ export const COMMAND_ONLY_AUDIT_ACTIONS = [
   "invoice.item_update",
   "invoice.item_remove",
   "invoice.discount_set",
+  // V2-10 10-04 (migration 000143): one row per correction, written inside cancel_invoice, refund_payment and void_invoice (reason codes, amounts only).
+  "invoice.cancel",
+  "invoice.refund",
+  "invoice.void",
 ] as const;
 
 /**
@@ -173,6 +177,9 @@ export const AUDIT_METADATA_KEYS = [
   "item_id",
   "line_total",
   "discount",
+  // V2-10 10-04 (migration 000143): cancel, refund, void.
+  "amount",
+  "refund_id",
   "late_arrival",
   "old_scheduled_at",
   "new_scheduled_at",

@@ -118,6 +118,22 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/billing/actions.ts#setInvoiceDiscount": {
     args: (a) => [{ invoice_id: a.invoice, discount: 50, client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a) }],
   },
+  // V2-10 10-04: the corrections take a reason code and the invoice version the sheet shows (their controls are exempt: LEG3_CONTROL_EXEMPT).
+  "features/billing/actions.ts#cancelInvoice": {
+    args: (a) => [{ invoice_id: a.invoice, reason: "billing_error", client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a) }],
+  },
+  "features/billing/actions.ts#refundPayment": {
+    args: (a) => [{
+      invoice_id: a.invoice, amount: 10, payment_method: "cash", reason: "billing_error",
+      client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a),
+    }],
+  },
+  "features/billing/actions.ts#voidInvoice": {
+    args: (a) => [{
+      invoice_id: a.invoice, payment_method: "cash", reason: "billing_error",
+      client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a),
+    }],
+  },
   "features/billing/actions.ts#completeAndBillConsultation": {
     args: (a) => [{
       // A waiting visit with a diagnosis and no invoice: the sign-off signs only waiting or in-consultation visits (07-04a F-6).

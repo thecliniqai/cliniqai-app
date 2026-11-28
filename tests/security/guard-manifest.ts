@@ -179,20 +179,25 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/auth/actions.ts#setNewPasswordAction":
     { self: "Forgot-password final step on the session user's own fresh recovery session (A00-5); FT-05 applies." },
   "features/billing/actions.ts#addInvoiceItem": "billing:collect",
+  // V2-10 10-04 (migration 000143): bill corrections (cancel: the desk; refund and void: owner and admin) and the invoice sheet's read.
+  "features/billing/actions.ts#cancelInvoice": "billing:collect",
   "features/billing/actions.ts#collectPayment": "billing:collect",
   "features/billing/actions.ts#completeAndBillConsultation": "consultations:edit",
   "features/billing/actions.ts#createInvoice": "billing:collect",
   "features/billing/actions.ts#getInvoiceReceiptPdfSignedUrl": "appointments:view",
+  "features/billing/actions.ts#getInvoiceSheet": "billing:view",
   // V2-10 10-02 (D-10): Sign & Bill's one read on open (public.sign_and_bill_context, INVOKER; the database also requires the visit's own doctor).
   "features/billing/actions.ts#getSignAndBillContext": "consultations:edit",
   "features/billing/actions.ts#getVisitBillingDetails": "appointments:view",
   "features/billing/actions.ts#recordPayment": "billing:collect",
+  "features/billing/actions.ts#refundPayment": "billing:refund",
   // V2-10 10-03 (migration 000142): the invoice line commands (definer; the direct invoice_items writes and deleteInvoiceItem are gone).
   "features/billing/actions.ts#removeInvoiceItem": "billing:collect",
   "features/billing/actions.ts#sendConsolidatedConsultationWhatsApp": "prescriptions:view",
   "features/billing/actions.ts#setInvoiceDiscount": "billing:collect",
   "features/billing/actions.ts#shareReceiptViaWhatsApp": "billing:view",
   "features/billing/actions.ts#updateInvoiceItem": "billing:collect",
+  "features/billing/actions.ts#voidInvoice": "billing:refund",
   "features/billing/reports-actions.ts#getDailyCollectionReport": "billing:view",
   "features/billing/subscription.ts#getSubscriptionOverview": "clinic:manage",
   "features/clinics/actions.ts#createClinic":
@@ -328,6 +333,12 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/billing/actions.ts#cancelInvoice":
+    "V2-10 10-04: a successful control would cancel the world's one fresh invoice, which the line-command and payment controls use afterwards. The success path, the stale refusal, the money-held refusal and the other clinic are covered by supabase/tests/database/cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run (B's ids: not found).",
+  "features/billing/actions.ts#refundPayment":
+    "V2-10 10-04: the world's fresh invoice has no payment, so a refund cannot succeed (REFUND_EXCEEDS_PAID), and paying it first would lock its lines for the line-command controls. Covered by cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts (including 20 parallel refunds). The forged-id variants still run.",
+  "features/billing/actions.ts#voidInvoice":
+    "V2-10 10-04: a successful control would void the world's one fresh invoice, which the other billing controls use afterwards. Covered by cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run.",
   "features/auth/actions.ts#acceptInviteWithPasswordAction":
     "V2-05 05-07b: public, token-gated; a successful control needs a freshly minted invitation token, a Turnstile pass and a new account, and would create a membership in the shared world. The success paths are covered by tests/integration/auth/accept-invite.spec.ts; the forged variants still run.",
   "features/staff/actions.ts#resendInvite":

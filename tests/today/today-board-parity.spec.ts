@@ -119,6 +119,7 @@ const strip = (rows: readonly Partial<TodayRow>[]) =>
       const copy: Partial<TodayRow> = { ...row };
       delete copy.rowVersion;
       delete copy.invoiceVersion;
+      delete copy.invoiceId;
       return { ...copy, doctorName: copy.doctorName?.replace(/^Doctor \(\d+\)$/, "Doctor (n)") };
     })
     .sort((a, b) => String(a.visitId).localeCompare(String(b.visitId)));

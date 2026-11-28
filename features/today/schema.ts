@@ -123,6 +123,8 @@ export interface TodayRow {
   rowVersion: number;
   /** The live invoice's `row_version` on a completed visit, for a role with `billing:view`; null otherwise (09E-07's billing commands compare it). */
   invoiceVersion: number | null;
+  /** The live invoice's id on a completed visit, for a role with `billing:view` (V2-10 10-04: the row's bill chip opens the invoice sheet); null otherwise. */
+  invoiceId: string | null;
 }
 
 export const TODAY_ROW_KEYS = [
@@ -135,6 +137,7 @@ export const TODAY_ROW_KEYS = [
   "doctorName",
   "followUp",
   "hasAllergy",
+  "invoiceId",
   "invoiceVersion",
   "name",
   "origin",

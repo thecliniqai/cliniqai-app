@@ -166,6 +166,11 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // that would leave the discount above the charges (F-2, before the 23514 CHECK). INVOICE_ITEM_NOT_FOUND is P0002 (-> NOT_FOUND).
   INVOICE_LOCKED: "CONFLICT",
   DISCOUNT_EXCEEDS_SUBTOTAL: "CONFLICT",
+  // V2-10 10-04 (migration 000143): cancel, refund, void. A bill with money held cannot be cancelled (refund or void it); refunds never above payments
+  // (checked under the invoice lock); a cancelled or void bill is closed.
+  INVOICE_HAS_PAYMENTS: "CONFLICT",
+  REFUND_EXCEEDS_PAID: "CONFLICT",
+  INVOICE_NOT_REFUNDABLE: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

@@ -10,7 +10,7 @@
 --
 -- Synthetic data only; one transaction, rolled back.
 begin;
-select plan(77);
+select plan(78);
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Signatures, volatility, definer flag, search_path (10 functions x 5 = 50)
@@ -128,8 +128,12 @@ select is(authz.role_has_permission('receptionist', 'consultations:view'), false
 select is(authz.role_has_permission('owner', 'exports:create'), true, 'owner holds every known key');
 select is(authz.role_has_permission('owner', 'patient:edit'), false, 'an unknown (misspelt) key is denied to everyone, owner included');
 select is(authz.role_has_permission('superuser', 'clinic:view'), false, 'an unknown role holds nothing');
-select ok(array_length(authz.permission_keys(), 1) = 20 and not ('*' = any (authz.permission_keys())),
-          'permission_keys lists the 20 keys and never the wildcard');
+select ok(array_length(authz.permission_keys(), 1) = 21 and not ('*' = any (authz.permission_keys())),
+          'permission_keys lists the 21 keys (billing:refund since 000143) and never the wildcard');
+-- V2-10 10-04 (D-5, migration 000143): billing:refund is the owner's and the admin's only.
+select is((select string_agg(r || ':' || authz.role_has_permission(r, 'billing:refund'), ',' order by r)
+             from unnest(array['admin', 'doctor', 'nurse', 'owner', 'receptionist']) r),
+  'admin:true,doctor:false,nurse:false,owner:true,receptionist:false', 'billing:refund: owner and admin only (D-5)');
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Principals and the active clinic (17)

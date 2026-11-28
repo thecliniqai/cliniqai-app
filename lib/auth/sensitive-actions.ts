@@ -51,6 +51,10 @@ export const SENSITIVE_ACTIONS = {
   "billing.payment.record": ["features/billing/actions.ts#recordPayment"],
   "billing.payment.collect": ["features/billing/actions.ts#collectPayment"],
   "billing.complete_and_bill": ["features/billing/actions.ts#completeAndBillConsultation"],
+  // V2-10 10-04 (migration 000143): bill corrections.
+  "billing.invoice.cancel": ["features/billing/actions.ts#cancelInvoice"],
+  "billing.refund": ["features/billing/actions.ts#refundPayment"],
+  "billing.invoice.void": ["features/billing/actions.ts#voidInvoice"],
   // Password and account security.
   "account.password.change": ["features/auth/actions.ts#changePasswordAction"],
   "account.password.reset": ["features/auth/actions.ts#setNewPasswordAction"],

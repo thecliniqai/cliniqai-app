@@ -38,14 +38,29 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-29 | (10-03) Lane rows at the measured 5 calls / depth 4 (plan 1 / 1): 3 are the R-S sensitive-action checks (`memberships`, `session_is_live`, `my_tenant_access`, required for billing writes by `lib/auth/sensitive-actions.ts`), 1 the command, 1 Today's own re-read of the billing signal (the board's bill chip shows the new total). Ceilings for the two new rows merged from the 10-03 summary (no other row touched). | Same reasoning as E-21; dropping the sensitive checks would contradict 09D R-S. |
 | E-31 | (orchestrator) Accept E-29: `save.R.add-item` / `save.R.remove-item` ceilings at the measured 5 calls / depth 4. | Three calls are the 09D R-S sensitive-action checks that every billing write must make and one is Today's own signal re-read (09E PO question 1, same cause); none raised. |
 | E-30 | (10-03) Balance Due in the drawer uses `text-danger-fg` instead of `text-rose-600`. | axe color-contrast (serious) found by the new drawer a11y spec; a token, no new palette class. |
+| E-32 | (10-04) A correction's reason is a closed code (`billing_error`, `duplicate`, `patient_request`, `service_not_given`, `other`; CHECK on `invoice_refunds.reason`, INPUT_INVALID otherwise), never free text. | The audit row and the stored command result carry no PHI (000099 F-5; the `cancel_visit` reason-code rule); "reason required" holds. |
+| E-33 | (10-04) Only the plan's three new reasons: `INVOICE_NOT_REFUNDABLE` is also what cancel answers for an already cancelled or void bill (one "closed bill" reason, own text per service message map). | No fourth reason for the same state. |
+| E-34 | (10-04) `invoice_refunds_select` mirrors `payments_select` (billing:view, or consultations:edit and the invoice's visit is the caller's), not billing:view alone. | `sign_and_bill_context` (INVOKER, the doctor) and a doctor's receipt must read the same net amount (F-5); refunds are no more sensitive than payments. |
+| E-35 | (10-04) `private.invoice_balance(invoice_id)` returns the set (total, paid_total, refunded_total, net_paid, balance_due), STABLE INVOKER, EXECUTE for `authenticated`; balance never below 0 and 0 for a cancelled or void bill. | One expression for every read and command; invoker reads (today_board, sign_and_bill_context, invoice_sheet) call it under RLS; private is not exposed by the Data API. |
+| E-36 | (10-04) New INVOKER read `public.invoice_sheet(p_tenant_id, p_invoice_id)` (billing:view) feeds the invoice sheet; not in the plan's file list. pgTAP (another clinic, roles, shape allow-list) and a `command-latency.ts` entry as the shared read rule asks. | The sheet needs lines, payments, refunds and the balance from the one expression in one call. |
+| E-37 | (10-04) The TypeScript paths that read rows themselves (the drawer's bill, the three receipt-PDF builders) use one twin, `features/billing/invoice-money.ts`, proven equal to `private.invoice_balance` by a Vitest case. | Keeps the drawer, receipt and database agreeing now; 10-05 moves the receipt onto a database read. |
+| E-38 | (10-04) Void with nothing held is allowed (no refund row, method may be null); with money held the method is required (`METHOD_INVALID`). `refund_payment` takes no payment id; `invoice_refunds.payment_id` stays nullable with its composite FK (payments gains `UNIQUE (tenant_id, id)`). | D-3 voids "everything still held" (possibly nothing); per-payment refunds are not needed by any screen. |
+| E-39 | (10-04) Refund and void always move `invoices.row_version` (the 000142 marker `clinicos.invoice_lines_changed` reused by `private.invoice_correction_open`), also when the status does not change. | A sheet that showed the old balance must be told (ROW_CHANGED). |
+| E-40 | (10-04) No outbox events: `features/webhooks/constants.ts` `ALLOWED_WEBHOOK_EVENTS` is a closed list without invoice events. `invoice.cancelled`, `invoice.refunded`, `invoice.voided` are a V2-12 hand-off. | Plan rule "outbox only if the webhook event list is open". |
+| E-41 | (10-04) The Today row's bill chip is a "View bill" button (aria `View bill of <name>`, `data-row-action="invoice"`) on a completed visit with a live invoice, outside doctor mode; `today_board`'s invoice part gains `id` (`TodayRow.invoiceId`). The page passes `canCollect` / `canRefund` (hasPerm) to the sheet. | The status chip is not a button today; the sheet needs the invoice id. |
+| E-42 | (10-04) `getVisitBillingDetails` reads only the visit's live invoice (`status not in (cancelled, void)`) with its refunds: after a cancel or void the drawer starts a new bill from the clinic fee. | F-4; "the visit can be billed again". |
+| E-43 | (10-04) Guard leg-3 positive controls of `cancelInvoice`, `refundPayment`, `voidInvoice` are exempt (`LEG3_CONTROL_EXEMPT`). | A successful control would cancel or void the world's one shared invoice (or cannot refund: no payment); covered by pgTAP + Vitest; forged variants still run. |
+| E-44 | (10-04) Receipt: `total_paid` stays the sum of payments; new `Refunded` line, a `Refund Details` section (negative amounts, method, kind) and the stamp VOID / CANCELLED / PAID / BALANCE DUE. The reason code is not printed. `receiptRefunds` throws on a read error (500, never a wrong receipt). | "The receipt tells the truth"; 10-05 owns the rest of the receipt work. |
+| E-45 | (10-04) Lane rows `save.O.refund` / `save.R.cancel-invoice` at the measured 5 calls / depth 4 (plan 1 / 1); ceilings merged for these two rows only. | Same cause as E-29: 3 R-S sensitive-action checks, the command, Today's own billing-signal re-read. |
 
 ## Forward-fix items
 
 - F-1 (10-01, fixed): the receipt PDF has drawn `₹` as `¹` since v1 (Helvetica/WinAnsi has no U+20B9); now `Rs.` via `formatINRAscii`. 10-05: embed a font with `₹` and switch the PDF to `formatINR`.
 - F-2 (10-03, fixed): deleting or lowering invoice items below the discount failed with 23514 `invoices_discount_within_subtotal`; the line commands now raise `DISCOUNT_EXCEEDS_SUBTOTAL` (P0001) first (pgTAP section 6, Vitest F-2 case).
 - F-3 (10-02/10-03, done): both files left the `money-format` exempt list in 10-02; 10-03 moved the drawer's remaining number inputs (discount, amount to collect, custom charge fee) onto `MoneyInput` (E-19 done).
-- F-5 (10-04): `sign_and_bill_context.invoice.paid` is the sum of payments; once `invoice_refunds` exists it must be net of refunds (`private.invoice_balance`).
-- F-4 (10-04, when `void` is first written): live-invoice predicates that still read `status <> 'cancelled'` (000126 `complete_and_bill`/`collect_payment` ALREADY_BILLED and lookup at :780, :897; 000124 consult_screen, 000125 today_board) and the zod enums `z.enum(["draft","issued","paid","cancelled"])` in `features/billing/service.ts` (:144, :386) and `receipt-document.tsx` (:63) must admit/exclude `void`.
+- F-5 (10-04, fixed): `sign_and_bill_context.invoice.paid` is net of refunds (`private.invoice_balance`, 000143; pgTAP cancel_void_refund section 8).
+- F-4 (10-04, fixed in 000143 and the TS enums; consult_screen reads no invoice, unchanged): live-invoice predicates that still read `status <> 'cancelled'` (000126 `complete_and_bill`/`collect_payment` ALREADY_BILLED and lookup at :780, :897; 000124 consult_screen, 000125 today_board) and the zod enums `z.enum(["draft","issued","paid","cancelled"])` in `features/billing/service.ts` (:144, :386) and `receipt-document.tsx` (:63) must admit/exclude `void`.
+- F-6 (10-04, open, for 10-05/10-06): a partial payment still does not move `invoices.row_version` (000123 trigger: status/total only), so a correction screen opened before another device's partial payment is not refused; the money caps are read under the lock, so no over-refund is possible. Candidate: mark the invoice in `step_record_payment` like the correction step.
 
 ## 10-01 Money, FY numbering and header invariants (tracer)
 
@@ -317,3 +332,94 @@ restored right after `begin;` (inside the file's rolled-back transaction); `npx 
 `supabase/migrations/000142_invoice_item_commands.sql`, `supabase/tests/database/invoice_item_commands.test.sql`, `features/billing/{service,actions,schema}.ts`,
 `lib/db/errors.ts`, `lib/audit/audit.ts`, `lib/auth/sensitive-actions.ts`, `tests/security/guard-manifest.ts`, `tests/security/guard/valid-inputs.ts`,
 `supabase/tests/database/{billing_rpc_only,reverify_integrity,delete_rules,domain_policies,definer_functions,authz_matrix,authz_completeness}.test.sql`.
+
+## 10-04 Cancel, refund, void
+
+Migration `supabase/migrations/000143_cancel_void_refund.sql` (security-sensitive). Executor: Claude (Opus), one run on the local stack (recycled before the run by the
+orchestrator; not recycled during it).
+
+### Changes
+- **Migration 000143**: `billing:refund` in `authz.permission_keys()` (owner holds every known key) and the admin's list of `authz.role_has_permission` (D-5),
+  with `lib/permissions/matrix.ts` in the same commit. `public.invoice_refunds` (amount > 0 and < 1e8, method cash|upi|card, reason closed code (E-32), kind
+  refund|void, recorded_by, command_id UNIQUE per tenant, composite FKs to invoices and payments ON DELETE RESTRICT; `payments` gains `UNIQUE (tenant_id, id)`),
+  RLS on, one SELECT policy as payments (E-34), SELECT only for authenticated, four indexes (incl. `(tenant_id, recorded_at, id)` for 10-05), statement trigger
+  `invoice_refunds_clinic_version_insert` -> `billing`. `private.invoice_balance` (E-35). Commands `public.cancel_invoice` (billing:collect), `public.refund_payment`,
+  `public.void_invoice` (billing:refund): DEFINER, `search_path ''`, `lock_timeout 2s`, guard block, `command_claim` replay before the compare, then
+  `private.invoice_correction_open` (lock FOR UPDATE, ROW_CHANGED, INVOICE_NOT_REFUNDABLE for a closed bill, version marker E-39), caps from `invoice_balance`
+  under the lock (INVOICE_HAS_PAYMENTS, REFUND_EXCEEDS_PAID), one write, audit `invoice.cancel|refund|void` (command-only; metadata keys `amount`, `refund_id`
+  added), `command_complete`. Private steps `invoice_correction_result`, `step_record_refund` (no API grant). Read `public.invoice_sheet` (E-36). Replaced
+  (bodies from `pg_get_functiondef`, only the marked lines changed): `step_record_payment` (cap and paid status net of refunds), `record_payment` (replay
+  paid net), `collect_payment` and `complete_and_bill` (live invoice excludes `void`, F-4), `today_board` (invoice excludes void, `paid` net, `id` added),
+  `sign_and_bill_context` (paid net, F-5), `invoice_lines_result`, `invoice_items_sync_invoice`, `invoice_items_integrity_guard` (net paid; void locked like
+  paid/cancelled). `consult_screen` reads no invoice (unchanged). No outbox (E-40).
+- **Service/actions/schema**: `cancelInvoice`, `refundPayment`, `voidInvoice` (sensitive `billing.invoice.cancel`, `billing.refund`, `billing.invoice.void`;
+  `expectedVersionError`; `*Request` types require `expected_version`), `getInvoiceSheet` (billing:view); fixed texts `INVOICE_CORRECTION_MESSAGES`,
+  `BILLING_REFUND_FORBIDDEN_MESSAGE`; status enums admit `void` (F-4; `InvoiceStatus`, receipt payload); `getVisitBillingDetails` live invoice only, net (E-42);
+  `features/billing/invoice-money.ts` (E-37); receipt refunds and stamp (E-44, `features/billing/pdf/receipt-refunds.ts`, route, generator, service).
+  `lib/db/errors.ts`: INVOICE_HAS_PAYMENTS, REFUND_EXCEEDS_PAID, INVOICE_NOT_REFUNDABLE -> CONFLICT. `lib/audit/audit.ts` command-only actions and keys.
+  `lib/query/keys.ts` `invoiceSheet`.
+- **UI**: new `components/billing/invoice-sheet.tsx` (ResponsiveSheet; charges, totals, payments, refunds; Cancel bill / Refund / Void bill by permission;
+  reason ChipGroup required; refund amount MoneyInput capped at the refundable; method ChipGroup; `useConfirmedCommand` pending only, answer applied with
+  `setQueryData`, ROW_CHANGED or a moved bill re-reads; SaveStatus). Today: "View bill" chip (E-41), `canCollect` / `canRefund` from the page.
+- **Registries**: `expected-migration.ts` 000142 -> 000143; `npm run db:types` (+102 lines); schema snapshot written, `--check` PASS (3083 lines, also after a final
+  `db reset`); `assert-pgtap-report.mjs` FLOOR 10009 -> 10179 with the arithmetic, REQUIRED_FILES + `cancel_void_refund.test.sql` (85 files);
+  `assert-vitest-report.mjs` + `tests/billing/cancel-void-refund-db.spec.ts`; guard manifest (+ cancelInvoice billing:collect, refundPayment / voidInvoice
+  billing:refund, getInvoiceSheet billing:view), `valid-inputs.ts`, `LEG3_CONTROL_EXEMPT` (E-43); `tests/auth/sensitive-actions-db.spec.ts` entries; command
+  catalog: `expectCommandCatalog` for the three commands and three steps; `tests/authz/table-matrix.ts` + `npm run authz:gen` (authz_matrix 6624 -> 6720,
+  authz_completeness, access_lock_rls, AUTHZ-MATRIX.md); `definer_functions`, `composite_fks` (+2 FK cases), `today_signals` (28 statement triggers),
+  `authz_helpers` (21 keys + billing:refund case); `command-latency.ts` `refund_payment` and `read: invoice_sheet`.
+- **Lane**: `save.O.refund` (`@budget`, maxRsc 0) and `save.R.cancel-invoice` (maxRsc 0); ceilings merged for these two only (E-45).
+
+### Deviations
+- Lane rows 5 / 4, not 1 / 1 (E-45). New read `invoice_sheet` (E-36). Refund SELECT policy wider than "billing:view" (E-34). No webhook events (E-40, V2-12).
+- The collections-register entry point to the sheet is 10-05's. The receptionist's direct refund/void call is refused by the guard spec (billing:refund), the
+  service (`refundPayment`/`voidInvoice` FORBIDDEN, Vitest) and the database (pgTAP role matrix); the e2e checks the UI (no Refund/Void).
+
+### Grep hits
+- Affected-test discovery (`grep -rln "permission_keys\|PERMISSION_KEYS\|billing:collect\|AUDIT_ACTIONS\|AUDIT_METADATA_KEYS\|COMMAND_ONLY\|SENSITIVE_ACTIONS\|RPC_REASON_CODES\|invoice_status\|receipt\|getVisitBillingDetails\|today_board\|TODAY_ROW_KEYS\|invoice_refunds\|step_record_payment\|record_payment\|sign_and_bill_context\|EXPECTED_MIGRATION" tests`, non-e2e): 48 files; changed:
+  `tests/auth/sensitive-actions-db.spec.ts`, `tests/authz/table-matrix{.ts,.spec.ts}`, `tests/billing/clinic-fee-unavailable.spec.ts` (mock chain gains `.not`),
+  `tests/today/{announcer,schema,optimistic-moves,modes,today-board-parity}.spec.ts`, `tests/today/support/legacy-board.ts` (`invoiceId`).
+- `grep -n "<> 'cancelled'" ` over the functions 000143 replaced: none left; `today_board`, `complete_and_bill`, `collect_payment` use `NOT IN ('cancelled', 'void')`.
+
+### Commands run (counts copied from tool output)
+- `npx supabase db reset --local`: `Finished supabase db reset on branch v2/phase-10-billing.` (three times: after the migration, after the FK index fix, final).
+- `npx supabase test db supabase/tests/database/cancel_void_refund.test.sql` (+ the eight catalog files it touched): `Files=9, Tests=7157` `Result: PASS`.
+- Full pgTAP `npm run test:pgtap`: first run `Files=84, Tests=10009` `Result: FAIL` (7 catalog files: the new table/functions/trigger/key unlisted, fixed);
+  second run `Files=85, Tests=10179` `Result: PASS`; gate `pgtap-report-gate: files=85 tests=10179 passed=10179 failed=0 skipped/todo=0 floor=10179 required=85` / `PASS`.
+- Vitest `tests/billing/cancel-void-refund-db.spec.ts`: `Tests  12 passed (12)`. Affected run (the 48 discovered files + tests/billing, today, permissions,
+  audit, authz, security, db, commands, ci, money, query): `Test Files  3 failed | 124 passed (127)` `Tests  10 failed | 2917 passed (2927)` (the 10:
+  sensitive-actions list 7, table-matrix DELETE 1, clinic-fee mock 2; fixed); re-run of the three: `Tests  96 passed (96)`. `tests/integration tests/api
+  tests/realtime tests/dpdp tests/compliance tests/permissions`: `Test Files  58 passed (58)` `Tests  751 passed (751)`.
+- `npm run typecheck`: clean. `npx eslint .`: `✖ 385 problems (0 errors, 385 warnings)` (385 at 10-03). `npm run inventory`: `0 flagged, 7 noted`.
+  `npm run ci:ui-policy`: `money-format [enforce] 0 finding(s)` `ui-policy: PASS`.
+- `npm run e2e:build`: exit 0 (`output scan clean (1875 files)`). `npx playwright test tests/e2e/billing/corrections.spec.ts tests/e2e/a11y/invoice-sheet.spec.ts
+  --project=desktop-chrome --project=pixel-7 --project=iphone-15 --retries=0`: `17 passed (1.7m)` (axe on the sheet with the refund form open at 360/820/1280:
+  no serious/critical). Regression: `invoice-lines`, `m0/checkout-collect`, `a11y/front-desk-screens`, `today/review-fixes-08-06a`, `shell/confirm-saves` on the
+  three projects: `7 skipped` `57 passed (3.7m)`.
+
+### Lane rows (`npm run perf:latency -- --grep "save.O.refund|save.R.cancel-invoice"`, 300 ms, 5 samples: `10 passed (2.4m)`; copy in `evidence/10-04/lane-rows-300ms.json`)
+```
+{"id":"save.O.refund","calls":{"median":5,"max":5},"depth":{"median":4,"max":4},"ms":{"median":1027.9,"max":1056.5},"targetMs":500,"verdict":"over target","ceiling":null,"rsc":[0,0,0,0,0]}
+{"id":"save.R.cancel-invoice","calls":{"median":5,"max":5},"depth":{"median":4,"max":4},"ms":{"median":1006,"max":1043.9},"targetMs":500,"verdict":"over target","ceiling":null,"rsc":[0,0,0,0,0]}
+```
+Calls by path (refund, last sample): `GET /rest/v1/memberships x1; POST /rest/v1/rpc/my_tenant_access x1; POST /rest/v1/rpc/session_is_live x1;
+POST /rest/v1/rpc/refund_payment x1; POST /rest/v1/rpc/today_board x1` (cancel: the same with `cancel_invoice`). Ceilings: 5 / 4 each.
+
+### Fails-without (High: money out above money in, T-10-02)
+Local-only edit: `public.refund_payment` replaced (psql as the local superuser) by the migration's definition with the `REFUND_EXCEEDS_PAID` cap removed;
+`npx vitest run tests/billing/cancel-void-refund-db.spec.ts -t "20 parallel"`:
+```
+× refunds: concurrency (T-10-02) > 20 parallel refunds of ₹100 on a ₹1,000 paid bill: exactly 10 succeed, 10 are REFUND_EXCEEDS_PAID, and the refunds total ₹1,000 510ms
+  → expected [ …(20) ] to have a length of 10 but got 20
+```
+Restored by re-applying the migration's definition; the same case `Tests  1 passed | 11 skipped (12)`; a final `db reset` and schema snapshot `--check` PASS.
+
+### Hand-offs
+- V2-12: webhook events `invoice.cancelled`, `invoice.refunded`, `invoice.voided` (E-40). 10-05: the collections register opens `InvoiceSheet` (props
+  `tenantId`, `invoiceId`, `canCollect`, `canRefund`); the receipt moves onto a database read (E-37, E-44); F-6.
+
+### Security-sensitive files
+`supabase/migrations/000143_cancel_void_refund.sql`, `supabase/tests/database/cancel_void_refund.test.sql`, `lib/permissions/matrix.ts`,
+`features/billing/{service,actions,schema,invoice-money}.ts`, `features/billing/pdf/{receipt-document.tsx,receipt-refunds.ts,generator.ts}`,
+`app/api/invoices/[id]/receipt-pdf/route.ts`, `lib/db/errors.ts`, `lib/audit/audit.ts`, `lib/auth/sensitive-actions.ts`, `tests/security/guard-manifest.ts`,
+`tests/security/guard/valid-inputs.ts`, `tests/authz/table-matrix.ts` (+ generated authz files), `supabase/tests/database/{definer_functions,composite_fks,authz_helpers}.test.sql`.

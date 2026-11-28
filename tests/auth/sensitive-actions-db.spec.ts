@@ -104,13 +104,16 @@ import { updateClinicProfile } from "@/features/clinics/profile";
 import { updateClinicProfileAction } from "@/app/(dashboard)/settings/clinic/actions";
 import {
   addInvoiceItem,
+  cancelInvoice,
   collectPayment,
   completeAndBillConsultation,
   createInvoice,
   recordPayment,
+  refundPayment,
   removeInvoiceItem,
   setInvoiceDiscount,
   updateInvoiceItem,
+  voidInvoice,
 } from "@/features/billing/actions";
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateSoapAction } from "@/features/ai/actions";
@@ -166,6 +169,10 @@ const CASES: Record<string, Call> = {
   "features/billing/actions.ts#recordPayment": () => recordPayment({} as never),
   "features/billing/actions.ts#collectPayment": () => collectPayment({} as never),
   "features/billing/actions.ts#completeAndBillConsultation": () => completeAndBillConsultation({} as never),
+  // V2-10 10-04 (migration 000143): the bill corrections.
+  "features/billing/actions.ts#cancelInvoice": () => cancelInvoice({} as never),
+  "features/billing/actions.ts#refundPayment": () => refundPayment({} as never),
+  "features/billing/actions.ts#voidInvoice": () => voidInvoice({} as never),
   "features/auth/actions.ts#changePasswordAction": () => changePasswordAction({ currentPassword: seededUserPassword(), newPassword: NEW_PASSWORD }),
   "features/auth/actions.ts#setNewPasswordAction": () => setNewPasswordAction({ newPassword: NEW_PASSWORD }),
   "features/ai/actions.ts#generateSoapAction": () => generateSoapAction({ shorthand: "Synthetic shorthand" }),

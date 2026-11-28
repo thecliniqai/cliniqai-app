@@ -25,6 +25,14 @@ import {
   type RemoveInvoiceItemInput,
   setInvoiceDiscountSchema,
   type SetInvoiceDiscountInput,
+  cancelInvoiceSchema,
+  type CancelInvoiceInput,
+  refundPaymentSchema,
+  type RefundPaymentInput,
+  voidInvoiceSchema,
+  type VoidInvoiceInput,
+  invoiceSheetRowSchema,
+  type InvoiceSheet,
   signAndBillContextRowSchema,
   type PaymentMethod,
   type SignAndBillContext,
@@ -47,6 +55,8 @@ import { appError, type AppErrorCode, type Result } from "@/lib/errors/app-error
 import { ROW_CHANGED_MESSAGE, versionArg } from "@/lib/errors/row-changed";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { roundRupees, toPaise } from "@/lib/money";
+import { invoiceMoney } from "./invoice-money";
+import { receiptRefunds } from "./pdf/receipt-refunds";
 
 // Billing use-cases. Tenant and actor come only from `ctx` (ADR-0005 D1); each use-case checks the permission its
 // server action checked before the move, and completeAndBillConsultation calls the consultation, invoice, payment and
@@ -142,7 +152,7 @@ export const INVOICE_COMMAND_MESSAGES = {
 const createInvoiceRpcResultSchema = z.object({
   invoice_id: z.string().uuid(),
   invoice_number: z.string(),
-  status: z.enum(["draft", "issued", "paid", "cancelled"]),
+  status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   total_amount: z.number(),
   existing: z.boolean(),
   replayed: z.boolean().optional(),
@@ -168,7 +178,7 @@ export interface CollectPaymentValue {
 export interface CreateInvoiceValue {
   invoiceId: string;
   invoiceNumber: string;
-  status: "draft" | "issued" | "paid" | "cancelled";
+  status: "draft" | "issued" | "paid" | "cancelled" | "void";
   totalAmount: number;
   /** True when the visit already had a live invoice (AR3-N2): that invoice is returned and nothing was created. */
   existing: boolean;
@@ -384,7 +394,7 @@ export type RecordPaymentResult =
 /** The `record_payment` RPC result (000027), parsed at the service boundary (TARGET §3.2). */
 export const recordPaymentRpcResultSchema = z.object({
   payment_id: z.string().uuid(),
-  invoice_status: z.enum(["draft", "issued", "paid", "cancelled"]),
+  invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   paid_total: z.number(),
   total_amount: z.number(),
   balance_due: z.number(),
@@ -571,14 +581,16 @@ export async function getVisitBillingDetails(
     assertPerm(ctx.role, "appointments:view");
     const session = ctx;
 
-    // Fetch invoice for visit (ordered by created_at DESC with limit 1 so multiple invoices never cause PGRST116)
+    // The visit's LIVE invoice (V2-10 10-04, F-4: a cancelled or void bill is closed and the visit is billed again), newest first so several never
+    // cause PGRST116; its refunds come with it so the totals are net (D-2).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: invoices, error: invErr } = await (
       supabase.from("invoices") as any
     )
-      .select("*, invoice_items(*), payments(*)")
+      .select("*, invoice_items(*), payments(*), invoice_refunds(amount)")
       .eq("visit_id", visitId)
       .eq("tenant_id", session.tenantId)
+      .not("status", "in", "(cancelled,void)")
       .order("created_at", { ascending: false })
       .limit(1);
 
@@ -617,18 +629,10 @@ export async function getVisitBillingDetails(
     const items: InvoiceItem[] = invoice.invoice_items || [];
     const payments: Payment[] = invoice.payments || [];
 
-    const totalPaid =
-      Math.round(
-        (payments.reduce((acc, curr) => acc + Number(curr.amount), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-    const balanceDue = Math.max(
-      0,
-      Math.round(
-        (Number(invoice.total_amount) - totalPaid + Number.EPSILON) * 100
-      ) / 100
-    );
+    // V2-10 10-04 (D-2): what the clinic holds (payments − refunds) and the balance, by the rule of private.invoice_balance.
+    const money = invoiceMoney(invoice.total_amount, payments, invoice.invoice_refunds ?? [], invoice.status);
+    const totalPaid = money.netPaid;
+    const balanceDue = money.balanceDue;
 
     return {
       success: true,
@@ -887,6 +891,230 @@ export async function setInvoiceDiscount(ctx: ServiceContext, input: SetInvoiceD
     p_client_request_id: data.client_request_id,
     ...versionArg("p_expected_version", data.expected_version),
   });
+}
+
+/** Fixed text when a bill correction is refused to a role without `billing:refund` (V2-10 10-04, D-5). */
+export const BILLING_REFUND_FORBIDDEN_MESSAGE = "Only the clinic owner or an admin can refund or void a bill.";
+
+/**
+ * Fixed, data-free texts of the bill corrections (V2-10 10-04, migration 000143). `ROW_CHANGED` gets the one stale-write text from `callCommand`.
+ */
+export const INVOICE_CORRECTION_MESSAGES = {
+  NOT_FOUND: "Invoice not found or access denied.",
+  INVOICE_NOT_FOUND: "Invoice not found or access denied.",
+  FORBIDDEN: BILLING_REFUND_FORBIDDEN_MESSAGE,
+  VALIDATION_FAILED: "Check the correction details.",
+  INPUT_INVALID: "Choose a reason.",
+  AMOUNT_INVALID: "Enter an amount above ₹0 with at most 2 decimals.",
+  METHOD_INVALID: "Choose how the money goes back.",
+  INVOICE_HAS_PAYMENTS: "Money was taken on this bill, so it cannot be cancelled. Refund or void it instead.",
+  REFUND_EXCEEDS_PAID: "The refund is more than what was collected on this bill.",
+  INVOICE_NOT_REFUNDABLE: "This bill is already cancelled or void.",
+  LOCK_TIMEOUT: "This bill is being updated. Try again.",
+  IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
+  CONFLICT: "The bill changed while saving. Refresh and try again.",
+  INTERNAL: "The bill could not be corrected. Try again.",
+} as const satisfies DbErrorMessages;
+
+/** Cancel is a desk action (billing:collect); its FORBIDDEN text is the collector's. */
+const CANCEL_INVOICE_MESSAGES = { ...INVOICE_CORRECTION_MESSAGES, FORBIDDEN: BILLING_COLLECT_FORBIDDEN_MESSAGE } as const satisfies DbErrorMessages;
+
+const invoiceCorrectionRpcResultSchema = z.object({
+  invoice_id: z.string().uuid(),
+  invoice_number: z.string(),
+  invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
+  total_amount: z.number(),
+  paid_total: z.number(),
+  refunded_total: z.number(),
+  net_paid: z.number(),
+  balance_due: z.number(),
+  row_version: z.number().int().nonnegative(),
+  refund_id: z.string().uuid().nullable().optional(),
+  refund_amount: z.number().optional(),
+  replayed: z.boolean().optional(),
+  versions: commandVersionsSchema,
+});
+
+/** What every bill correction answers (V2-10 10-04): the invoice after the write. Rupees as the database holds them. */
+export interface InvoiceCorrectionValue {
+  invoiceId: string;
+  invoiceNumber: string;
+  status: "draft" | "issued" | "paid" | "cancelled" | "void";
+  totalAmount: number;
+  paidTotal: number;
+  refundedTotal: number;
+  netPaid: number;
+  balanceDue: number;
+  /** The invoice's new `row_version`: what the sheet sends with its next correction. */
+  rowVersion: number;
+  /** The refund row written (refund; void when money was held), and its amount. */
+  refundId: string | null;
+  refundAmount: number;
+  replayed: boolean;
+  versions?: CommandVersions;
+}
+
+function invoiceCorrectionValue(v: z.infer<typeof invoiceCorrectionRpcResultSchema>): InvoiceCorrectionValue {
+  return {
+    invoiceId: v.invoice_id,
+    invoiceNumber: v.invoice_number,
+    status: v.invoice_status,
+    totalAmount: v.total_amount,
+    paidTotal: v.paid_total,
+    refundedTotal: v.refunded_total,
+    netPaid: v.net_paid,
+    balanceDue: v.balance_due,
+    rowVersion: v.row_version,
+    refundId: v.refund_id ?? null,
+    refundAmount: v.refund_amount ?? 0,
+    replayed: v.replayed ?? false,
+    ...(v.versions ? { versions: v.versions } : {}),
+  };
+}
+
+async function callInvoiceCorrection(
+  ctx: ServiceContext,
+  fn: "cancel_invoice" | "refund_payment" | "void_invoice",
+  args: Record<string, unknown>,
+  messages: DbErrorMessages
+): Promise<Result<InvoiceCorrectionValue>> {
+  const outcome = await callCommand(ctx, fn, args, invoiceCorrectionRpcResultSchema, messages, { event: `billing.${fn}.failed` });
+  return outcome.ok ? { ok: true, value: invoiceCorrectionValue(outcome.value) } : outcome;
+}
+
+function correctionValidationError(issues: z.ZodIssue[]): Result<never> {
+  const fieldErrors: Record<string, string[]> = {};
+  for (const issue of issues) {
+    const field = issue.path[0]?.toString() || "form";
+    fieldErrors[field] = fieldErrors[field] || [];
+    fieldErrors[field].push(issue.message);
+  }
+  return { ok: false, error: appError("VALIDATION_FAILED", { message: issues[0]?.message || INVOICE_CORRECTION_MESSAGES.VALIDATION_FAILED, fieldErrors }) };
+}
+
+/**
+ * Cancels a bill with nothing collected net (V2-10 10-04, `public.cancel_invoice`, migration 000143; D-3): the visit can be billed again and the cancelled bill
+ * keeps its number. `billing:collect`. The database locks the invoice, refuses a stale version (`ROW_CHANGED`), a bill with money held
+ * (`INVOICE_HAS_PAYMENTS`) and a closed one (`INVOICE_NOT_REFUNDABLE`), and writes the `invoice.cancel` audit row with the reason code.
+ */
+export async function cancelInvoice(ctx: ServiceContext, input: CancelInvoiceInput): Promise<Result<InvoiceCorrectionValue>> {
+  if (!hasPerm(ctx.role, "billing:collect")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
+  const parsed = cancelInvoiceSchema.safeParse(input);
+  if (!parsed.success) return correctionValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceCorrection(
+    ctx,
+    "cancel_invoice",
+    { p_invoice_id: data.invoice_id, p_reason: data.reason, p_client_request_id: data.client_request_id, ...versionArg("p_expected_version", data.expected_version) },
+    CANCEL_INVOICE_MESSAGES
+  );
+}
+
+/**
+ * Refunds part of what was collected on a bill (`public.refund_payment`, 000143; D-3, D-5): one refund row, never above the payments (`REFUND_EXCEEDS_PAID`,
+ * checked under the invoice lock); a paid bill whose balance reappears is issued again. `billing:refund` (owner, admin).
+ */
+export async function refundPayment(ctx: ServiceContext, input: RefundPaymentInput): Promise<Result<InvoiceCorrectionValue>> {
+  if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
+  const parsed = refundPaymentSchema.safeParse(input);
+  if (!parsed.success) return correctionValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceCorrection(
+    ctx,
+    "refund_payment",
+    {
+      p_invoice_id: data.invoice_id,
+      p_amount: toRupeeParam(data.amount),
+      p_method: data.payment_method,
+      p_reason: data.reason,
+      p_client_request_id: data.client_request_id,
+      ...versionArg("p_expected_version", data.expected_version),
+    },
+    INVOICE_CORRECTION_MESSAGES
+  );
+}
+
+/** Voids a bill (`public.void_invoice`, 000143; D-3): everything still held is refunded in one row by the method given, then the bill is void. `billing:refund`. */
+export async function voidInvoice(ctx: ServiceContext, input: VoidInvoiceInput): Promise<Result<InvoiceCorrectionValue>> {
+  if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
+  const parsed = voidInvoiceSchema.safeParse(input);
+  if (!parsed.success) return correctionValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceCorrection(
+    ctx,
+    "void_invoice",
+    {
+      p_invoice_id: data.invoice_id,
+      p_reason: data.reason,
+      p_method: data.payment_method ?? null,
+      p_client_request_id: data.client_request_id,
+      ...versionArg("p_expected_version", data.expected_version),
+    },
+    INVOICE_CORRECTION_MESSAGES
+  );
+}
+
+/** Fixed, data-free texts of the invoice sheet read (V2-10 10-04). */
+export const INVOICE_SHEET_MESSAGES = {
+  NOT_FOUND: "Invoice not found or access denied.",
+  FORBIDDEN: "You do not have permission to view bills.",
+  FAILED: "The bill could not be loaded. Try again.",
+} as const;
+
+/**
+ * What the invoice sheet reads (V2-10 10-04): one STABLE INVOKER read, `public.invoice_sheet` (migration 000143), on the caller's own JWT client: the header with
+ * its money from `private.invoice_balance` (the one balance expression), the lines, the payments and the refunds. The tenant comes from `ctx`; the database
+ * answers NULL for another clinic or a role without billing:view. Money is converted to integer paise here (D-1).
+ */
+export async function getInvoiceSheet(ctx: ServiceContext, invoiceId: string): Promise<Result<InvoiceSheet>> {
+  if (!hasPerm(ctx.role, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: INVOICE_SHEET_MESSAGES.FORBIDDEN }) };
+  if (!z.string().uuid().safeParse(invoiceId).success) {
+    return { ok: false, error: appError("VALIDATION_FAILED", { message: INVOICE_SHEET_MESSAGES.NOT_FOUND }) };
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (ctx.db as any).rpc("invoice_sheet", { p_tenant_id: ctx.tenantId, p_invoice_id: invoiceId });
+  if (error) {
+    log.error({ event: "billing.invoice_sheet.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: INVOICE_SHEET_MESSAGES.FAILED }) };
+  }
+  if (data === null) return { ok: false, error: appError("NOT_FOUND", { message: INVOICE_SHEET_MESSAGES.NOT_FOUND }) };
+  const parsed = invoiceSheetRowSchema.safeParse(data);
+  if (!parsed.success) {
+    log.error({ event: "billing.invoice_sheet.failed", code: "shape", requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: INVOICE_SHEET_MESSAGES.FAILED }) };
+  }
+  const { invoice: i, items, payments, refunds } = parsed.data;
+  return {
+    ok: true,
+    value: {
+      invoice: {
+        id: i.id,
+        visitId: i.visit_id,
+        invoiceNumber: i.invoice_number,
+        status: i.status,
+        subtotalPaise: toPaise(i.subtotal),
+        discountPaise: toPaise(i.discount),
+        taxPaise: toPaise(i.tax),
+        totalPaise: toPaise(i.total_amount),
+        paidPaise: toPaise(i.paid_total),
+        refundedPaise: toPaise(i.refunded_total),
+        netPaidPaise: toPaise(i.net_paid),
+        balancePaise: toPaise(i.balance_due),
+        rowVersion: i.row_version,
+        createdAt: i.created_at,
+      },
+      items: items.map((it) => ({
+        id: it.id,
+        itemType: it.item_type,
+        description: it.description,
+        unitPricePaise: toPaise(it.unit_price),
+        quantity: it.quantity,
+        totalPaise: toPaise(it.total_price),
+      })),
+      payments: payments.map((p) => ({ id: p.id, amountPaise: toPaise(p.amount), method: p.payment_method, recordedAt: p.recorded_at })),
+      refunds: refunds.map((r) => ({ id: r.id, amountPaise: toPaise(r.amount), method: r.payment_method, reason: r.reason, kind: r.kind, recordedAt: r.recorded_at })),
+    },
+  };
 }
 
 export type CompleteAndBillResult =
@@ -1207,21 +1435,12 @@ export async function getInvoiceReceiptPdfSignedUrl(
       .eq("tenant_id", session.tenantId)
       .order("recorded_at", { ascending: true });
 
-    const totalPaid =
-      Math.round(
-        ((payments || []).reduce(
-          (acc: number, curr: { amount: number }) => acc + Number(curr.amount),
-          0
-        ) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-
+    // V2-10 10-04 (D-2): the refunds, and the money by the rule of private.invoice_balance.
+    const refunds = await receiptRefunds(supabase, session.tenantId, invoice.id);
+    const money = invoiceMoney(invoice.total_amount, payments || [], refunds, invoice.status);
+    const totalPaid = money.paidTotal;
     const totalAmount = Number(invoice.total_amount);
-    const balanceDue = Math.max(
-      0,
-      Math.round((totalAmount - totalPaid + Number.EPSILON) * 100) / 100
-    );
+    const balanceDue = money.balanceDue;
 
     const { signedUrl } = await generateAndArchiveReceiptPdf(ctx, {
       tenant_id: session.tenantId,
@@ -1281,7 +1500,9 @@ export async function getInvoiceReceiptPdfSignedUrl(
           recorded_at: p.recorded_at,
         })
       ),
+      refunds,
       total_paid: totalPaid,
+      total_refunded: money.refundedTotal,
       balance_due: balanceDue,
       status: invoice.status,
     });

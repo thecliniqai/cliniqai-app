@@ -100,6 +100,10 @@ Principals:
 | `public.payments` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.payments` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.payments` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.invoice_refunds` | S | (perm(billing:view) OR perm(consultations:edit) AND ownVisit(@invoice)) | Y | Y | Y | - | - | Y | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `public.invoice_refunds` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.invoice_refunds` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.invoice_refunds` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.queue_tokens` | S | perm(appointments:view) | Y | Y | Y | Y | Y | Y | - | - | - | X | Y | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `public.queue_tokens` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.queue_tokens` | U | perm(appointments:edit) | Y | Y | Y | Y | Y | Y | - | - | - | X | Y | - | - | - | - | - | - | - | - | - | - | - | - | - |
@@ -337,6 +341,7 @@ Notes:
 - `public.invoices`: 05-02b (PO-3, R-7): collectors (billing:collect) bill; a doctor reads and bills only their own visit (Sign & Bill). 05-11b (M-INVOICE): no UPDATE privilege; totals and status follow the items (invoice_items_sync_invoice), paid only through record_payment; an INSERT starts draft/issued with the formula's total (billing_rpc_only.test.sql). V2-07 07-04a (000099): no INSERT privilege either; headers are written only by private.step_create_invoice (create_invoice, collect_payment, complete_and_bill)
 - `public.invoice_items`: V2-10 000142: written only by the invoice line commands and step_create_invoice (SECURITY DEFINER, billing:collect; lines lock once any payment exists). DELETE billing:collect from 05-04 until 000142 (before: no DELETE policy, the service's item delete was a silent no-op). 05-11d (N-3): line total = price x quantity (computed), price >= 0, keys never change; no write to a paid or cancelled invoice's items, and an invoice with payments is never lowered to the amount collected (invoice_items_integrity_guard; reverify_integrity.test.sql). The fixture invoice is draft with a zero item
 - `public.payments`: written only by record_payment (SECURITY DEFINER, billing:collect in the active clinic; 05-11b M-INVOICE); doctors and nurses do not collect (PO-3)
+- `public.invoice_refunds`: V2-10 000143: written only by refund_payment and void_invoice (SECURITY DEFINER, billing:refund: owner, admin), under the invoice lock, never above the payments (cancel_void_refund.test.sql). Reason is a closed code
 - `public.queue_tokens`: written by issue_queue_token (SECURITY DEFINER, 05-11a M-TOKEN): no INSERT privilege; UPDATE only of priority, called_at, completed_at (column grant), so token_number/date cannot be forged
 - `public.clinic_locations`: the clinic's branches (V2-07 R-5): one default 'Main' per clinic, created by the tenants trigger; SELECT: any member of the active, full clinic; written only by the migration owner / service role (owners manage locations in v2.1)
 - `public.queue_token_counters`: written only by issue_queue_token (SECURITY DEFINER, appointments:edit in the active clinic; 05-08 R-18, 05-11a): no member may read or rewind the counter (T-05-21)

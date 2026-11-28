@@ -15,6 +15,13 @@ import type {
   SetInvoiceDiscountInput,
   SetInvoiceDiscountRequest,
   SignAndBillContext,
+  CancelInvoiceInput,
+  CancelInvoiceRequest,
+  RefundPaymentInput,
+  RefundPaymentRequest,
+  VoidInvoiceInput,
+  VoidInvoiceRequest,
+  InvoiceSheet,
 } from "./schema";
 import { contextFailureToAppError } from "@/lib/commands/context-error";
 import { toCommandResult } from "@/lib/commands/command-result";
@@ -32,6 +39,7 @@ import { expectedVersionError } from "@/lib/errors/expected-version";
 export type {
   CreateInvoiceValue,
   InvoiceLinesValue,
+  InvoiceCorrectionValue,
   RecordPaymentResult,
   GetVisitBillingResult,
   CompleteAndBillResult,
@@ -126,6 +134,46 @@ export async function setInvoiceDiscount(input: SetInvoiceDiscountRequest): Prom
   const invalid = expectedVersionError(input?.expected_version);
   if (invalid) return { ok: false, error: invalid };
   return billingService.setInvoiceDiscount(resolved.ctx, input as SetInvoiceDiscountInput);
+}
+
+/**
+ * Bill corrections (V2-10 10-04, migration 000143; D-3, D-5): cancel (nothing collected; `billing:collect`), refund (part; `billing:refund`) and void (all
+ * money returned; `billing:refund`), one command each with a reason code. Sensitive. The sheet sends the invoice version it shows; a call without one is
+ * refused. Returns a `Result` for `useCommand`.
+ */
+export async function cancelInvoice(input: CancelInvoiceRequest): Promise<CommandResult<billingService.InvoiceCorrectionValue>> {
+  await markAction("billing.cancel_invoice");
+  const resolved = await resolveServiceContext("billing:collect", "full", { sensitive: "billing.invoice.cancel" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const invalid = expectedVersionError(input?.expected_version);
+  if (invalid) return { ok: false, error: invalid };
+  return billingService.cancelInvoice(resolved.ctx, input as CancelInvoiceInput);
+}
+
+export async function refundPayment(input: RefundPaymentRequest): Promise<CommandResult<billingService.InvoiceCorrectionValue>> {
+  await markAction("billing.refund_payment");
+  const resolved = await resolveServiceContext("billing:refund", "full", { sensitive: "billing.refund" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const invalid = expectedVersionError(input?.expected_version);
+  if (invalid) return { ok: false, error: invalid };
+  return billingService.refundPayment(resolved.ctx, input as RefundPaymentInput);
+}
+
+export async function voidInvoice(input: VoidInvoiceRequest): Promise<CommandResult<billingService.InvoiceCorrectionValue>> {
+  await markAction("billing.void_invoice");
+  const resolved = await resolveServiceContext("billing:refund", "full", { sensitive: "billing.invoice.void" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const invalid = expectedVersionError(input?.expected_version);
+  if (invalid) return { ok: false, error: invalid };
+  return billingService.voidInvoice(resolved.ctx, input as VoidInvoiceInput);
+}
+
+/** The invoice sheet's one read (V2-10 10-04): header with its money, lines, payments and refunds. `billing:view`. */
+export async function getInvoiceSheet(invoiceId: string): Promise<CommandResult<InvoiceSheet>> {
+  await markAction("billing.get_invoice_sheet");
+  const resolved = await resolveServiceContext("billing:view");
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  return billingService.getInvoiceSheet(resolved.ctx, invoiceId);
 }
 
 /**

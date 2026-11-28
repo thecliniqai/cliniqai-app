@@ -662,6 +662,41 @@ export const TARGETS: readonly Target[] = [
   {
     kind: "table",
     schema: "public",
+    table: "invoice_refunds",
+    key: ["id"],
+    fixture: {
+      id: q(FX.row(77)),
+      tenant_id: A,
+      invoice_id: q(FX.invoice),
+      amount: "50",
+      payment_method: "'cash'",
+      reason: "'billing_error'",
+      kind: "'refund'",
+      recorded_by: U.ownerA,
+      command_id: q(FX.row(78)),
+    },
+    insert: {
+      id: q(FX.row(79)),
+      tenant_id: A,
+      invoice_id: q(FX.invoice),
+      amount: "10",
+      payment_method: "'cash'",
+      reason: "'other'",
+      kind: "'refund'",
+      recorded_by: U.ownerA,
+      command_id: q(FX.row(80)),
+    },
+    update: "reason",
+    // V2-10 10-04 (000143, D-3, D-5): refund_payment and void_invoice (definer, billing:refund) are the only writers; SELECT as payments (the doctor of the
+    // invoice's visit too, so a doctor's receipt and Sign & Bill read the same net amounts).
+    rules: { select: billingRead(ownVisitOfInvoice), insert: rpcOnly, update: rpcOnly, delete: rpcOnly },
+    note:
+      "V2-10 000143: written only by refund_payment and void_invoice (SECURITY DEFINER, billing:refund: owner, admin), under the invoice lock, never above " +
+      "the payments (cancel_void_refund.test.sql). Reason is a closed code",
+  },
+  {
+    kind: "table",
+    schema: "public",
     table: "queue_tokens",
     key: ["id"],
     fixture: { id: q(FX.row(18)), tenant_id: A, visit_id: q(FX.visit), token_number: "1" },

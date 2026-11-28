@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, CalendarPlus, HandCoins, OctagonAlert, Stethoscope, UserCheck } from "lucide-react";
+import { Activity, CalendarPlus, HandCoins, OctagonAlert, ReceiptText, Stethoscope, UserCheck } from "lucide-react";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { QueueRow } from "@/components/clinical/queue-row";
 import { StatusChip } from "@/components/clinical/status-chip";
@@ -38,6 +38,8 @@ export interface TodayRowViewProps {
   onChanged: CheckInHooks["onDone"];
   onRecordVitals: (row: TodayRow) => void;
   onCollect: (row: TodayRow) => void;
+  /** V2-10 10-04: opens the invoice sheet of the row's live bill (its lines, payments, refunds and the corrections the role may make). */
+  onOpenInvoice?: (row: TodayRow) => void;
 }
 
 export function originText(row: Pick<TodayRow, "origin" | "time" | "status">): string | null {
@@ -205,6 +207,8 @@ export function TodayRowView(props: TodayRowViewProps) {
   // the V2-08 booking sheet opens over Today with the patient, the doctor and the date filled in, and the receptionist confirms the slot. `row.followUp` is
   // set only for a role that may book.
   const bookFollowUp = mode === "front" && row.status === "completed" && row.followUp !== null && !row.followUp.booked;
+  // V2-10 10-04: the bill chip of a billed visit (a role with billing:view; the doctor's own queue has none) opens the invoice sheet.
+  const billChip = mode !== "doctor" && row.invoiceId !== null && props.onOpenInvoice !== undefined;
   const bookHref = row.followUp
     ? `?${new URLSearchParams({ book: "1", patient: row.patientId, doctor: row.doctorId, date: row.followUp.date }).toString()}`
     : "";
@@ -224,9 +228,22 @@ export function TodayRowView(props: TodayRowViewProps) {
       next={next}
       flashKey={flashKey}
       actions={
-        buttons.length > 0 || menu || bookFollowUp ? (
+        buttons.length > 0 || menu || bookFollowUp || billChip ? (
           <>
             <RowButtons {...props} buttons={buttons} />
+            {billChip && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                startIcon={<ReceiptText aria-hidden="true" />}
+                onClick={() => props.onOpenInvoice?.(row)}
+                aria-label={`View bill of ${row.name}`}
+                data-row-action="invoice"
+              >
+                View bill
+              </Button>
+            )}
             {bookFollowUp && (
               <Link
                 href={bookHref}

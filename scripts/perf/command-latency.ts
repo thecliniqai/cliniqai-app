@@ -207,6 +207,18 @@ async function main(): Promise<void> {
       const args = desk.completeAndBillArgs(t, visitId);
       return () => owner.client.rpc("complete_and_bill", args);
     });
+    // V2-10 10-04 (000143): a part refund of a collected bill (one refund row, the cap read under the invoice lock), and the invoice sheet's one read of it.
+    let refundedInvoice: string | null = null;
+    await measure("refund_payment", "command", async () => {
+      const { visitId } = await seedVisit(t);
+      const paid = await owner.client.rpc("collect_payment", collectPaymentArgs(t, visitId));
+      if (paid.error) throw new Error(`prepare refund: collect failed: ${paid.error.message}`);
+      const invoiceId = (paid.data as { invoice_id: string }).invoice_id;
+      refundedInvoice = invoiceId;
+      const args = { p_tenant_id: t.tenantId, p_invoice_id: invoiceId, p_amount: 100, p_method: "cash", p_reason: "other", p_client_request_id: randomUUID() };
+      return () => owner.client.rpc("refund_payment", args);
+    });
+    await measure("read: invoice_sheet", "read", async () => () => owner.client.rpc("invoice_sheet", { p_tenant_id: t.tenantId, p_invoice_id: refundedInvoice! }));
 
     // ---- V2-08 commands ---------------------------------------------------------------------------------------------------------
     await measure("start_consultation", "command", async () => {
