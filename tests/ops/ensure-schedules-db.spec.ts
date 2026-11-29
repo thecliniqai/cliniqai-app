@@ -37,7 +37,7 @@ function session(steps: string[]): Result {
   };
 }
 
-// V2-13: audit-seal (000170), retention-sweep (000171), storage-delete (000173); ai-housekeeping (12B-01) was replaced by retention rules.
+// V2-13: audit-seal (000171), retention-sweep (000172), storage-delete (000174); ai-housekeeping (12B-01) was replaced by retention rules.
 const TEN = [
   "audit-seal",
   "cron-history-cleanup",

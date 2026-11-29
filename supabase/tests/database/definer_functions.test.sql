@@ -359,22 +359,22 @@ insert into c2c_definer values
   ('private.api_v1_appointment_exists', 'internal', 'a scheduled visit of the key''s clinic; no API grant (000163)'),
   ('private.api_v1_appointment_data', 'internal', 'the appointment DTO; no API grant (000163)'),
   ('private.memberships_revoke_api_keys', 'internal', 'trigger: removing a membership revokes the keys it created (000163, D-11)'),
-  -- V2-13 (000170-000173): the privacy commands (active, full clinic; privacy:request or privacy:decide), the system entries of the
+  -- V2-13 (000171-000174): the privacy commands (active, full clinic; privacy:request or privacy:decide), the system entries of the
   -- audit.seal, retention.sweep, privacy.execute and storage.delete jobs (service role, no session), and the internals.
-  ('public.privacy_request_create', 'bound', 'p_tenant_id = the active, full clinic with privacy:request; the patient in that clinic (000172, 13-02)'),
-  ('public.privacy_request_decide', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner); the request in that clinic (000172)'),
-  ('public.privacy_request_withdraw', 'bound', 'p_tenant_id = the active, full clinic with privacy:request; requester or owner; the request in that clinic (000172)'),
-  ('public.patient_restriction_lift', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner); the patient in that clinic (000172)'),
-  ('public.retention_settings_set', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner) (000172)'),
-  ('public.audit_seal_system', 'system', 'audit.seal job: seals closed IST days and verifies; service role + no session (000170, 13-04)'),
-  ('public.retention_sweep_system', 'system', 'retention.sweep job: one sweep step at the runner''s clock; service role + no session (000171, 13-01)'),
-  ('public.privacy_execute_system', 'system', 'privacy.execute job: one scheduled erasure past its cool-off; service role + no session (000173, 13-03)'),
-  ('public.storage_deletion_claim_system', 'system', 'storage.delete job: claims queued objects FOR UPDATE SKIP LOCKED; service role + no session (000173)'),
-  ('public.storage_deletion_finish_system', 'system', 'storage.delete job: marks claimed objects; service role + no session (000173)'),
-  ('private.retention_execute', 'internal', 'the single retention entry point: an executor once, live only for an approved rule, sets the retention flag; no API grant (000171)'),
-  ('private.execute_privacy_request', 'internal', 'one scheduled erasure under the request row lock; behind privacy_execute_system; no API grant (000173)'),
-  ('private.restricted_lookup', 'exempt', 'is the patient (or the visit''s patient) restricted: a boolean for the write-refusal trigger, which runs as the writer; private is not an API schema (000172)'),
-  ('private.retention_active', 'exempt', 'is this transaction inside retention_execute (its token row matches the GUC): a boolean for the audit/seal guards and the write-refusal trigger, which run as the writer (000170)');
+  ('public.privacy_request_create', 'bound', 'p_tenant_id = the active, full clinic with privacy:request; the patient in that clinic (000173, 13-02)'),
+  ('public.privacy_request_decide', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner); the request in that clinic (000173)'),
+  ('public.privacy_request_withdraw', 'bound', 'p_tenant_id = the active, full clinic with privacy:request; requester or owner; the request in that clinic (000173)'),
+  ('public.patient_restriction_lift', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner); the patient in that clinic (000173)'),
+  ('public.retention_settings_set', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner) (000173)'),
+  ('public.audit_seal_system', 'system', 'audit.seal job: seals closed IST days and verifies; service role + no session (000171, 13-04)'),
+  ('public.retention_sweep_system', 'system', 'retention.sweep job: one sweep step at the runner''s clock; service role + no session (000172, 13-01)'),
+  ('public.privacy_execute_system', 'system', 'privacy.execute job: one scheduled erasure past its cool-off; service role + no session (000174, 13-03)'),
+  ('public.storage_deletion_claim_system', 'system', 'storage.delete job: claims queued objects FOR UPDATE SKIP LOCKED; service role + no session (000174)'),
+  ('public.storage_deletion_finish_system', 'system', 'storage.delete job: marks claimed objects; service role + no session (000174)'),
+  ('private.retention_execute', 'internal', 'the single retention entry point: an executor once, live only for an approved rule, sets the retention flag; no API grant (000172)'),
+  ('private.execute_privacy_request', 'internal', 'one scheduled erasure under the request row lock; behind privacy_execute_system; no API grant (000174)'),
+  ('private.restricted_lookup', 'exempt', 'is the patient (or the visit''s patient) restricted: a boolean for the write-refusal trigger, which runs as the writer; private is not an API schema (000173)'),
+  ('private.retention_active', 'exempt', 'is this transaction inside retention_execute (its token row matches the GUC): a boolean for the audit/seal guards and the write-refusal trigger, which run as the writer (000171)');
 
 -- 1. ------------------------------------------------------------------------------------------------------------------
 select set_eq(

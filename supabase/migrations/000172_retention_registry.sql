@@ -3,9 +3,9 @@
 -- 1. private.retention_rules: one row per rule of the adopted schedule (DATA_HANDLING §5, 13-PLAN "Retention schedule"): key, category,
 --    horizon, legal basis, the executor (a named private function, never SQL text), mode dry_run|live, the proposer and the approval
 --    (approved_run_id names the reviewed dry run). Seeded all dry_run, proposed by this migration. Only platform.approve_retention_rule
---    (000173) makes a rule live; platform.suspend_retention_rule puts it back.
+--    (000174) makes a rule live; platform.suspend_retention_rule puts it back.
 -- 2. public.tenant_retention_settings: the clinic's clinical retention in years (3..10, default 7; C29 floor 3); read by members with
---    privacy:request, set by the owner through public.retention_settings_set (000172).
+--    privacy:request, set by the owner through public.retention_settings_set (000173).
 -- 3. ops.retention_runs: one row per rule run (counts only: tenants, rows, objects; never a patient id). The sweep keeps one run per
 --    rule and IST day (source sweep) and resumes it batch by batch.
 -- 4. Executors private.ret_<rule>(p_mode, p_now, p_batch): one function per rule, one WHERE for both modes. dry_run counts the whole
@@ -18,7 +18,7 @@
 -- 6. Moved here (no rule runs twice): rate_limit_buckets 1 d, idempotency_keys 24 h, error_events (now 30 d) leave ops.cleanup;
 --    ops.ai_housekeeping (reservations, ai_calls 90 d rollup) and its schedule are replaced by rules. Until a platform admin approves
 --    these rules they only count (PO action after deploy).
--- 7. patients gain anonymised_at and files_purged_at (set by the horizon rules, 000173).
+-- 7. patients gain anonymised_at and files_purged_at (set by the horizon rules, 000174).
 
 -- 1. Registry --------------------------------------------------------------------------------------------------------------------------------
 CREATE TABLE private.retention_rules (
@@ -59,7 +59,7 @@ REVOKE ALL ON public.tenant_retention_settings FROM PUBLIC, anon, authenticated,
 GRANT SELECT ON public.tenant_retention_settings TO authenticated;
 GRANT SELECT ON public.tenant_retention_settings TO service_role;
 COMMENT ON TABLE public.tenant_retention_settings IS
-    'V2-13 13-01 (D-1, C29): the clinic''s clinical-record retention in years after the last visit (3..10, default 7 when no row). Written only by public.retention_settings_set (owner); read by members with privacy:request (policy in 000172).';
+    'V2-13 13-01 (D-1, C29): the clinic''s clinical-record retention in years after the last visit (3..10, default 7 when no row). Written only by public.retention_settings_set (owner); read by members with privacy:request (policy in 000173).';
 
 -- The clinic's clinical years (7 when unset).
 CREATE FUNCTION private.clinical_years(p_tenant uuid)
@@ -103,7 +103,7 @@ ALTER TABLE public.patients ADD COLUMN files_purged_at timestamptz;
 COMMENT ON COLUMN public.patients.anonymised_at IS 'V2-13: set when the patient_identity_horizon rule anonymised the identity columns (name, phone, address, ids, guardian, DOB -> year).';
 COMMENT ON COLUMN public.patients.files_purged_at IS 'V2-13: set when the clinical_files_horizon rule queued the patient''s storage objects for deletion.';
 
--- 5. Storage deletion queue (D-8; the job is added in 000173) ------------------------------------------------------------------------------------
+-- 5. Storage deletion queue (D-8; the job is added in 000174) ------------------------------------------------------------------------------------
 CREATE TABLE ops.storage_deletions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     bucket text NOT NULL CHECK (bucket IN ('prescriptions', 'clinic-records')),
@@ -244,6 +244,8 @@ BEGIN
     ), ins AS (
         INSERT INTO ops.storage_deletions (bucket, path, tenant_id, reason)
         SELECT o.bucket, o.path, o.tenant_id, 'retention:clinical_files_horizon' FROM o
+         -- 13-05a (A-8): only a path under the clinic's own prefix is ever queued (legacy rows are not trusted).
+         WHERE o.path ~ ('^(tenants/)?' || o.tenant_id::text || '/[A-Za-z0-9_./-]+$') AND o.path !~ '\.\.'
         ON CONFLICT (bucket, path) DO NOTHING
         RETURNING 1
     )
@@ -406,18 +408,18 @@ BEGIN
           FROM public.communication_queue q
          WHERE q.updated_at < p_now - INTERVAL '30 days'
            AND q.status IN ('sent', 'delivered', 'read', 'failed', 'cancelled', 'dead_letter')
-           AND (q.recipient_phone IS NOT NULL OR q.template_params <> '{}'::jsonb OR q.error_message IS NOT NULL);
+           AND (q.recipient_phone IS NOT NULL OR q.template_params <> '{}'::jsonb OR q.error_message IS NOT NULL OR q.metadata IS NOT NULL);
         RETURN private.retention_result(v_rows, v_tenants, 0, false);
     END IF;
     WITH c AS (
         SELECT q.id FROM public.communication_queue q
          WHERE q.updated_at < p_now - INTERVAL '30 days'
            AND q.status IN ('sent', 'delivered', 'read', 'failed', 'cancelled', 'dead_letter')
-           AND (q.recipient_phone IS NOT NULL OR q.template_params <> '{}'::jsonb OR q.error_message IS NOT NULL)
+           AND (q.recipient_phone IS NOT NULL OR q.template_params <> '{}'::jsonb OR q.error_message IS NOT NULL OR q.metadata IS NOT NULL)
          ORDER BY q.id LIMIT p_batch FOR UPDATE SKIP LOCKED
     ), u AS (
         UPDATE public.communication_queue q
-           SET recipient_phone = NULL, template_params = '{}'::jsonb, error_message = NULL
+           SET recipient_phone = NULL, template_params = '{}'::jsonb, error_message = NULL, metadata = NULL
           FROM c WHERE q.id = c.id
         RETURNING q.tenant_id
     )
@@ -791,7 +793,10 @@ BEGIN
         CONTINUE WHEN NOT EXISTS (
             SELECT 1 FROM ops.audit_seals s WHERE s.scope = p_scope AND s.day = v_day AND s.purged_at IS NULL
         );
-        PERFORM 1 FROM ops.audit_seals s WHERE s.scope = p_scope AND s.day = v_day AND s.purged_at IS NULL FOR UPDATE SKIP LOCKED;
+        -- 13-05a: another runner holding this day's seals: skip the day (it purges it).
+        CONTINUE WHEN NOT EXISTS (
+            SELECT 1 FROM ops.audit_seals s WHERE s.scope = p_scope AND s.day = v_day AND s.purged_at IS NULL FOR UPDATE SKIP LOCKED
+        );
         IF p_scope = 'clinic' THEN
             WITH sealed AS (
                 SELECT s.id, s.tenant_id FROM ops.audit_seals s
@@ -804,7 +809,7 @@ BEGIN
             ), m AS (
                 UPDATE ops.audit_seals s SET purged_at = p_now FROM sealed WHERE s.id = sealed.id RETURNING s.tenant_id
             )
-            SELECT (SELECT count(*) FROM d), (SELECT count(*) FROM m) INTO v_n, v_tenants;
+            SELECT (SELECT count(*) FROM d), v_tenants + (SELECT count(*) FROM m) INTO v_n, v_tenants;
         ELSE
             WITH sealed AS (
                 SELECT s.id FROM ops.audit_seals s
@@ -916,64 +921,64 @@ INSERT INTO private.retention_rules (key, sort, category, description, horizon, 
     ('clinical_files_horizon', 10, 'clinical', 'Prescription PDFs, referral letters and uploaded documents of a patient past the clinical horizon are queued for deletion from Storage.',
      INTERVAL '7 years', '7 years after the last visit (clinic setting 3..10); under 18 at the last visit: also not before the 21st birthday; not before 8 years after the newest invoice',
      'IMC (Professional Conduct) Regulations 2002 reg. 1.3.1 (floor 3 years); DPDP Act s.8(7)', 'delete_objects',
-     'private.ret_clinical_files_horizon(text, timestamptz, integer)', 'migration:000171_retention_registry', false),
+     'private.ret_clinical_files_horizon(text, timestamptz, integer)', 'migration:000172_retention_registry', false),
     ('patient_identity_horizon', 20, 'identity', 'The patient row is anonymised at the clinical horizon (name, phone, address, ids, guardian; date of birth kept as the year); de-identified clinical rows stay.',
      INTERVAL '7 years', 'follows the clinical record', 'DPDP Act s.8(7); C-1 (sealed clinical rows unchanged)', 'anonymise',
-     'private.ret_patient_identity_horizon(text, timestamptz, integer)', 'migration:000171_retention_registry', false),
+     'private.ret_patient_identity_horizon(text, timestamptz, integer)', 'migration:000172_retention_registry', false),
     ('billing_8y', 30, 'billing', 'Invoices, items and payments are kept 8 years after the invoice date; they hold no identity columns and lose their link when the identity is anonymised (never before 8 years after the newest invoice).',
      INTERVAL '8 years', '8 years after the invoice date', 'CGST Act s.36 / Income-tax Act s.44AA (books of account)', 'keep',
-     'private.ret_billing_8y(text, timestamptz, integer)', 'migration:000171_retention_registry', false),
+     'private.ret_billing_8y(text, timestamptz, integer)', 'migration:000172_retention_registry', false),
     ('communications_12m', 40, 'communications', 'Finished message queue rows and appointment reminders older than 12 months are deleted.',
      INTERVAL '12 months', '12 months after creation', 'DPDP Act s.8(7) (purpose served)', 'delete',
-     'private.ret_communications_12m(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_communications_12m(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('communications_phi_30d', 50, 'communications', 'The recipient phone, template parameters and error text of finished message rows are cleared 30 days after their last change (05b N-4).',
      INTERVAL '30 days', '30 days after the last change of a finished row', 'DPDP Act s.8(7); data minimisation', 'null_columns',
-     'private.ret_communications_phi_30d(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_communications_phi_30d(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('notifications_12m', 60, 'communications', 'In-app notifications older than 12 months are deleted.',
      INTERVAL '12 months', '12 months after creation', 'DPDP Act s.8(7)', 'delete',
-     'private.ret_notifications_12m(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_notifications_12m(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('consent_records_1y', 70, 'consent', 'Consent records (the tombstone after erasure) are deleted one year after the patient was anonymised.',
      INTERVAL '1 year', 'life of the patient record + 1 year', 'DPDP Act s.6(10) (proof of consent)', 'delete',
-     'private.ret_consent_records_1y(text, timestamptz, integer)', 'migration:000171_retention_registry', false),
+     'private.ret_consent_records_1y(text, timestamptz, integer)', 'migration:000172_retention_registry', false),
     ('share_tokens_30d', 80, 'share_tokens', 'Document share tokens are deleted 30 days after they expired or were revoked.',
      INTERVAL '30 days', 'expiry or revocation + 30 days', 'DPDP Act s.8(7)', 'delete',
-     'private.ret_share_tokens_30d(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_share_tokens_30d(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('ai_calls_90d', 90, 'ai_metadata', 'AI call metadata older than 90 days is rolled into the platform monthly aggregate (no clinic or user id) and deleted.',
      INTERVAL '90 days', '90 days after the call', 'AI_STRATEGY §4.7; 12B FF-2', 'delete',
-     'private.ret_ai_calls_90d(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_ai_calls_90d(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('ai_usage_monthly_13m', 100, 'ai_metadata', 'Per-clinic monthly AI usage counters older than 13 months are deleted.',
      INTERVAL '13 months', '13 months after the month', 'AI_STRATEGY §4.7; 12B FF-2', 'delete',
-     'private.ret_ai_usage_monthly_13m(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_ai_usage_monthly_13m(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('ai_reservations_expired', 110, 'ai_metadata', 'AI quota reservations are deleted a minute after they expired.',
      INTERVAL '1 minute', 'expiry + 1 minute', 'AI_STRATEGY §4.6', 'delete',
-     'private.ret_ai_reservations_expired(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_ai_reservations_expired(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('command_results_30d', 120, 'command_replay', 'Stored command results (request replay) older than 30 days are deleted.',
      INTERVAL '30 days', '30 days after the command', 'DPDP Act s.8(7); V2-07 hand-off', 'delete',
-     'private.ret_command_results_30d(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_command_results_30d(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('rate_limit_buckets_1d', 130, 'rate_limits', 'Rate-limit counters older than a day are deleted.',
      INTERVAL '1 day', '1 day after the window', 'operational', 'delete',
-     'private.ret_rate_limit_buckets_1d(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_rate_limit_buckets_1d(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('idempotency_keys_24h', 140, 'rate_limits', 'API idempotency keys and their stored answers older than 24 hours are deleted.',
      INTERVAL '24 hours', '24 hours after the request', 'operational', 'delete',
-     'private.ret_idempotency_keys_24h(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_idempotency_keys_24h(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('api_key_usage_13m', 150, 'rate_limits', 'Daily API key usage counters older than 13 months are deleted.',
      INTERVAL '13 months', '13 months after the day', 'operational', 'delete',
-     'private.ret_api_key_usage_13m(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_api_key_usage_13m(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('error_events_30d', 160, 'error_events', 'Error events (no personal data by design) and the overflow counters are deleted 30 days after the last occurrence.',
      INTERVAL '30 days', '30 days after the last occurrence', 'operational; DATA_HANDLING §5', 'delete',
-     'private.ret_error_events_30d(text, timestamptz, integer)', 'migration:000171_retention_registry', true),
+     'private.ret_error_events_30d(text, timestamptz, integer)', 'migration:000172_retention_registry', true),
     ('audit_logs_3y', 170, 'clinic_audit', 'Clinic audit rows are deleted 3 years after their day, whole sealed IST days only; the seal is kept and marked purged.',
      INTERVAL '3 years', '3 years (>= 1 year required; aligned with the clinical floor)', 'DPDP Rules (logs >= 1 year); roadmap C28', 'delete',
-     'private.ret_audit_logs_3y(text, timestamptz, integer)', 'migration:000171_retention_registry', false),
+     'private.ret_audit_logs_3y(text, timestamptz, integer)', 'migration:000172_retention_registry', false),
     ('platform_audit_1y', 180, 'platform_logs', 'Platform audit rows are deleted 1 year after their day, whole sealed IST days only.',
      INTERVAL '1 year', '1 year (>= 180 days, CERT-In)', 'CERT-In directions 2022 (180 days); roadmap C28', 'delete',
-     'private.ret_platform_audit_1y(text, timestamptz, integer)', 'migration:000171_retention_registry', false),
+     'private.ret_platform_audit_1y(text, timestamptz, integer)', 'migration:000172_retention_registry', false),
     ('removed_staff_1y', 190, 'removed_staff', 'The profile of a staff member removed over a year ago (name, phone, qualifications, council number, signature, schedule) is cleared; actor ids stay.',
      INTERVAL '1 year', 'removal + 1 year', 'DPDP Act s.8(7)', 'anonymise',
-     'private.ret_removed_staff_1y(text, timestamptz, integer)', 'migration:000171_retention_registry', false),
+     'private.ret_removed_staff_1y(text, timestamptz, integer)', 'migration:000172_retention_registry', false),
     ('backups_30d', 200, 'backups', 'Backups (FT-02 dumps, PITR) roll over in 30 days by bucket lifecycle outside the database; an erasure reaches backups within 30 days.',
      INTERVAL '30 days', '30 days rolling', 'DATA_HANDLING §5 (notice)', 'external',
-     'private.ret_backups_30d(text, timestamptz, integer)', 'migration:000171_retention_registry', false);
+     'private.ret_backups_30d(text, timestamptz, integer)', 'migration:000172_retention_registry', false);
 
 -- 9. Execution ---------------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION private.retention_rule_live(p_rule private.retention_rules)
@@ -1063,6 +1068,17 @@ BEGIN
         RETURN jsonb_build_object('done', false, 'rule', v_run.rule_key, 'mode', v_run.mode, 'rows', 0);
     END IF;
 
+    -- 13-05a (A-4): a live run that grows past twice its approved dry run (at least 1000 rows) stops and suspends its rule: what
+    -- the reviewer counted bounds what runs (a lowered clinic setting or a data change needs a fresh dry run and approval).
+    IF v_run.mode = 'live' AND v_run.row_count >= greatest(1000, 2 * coalesce(
+           (SELECT x.row_count FROM ops.retention_runs x WHERE x.id = v_rule.approved_run_id), 0)) THEN
+        UPDATE ops.retention_runs x SET status = 'failed', finished_at = now(), error_code = 'deviation' WHERE x.id = v_run.id;
+        UPDATE private.retention_rules r
+           SET mode = 'dry_run', approved_run_id = NULL, approved_by = NULL, approved_at = NULL, approval_note = NULL
+         WHERE r.key = v_run.rule_key;
+        RETURN jsonb_build_object('done', false, 'rule', v_run.rule_key, 'mode', v_run.mode, 'rows', 0);
+    END IF;
+
     v_res := private.retention_execute(v_run.rule_key, v_run.mode, v_run.as_of, p_batch);
     v_rows := (v_res ->> 'rows')::bigint;
     UPDATE ops.retention_runs x
@@ -1096,7 +1112,8 @@ BEGIN
        OR p_batch IS NULL OR p_batch NOT BETWEEN 1 AND 5000 THEN
         RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
     END IF;
-    RETURN private.retention_sweep_step(p_now, p_batch);
+    -- 13-05a (A-7): never ahead of the database clock.
+    RETURN private.retention_sweep_step(least(p_now, now()), p_batch);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.retention_sweep_system(timestamptz, integer) FROM PUBLIC, anon, authenticated, service_role;

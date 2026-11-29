@@ -1,4 +1,4 @@
--- patient_restriction_rls.test.sql — V2-13 13-02 (migration 000172; P1-17, D-4, D-5).
+-- patient_restriction_rls.test.sql — V2-13 13-02 (migration 000173; P1-17, D-4, D-5).
 --   1. each role x each patient-linked table: a restricted patient's rows are invisible to admin, doctor, receptionist and nurse, and
 --      visible to the owner; an unrestricted patient's rows stay visible (control).
 --   2. reads: search_patients and find_patient_duplicates exclude the restricted patient for non-owners (search: the owner still finds
@@ -18,7 +18,7 @@ insert into auth.users (id, email) values
   ('d7d00000-0000-4000-8000-000000000103', 'd7d-doctor-a@example.test'),
   ('d7d00000-0000-4000-8000-000000000104', 'd7d-receptionist-a@example.test'),
   ('d7d00000-0000-4000-8000-000000000105', 'd7d-nurse-a@example.test');
-insert into public.tenants (id, name, timezone) values ('d7d00000-0000-4000-8000-00000000000a', 'Synthetic 000172 Restriction A', 'Asia/Kolkata');
+insert into public.tenants (id, name, timezone) values ('d7d00000-0000-4000-8000-00000000000a', 'Synthetic 000173 Restriction A', 'Asia/Kolkata');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,

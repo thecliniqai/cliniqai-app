@@ -2,7 +2,15 @@
 
 Executor: Claude (CTO delegate, PO deadline 6 Dec 2026). Branch `v2/phase-13-dpdp-lifecycle` off `feature/v2` 64878e98 (12A #26 and 12B #28
 merged; the plan was already on feature/v2). Planner recommendation C-1 accepted by the PO (identity columns anonymised, sealed clinical
-rows unchanged). Migrations 000170-000173 (000179 reserved for review fixes).
+rows unchanged). Migrations: see "Migration numbers" below (renumbered above V2-11 at merge).
+
+## Migration numbers (coordinator, 2026-11-29)
+
+The CI gate (migration-immutability --against origin/feature/v2) accepts only numbers above the highest on feature/v2. V2-11 takes
+000170-000175 and merges first, so at merge time this phase's migrations are renumbered to start above feature/v2's highest (expected
+000176+), keeping the plan's order (13-04 audit, 13-01 registry, 13-02 privacy, 13-03 purge, then review fixes). Working numbers until
+then: 000171-000174 (+ review fixes). After V2-11 merges, every function this phase CREATE OR REPLACEs is re-based on its latest
+definition on feature/v2, so nothing V2-11 added is dropped on a fresh reset.
 
 ## Local stack (third parallel lane)
 
@@ -66,3 +74,60 @@ auth-config-applied, diagnostics, hosted-dump, backup/restore) are judged by CI.
 - FF-1 Overdue privacy requests on the owner's Today (D-28).
 - FF-2 Full-history seal verification in V2-14 (the nightly job checks 7 days).
 - FF-3 V2-13c: tenant purge through `retention_execute` with a tenant filter on the executors; deletion certificate from `ops.retention_runs`.
+
+## 13-05a review fixes (one round)
+
+Reviews: isolated (Sonnet) and adversarial (Opus) on c78698dc. The migrations had never left this branch, so the fixes are folded into
+the phase's own files (no 000179; renumbered at merge anyway). Fixed:
+
+- H (both): child rows of a hidden patient were readable: `prescription_items`, `invoice_items`, `payments`, `invoice_refunds` now hide
+  through `authz.hidden_prescription_ids()` / `hidden_invoice_ids()`; `communication_queue` also by `appointment_id`;
+  `in_app_notifications` by `metadata.patient_id`.
+- H (A-1): `create_share_token` refuses a restricted patient's resource for everyone; `resolve_share_token` answers `revoked` for one.
+- H (A-2): the four storage SELECT policies (Rx PDF by visit, receipt by invoice, lab file by patient, referral letter by referral) hide a
+  restricted patient's objects (new `authz.hidden_referral_ids()`).
+- M (A-4): a live sweep run that grows past max(1000, 2 x the approved dry run) fails `deviation` and suspends its rule.
+- M (A-6): withdrawing an erasure keeps a restriction another executed restrict (or scheduled/executed erase) still needs; lift and
+  withdraw restore the patient's prior status (stored on the restriction row).
+- M (I-2): `platform.approve_retention_rule` is no longer granted to the service role (it could name any admin as `p_actor`).
+- M (I-5): a failed bucket call ends the storage pass (no attempt burn); processing rows past their last attempt become failed.
+- M (I-6): the 30-day PHI rule also clears `communication_queue.metadata`.
+- M/L (both): audit `occurred_at` uses `clock_timestamp()`, and a day is sealed only two hours after it closed (no false mismatch from a
+  transaction open across midnight).
+- L: system entries cap `p_now` at `now()` (no early erasure or retention); queued storage paths must sit under the clinic's prefix;
+  `ret_audit_days` skips a day another runner holds and accumulates clinic counts; decide-dialog copy no longer claims the patient is told;
+  the concurrent-sweep spec asserts the exact count.
+
+Accepted / deferred (with reason):
+
+- A-5 (M) service role can delete a tenant and its audit trail by cascade: accepted residual (D-15). Revoking DELETE on tenants breaks
+  the test teardown and the demo seed; V2-13c's purge RPC will own tenant deletion with a tombstone (FF-3). PO-visible in PO-ACTIONS.
+- I-3 (M) erasure keeps files (D-13): needs the PO's confirmation of the schedule's legal hold (PO action P-3).
+- I-4 (M) housekeeping stops until the PO approves the rules in production (D-18): PO action P-1, first step after deploy.
+- I-7 seal backlog older than 31 days at first deploy: production has no data older than weeks; a one-off `ops.seal_audit_day` loop is in
+  the PO runbook only if needed.
+- I-9 (L) a minor with no DOB and no age is treated as an adult: registration requires one of them in the UI; accepted.
+- I-11 (L) a requester stops seeing their own request once the patient is restricted (hidden like every row of the patient): by design (D-5).
+- I-14 hash covers the whole row: fixed by hashing `jsonb_strip_nulls` of the row, so a later nullable column does not change old
+  rows' hashes (a column with a non-null default would: such a migration re-seals; FF-4 for V2-14).
+- Adversarial Info items (superuser can mint the token; external anchoring of seals; owner with a second account skips the cool-off;
+  privacy note visible to request holders): accepted, documented here.
+
+## 12A forward-fix items assigned to V2-13 (coordinator, 2026-11-29)
+
+- (1) A share token minted before a restriction: closed by 13-05a A-1 (`create_share_token` refuses a restricted patient's resource,
+  `resolve_share_token` answers revoked for one, the decision revokes existing links).
+- (2) `api_key_usage_daily` writable by clinic:manage: fixed in 000174 §5 (insert/update/delete policies dropped, privileges revoked;
+  the API RPCs write it as definer; authz matrix rule select-only).
+- (3) Pin the share-link origin at send time: deferred (FF-5): not a DPDP item and touches the messaging send path; V2-14 backlog.
+
+## Runs (stack clinicos13, CLINICOS_LANE_PORT_OFFSET=3000, --retry=0 / --retries=0)
+
+- pgTAP lane after the fix round and a db reset: 101 files, 11491 tests PASS; `assert-pgtap-report.mjs` PASS (floor 11491, 101 required).
+- Full Vitest once (before the fix round): 8913 tests, 14 failed: lane-only (diagnostics, hosted-dump, backup/restore `age`,
+  auth-config-applied, password-auth) and four registry updates (expected migration, matrix DELETE map, alert list, teardown NO ACTION
+  list), fixed. Affected specs after the fix round (65 files, 1814 tests) pass, teardown spec included (privacy_requests readable by the
+  service role for the leak check).
+- e2e `tests/e2e/privacy` on desktop-chrome, pixel-7, iphone-15: 12 passed (incl. setup). `tests/e2e/shell/loading-states.spec.ts` fails
+  on this lane only: `tests/e2e/support/server-latency.cjs` delays the Supabase origin at the fixed port 54321, so no skeleton appears on
+  the +3000 stack; CI (default ports) judges it, including the new `/settings/privacy` row.

@@ -22,7 +22,7 @@ import {
 } from "./schema";
 
 /**
- * Privacy requests and restriction (V2-13 13-02; P1-11, P1-17, D-2, D-4, D-9, D-10; migration 000172). Every write is one SECURITY DEFINER
+ * Privacy requests and restriction (V2-13 13-02; P1-11, P1-17, D-2, D-4, D-9, D-10; migration 000173). Every write is one SECURITY DEFINER
  * command: the database checks the actor, the active clinic and the permission (privacy:request to record and withdraw, privacy:decide
  * — the owner — to decide, lift a restriction or set the retention), replays a repeated request id and writes the audit row in the same
  * transaction. Reads go through RLS: a restricted patient and their requests are invisible to everyone but the owner.

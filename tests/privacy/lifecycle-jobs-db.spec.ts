@@ -1,5 +1,5 @@
 /**
- * V2-13 (13-01, 13-03, 13-04; migrations 000170-000173): the DPDP lifecycle jobs through their real handlers on the local stack.
+ * V2-13 (13-01, 13-03, 13-04; migrations 000171-000174): the DPDP lifecycle jobs through their real handlers on the local stack.
  *
  * - audit.seal is idempotent: two runs leave one seal set and the second seals nothing.
  * - retention.sweep: an approved housekeeping rule (communications_12m) deletes the old rows once even with two runners at the same
@@ -95,6 +95,13 @@ describe("retention.sweep", () => {
     );
     psql(`delete from ops.retention_runs where source = 'sweep' and run_day = (now() at time zone 'Asia/Kolkata')::date`);
     approve("communications_12m");
+    // Every old finished row on the stack is a candidate (other clinics' rows too): the run must count each exactly once.
+    const [candidates] = psql(
+      `select count(*) from public.communication_queue where created_at < now() - interval '12 months' ` +
+        `and status in ('sent', 'delivered', 'read', 'failed', 'cancelled', 'dead_letter') ` +
+        `and not exists (select 1 from public.appointment_reminders r where r.queue_id = communication_queue.id)`,
+    );
+    const [reminders] = psql(`select count(*) from public.appointment_reminders where created_at < now() - interval '12 months'`);
     const runner = () => createRetentionSweepHandler({ batch: 4 }).run(job(), {}, ctx());
     const [a, b] = await Promise.all([runner(), runner()]);
     expect(a.outcome).toBe("done");
@@ -106,8 +113,8 @@ describe("retention.sweep", () => {
         `where source = 'sweep' and rule_key = 'communications_12m' and run_day = (now() at time zone 'Asia/Kolkata')::date`,
     );
     // Every row counted once, whichever runner deleted it (other clinics' old rows on the stack would add to the count).
-    expect(run).toMatch(/^live:done:\d+$/);
-    expect(Number(run.split(":")[2])).toBeGreaterThanOrEqual(30);
+    expect(run).toBe(`live:done:${Number(candidates) + Number(reminders)}`);
+    expect(Number(candidates)).toBeGreaterThanOrEqual(30);
     const [dry] = psql(
       `select mode || ':' || status from ops.retention_runs ` +
         `where source = 'sweep' and rule_key = 'command_results_30d' and run_day = (now() at time zone 'Asia/Kolkata')::date`,

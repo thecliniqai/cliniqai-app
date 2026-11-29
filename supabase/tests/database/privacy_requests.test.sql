@@ -1,4 +1,4 @@
--- privacy_requests.test.sql — V2-13 13-02 (migration 000172; P1-11, P1-12, D-2, D-4, D-9, D-11).
+-- privacy_requests.test.sql — V2-13 13-02 (migration 000173; P1-11, P1-12, D-2, D-4, D-9, D-11).
 --   1. permission matrix: privacy:request for owner, admin, doctor, receptionist (not nurse); privacy:decide for the owner only.
 --   2. privacy_request_create: guard block (actor, active clinic, permission), the patient of the active clinic only (another clinic's
 --      reads as not found), due_at = received + 30 days, request-id replay writes nothing new, audit row without the note.
@@ -22,8 +22,8 @@ insert into auth.users (id, email) values
   ('b7b00000-0000-4000-8000-000000000105', 'b7b-nurse-a@example.test'),
   ('b7b00000-0000-4000-8000-000000000201', 'b7b-owner-b@example.test');
 insert into public.tenants (id, name, timezone) values
-  ('b7b00000-0000-4000-8000-00000000000a', 'Synthetic 000172 Privacy A', 'Asia/Kolkata'),
-  ('b7b00000-0000-4000-8000-00000000000b', 'Synthetic 000172 Privacy B', 'Asia/Kolkata');
+  ('b7b00000-0000-4000-8000-00000000000a', 'Synthetic 000173 Privacy A', 'Asia/Kolkata'),
+  ('b7b00000-0000-4000-8000-00000000000b', 'Synthetic 000173 Privacy B', 'Asia/Kolkata');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,

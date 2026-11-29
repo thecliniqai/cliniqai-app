@@ -3,7 +3,7 @@
 -- 1. platform.approve_retention_rule(rule, run_id, note): a platform admin approves a rule from a named dry run of that rule that
 --    finished less than 7 days ago; the approver must differ from the proposer; the rule becomes live; platform_audit_log
 --    retention.rule_approved. platform.suspend_retention_rule(rule, reason): back to dry_run at once (a running live sweep run is
---    cancelled at its next step). Live executors exist since 000171; only private.retention_execute runs them, only for a live rule.
+--    cancelled at its next step). Live executors exist since 000172; only private.retention_execute runs them, only for a live rule.
 -- 2. private.execute_privacy_request(request, now): the erasure of a scheduled request once its cool-off has passed, under the
 --    request row lock (a withdrawal and a second job serialise on it; an executed request is a no-op): deletes the patient's queue
 --    rows, reminders and in-app notifications, share tokens and stored command results naming the patient; drops the patient's AI
@@ -17,7 +17,7 @@
 --    when rows are pending.
 -- 4. Alert rules retention_run_failed (a sweep run not finished a day after it started, or failed) and storage_deletion_stuck
 --    (a row failed 5 times or pending for over a day). ops.ensure_schedules knows audit-seal, retention-sweep and storage-delete
---    (ai-housekeeping was replaced by retention rules in 000171).
+--    (ai-housekeeping was replaced by retention rules in 000172).
 
 -- 1. Approval ------------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION platform.approve_retention_rule(p_rule text, p_run_id uuid, p_note text, p_actor uuid DEFAULT NULL)
@@ -68,7 +68,8 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION platform.approve_retention_rule(text, uuid, text, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION platform.approve_retention_rule(text, uuid, text, uuid) TO authenticated, service_role;
+-- 13-05a (review M-2): not the service role (it could name any admin as p_actor): a platform admin in the UI (aal2) or postgres.
+GRANT EXECUTE ON FUNCTION platform.approve_retention_rule(text, uuid, text, uuid) TO authenticated;
 COMMENT ON FUNCTION platform.approve_retention_rule(text, uuid, text, uuid) IS
     'V2-13 13-03 (D-2, D-3): a platform admin approves a retention rule from a finished dry run of that rule (< 7 days old, RETENTION_RUN_STALE otherwise; RETENTION_RUN_INVALID for another rule''s, a live or an unfinished run), with a note; the approver differs from the proposer (RETENTION_APPROVER_IS_PROPOSER). The rule goes live; audited retention.rule_approved with the run''s counts.';
 
@@ -221,7 +222,8 @@ BEGIN
     IF p_request_id IS NULL OR p_now IS NULL OR p_now < now() - INTERVAL '1 day' OR p_now > now() + INTERVAL '3 days' THEN
         RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
     END IF;
-    RETURN private.execute_privacy_request(p_request_id, p_now);
+    -- 13-05a (A-7): never ahead of the database clock (the cool-off cannot be skipped by a skewed runner).
+    RETURN private.execute_privacy_request(p_request_id, least(p_now, now()));
 END;
 $$;
 REVOKE ALL ON FUNCTION public.privacy_execute_system(uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
@@ -245,6 +247,9 @@ BEGIN
     IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
         RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
     END IF;
+    -- 13-05a: a row stuck in processing after its last attempt is failed (alert storage_deletion_stuck).
+    UPDATE ops.storage_deletions s SET status = 'failed', last_error = 'storage_delete_stuck'
+     WHERE s.status = 'processing' AND s.attempts >= 5 AND s.claimed_at < now() - INTERVAL '15 minutes';
     RETURN QUERY
     WITH c AS (
         SELECT s.id FROM ops.storage_deletions s
@@ -382,7 +387,7 @@ BEGIN
         RAISE EXCEPTION 'pg_cron_missing' USING ERRCODE = '55000';
     END IF;
 
-    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162, 000170, 000171 and 000173, verbatim (name-keyed:
+    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162, 000171, 000172 and 000174, verbatim (name-keyed:
     -- cron.schedule with an existing name updates that row instead of adding one).
     FOR r IN
         SELECT s.name, s.schedule, s.command
@@ -440,8 +445,14 @@ END;
 $$;
 COMMENT ON FUNCTION ops.ensure_schedules(BOOLEAN) IS
     'V2-04 04-07c (M-RESTORE), 12A-04, V2-13: idempotently (re-)creates the thirteen pg_cron schedules of the migrations (reminder-scan since 000162; '
-    'audit-seal 000170, retention-sweep 000171, storage-delete 000173; ai-housekeeping replaced by retention rules in 000171), e.g. after a '
+    'audit-seal 000171, retention-sweep 000172, storage-delete 000174; ai-housekeeping replaced by retention rules in 000172), e.g. after a '
     'restore (cron.job is not in the dump). A newly created jobs-kick stays inactive unless p_activate_kick; '
     'ensure_schedules(true) activates it after the pending-jobs review. Returns the names expected/created/updated/'
     'inactive/activated. postgres only (SQL editor, restore runbook §8).';
 REVOKE ALL ON FUNCTION ops.ensure_schedules(BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
+
+-- 5. 12A forward-fix (assigned to V2-13): API key usage counters are written only by the API RPCs (definer, 000163); members read them.
+DROP POLICY api_key_usage_daily_insert ON public.api_key_usage_daily;
+DROP POLICY api_key_usage_daily_update ON public.api_key_usage_daily;
+DROP POLICY api_key_usage_daily_delete ON public.api_key_usage_daily;
+REVOKE INSERT, UPDATE, DELETE ON public.api_key_usage_daily FROM authenticated;

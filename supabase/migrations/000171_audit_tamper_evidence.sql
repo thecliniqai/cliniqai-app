@@ -1,6 +1,6 @@
 -- V2-13 13-04 (P2-11, D-6, D-7): tamper-evident audit.
 --
--- 1. private.retention_active(): true only inside private.retention_execute (000171), which writes a random token for its
+-- 1. private.retention_active(): true only inside private.retention_execute (000172), which writes a random token for its
 --    transaction into private.retention_tx (no API role can read or write it) and sets the transaction-local GUC
 --    clinicos.retention to it. A role that sets the GUC itself, or a postgres-owned definer function that is not retention_execute,
 --    has no matching row and is refused.
@@ -108,7 +108,7 @@ STABLE
 SET search_path = ''
 SET TimeZone = 'UTC'
 AS $$
-    SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to((to_jsonb(p_row) - 'row_hash')::text, 'UTF8')), 'hex');
+    SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(jsonb_strip_nulls(to_jsonb(p_row) - 'row_hash')::text, 'UTF8')), 'hex');
 $$;
 REVOKE ALL ON FUNCTION private.audit_log_hash(public.audit_logs) FROM PUBLIC, anon, authenticated, service_role;
 -- Called by the BEFORE INSERT trigger as the writer (a pure function of the row being written).
@@ -121,7 +121,7 @@ STABLE
 SET search_path = ''
 SET TimeZone = 'UTC'
 AS $$
-    SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to((to_jsonb(p_row) - 'row_hash')::text, 'UTF8')), 'hex');
+    SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(jsonb_strip_nulls(to_jsonb(p_row) - 'row_hash')::text, 'UTF8')), 'hex');
 $$;
 REVOKE ALL ON FUNCTION private.platform_audit_hash(public.platform_audit_log) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.platform_audit_hash(public.platform_audit_log) TO anon, authenticated, service_role;
@@ -133,7 +133,8 @@ SET search_path = ''
 AS $$
 BEGIN
     IF current_user <> 'postgres' THEN
-        NEW.occurred_at := now();
+        -- 13-05a: the statement's clock (not the transaction start), so a long transaction cannot land a row in a closed day.
+        NEW.occurred_at := clock_timestamp();
     END IF;
     IF TG_TABLE_NAME = 'audit_logs' THEN
         NEW.row_hash := private.audit_log_hash(NEW);
@@ -364,7 +365,8 @@ VOLATILE
 SET search_path = ''
 AS $$
 DECLARE
-    v_today date := private.ist_day(p_now);
+    -- 13-05a: a day is sealed once it closed over two hours ago (a transaction open across midnight has committed by then).
+    v_today date := private.ist_day(p_now - INTERVAL '2 hours');
     v_day date;
     v_sealed integer := 0;
     v_checked integer;

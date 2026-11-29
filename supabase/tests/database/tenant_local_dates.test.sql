@@ -67,7 +67,7 @@ select set_eq(
       where tgrelid in ('public.queue_tokens'::regclass, 'public.patient_documents'::regclass) and not tgisinternal
         and tgname <> 'a_fill_default_location' -- 000095's location filler (clinic_locations.test.sql)
         and tgname <> 'patient_documents_visit_open' -- 000116's closed-visit refusal (consult_review_fixes.test.sql)
-        and tgname not like '%\_restricted\_write' -- 000172's restricted-patient refusal (patient_restriction_rls.test.sql)
+        and tgname not like '%\_restricted\_write' -- 000173's restricted-patient refusal (patient_restriction_rls.test.sql)
         and (tgtype & 2) = 2 and (tgtype & 4) = 4 $$,
   array['queue_tokens:queue_tokens_fill_date:private.queue_tokens_fill_date',
         'patient_documents:patient_documents_fill_report_date:private.patient_documents_fill_report_date'],

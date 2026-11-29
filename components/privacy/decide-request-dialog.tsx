@@ -102,7 +102,7 @@ function DecideBody({ request, currentUserId, onClose }: { request: DecidableReq
     >
       <DialogHeader>
         <DialogTitle>Decide the request</DialogTitle>
-        <DialogDescription>{KIND_LABELS[request.kind]} request. The patient is told the decision and the reason.</DialogDescription>
+        <DialogDescription>{KIND_LABELS[request.kind]} request. Record the decision and the reason you will give the patient.</DialogDescription>
       </DialogHeader>
       <form onSubmit={(e) => void submit(e)} className="flex min-w-0 flex-col gap-3">
         <DialogBody className="flex flex-col gap-4">

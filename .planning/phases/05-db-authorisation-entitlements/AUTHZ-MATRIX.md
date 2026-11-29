@@ -185,9 +185,9 @@ Principals:
 | `public.api_keys` | U | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `public.api_keys` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.api_key_usage_daily` | S | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
-| `public.api_key_usage_daily` | I | perm(clinic:manage) | Y | Y | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
-| `public.api_key_usage_daily` | U | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
-| `public.api_key_usage_daily` | D | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `public.api_key_usage_daily` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.api_key_usage_daily` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.api_key_usage_daily` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.webhook_subscriptions` | S | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `public.webhook_subscriptions` | I | perm(clinic:manage) | Y | Y | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.webhook_subscriptions` | U | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
@@ -385,6 +385,7 @@ Notes:
 - `public.in_app_notifications`: 05-02c (T-05-11): a notice addressed to a user is theirs alone (the fixture); unaddressed notices go to their role or everyone in the active clinic (admin_policies.test.sql); no user-client writer; UPDATE only of is_read/read_at (05-11b M-NOTICE, api_keys_notices_columns.test.sql)
 - `public.audit_logs`: INSERT revoked: users write through log_audit (actor forced, active clinic, 05-02c T-05-12; audit_v2.test.sql)
 - `public.api_keys`: 05-11b M-APIKEY: created_by is the caller; members update only name and revoked_at (never cleared); keys are revoked, never deleted (audit attribution survives); api_keys_notices_columns.test.sql
+- `public.api_key_usage_daily`: V2-13 (12A forward-fix): read by clinic:manage; written only by the API v1 RPCs (definer)
 - `public.webhook_delivery_queue`: V2-04 000036: SELECT only (delivery logs); writes by enqueue RPCs and the runner
 - `public.plans`: product catalogue: SELECT for signed-in users where visibility <> 'hidden' (hidden rows: billing_catalogue.test.sql); writes by migrations, the service role and platform RPCs (05-09b)
 - `public.plan_prices`: versioned prices: SELECT where the plan is not hidden; never written by an API role (AI §4.6)

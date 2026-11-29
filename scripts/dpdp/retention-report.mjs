@@ -41,7 +41,8 @@ export const EXPECTED = {
   patient_identity_horizon: { rows: 1, objects: 0 },
   billing_8y: { rows: 1, objects: 0 },
   communications_12m: { rows: 2, objects: 0 },
-  communications_phi_30d: { rows: 1, objects: 0 },
+  // The 40-day WhatsApp row and the two 13-14 month in-app rows (finished, still carrying parameters or metadata) are all past 30 days.
+  communications_phi_30d: { rows: 3, objects: 0 },
   notifications_12m: { rows: 1, objects: 0 },
   consent_records_1y: { rows: 1, objects: 0 },
   share_tokens_30d: { rows: 1, objects: 0 },
@@ -128,8 +129,8 @@ insert into public.ai_calls (tenant_id, user_id, feature, provider, model, regio
   ('${T}', '${OWNER}', 'ai.scribe', 'vertex', 'synthetic-report-model', 'asia-south1', 'scribe-v1', 'ok', now() - interval '100 days');
 insert into public.ai_usage_monthly (tenant_id, period, feature, units) values
   ('${T}', to_char(now() - interval '15 months', 'YYYY-MM'), 'ai.scribe', 3), ('${T}', to_char(now(), 'YYYY-MM'), 'ai.scribe', 1);
-insert into public.ai_quota_reservations (tenant_id, feature, period, expires_at, created_by) values
-  ('${T}', 'ai.scribe', to_char(now(), 'YYYY-MM'), now() - interval '10 minutes', '${OWNER}');
+insert into public.ai_quota_reservations (tenant_id, feature, period, created_at, expires_at, created_by) values
+  ('${T}', 'ai.scribe', to_char(now(), 'YYYY-MM'), now() - interval '20 minutes', now() - interval '10 minutes', '${OWNER}');
 insert into private.command_results (tenant_id, client_request_id, command, actor_id, request_hash, result, created_at) values
   ('${T}', gen_random_uuid(), 'public.synthetic', '${OWNER}', 'h', '{}', now() - interval '31 days'),
   ('${T}', gen_random_uuid(), 'public.synthetic', '${OWNER}', 'h', '{}', now() - interval '40 days'),

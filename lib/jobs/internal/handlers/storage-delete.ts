@@ -1,6 +1,6 @@
 /**
  * Job kind `storage.delete` (V2-13 13-03; P1-17, D-8). One tenant-less job per 10-minute slot while objects are queued, enqueued by
- * pg_cron (`storage-delete` → `ops.enqueue_storage_delete()`, migration 000173) with dedupe key `storage-delete:<slot>`.
+ * pg_cron (`storage-delete` → `ops.enqueue_storage_delete()`, migration 000174) with dedupe key `storage-delete:<slot>`.
  *
  * Claims queued objects with `storage_deletion_claim_system(limit)` (FOR UPDATE SKIP LOCKED: two runners never take the same row),
  * deletes them through the Storage API with the runner's service-role client (ADR-0005 register: `jobs.run`), and reports the outcome
@@ -62,7 +62,8 @@ export function createStorageDeleteHandler(options: StorageDeleteOptions = {}): 
         const fin = await ctx.db.rpc("storage_deletion_finish_system", { p_done: done, p_failed: failed }).abortSignal(ctx.signal);
         if (fin.error) return { outcome: "retry", code: `storage_finish_failed:${errorTag(fin.error)}`.slice(0, 64) };
         deleted += done.length;
-        if (rows.data.length < batch) break;
+        // 13-05a: a failed bucket call ends the pass (no immediate reclaim burning the row's attempts); the next slot retries.
+        if (failed.length > 0 || rows.data.length < batch) break;
       }
       log.info({ event: "jobs.storage_delete.completed", count: deleted });
       return { outcome: "done" };

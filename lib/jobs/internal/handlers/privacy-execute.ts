@@ -1,6 +1,6 @@
 /**
  * Job kind `privacy.execute` (V2-13 13-03; P1-17, D-2, D-4). One job per erasure decision, enqueued by `privacy_request_decide`
- * (migration 000172) with run_at = the request's cool-off end and dedupe key `privacy-execute:<request id>`; a withdrawal cancels it.
+ * (migration 000173) with run_at = the request's cool-off end and dedupe key `privacy-execute:<request id>`; a withdrawal cancels it.
  *
  * Calls `privacy_execute_system(p_request_id, p_now)` (service role): under the request's row lock, a scheduled request whose cool-off
  * has passed is executed once (communications, share tokens, command results and AI links deleted; the patient erased and restricted;

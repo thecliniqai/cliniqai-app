@@ -1,4 +1,4 @@
--- retention_registry.test.sql — V2-13 13-01 (migration 000171; P1-17, C28, C29, D-1, D-3; 12B FF-2).
+-- retention_registry.test.sql — V2-13 13-01 (migration 000172; P1-17, C28, C29, D-1, D-3; 12B FF-2).
 --   1. the registry: 20 rules, one per category of the adopted schedule, all dry_run, proposed by the migration, each executor a
 --      private.ret_* function; no API role reads the registry, the runs or the storage queue.
 --   2. tracer: command_results_30d in dry run reports the fixture's 3 old rows and deletes nothing.
@@ -22,8 +22,8 @@ insert into auth.users (id, email) values
   ('e7e00000-0000-4000-8000-000000000104', 'e7e-removed-a@example.test'),
   ('e7e00000-0000-4000-8000-000000000201', 'e7e-owner-b@example.test');
 insert into public.tenants (id, name, timezone) values
-  ('e7e00000-0000-4000-8000-00000000000a', 'Synthetic 000171 Retention A', 'Asia/Kolkata'),
-  ('e7e00000-0000-4000-8000-00000000000b', 'Synthetic 000171 Retention B', 'Asia/Kolkata');
+  ('e7e00000-0000-4000-8000-00000000000a', 'Synthetic 000172 Retention A', 'Asia/Kolkata'),
+  ('e7e00000-0000-4000-8000-00000000000b', 'Synthetic 000172 Retention B', 'Asia/Kolkata');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,
@@ -128,7 +128,7 @@ $f$;
 -- 1. Registry ---------------------------------------------------------------------------------------------------------------------------------
 select is((select count(*)::int from private.retention_rules), 20, 'twenty rules');
 select is((select count(*)::int from private.retention_rules where mode = 'dry_run' and approved_run_id is null), 20, 'all seeded in dry_run, unapproved');
-select is((select count(*)::int from private.retention_rules where proposed_by = 'migration:000171_retention_registry'), 20, 'proposed by the migration');
+select is((select count(*)::int from private.retention_rules where proposed_by = 'migration:000172_retention_registry'), 20, 'proposed by the migration');
 select set_eq($$select distinct category from private.retention_rules$$,
   array['clinical', 'billing', 'identity', 'communications', 'consent', 'share_tokens', 'ai_metadata', 'command_replay', 'rate_limits',
         'clinic_audit', 'platform_logs', 'error_events', 'removed_staff', 'backups'],

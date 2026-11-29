@@ -1,6 +1,6 @@
 /**
  * Job kind `audit.seal` (V2-13 13-04; P2-11, D-6). One tenant-less job per IST day, enqueued by pg_cron (`audit-seal` →
- * `ops.enqueue_audit_seal()`, migration 000170) at 00:30 IST with dedupe key `audit-seal:<IST day>`.
+ * `ops.enqueue_audit_seal()`, migration 000171) at 00:30 IST with dedupe key `audit-seal:<IST day>`.
  *
  * Calls `audit_seal_system(p_now)` (service role) once: it seals every closed IST day of the last 31 not yet sealed (one seal per clinic
  * and one for the platform log, chained), verifies the last 7 sealed days and records the outcome in `ops.audit_seal_checks`; the

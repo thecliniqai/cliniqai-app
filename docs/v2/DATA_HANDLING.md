@@ -116,7 +116,7 @@ DPDP s.16 currently permits cross-border transfer except to notified restricted 
 > - **AI metadata.** `ai_calls` (no prompt or output text) is kept 90 days; `ai_usage_monthly` ≤ 13 months while the clinic is live. Both are deleted at archive, and never later than the purge.
 
 > **Update (V2-13, 2026-11-29): the adopted schedule.** The schedule below is now implemented as the retention registry
-> (`private.retention_rules`, migration 000171) and adopted under the PO's delegation (13-PLAN D-1; "approved by delegation"). It
+> (`private.retention_rules`, migration 000172) and adopted under the PO's delegation (13-PLAN D-1; "approved by delegation"). It
 > replaces the "Recommended retention schedule" table further down where they differ:
 >
 > | Category | Horizon | Action | Erasure before the horizon |

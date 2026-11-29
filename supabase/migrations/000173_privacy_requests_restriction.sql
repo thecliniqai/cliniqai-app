@@ -21,7 +21,7 @@
 --    withdrawn|rejected; decision restrict|erase|reject|fulfil; due_at = received + 30 days, D-9) with commands
 --    privacy_request_create (privacy:request), privacy_request_decide (privacy:decide), privacy_request_withdraw (privacy:request),
 --    patient_restriction_lift (privacy:decide), retention_settings_set (privacy:decide). A restriction revokes the patient's share
---    links at once. An erase decision restricts at once and schedules private.execute_privacy_request (000173) through the
+--    links at once. An erase decision restricts at once and schedules private.execute_privacy_request (000174) through the
 --    privacy.execute job at cooloff_until (24 h when the owner is also the requester, D-2).
 -- 7. Guardian consent (D-11): consent_records gain guardian_name/guardian_relation; record_consent takes them (defaulting to the
 --    patient's guardian fields) and refuses GUARDIAN_REQUIRED when appointment_communications is granted for a minor without them.
@@ -86,6 +86,7 @@ CREATE TABLE private.restricted_patients (
     reason text NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 500),
     restricted_at timestamptz NOT NULL DEFAULT now(),
     restricted_by uuid,
+    prior_status text,
     PRIMARY KEY (tenant_id, patient_id),
     FOREIGN KEY (tenant_id) REFERENCES public.tenants (id) ON DELETE CASCADE,
     FOREIGN KEY (tenant_id, patient_id) REFERENCES public.patients (tenant_id, id) ON DELETE RESTRICT
@@ -177,6 +178,48 @@ GRANT EXECUTE ON FUNCTION authz.hidden_visit_ids() TO authenticated;
 COMMENT ON FUNCTION authz.hidden_visit_ids() IS
     'V2-13 13-02 (D-5): the visits of authz.hidden_patient_ids() (for the visit-linked tables).';
 
+-- 13-05a (review H-1, A-1, A-2, A-3): the child rows of a hidden patient's prescriptions, invoices and referrals (items, payments, refunds,
+-- storage objects) are hidden through their parent ids.
+CREATE FUNCTION authz.hidden_prescription_ids()
+RETURNS SETOF uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT x.id FROM public.prescriptions x
+     WHERE x.patient_id IN (SELECT authz.hidden_patient_ids())
+$$;
+CREATE FUNCTION authz.hidden_invoice_ids()
+RETURNS SETOF uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT x.id FROM public.invoices x
+     WHERE x.patient_id IN (SELECT authz.hidden_patient_ids())
+$$;
+CREATE FUNCTION authz.hidden_referral_ids()
+RETURNS SETOF uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT x.id FROM public.referrals x
+     WHERE x.patient_id IN (SELECT authz.hidden_patient_ids())
+$$;
+REVOKE ALL ON FUNCTION authz.hidden_prescription_ids() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION authz.hidden_invoice_ids() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION authz.hidden_referral_ids() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION authz.hidden_prescription_ids() TO authenticated;
+GRANT EXECUTE ON FUNCTION authz.hidden_invoice_ids() TO authenticated;
+GRANT EXECUTE ON FUNCTION authz.hidden_referral_ids() TO authenticated;
+COMMENT ON FUNCTION authz.hidden_prescription_ids() IS 'V2-13 13-05a: the prescriptions of authz.hidden_patient_ids() (prescription_items, Rx PDFs).';
+COMMENT ON FUNCTION authz.hidden_invoice_ids() IS 'V2-13 13-05a: the invoices of authz.hidden_patient_ids() (items, payments, refunds, receipts).';
+COMMENT ON FUNCTION authz.hidden_referral_ids() IS 'V2-13 13-05a: the referrals of authz.hidden_patient_ids() (referral letters).';
+
 DO $$
 DECLARE
     r record;
@@ -190,15 +233,44 @@ BEGIN
                        ('referrals', 'patient_id'), ('invoices', 'patient_id'), ('follow_ups', 'patient_id'),
                        ('waitlist_entries', 'patient_id'), ('consent_records', 'patient_id'), ('communication_queue', 'patient_id'),
                        ('clinical_notes', 'visit_id'), ('visit_revisions', 'visit_id'), ('queue_tokens', 'visit_id'),
-                       ('appointment_reminders', 'visit_id')) AS t(tab, col) ON t.tab = p.tablename
+                       ('appointment_reminders', 'visit_id'), ('prescription_items', 'prescription_id'),
+                       ('invoice_items', 'invoice_id'), ('payments', 'invoice_id'), ('invoice_refunds', 'invoice_id'),
+                       ('in_app_notifications', 'metadata')) AS t(tab, col) ON t.tab = p.tablename
          WHERE p.schemaname = 'public' AND p.cmd IN ('SELECT', 'UPDATE', 'DELETE', 'ALL') AND p.qual IS NOT NULL
+           -- in_app_notifications: reads only (its UPDATE policy keeps WITH CHECK = USING for the recipient's read state).
+           AND NOT (p.tablename = 'in_app_notifications' AND p.cmd <> 'SELECT')
     LOOP
         v_clause := CASE
             WHEN r.col = 'id' THEN '(id <> ALL (ARRAY(SELECT authz.hidden_patient_ids())))'
             WHEN r.col = 'patient_id' THEN '(patient_id IS NULL OR patient_id <> ALL (ARRAY(SELECT authz.hidden_patient_ids())))'
+            WHEN r.col = 'prescription_id' THEN '(prescription_id <> ALL (ARRAY(SELECT authz.hidden_prescription_ids())))'
+            WHEN r.col = 'invoice_id' THEN '(invoice_id <> ALL (ARRAY(SELECT authz.hidden_invoice_ids())))'
+            WHEN r.col = 'metadata' THEN '(coalesce(metadata ->> ''patient_id'', '''') <> ALL (ARRAY(SELECT h::text FROM authz.hidden_patient_ids() h)))'
             ELSE '(visit_id IS NULL OR visit_id <> ALL (ARRAY(SELECT authz.hidden_visit_ids())))'
         END;
+        -- communication_queue: also a row with no patient but an appointment of a hidden patient.
+        IF r.tablename = 'communication_queue' THEN
+            v_clause := v_clause || ' AND (appointment_id IS NULL OR appointment_id <> ALL (ARRAY(SELECT authz.hidden_visit_ids())))';
+        END IF;
         EXECUTE format('ALTER POLICY %I ON public.%I USING ((%s) AND %s)', r.policyname, r.tablename, r.qual, v_clause);
+    END LOOP;
+    -- Storage objects of a hidden patient (13-05a A-2): Rx PDFs by visit, receipts by invoice, lab files by patient, letters by referral.
+    FOR r IN
+        SELECT p.policyname, p.qual FROM pg_policies p
+         WHERE p.schemaname = 'storage' AND p.tablename = 'objects' AND p.cmd = 'SELECT'
+           AND p.policyname IN ('prescriptions_rx_select', 'prescriptions_receipt_select', 'clinic_records_lab_select',
+                                'clinic_records_referral_letter_select')
+    LOOP
+        v_clause := CASE r.policyname
+            WHEN 'prescriptions_rx_select' THEN
+                '(split_part(name, ''/'', 2) <> ALL (ARRAY(SELECT h::text FROM authz.hidden_visit_ids() h)))'
+            WHEN 'prescriptions_receipt_select' THEN
+                '(split_part(name, ''/'', 3) <> ALL (ARRAY(SELECT ''inv_'' || h::text || ''.pdf'' FROM authz.hidden_invoice_ids() h)))'
+            WHEN 'clinic_records_lab_select' THEN
+                '(split_part(name, ''/'', 4) <> ALL (ARRAY(SELECT h::text FROM authz.hidden_patient_ids() h)))'
+            ELSE '(split_part(name, ''/'', 4) <> ALL (ARRAY(SELECT h::text FROM authz.hidden_referral_ids() h)))'
+        END;
+        EXECUTE format('ALTER POLICY %I ON storage.objects USING ((%s) AND %s)', r.policyname, r.qual, v_clause);
     END LOOP;
 END;
 $$;
@@ -562,6 +634,7 @@ CREATE INDEX privacy_requests_withdrawn_by ON public.privacy_requests (withdrawn
 ALTER TABLE public.privacy_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.privacy_requests FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.privacy_requests TO authenticated;
+GRANT SELECT ON public.privacy_requests TO service_role;
 CREATE POLICY privacy_requests_select ON public.privacy_requests FOR SELECT TO authenticated
     USING (tenant_id IN (SELECT authz.tenant_ids_with('privacy:request'))
            AND patient_id <> ALL (ARRAY(SELECT authz.hidden_patient_ids())));
@@ -618,8 +691,9 @@ SET search_path = ''
 AS $$
 BEGIN
     PERFORM set_config('clinicos.privacy', 'on', true);
-    INSERT INTO private.restricted_patients (tenant_id, patient_id, request_id, reason, restricted_by)
-    VALUES (p_tenant, p_patient, p_request, p_reason, p_by)
+    INSERT INTO private.restricted_patients (tenant_id, patient_id, request_id, reason, restricted_by, prior_status)
+    VALUES (p_tenant, p_patient, p_request, p_reason, p_by,
+            (SELECT p.status FROM public.patients p WHERE p.tenant_id = p_tenant AND p.id = p_patient))
     ON CONFLICT (tenant_id, patient_id) DO NOTHING;
     UPDATE public.patients p SET status = 'restricted'
      WHERE p.tenant_id = p_tenant AND p.id = p_patient AND p.status IS DISTINCT FROM 'erased';
@@ -827,11 +901,25 @@ BEGIN
     IF v_req.status = 'scheduled' THEN
         -- The erase decision's restriction goes with it (a separate restriction stays).
         PERFORM set_config('clinicos.privacy', 'on', true);
-        DELETE FROM private.restricted_patients x
+        -- 13-05a (A-6): another executed restrict (or scheduled erase) of the same patient keeps the restriction (it takes over the row).
+        UPDATE private.restricted_patients x
+           SET request_id = (SELECT r.id FROM public.privacy_requests r
+                              WHERE r.tenant_id = p_tenant_id AND r.patient_id = v_req.patient_id AND r.id <> v_req.id
+                                AND ((r.decision = 'restrict' AND r.status = 'executed') OR (r.decision = 'erase' AND r.status IN ('scheduled', 'executed')))
+                              ORDER BY r.decided_at DESC LIMIT 1)
          WHERE x.tenant_id = p_tenant_id AND x.patient_id = v_req.patient_id AND x.request_id = v_req.id;
-        UPDATE public.patients p SET status = 'active'
+        WITH d AS (
+            DELETE FROM private.restricted_patients x
+             WHERE x.tenant_id = p_tenant_id AND x.patient_id = v_req.patient_id AND x.request_id IS NULL
+               AND x.reason <> 'erasure' AND x.reason NOT LIKE 'retention:%'
+               AND NOT EXISTS (SELECT 1 FROM public.privacy_requests r
+                                WHERE r.tenant_id = p_tenant_id AND r.patient_id = v_req.patient_id AND r.id <> v_req.id
+                                  AND ((r.decision = 'restrict' AND r.status = 'executed') OR (r.decision = 'erase' AND r.status IN ('scheduled', 'executed'))))
+            RETURNING x.prior_status
+        )
+        UPDATE public.patients p SET status = coalesce((SELECT d.prior_status FROM d), 'active')
          WHERE p.tenant_id = p_tenant_id AND p.id = v_req.patient_id AND p.status = 'restricted'
-           AND NOT EXISTS (SELECT 1 FROM private.restricted_patients x WHERE x.tenant_id = p_tenant_id AND x.patient_id = v_req.patient_id);
+           AND EXISTS (SELECT 1 FROM d);
         PERFORM set_config('clinicos.privacy', 'off', true);
         UPDATE ops.jobs j SET status = 'cancelled', finished_at = now(), updated_at = now()
          WHERE j.dedupe_key = 'privacy-execute:' || v_req.id::text AND j.status = 'pending';
@@ -889,9 +977,12 @@ BEGIN
     END IF;
 
     PERFORM set_config('clinicos.privacy', 'on', true);
-    DELETE FROM private.restricted_patients x WHERE x.tenant_id = p_tenant_id AND x.patient_id = p_patient_id;
-    GET DIAGNOSTICS v_n = ROW_COUNT;
-    UPDATE public.patients p SET status = 'active' WHERE p.tenant_id = p_tenant_id AND p.id = p_patient_id AND p.status = 'restricted';
+    v_n := CASE WHEN EXISTS (SELECT 1 FROM private.restricted_patients x WHERE x.tenant_id = p_tenant_id AND x.patient_id = p_patient_id) THEN 1 ELSE 0 END;
+    WITH d AS (
+        DELETE FROM private.restricted_patients x WHERE x.tenant_id = p_tenant_id AND x.patient_id = p_patient_id RETURNING x.prior_status
+    )
+    UPDATE public.patients p SET status = coalesce((SELECT d.prior_status FROM d), 'active')
+     WHERE p.tenant_id = p_tenant_id AND p.id = p_patient_id AND p.status = 'restricted' AND EXISTS (SELECT 1 FROM d);
     PERFORM set_config('clinicos.privacy', 'off', true);
     IF v_n = 0 THEN
         RAISE EXCEPTION 'PATIENT_NOT_RESTRICTED' USING ERRCODE = 'P0001';
@@ -1059,3 +1150,188 @@ REVOKE ALL ON FUNCTION public.record_consent(uuid, uuid, text, text, text, text,
 GRANT EXECUTE ON FUNCTION public.record_consent(uuid, uuid, text, text, text, text, uuid, text, text, text, text) TO authenticated;
 COMMENT ON FUNCTION public.record_consent(uuid, uuid, text, text, text, text, uuid, text, text, text, text) IS
     'V2-12A 12A-03 (P1-12, D-4) + V2-13 13-02 (D-11): appends one staff-attested consent record (patients:edit, active clinic; restricted patients hidden from non-owners). For a minor the guardian (name, relation; default: the patient record''s guardian) is stored, and granting appointment_communications without one is refused GUARDIAN_REQUIRED. Request-id replay.';
+
+-- 8. Share links (13-05a A-1): no new link to a restricted patient; an existing one answers revoked. Bodies of 000090 / 000092 plus the
+-- V2-13 lines.
+CREATE FUNCTION private.share_resource_patient(p_tenant uuid, p_type text, p_id uuid)
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+    SELECT CASE p_type
+        WHEN 'patient_document' THEN (SELECT d.patient_id FROM public.patient_documents d WHERE d.tenant_id = p_tenant AND d.id = p_id)
+        WHEN 'prescription' THEN (SELECT x.patient_id FROM public.prescriptions x WHERE x.tenant_id = p_tenant AND x.id = p_id)
+        WHEN 'invoice' THEN (SELECT x.patient_id FROM public.invoices x WHERE x.tenant_id = p_tenant AND x.id = p_id)
+        WHEN 'referral' THEN (SELECT x.patient_id FROM public.referrals x WHERE x.tenant_id = p_tenant AND x.id = p_id)
+        WHEN 'appointment' THEN (SELECT x.patient_id FROM public.visits x WHERE x.tenant_id = p_tenant AND x.id = p_id)
+    END;
+$$;
+REVOKE ALL ON FUNCTION private.share_resource_patient(uuid, text, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.create_share_token(p_resource_type text, p_resource_id uuid)
+ RETURNS TABLE(token text, expires_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_uid UUID := auth.uid();
+    v_tenant UUID;
+    v_role TEXT;
+    v_id UUID;
+    v_token TEXT := encode(extensions.gen_random_bytes(32), 'hex');
+    v_expires TIMESTAMPTZ := now() + INTERVAL '7 days';
+BEGIN
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'not_authenticated' USING ERRCODE = '28000';
+    END IF;
+
+    IF p_resource_type IS NULL OR p_resource_type NOT IN ('patient_document', 'prescription', 'invoice', 'referral') THEN
+        RAISE EXCEPTION 'invalid_resource_type' USING ERRCODE = '22023';
+    END IF;
+
+    v_tenant := public.share_resource_tenant(p_resource_type, p_resource_id);
+
+    -- 05-02c (R-42): only a resource of the session's active clinic.
+    IF v_tenant IS NOT NULL AND v_tenant = (SELECT authz.full_tenant_ids() LIMIT 1) THEN
+        SELECT m.role INTO v_role FROM public.memberships m WHERE m.tenant_id = v_tenant AND m.user_id = v_uid;
+    END IF;
+
+    IF v_role IS NULL THEN
+        RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002';
+    END IF;
+    -- V2-13 13-05a (A-1): no new link to a restricted patient's record, for anyone (the record is read-only).
+    IF private.restricted_lookup(v_tenant, private.share_resource_patient(v_tenant, p_resource_type, p_resource_id), NULL) THEN
+        RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002';
+    END IF;
+
+    IF NOT (v_role = ANY (public.share_type_roles(p_resource_type)))
+       OR (p_resource_type = 'invoice' AND NOT private.share_invoice_allowed(v_tenant, p_resource_id)) THEN
+        RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+    END IF;
+
+    INSERT INTO public.document_share_tokens
+        (tenant_id, document_id, resource_type, resource_id, token_hash, expires_at, created_by)
+    VALUES (
+        v_tenant,
+        CASE WHEN p_resource_type = 'patient_document' THEN p_resource_id END,
+        p_resource_type,
+        p_resource_id,
+        public.share_token_hash(v_token),
+        v_expires,
+        v_uid
+    )
+    RETURNING id INTO v_id;
+
+    INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
+    VALUES (
+        v_tenant,
+        v_uid,
+        v_role,
+        'share_token.create',
+        p_resource_type,
+        p_resource_id,
+        jsonb_build_object('token_id', v_id, 'expires_at', v_expires)
+    );
+
+    RETURN QUERY SELECT v_token, v_expires;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.resolve_share_token(p_token text, p_kinds text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    t public.document_share_tokens;
+    v_rid UUID;
+    v_res JSONB;
+    v_clinic JSONB;
+    v_level TEXT;
+    v_sub_status TEXT;
+BEGIN
+    IF p_token IS NULL OR length(p_token) < 32 OR length(p_token) > 128 THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    SELECT * INTO t FROM public.document_share_tokens s
+    WHERE s.token_hash = public.share_token_hash(p_token)
+    FOR UPDATE;
+
+    IF NOT FOUND
+       OR t.resource_type NOT IN ('patient_document', 'prescription', 'invoice', 'referral')
+       OR p_kinds IS NULL
+       OR NOT (t.resource_type = ANY (p_kinds)) THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    -- 05-10a (SUB-02, SUB-D6): the clinic's access level decides before anything of the resource is read.
+    v_level := billing_internal.tenant_access_level(t.tenant_id, now());
+    IF v_level IS DISTINCT FROM 'full' THEN
+        SELECT st.status INTO v_sub_status FROM public.tenant_subscriptions st WHERE st.tenant_id = t.tenant_id;
+        -- An expired clinic's prescription resolves to verification metadata only (no file, no access count); nothing
+        -- else of a non-full clinic resolves, and nothing at all from `archived` on.
+        IF NOT (t.resource_type = 'prescription' AND v_sub_status = 'expired'
+                AND t.revoked_at IS NULL AND t.expires_at > now()) THEN
+            RETURN jsonb_build_object('status', 'clinic_unavailable');
+        END IF;
+        -- 05-12 (IND L-4): exactly SUB §7.2's set: clinic name, doctor name and registration number, issue date,
+        -- "valid prescription". No patient name, title, file name, MIME type or file.
+        SELECT jsonb_build_object(
+                   'status', 'ok',
+                   'restricted', true,
+                   'access', v_level,
+                   'resource_type', 'prescription',
+                   'clinic', jsonb_build_object('name', c.name),
+                   'verification', jsonb_build_object(
+                       'valid', r.status = 'active',
+                       'doctor_name', nullif(btrim(m.full_name), ''),
+                       'doctor_registration_number', nullif(btrim(m.medical_council_reg_no), ''),
+                       'issued_on', to_char(public.tenant_local_date(r.tenant_id, coalesce(r.signed_at, r.created_at)), 'YYYY-MM-DD')))
+          INTO v_res
+          FROM public.prescriptions r
+          JOIN public.tenants c ON c.id = r.tenant_id
+          LEFT JOIN public.memberships m ON m.tenant_id = r.tenant_id AND m.user_id = r.doctor_id
+         WHERE r.id = t.resource_id AND r.tenant_id = t.tenant_id;
+        RETURN coalesce(v_res, jsonb_build_object('status', 'not_found'));
+    END IF;
+
+    v_rid := COALESCE(t.resource_id, CASE WHEN t.resource_type = 'patient_document' THEN t.document_id END);
+
+    SELECT jsonb_build_object('name', c.name, 'phone', c.phone, 'address', c.address, 'logo_url', c.logo_url)
+    INTO v_clinic
+    FROM public.tenants c
+    WHERE c.id = t.tenant_id;
+
+    -- V2-13 13-05a (A-1): a restricted patient's link answers revoked (whenever it was made).
+    IF t.revoked_at IS NOT NULL
+       OR private.restricted_lookup(t.tenant_id, private.share_resource_patient(t.tenant_id, t.resource_type, v_rid), NULL) THEN
+        RETURN jsonb_build_object('status', 'revoked', 'clinic', v_clinic - 'address' - 'logo_url');
+    END IF;
+
+    IF t.expires_at <= now() THEN
+        RETURN jsonb_build_object('status', 'expired', 'clinic', v_clinic - 'address' - 'logo_url');
+    END IF;
+
+    v_res := public.share_token_resource(t.tenant_id, t.resource_type, v_rid);
+    IF v_res IS NULL THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    UPDATE public.document_share_tokens
+    SET access_count = access_count + 1,
+        last_accessed_at = now()
+    WHERE id = t.id;
+
+    RETURN (v_res - '_bucket' - '_storage_path') || jsonb_build_object(
+        'status', 'ok',
+        'access', v_level,
+        'resource_type', t.resource_type,
+        'expires_at', t.expires_at,
+        'clinic', v_clinic
+    );
+END;
+$function$;

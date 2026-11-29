@@ -29,7 +29,7 @@ export const PERMISSION_KEYS = [
   "labs:edit",
   "reports:view",
   "exports:create",
-  // V2-13 13-02 (migration 000172): record and withdraw a privacy (rights) request; decide one, lift a restriction, set retention (owner).
+  // V2-13 13-02 (migration 000173): record and withdraw a privacy (rights) request; decide one, lift a restriction, set retention (owner).
   "privacy:request",
   "privacy:decide",
 ] as const;

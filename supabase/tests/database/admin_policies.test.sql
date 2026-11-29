@@ -165,8 +165,8 @@ select set_eq(
     'memberships.memberships_select', 'memberships.memberships_update',
     'invitations.invitations_select',
     'api_keys.api_keys_select', 'api_keys.api_keys_insert', 'api_keys.api_keys_update',
-    'api_key_usage_daily.api_key_usage_daily_select', 'api_key_usage_daily.api_key_usage_daily_insert',
-    'api_key_usage_daily.api_key_usage_daily_update',
+    -- V2-13 (12A forward-fix): usage counters are written only by the API RPCs.
+    'api_key_usage_daily.api_key_usage_daily_select',
     'webhook_subscriptions.webhook_subscriptions_select', 'webhook_subscriptions.webhook_subscriptions_insert',
     'webhook_subscriptions.webhook_subscriptions_update',
     'webhook_delivery_queue.webhook_delivery_queue_select',

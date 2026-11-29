@@ -1,4 +1,4 @@
--- audit_tamper.test.sql — V2-13 13-04 (migration 000170; P2-11, D-6, D-7).
+-- audit_tamper.test.sql — V2-13 13-04 (migration 000171; P2-11, D-6, D-7).
 --   1. UPDATE, DELETE and TRUNCATE of audit_logs and platform_audit_log are refused for authenticated, service_role, a postgres-owned
 --      definer function that is not retention_execute, and postgres itself without the flag; the flag alone (set by a non-owner role)
 --      is refused too. service_role holds no UPDATE/DELETE/TRUNCATE on either table.
@@ -16,8 +16,8 @@ select plan(34);
 insert into auth.users (id, email) values
   ('a7a00000-0000-4000-8000-000000000101', 'a7a-owner-a@example.test');
 insert into public.tenants (id, name, timezone) values
-  ('a7a00000-0000-4000-8000-00000000000a', 'Synthetic 000170 Audit A', 'Asia/Kolkata'),
-  ('a7a00000-0000-4000-8000-00000000000b', 'Synthetic 000170 Audit B', 'Asia/Kolkata');
+  ('a7a00000-0000-4000-8000-00000000000a', 'Synthetic 000171 Audit A', 'Asia/Kolkata'),
+  ('a7a00000-0000-4000-8000-00000000000b', 'Synthetic 000171 Audit B', 'Asia/Kolkata');
 insert into public.memberships (user_id, tenant_id, role, full_name) values
   ('a7a00000-0000-4000-8000-000000000101', 'a7a00000-0000-4000-8000-00000000000a', 'owner', 'Synthetic Owner A');
 
