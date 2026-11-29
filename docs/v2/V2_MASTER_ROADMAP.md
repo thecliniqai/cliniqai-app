@@ -869,7 +869,7 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* e2e for staff onboarding (J-A2), MFA (J-A7) and journey 10; axe on public pages; grep guards at error in CI.
 - *Evidence:* CI links, axe reports, the deletion diff.
 
-**V2-12 Integrations, AI & API** (prompt Phase 4) · XL · G4 (may be split at plan time into 12a messaging, dependency majors and API, plans 12-01…12-04 and 12-08; and 12b AI, plans 12-05…12-07) · **Status 2026-11-29: part A (12a) built, merge pending CI via PR #26; part B (12b, AI) not started**
+**V2-12 Integrations, AI & API** (prompt Phase 4) · XL · G4 (may be split at plan time into 12a messaging, dependency majors and API, plans 12-01…12-04 and 12-08; and 12b AI, plans 12-05…12-07) · **Status 2026-11-29: part A (12a) merged 2ba38e95 (PR #26, CI 46272950777); part B (12b, AI) not started**
 - *Objective:* messaging, the AI Scribe and the public API are safe, governed and contract-tested.
 - *Scope:* P1-13, P1-14 (**appointment reminders only**, PO-8 ✅), P1-19, P1-26, P1-37 (P2 while PO-16 = no consumers), P2-09; **AI-03** app part (`requireEntitlement`, opt-in UI, objection flag UI, kill switch, the trial **"Preview"** label and note, PO-21), **AI-04** gateway + Vertex `asia-south1` adapter (supersedes P1-16), **AI-05** Scribe v2 (C37), **AI-06** L2 gateway part and L3 evals, **AI-17** provider setup and terms.
 - *Dependencies:* V2-04, V2-05, V2-09b (save model); PO-8 ✅, PO-9 ✅, PO-16 ✅, PO-21 ✅, PO-22 ✅, PO-25; GCP/Vertex account and MSG91 templates (PO-side).
