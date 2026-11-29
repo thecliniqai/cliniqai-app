@@ -930,3 +930,14 @@ subscriptions can. A clinic that starts with one branch and grows needs a differ
 | Definer commands latency (PO condition) | Met: local p95 of every V2-07/V2-08 command under 10 ms (`.planning/phases/08-front-desk/evidence/command-latency.json`, tool output) |
 | Definer read functions | `find_patient_duplicates` and `available_slots` are `SECURITY DEFINER` with the command guard block (active full clinic, permission check, every row filtered by tenant, `search_path=''`). Reason: under RLS the planner cannot use the trigram index (about 380 ms at 10,000 patients vs 2–4 ms). Adversarial review found no cross-tenant path (08-REVIEW-SEC). Other reads stay INVOKER |
 | V2-08 review triage | `.planning/phases/08-front-desk/08-REVIEW-TRIAGE.md` |
+
+### V2-10 billing (2026-11-28/29)
+
+Closes finding D14 above (paid invoices mutable, overpayment allowed, no cancel or refund; plan A-4) and records the two decisions that changed a doc (A-1, A-4). Merged via PR #24 at `4fb1b33f`; CI run `46213894139`; evidence in `.planning/phases/10-billing-collections/10-VERIFICATION.md`.
+
+| Item | Ruling / outcome |
+|---|---|
+| Paid invoices are immutable | Refuted as a gap: lines lock as soon as any payment exists (D-4). The line commands refuse an edit with `INVOICE_LOCKED`, and direct writes to `invoice_items` are revoked (000142) |
+| Overpayment and refund caps | Enforced in SQL. Overpayment stays refused by the existing `OVERPAYMENT` check; refunds are capped under the invoice lock (`REFUND_EXCEEDS_PAID`, 000143) and tested under parallel refunds |
+| X-1 money storage | `NUMERIC(10,2)` kept (D-1); `lib/money` works in paise at the service boundary. DESIGN_SYSTEM money row amended (A-1) |
+| X-2 refund storage | Refunds are a separate `invoice_refunds` table, not negative or reversal rows on `payments`. This keeps `payments.amount > 0` and the existing reports correct (D-3). TARGET §7 and P1-06 amended (A-2, A-3) |

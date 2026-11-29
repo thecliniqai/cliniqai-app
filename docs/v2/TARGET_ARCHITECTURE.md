@@ -354,6 +354,9 @@ interface AppError {
 - walk-in (patient lookup or create, visit, token)
 - register and book (patient, appointment; exclusion constraint)
 - collect (payment against an existing invoice at the desk)
+- add, update and remove invoice line, set invoice discount (`add_invoice_item`, `update_invoice_item`, `remove_invoice_item`, `set_invoice_discount`; V2-10, locked once any payment exists)
+- cancel invoice, refund payment, void invoice (`cancel_invoice`, `refund_payment`, `void_invoice`; V2-10; refunds in `invoice_refunds`)
+- reads (INVOKER, not commands): `sign_and_bill_context`, `invoice_sheet`, `billing_collections` (V2-10)
 
 Later candidates, not in P1-05 (illustrative): waitlist promotion, staff reschedule, patient erasure (restriction, revoke tokens, cancel queued messages).
 
