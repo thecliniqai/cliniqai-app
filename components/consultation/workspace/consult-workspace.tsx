@@ -651,6 +651,7 @@ export function ConsultWorkspace({
    * keeps o/e) and Advice in one change, and that save carries the provenance. Only this click writes AI text; nothing happens on draft arrival.
    */
   const handleAcceptAi = async (accepted: AcceptedSections, provenance: AiProvenance): Promise<{ ok: boolean; message?: string }> => {
+    const prior = { complaints: chiefComplaints, notes: clinicalNotes, advice: adviceList };
     const next = applyShorthand(
       {
         complaints: (accepted.complaints ?? []).map((symptom) => ({ symptom: symptom.slice(0, 200) })),
@@ -672,7 +673,22 @@ export function ConsultWorkspace({
       provenance,
     );
     if (result.ok) return { ok: true };
-    return { ok: false, message: result.error?.message };
+    // 12B-05a (adversarial M-3, review 3): a definite refusal (the call is no longer acceptable, or the record is sealed) takes the accepted text
+    // back off the screen and out of the draft, so it is never saved without its provenance. Offline, an unknown outcome or a conflict keeps it:
+    // the provenance stays with that save (a conflict resolved as "the other version" drops both).
+    if (result.reason === "locked" || result.error?.reason === "AI_PROVENANCE_INVALID") {
+      setChiefComplaints(prior.complaints);
+      setClinicalNotes(prior.notes);
+      setAdviceList(prior.advice);
+      consultDraft.update({ ...currentFields, chief_complaints: prior.complaints, clinical_notes: prior.notes, advice: prior.advice });
+      return { ok: false, message: result.error?.message ?? "This AI draft can no longer be accepted. Your notes are unchanged." };
+    }
+    const notice: Record<string, string> = {
+      offline: "Added to your notes. It will be saved when you are back online.",
+      conflict: "Added to your notes. This consultation was changed elsewhere: choose which version to keep.",
+      invalid: "Added to your notes. A value elsewhere is out of range (marked in red).",
+    };
+    return { ok: true, message: notice[result.reason] ?? "Added to your notes. Saving did not finish yet; it will be retried." };
   };
 
   // The follow-up proposal (R-15): a follow-up the advice or the notes already say, offered as a chip until the doctor taps it or the follow-up already is it.

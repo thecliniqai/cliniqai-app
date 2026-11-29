@@ -146,6 +146,19 @@ describe("the outbound request (PHI never reaches the provider body)", () => {
     expect(liveReservations(world.owner.tenantId)).toBe(0);
   });
 
+  it("12B-05a (review 1): an item grounded only in the context line (not the doctor's notes) is dropped", async () => {
+    answerWith(() =>
+      vertexAnswer({ ...GOOD, complaints: [...GOOD.complaints, { text: "Known hypertension", source_span: "known conditions: Hypertension" }] }),
+    );
+    const visit = await world.newVisit();
+    const result = await draftAs(world.doctor, visit);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    if (!result.ok) return;
+    expect(captured[0].body).toContain("known conditions: Hypertension");
+    expect(result.draft.complaints.map((c) => c.text)).toEqual(["Fever for 3 days", "Cough for 2 days"]);
+    expect(result.draft.fabricationDrops).toBe(1);
+  });
+
   it("a shorthand that still carries a 10-digit run after replacement is blocked before the provider (pii_blocked row, quota released)", async () => {
     answerWith(() => vertexAnswer(GOOD));
     const visit = await world.newVisit();

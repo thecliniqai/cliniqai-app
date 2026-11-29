@@ -96,3 +96,33 @@ fakes 6101/6102, Vertex stub 6103). Only `supabase/config.toml` is patched local
   `diagnostics-script`, `hosted-dump-diff`, `backup-roundtrip-db`, `restore-guards` (default container name/port, `age`); CI is the judge.
 - pgTAP: `ai_calls` 26/26, `scribe_provenance` 22/22, `consult_draft_save` green.
 - e2e (desktop-chrome, pixel-7, iphone-15): scribe.spec 27 passed; scribe-drills 3 passed (desktop-chrome).
+
+## 12B-05a review fix round (one round; migration 000169_review_fixes_12b)
+
+Reviews: isolated (Sonnet), no High, 4 Medium + 6 Low; adversarial (Opus), 1 High, 3 Medium, 4 Low. Dispositions:
+- Adv H-1 (digit/known-number bypass by separators, zero-width and other-script digits) — FIXED: `canonicalText` (NFKC, `\p{Cf}` removed, every
+  `\p{Nd}` digit to ASCII) is matched and sent; known numbers and the 10+ digit block accept up to 3 non-alphanumerics between digits. Corpus
+  "hardened" cases (slash, comma, two spaces, brackets, en dash, ZWSP, Devanagari and full-width digits, Aadhaar with / and _).
+- Adv M-1 (Rameshji) — FIXED: honorific suffixes (ji, bhai, ben, saab, ...) after a known name. Rev 4 (short and Devanagari names) — FIXED:
+  2-letter patient/guardian names matched exactly; tokens split on `[^\p{L}\p{M}]`; a non-Latin known name matched as written.
+- Adv M-2 (address; Devanagari spelling of a Latin-stored name; free-text conditions) — PARTLY: the patient's street line and PIN are known
+  identifiers now. A Latin-stored name typed in Devanagari is not matched (no transliteration engine) and free-text chronic conditions stay in the
+  context line (pseudonymised with the body): residual, measured by the L3 PII cases (AI §4.2 "Assumption (validate)"); FF-4.
+- Rev 1 (grounding against the context line) — FIXED: post-checks run on the notes part only (`notesOfBlock`); L2 case with a span from the context.
+- Adv M-3 / Rev 2 / Rev 3 (AI text saved without provenance; stale provenance after "Keep theirs"; message) — FIXED: a definite refusal
+  (AI_PROVENANCE_INVALID, a sealed record) takes the accepted text back off the screen and out of the draft; offline/unknown/conflict keep it with
+  its provenance and say so; "Keep theirs" clears the provenance; an accept that changes nothing attaches none.
+- Rev 5 (sections without their field) — FIXED in 000169 (INPUT_INVALID). Rev 6 (`all`) — FIXED: three sections as-is = all.
+- Adv L-1 (caller-chosen cost/tokens) — FIXED in 000169: cost computed in SQL (`private.ai_cost_paise`), tokens/latency/drops capped. A direct
+  `ai_reserve` + `ai_record_call` `ok` row without a provider call remains possible for the caller's own clinic and own text (own quota; threat
+  register residual). `p_timeout_s` stays caller-chosen within 10-300 s (own-clinic quota only).
+- Adv L-2 (adapter importable) — FIXED: ESLint `aiAdapter` group; the action gets the provider from `gateway.deployProvider()`.
+- Adv L-4 (delimiter strip) — FIXED. Adv L-3 (`ai_scribe_on` on the public probe) — ACCEPTED (a platform boolean, by design).
+- Rev 7 (no nav entry; owner cannot opt in while killed) — ACCEPTED (E-17): opt-in becomes relevant only after the PO's switch-on.
+- Rev 8/9 — FIXED: `tests/ai/vertex-contract.spec.ts` (URL, bearer, no API key, native schema, malformed body, 503, abort, audio).
+- Rev 10 — noted for V2-13 (deletion at archive).
+- Registry fallout of the full pgTAP lane: visit references of ai_calls/ai_quota_reservations are plain RESTRICT FKs (P1-08 delete rules; the
+  composite-FK register is unchanged); `ai_calls` joins the authz matrix (SELECT owner or admin of the active, full clinic: `billing` + `full`,
+  the matrix has no owner-only rule; E-27), access-lock sweep 44 tables, consult_screen key lists gain `ai_scribe`. pgTAP lane 93 files / 10544.
+
+- FF-4 Devanagari transliteration of Latin-stored names and coded chronic conditions for the context line (V2-14 or the AI release after L3).

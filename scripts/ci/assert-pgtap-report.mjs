@@ -185,9 +185,10 @@
  *  10398 — V2-12A 12A-03 (000161 messaging_governance_consent): 10310 + message_governance 56 + consent_v2 32 (new files, every one required;
  *           actor_bindings_audit keeps its 34 (the forged-recorder case now asserts the forced value), definer_functions keeps its 106 (its
  *           lists gained record_consent and record_patient_reply_opt_out)) = 10398 (91 files).
- *  10446 — V2-12B 12B-01/12B-03 (000165 ai_gateway, 000166 scribe_provenance): 10398 + ai_calls 26 + scribe_provenance 22 (new files, both
+ *  10544 — V2-12B 12B-01/12B-03/12B-05a (000165 ai_gateway, 000166 scribe_provenance, 000169 review_fixes_12b): 10398 + ai_calls 26 + scribe_provenance 24 (new files, both
  *           required; consult_draft_save keeps its count (the catalogue checks name the new six-argument signature), definer_functions keeps its
- *           106 (its lists gained ai_record_call, save_consultation_draft_core, ai_feature_on and ops.ai_housekeeping)) = 10446 (93 files).
+ *           106 (its lists gained ai_record_call, save_consultation_draft_core and ai_feature_on)) = 10448
+ *           + authz_matrix 96 (6720 -> 6816: ai_calls x 4 ops x 24 principal legs, 000169's owner-or-admin read) = 10544 (93 files).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -199,7 +200,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10446;
+export const FLOOR = 10544;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.

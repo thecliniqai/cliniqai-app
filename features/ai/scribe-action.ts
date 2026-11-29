@@ -2,10 +2,8 @@
 
 import { z } from "zod";
 import { resolveServiceContext } from "@/lib/auth/context";
-import { aiConfig } from "@/lib/integrations/ai/config";
 import { aiFailureMessage, type AiFailureCode } from "@/lib/integrations/ai/errors";
-import { generateScribe, type ScribeDraft } from "@/lib/integrations/ai/gateway";
-import { createVertexProvider } from "@/lib/integrations/ai/vertex";
+import { deployProvider, generateScribe, type ScribeDraft } from "@/lib/integrations/ai/gateway";
 import { errorTag, log } from "@/lib/log";
 import { markAction } from "@/lib/observability/db-timing";
 
@@ -43,8 +41,7 @@ export async function generateScribeDraft(input: unknown): Promise<ScribeActionR
   const parsed = scribeInputSchema.safeParse(input);
   if (!parsed.success) return fail("could_not_draft", owner);
   try {
-    const config = aiConfig();
-    const result = await generateScribe(resolved.ctx, parsed.data, { provider: config ? createVertexProvider(config) : null });
+    const result = await generateScribe(resolved.ctx, parsed.data, { provider: deployProvider() });
     return result.ok ? result : fail(result.code, owner);
   } catch (err) {
     // Never the error object: it may carry clinical text.

@@ -56,6 +56,7 @@ export interface ScribePanelProps {
   optedIn: boolean;
   viewerIsOwner: boolean;
   /** Writes the accepted texts and the provenance through the draft save (the workspace's `acceptAi`). */
+  /** ok: the text is in the notes (message: it is not saved yet, and why); not ok: nothing was added (message: why). */
   onAccept(accepted: AcceptedSections, provenance: AiProvenance): Promise<{ ok: boolean; message?: string }>;
 }
 
@@ -122,6 +123,7 @@ export function ScribePanel({ visitId, optedIn, viewerIsOwner, onAccept }: Scrib
       setAcceptError(result.message ?? "Could not save the accepted text. Your notes are unchanged.");
       return;
     }
+    if (result.message) setFailure(result.message);
     const remaining = { ...draft.sections };
     for (const key of keys) remaining[key] = [];
     const next = { ...draft, sections: remaining };

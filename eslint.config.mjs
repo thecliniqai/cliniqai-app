@@ -147,6 +147,8 @@ const WEBHOOK_DELIVER_WHERE = "lib/jobs/internal/** (the webhook.deliver handler
 const AI_SDK_MODULE = String.raw`^(?:ai|ai\/.+|@ai-sdk\/.+)$`;
 const AI_FAKE_MODULE = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)?)(?:integrations\/ai\/)?fake(?:\/index)?(?:\.[cm]?[jt]sx?)?$`;
 const AI_SDK_WHERE = "lib/integrations/ai/** (the gateway and the Vertex adapter)";
+// 12B-05a (adversarial L-2): the adapter itself, so no caller outside the AI module can reach a provider without the gateway's steps.
+const AI_ADAPTER_MODULE = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)?)integrations\/ai\/(?:vertex|provider)(?:\.[cm]?[jt]sx?)?$`;
 // The messaging barrel by any spelling (`@/lib/messaging`, `@/lib/messaging/index`, `../../lib/messaging`).
 const MESSAGING_BARREL = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)?)messaging(?:\/index)?$`;
 const SYSTEM_TAIL = String.raw`system(?:\/index)?(?:\.[cm]?[jt]sx?)?\/?$`;
@@ -397,6 +399,11 @@ const BOUNDARY_IMPORT_PATTERNS = {
     regex: AI_SDK_MODULE,
     message: `12B-01 (AI §4.1): every LLM call goes through lib/integrations/ai/gateway.ts; the AI SDK (ai, @ai-sdk/*) is importable only from ${AI_SDK_WHERE}.`,
   },
+  aiAdapter: {
+    regex: AI_ADAPTER_MODULE,
+    allowTypeImports: true,
+    message: `12B-05a (AI §4.1): the Vertex adapter is reached only through lib/integrations/ai/gateway.ts (deployProvider + generateScribe); importable from ${AI_SDK_WHERE} only.`,
+  },
   aiFake: {
     regex: AI_FAKE_MODULE,
     message: "12B-01 (D-5): lib/integrations/ai/fake.ts is a test seam, importable from tests/** only; production code has no path to it.",
@@ -553,7 +560,7 @@ const BOUNDARY_IMPORT_ZONES = [
     extraPatterns: [A1_SHARING_ONLY],
   },
   // V2-12B 12B-01: the gateway and the Vertex adapter are the only importers of the AI SDK (never of the fake provider).
-  { files: ["lib/integrations/ai/**"], allow: ["aiSdk"] },
+  { files: ["lib/integrations/ai/**"], allow: ["aiSdk", "aiAdapter"] },
   // ADR-0005 D2: the jobs runner route and the jobs internals (after lib/jobs/** so the internals get the superset).
   { files: ["lib/jobs/internal/**", "app/api/jobs/**"], allow: [...SYSTEM_MODULES, "jobsInternal"] },
   // P0-12 (R-33): only the internals (the message.send / webhook.deliver handlers) build a provider or deliver a

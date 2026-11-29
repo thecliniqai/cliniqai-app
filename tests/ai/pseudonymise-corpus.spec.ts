@@ -97,6 +97,26 @@ const nameCases: Case[] = [
   { input: "rAmEsH says pain is better", gone: ["rAmEsH"], kept: ["pain is better"] },
 ];
 
+// 12B-05a (adversarial H-1, M-1; review 4): separators, format characters, other scripts' digits, suffixes, short and Devanagari names.
+const SHORT_KNOWN: KnownIdentifiers = { names: [{ kind: "PATIENT", value: "Om Prakash" }, { kind: "GUARDIAN", value: "रमेश" }], numbers: [] };
+const hardened: Array<Case & { known?: KnownIdentifiers }> = [
+  { input: "call 98123/45678 for reports", gone: ["98123/45678"] },
+  { input: "call 98123,45678 please", gone: ["98123,45678"] },
+  { input: "mob 98123  45678 (two spaces)", gone: ["98123  45678"] },
+  { input: "mob (98123) 45678", gone: ["98123"] },
+  { input: "mob 98123 – 45678", gone: ["98123 – 45678"] },
+  { input: "mob 98123\u200b45678 copied", gone: ["98123\u200b45678", "9812345678"] },
+  { input: "mob ९८१२३४५६७८ hindi digits", gone: ["९८१२३४५६७८", "9812345678"] },
+  { input: "mob ９８１２３４５６７８ full width", gone: ["９８１２３４５６７８", "9812345678"] },
+  { input: "aadhaar 2345/6789/0123", gone: ["2345/6789/0123"] },
+  { input: "aadhaar 2345_6789_0123", gone: ["2345_6789_0123"] },
+  { input: "account 4567/8901/2345/67 ref", gone: ["4567/8901/2345/67"], blocked: "any" },
+  { input: "Rameshji ko bukhar", gone: ["Rameshji"], kept: ["bukhar"] },
+  { input: "Sharmaji said cough better", gone: ["Sharmaji"], kept: ["cough better"] },
+  { input: "Om c/o fever", gone: ["Om"], kept: ["fever"], known: SHORT_KNOWN },
+  { input: "father रमेश says vomiting", gone: ["रमेश"], kept: ["vomiting"], known: SHORT_KNOWN },
+];
+
 // Ten-digit runs that are not a known format: blocked.
 const blockedCases: Case[] = [
   { input: "ref 12345678901 lab", blocked: true },
@@ -141,6 +161,24 @@ describe("pseudonymise corpus (L1, AI §4.2)", () => {
     if (c.blocked !== "any") expect(out.blocked).toBe(c.blocked === true);
     // Whatever survived never contains a 10+ digit run unless it is blocked.
     if (!out.blocked) expect(hasDigitRun(out.text)).toBe(false);
+  });
+
+  it.each(hardened.map((c, i) => [i, c] as const))("hardened case %i", (_i, c) => {
+    const out = pseudonymise(c.input, c.known ?? KNOWN);
+    // Blocked = nothing is sent (the gateway refuses the call); otherwise every identifier is gone from what would be sent.
+    if (out.blocked) return;
+    const lower = out.text.toLowerCase();
+    for (const g of c.gone ?? []) expect(lower, `"${g}" must be removed from "${c.input}" (got "${out.text}")`).not.toContain(g.toLowerCase());
+    for (const k of c.kept ?? []) expect(out.text).toContain(k);
+    expect(hasDigitRun(out.text)).toBe(false);
+  });
+
+  it("an unknown 12-digit number in any separator blocks (nothing sent)", () => {
+    for (const s of ["aadhaar 2345/6789/0123", "aadhaar 2345_6789_0123", "account 4567/8901/2345/67"]) expect(pseudonymise(s, KNOWN).blocked).toBe(true);
+  });
+
+  it("clinical numbers next to each other do not block (BP, pulse, temperature with words between)", () => {
+    expect(pseudonymise("BP 130/84, pulse 88, temp 100.4, spo2 97, FBS 165", KNOWN).blocked).toBe(false);
   });
 
   it("restore puts the originals back for display only", () => {

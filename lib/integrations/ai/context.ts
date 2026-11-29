@@ -59,6 +59,7 @@ interface VisitRow {
     age: number | null;
     sex: string | null;
     chronic_conditions: string[] | null;
+    address: { line1?: unknown; pincode?: unknown } | null;
     ai_processing_objected: boolean;
   } | null;
   notes: Array<{ vitals: Record<string, unknown> | null }> | { vitals: Record<string, unknown> | null } | null;
@@ -71,7 +72,7 @@ export async function buildScribeContext(ctx: ServiceContext, visitId: string, n
       .select(
         "id, status, signed_at, patient_id, " +
           "doctor:memberships!visits_tenant_doctor_fkey(full_name), tenant:tenants(name), " +
-          "patient:patients!visits_tenant_patient_fkey(full_name, guardian_name, phone, guardian_phone, abha_id, national_health_id, date_of_birth, age, sex, chronic_conditions, ai_processing_objected), " +
+          "patient:patients!visits_tenant_patient_fkey(full_name, guardian_name, phone, guardian_phone, abha_id, national_health_id, date_of_birth, age, sex, chronic_conditions, address, ai_processing_objected), " +
           "notes:clinical_notes(vitals)",
       )
       .eq("id", visitId)
@@ -108,7 +109,10 @@ export async function buildScribeContext(ctx: ServiceContext, visitId: string, n
   const me = meRes.data as { full_name: string | null } | null;
   if (me?.full_name) names.push({ kind: "DOCTOR", value: me.full_name });
   if (visit.tenant?.name) names.push({ kind: "CLINIC", value: visit.tenant.name });
-  const numbers = [patient.phone, patient.guardian_phone, patient.abha_id, patient.national_health_id].filter(
+  // 12B-05a (adversarial M-2): the patient's street line is a known identifier too (its words, as names; the PIN code as a number).
+  if (typeof patient.address?.line1 === "string" && patient.address.line1.trim()) names.push({ kind: "ADDRESS", value: patient.address.line1 });
+  const pincode = typeof patient.address?.pincode === "string" ? patient.address.pincode : null;
+  const numbers = [patient.phone, patient.guardian_phone, patient.abha_id, patient.national_health_id, pincode].filter(
     (n): n is string => typeof n === "string" && n.trim().length > 0,
   );
 

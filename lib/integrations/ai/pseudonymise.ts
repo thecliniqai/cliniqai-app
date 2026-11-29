@@ -12,7 +12,7 @@
  * `restore` maps placeholders back for display only (AI §4.1 step 10); it is never applied to anything sent out.
  */
 
-export type KnownIdentifierKind = "PATIENT" | "GUARDIAN" | "DOCTOR" | "CLINIC";
+export type KnownIdentifierKind = "PATIENT" | "GUARDIAN" | "DOCTOR" | "CLINIC" | "ADDRESS";
 
 export interface KnownIdentifiers {
   /** Person or clinic names, by kind. */
@@ -63,8 +63,30 @@ const TYPED: Array<{ label: string; re: RegExp }> = [
   { label: "PIN", re: /\b[1-9]\d{2}\s?\d{3}\b/g },
 ];
 
-/** Ten or more digits with at most one space, dot or hyphen between neighbours. */
-const DIGIT_RUN = /\d(?:[\s.-]?\d){9,}/;
+/** 12B-05a (adversarial H-1): any up-to-3 non-alphanumeric characters between digits (slash, comma, brackets, dashes, two spaces). */
+const DIGIT_JOIN = "[^\\p{L}\\p{N}]{0,3}";
+const DIGIT_RUN = new RegExp(`\\d(?:${DIGIT_JOIN}\\d){9,}`, "u");
+/** Honorifics and suffixes written onto a name in OPD notes (Rameshji, Sharmaji, Patelbhai). */
+const NAME_SUFFIX = "(?:ji|jee|bhai|ben|bai|saab|sahab|saheb|sir|madam|mam)?";
+
+/** The value of a Unicode decimal digit (any script): blocks of decimal digits are contiguous 0-9 runs. */
+function digitValue(ch: string): string {
+  if (ch >= "0" && ch <= "9") return ch;
+  const cp = ch.codePointAt(0)!;
+  for (let i = 0; i <= 9; i++) {
+    const prev = String.fromCodePoint(cp - i - 1);
+    if (!/\p{Nd}/u.test(prev)) return String(i);
+  }
+  return ch;
+}
+
+/**
+ * 12B-05a (adversarial H-1): the canonical text that is matched AND sent: NFKC (full-width forms), format characters removed (zero-width
+ * space and joiner, soft hyphen), every decimal digit of any script as an ASCII digit (Devanagari ९८७ → 987).
+ */
+export function canonicalText(text: string): string {
+  return text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\p{Nd}/gu, digitValue);
+}
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -144,11 +166,11 @@ export function transliterationPattern(token: string): string {
 }
 
 /** The name tokens worth matching: letters only, at least 3 characters, not a title or connector. */
-export function nameTokens(value: string): string[] {
-  return value
-    .split(/[^\p{L}]+/u)
+export function nameTokens(value: string, minLength = 3): string[] {
+  return canonicalText(value)
+    .split(/[^\p{L}\p{M}]+/u)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 3 && !NAME_STOP_WORDS.has(t.toLowerCase()));
+    .filter((t) => t.length >= minLength && !NAME_STOP_WORDS.has(t.toLowerCase()));
 }
 
 const digitsOf = (s: string) => s.replace(/\D/g, "");
@@ -157,7 +179,7 @@ export function pseudonymise(text: string, known: KnownIdentifiers): Pseudonymis
   const restoreMap: Record<string, string> = {};
   const counters: Record<string, number> = {};
   let replaced = 0;
-  let out = text.normalize("NFC");
+  let out = canonicalText(text);
 
   // 2a. Known numbers first (a stored phone in any spacing), as typed placeholders.
   for (const raw of known.numbers) {
@@ -165,8 +187,8 @@ export function pseudonymise(text: string, known: KnownIdentifiers): Pseudonymis
     if (digits.length < 6) continue;
     // The last 10 digits for phones (+91 prefixes vary); the full sequence for ids.
     const core = digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits;
-    const pattern = core.split("").map(escapeRe).join("[\\s.-]?");
-    const re = new RegExp(`(?:\\+?91[\\s-]?)?(?<!\\d)${pattern}(?!\\d)`, "g");
+    const pattern = core.split("").map(escapeRe).join(DIGIT_JOIN);
+    const re = new RegExp(`(?:\\+?91${DIGIT_JOIN})?(?<!\\d)${pattern}(?!\\d)`, "gu");
     out = out.replace(re, (m) => {
       replaced += 1;
       const n = (counters.ID = (counters.ID ?? 0) + 1);
@@ -188,14 +210,20 @@ export function pseudonymise(text: string, known: KnownIdentifiers): Pseudonymis
   }
 
   // 2b. Known names: the full value first, then each token, longest first, with transliteration variants.
-  const entries: Array<{ kind: KnownIdentifierKind; token: string }> = [];
+  const entries: Array<{ kind: KnownIdentifierKind; token: string; exact: boolean }> = [];
   for (const { kind, value } of known.names) {
     if (!value || !value.trim()) continue;
-    for (const token of nameTokens(value)) entries.push({ kind, token });
+    for (const token of nameTokens(value)) entries.push({ kind, token, exact: false });
+    // 12B-05a (review 4): a patient's or guardian's two-letter name (Om, Jo) is matched exactly, as a whole word (no variants).
+    if (kind === "PATIENT" || kind === "GUARDIAN") {
+      for (const token of nameTokens(value, 2)) if (token.length === 2) entries.push({ kind, token, exact: true });
+    }
   }
   entries.sort((a, b) => b.token.length - a.token.length);
-  for (const { kind, token } of entries) {
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])${transliterationPattern(token)}(?![\\p{L}\\p{N}])`, "giu");
+  for (const { kind, token, exact } of entries) {
+    // A Latin token gets the transliteration variants; another script (Devanagari) is matched as written. An honorific suffix may follow.
+    const body = exact || !/^[\p{Script=Latin}]+$/u.test(token) ? escapeRe(token) : transliterationPattern(token);
+    const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${body}${exact ? "" : NAME_SUFFIX}(?![\\p{L}\\p{M}\\p{N}])`, "giu");
     out = out.replace(re, (m) => {
       replaced += 1;
       const ph = `[${kind}]`;
@@ -209,7 +237,7 @@ export function pseudonymise(text: string, known: KnownIdentifiers): Pseudonymis
 
 /** Puts the originals back for display (AI §4.1 step 10). Never used on a provider body. */
 export function restore(text: string, restoreMap: Record<string, string>): string {
-  return text.replace(/\[(?:PATIENT|GUARDIAN|DOCTOR|CLINIC|EMAIL|ABHA|AADHAAR|PHONE|DATE|PIN|ID)(?:_\d+)?\]/g, (ph) => restoreMap[ph] ?? ph);
+  return text.replace(/\[(?:PATIENT|GUARDIAN|DOCTOR|CLINIC|ADDRESS|EMAIL|ABHA|AADHAAR|PHONE|DATE|PIN|ID)(?:_\d+)?\]/g, (ph) => restoreMap[ph] ?? ph);
 }
 
 /** True when `text` still holds a 10+ digit run (the block rule), for callers that check a whole body. */

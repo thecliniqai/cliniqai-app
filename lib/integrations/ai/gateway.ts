@@ -4,14 +4,24 @@ import type { ServiceContext } from "@/lib/auth/context";
 import { mapDbError } from "@/lib/db/errors";
 import { errorTag, log } from "@/lib/log";
 import { enforce } from "@/lib/rate-limit/limit";
-import { AI_CALL_TIMEOUT_S, AI_SCRIBE_MAX_INPUT_CHARS, AI_SCRIBE_MAX_OUTPUT_TOKENS, costEstimatePaise } from "./config";
+import { AI_CALL_TIMEOUT_S, AI_SCRIBE_MAX_INPUT_CHARS, AI_SCRIBE_MAX_OUTPUT_TOKENS, aiConfig, costEstimatePaise } from "./config";
 import { buildScribeContext } from "./context";
 import { AiGatewayError, gateCodeToFailure, reserveReasonToFailure, type AiFailureCode } from "./errors";
 import { postCheck, type CheckedItem } from "./post-checks";
-import { SCRIBE_PROMPT_VERSION, SCRIBE_SYSTEM_PROMPT, scribeUserBlock } from "./prompts/scribe.v1";
+import { SCRIBE_PROMPT_VERSION, SCRIBE_SYSTEM_PROMPT, notesOfBlock, scribeUserBlock } from "./prompts/scribe.v1";
 import { AiProviderError, type AiProvider } from "./provider";
 import { pseudonymise, restore } from "./pseudonymise";
 import { scribeOutputSchema } from "./schemas/scribe.v1";
+import { createVertexProvider } from "./vertex";
+
+/**
+ * This deploy's provider (the one Vertex adapter from the env configuration), or null when AI is off. 12B-05a (adversarial L-2): callers get the
+ * provider only through here and hand it straight back to `generateScribe`; ESLint keeps `./vertex` inside lib/integrations/ai/**.
+ */
+export function deployProvider(): AiProvider | null {
+  const config = aiConfig();
+  return config ? createVertexProvider(config) : null;
+}
 
 /**
  * The AI gateway: the one path from the app to an LLM (AI_STRATEGY §4.1; 12B-PLAN 12B-01 step 4). ESLint allows the AI SDK only under
@@ -199,7 +209,8 @@ export async function generateScribe(
       await recordCall(ctx, reservation, input.visitId, provider.model, { status: "invalid_output", errorClass: "schema", ...usage });
       return { ok: false, code: "could_not_draft" };
     }
-    const checked = postCheck(parsed.data, pseudo.text);
+    // 12B-05a (review 1): grounded against the doctor's notes only, never the context line (a span from the context is not the doctor's).
+    const checked = postCheck(parsed.data, notesOfBlock(pseudo.text));
 
     // 9: the state may have flipped mid-call (kill switch, entitlement, opt-in, objection): discard and release.
     const again = await preflight(ctx, input.visitId);

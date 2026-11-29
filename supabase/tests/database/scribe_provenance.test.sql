@@ -8,7 +8,7 @@
 --   consult_screen's ai_scribe part: available only with the platform switch on, entitled, consultations:edit and no objection.
 -- Synthetic data only; every probe and the file roll back.
 begin;
-select plan(22);
+select plan(24);
 
 -- Fixtures -----------------------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -92,7 +92,7 @@ end;
 $f$;
 -- One save of visit 1002 at version p_version with p_prov (text JSON or null), as SQL text.
 create function pg_temp.save_sql(p_visit text, p_prov text, p_version int default 0, p_req text default null) returns text language sql stable as $f$
-  select format($q$ select (public.save_consultation_draft(%L, %L, %s, '{"chief_complaints": [{"symptom": "Fever for 3 days"}], "advice": ["Steam inhalation twice daily"]}'::jsonb, %s, %s) ->> 'ai_accepted') $q$,
+  select format($q$ select (public.save_consultation_draft(%L, %L, %s, '{"chief_complaints": [{"symptom": "Fever for 3 days"}], "advice": ["Steam inhalation twice daily"], "clinical_notes": "O/E: throat congested"}'::jsonb, %s, %s) ->> 'ai_accepted') $q$,
                 '5c100000-0000-4000-8000-00000000000a', p_visit, p_version,
                 coalesce(quote_literal(p_req) || '::uuid', 'gen_random_uuid()'),
                 coalesce(quote_literal(p_prov) || '::jsonb', 'null'))
@@ -145,6 +145,13 @@ select is(pg_temp.val_as('5c100000-0000-4000-8000-000000000103',
 select is(pg_temp.val_as('5c100000-0000-4000-8000-000000000103',
   pg_temp.save_sql('5c100000-0000-4000-8000-000000001002', null), null, pg_temp.state_sql()),
   'null|none|0|[{"symptom": "Fever for 3 days"}]', 'without provenance the save is unchanged: no provenance, no acceptance, no AI audit row');
+
+select is(pg_temp.val_as('5c100000-0000-4000-8000-000000000103',
+  pg_temp.save_sql('5c100000-0000-4000-8000-000000001002', pg_temp.prov('c1', '{"complaints": "as_is", "examination": "as_is", "advice": "as_is"}'))),
+  'all', '000169 (review 6): three sections as-is make the call all without the Accept-all flag');
+select is(pg_temp.val_as('5c100000-0000-4000-8000-000000000103',
+  replace(pg_temp.save_sql('5c100000-0000-4000-8000-000000001002', pg_temp.prov('c1', '{"advice": "as_is"}')), ', "advice": ["Steam inhalation twice daily"]', '')),
+  'error:P0001:INPUT_INVALID', '000169 (review 5): a section is claimed only with its field in the same patch (advice without advice)');
 
 -- 2. Forged or stale provenance (nothing is saved) ------------------------------------------------------------------------------------
 select is(pg_temp.val_as('5c100000-0000-4000-8000-000000000103',

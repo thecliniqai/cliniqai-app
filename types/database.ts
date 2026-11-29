@@ -83,11 +83,11 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "ai_calls_tenant_visit_fkey";
-            columns: ["tenant_id", "visit_id"];
+            foreignKeyName: "ai_calls_visit_id_fkey";
+            columns: ["visit_id"];
             isOneToOne: false;
             referencedRelation: "visits";
-            referencedColumns: ["tenant_id", "id"];
+            referencedColumns: ["id"];
           },
         ];
       };
@@ -132,11 +132,11 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "ai_quota_reservations_tenant_visit_fkey";
-            columns: ["tenant_id", "visit_id"];
+            foreignKeyName: "ai_quota_reservations_visit_id_fkey";
+            columns: ["visit_id"];
             isOneToOne: false;
             referencedRelation: "visits";
-            referencedColumns: ["tenant_id", "id"];
+            referencedColumns: ["id"];
           },
         ];
       };

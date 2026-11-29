@@ -23,8 +23,15 @@ Rules:
 Return only the JSON object of the response schema.`;
 
 /** The user block: the context (allow-listed, built on the server) and the delimited, pseudonymised notes. */
+/** The notes part of a (pseudonymised) user block: what the doctor wrote, without the context (the post-checks ground against this only). */
+export function notesOfBlock(block: string): string {
+  const m = /<doctor_notes>\n([\s\S]*)\n<\/doctor_notes>$/.exec(block);
+  return m ? m[1] : "";
+}
+
 export function scribeUserBlock(contextLine: string, notes: string): string {
   // A delimiter inside the notes cannot close the block early.
-  const safe = notes.replace(/<\/?doctor_notes>/gi, " ");
+  // 12B-05a (L-4): any spelling of either delimiter (spaces, attributes, a line break before the bracket).
+  const safe = notes.replace(/<\s*\/?\s*(?:doctor_notes|context)\b[^>]*>/gi, " ");
   return `<context>\n${contextLine}\n</context>\n<doctor_notes>\n${safe}\n</doctor_notes>`;
 }

@@ -15,6 +15,8 @@
 -- Synthetic data only; every probe and the file roll back.
 begin;
 select plan(106);
+-- 000166 (12B, D-4) ships ai.scribe killed; the gate legs below need it on (rolled back with the file).
+update public.platform_settings set ai_features = ai_features || '{"ai.scribe": true}'::jsonb where id;
 
 -- Fixtures (synthetic, inlined: pg_prove mounts only the test directory) -----------------------------------------
 -- Clinic A: owner, admin, doctor, second doctor, nurse, receptionist. Clinic B: owner, doctor.
@@ -412,7 +414,7 @@ select set_eq(
     'private.tenants_create_default_location:', 'private.fill_default_location:',
     'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:',
     'public.record_consent:authenticated', 'public.record_patient_reply_opt_out:service_role',
-    'public.ai_record_call:authenticated', 'private.save_consultation_draft_core:', 'private.ai_feature_on:authenticated', 'ops.ai_housekeeping:'
+    'public.ai_record_call:authenticated', 'private.save_consultation_draft_core:', 'private.ai_feature_on:authenticated'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -600,7 +602,7 @@ insert into c2c_access values
   -- 05-10c: a call reserved before a lock is still metered or released (no tenant data is read).
   ('public.ai_commit', 'neutral'), ('public.ai_release', 'neutral'),
   -- 12B-01: a call reserved before a lock is still recorded (and its reservation ended).
-  ('public.ai_record_call', 'neutral'),
+  ('public.ai_record_call', 'neutral'), ('private.ai_feature_on', 'neutral'),
   ('public.log_audit', 'neutral'), ('public.current_user_tenant_ids', 'neutral'), ('public.my_tenant_access', 'neutral'),
   ('public.my_entitlements', 'neutral'), ('public.consume_invitation', 'neutral'), ('public.peek_invitation', 'neutral'),
   ('public.create_clinic_with_owner', 'neutral'), ('public.readiness_probe', 'neutral'), ('public.ops_ingest_error', 'neutral'), ('public.ops_ingest_rum', 'neutral'),

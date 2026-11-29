@@ -418,6 +418,8 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
     if (!open) return flush();
     conflict = null;
     if (choice === "theirs") {
+      // 12B-05a (reviews: M-3 / 2): the other version replaces what was accepted, so the accept's provenance no longer describes the record.
+      pendingProvenance = null;
       const arrived: Partial<DraftFields> = {};
       for (const key of open.fields) {
         (current as unknown as Record<string, unknown>)[key] = open.theirs[key];
@@ -463,6 +465,8 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
     resolveConflict,
     attachProvenance(provenance) {
       if (disposed) return;
+      // 12B-05a (review 2): only with something to save (the accepted text changed the draft): a provenance never waits for an unrelated save.
+      if (sendableKeys().length === 0 && !pending) return;
       pendingProvenance = mergeProvenance(pendingProvenance, provenance);
     },
     getState: snapshot,
