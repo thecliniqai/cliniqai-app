@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertLocalAppServerEnv, findAppServerEnvProblems, TestEnvGuardError } from "./test-env";
+import { assertLocalAppServerEnv, findAppServerEnvProblems, lanePortOffset, TestEnvGuardError } from "./test-env";
 import {
   buildAppServerEnv,
   E2E_BASE_URL,
@@ -54,15 +54,16 @@ describe("buildAppServerEnv", () => {
       NODE_ENV: "production",
       __NEXT_PROCESSED_ENV: "true",
       NEXT_TELEMETRY_DISABLED: "1",
-      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-      SUPABASE_URL: "http://127.0.0.1:54321",
+      // The defaults (54321, 3100) shifted by the lane offset (0 unless a parallel lane sets CLINICOS_LANE_PORT_OFFSET).
+      NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${54321 + lanePortOffset()}`,
+      SUPABASE_URL: `http://127.0.0.1:${54321 + lanePortOffset()}`,
       NEXT_PUBLIC_APP_URL: E2E_BASE_URL,
       AI_ENABLED: "false",
       AI_PROVIDER: "mock",
       MESSAGING_PROVIDER: "sink",
       API_V1_ENABLED: "false",
     });
-    expect(E2E_BASE_URL).toBe("http://127.0.0.1:3100");
+    expect(E2E_BASE_URL).toBe(`http://127.0.0.1:${3100 + lanePortOffset()}`);
     expect(env.NODE_OPTIONS).toContain(SERVER_NET_GUARD);
     expect(env.NODE_OPTIONS).toContain(SERVER_AUTH_FAULTS);
     expect(env.NODE_OPTIONS!.indexOf(SERVER_NET_GUARD), "the guard loads first").toBeLessThan(env.NODE_OPTIONS!.indexOf(SERVER_AUTH_FAULTS));

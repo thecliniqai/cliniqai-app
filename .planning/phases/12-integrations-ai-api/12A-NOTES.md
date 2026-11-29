@@ -22,7 +22,10 @@ from its git worktree:
   (`LOCAL_MAILPIT_API_URL` 55324, `E2E_PWNED_RANGE_PORT` 4101, `E2E_TURNSTILE_VERIFY_PORT` 4102) and
   `tests/e2e/support/app-env.ts` (`E2E_PORT` 4100, `LOCAL_SUPABASE_URL` 55321).
 - Memory: the VM (31 GB) ran both stacks with room to spare.
-- Forward-fix (small, later lane): make those four constants read an env override so a second lane needs no local patch.
+- Forward-fix (done in 12A, PO coordinator request): the constants read `CLINICOS_LANE_PORT_OFFSET` (a multiple of 100,
+  0..9000; unset = the defaults 54321/54324/3100-3102). A parallel lane now only edits its own `supabase/config.toml`
+  (project_id + the same +offset ports, skip-worktree) and prefixes commands with `CLINICOS_LANE_PORT_OFFSET=1000`;
+  `loadTestEnv` then fills `NEXT_PUBLIC_SUPABASE_URL`/`SUPABASE_URL`/`MAILPIT_API_URL` for that stack (`tests/setup/lane-offset.spec.ts`).
 
 ## 12A-01 zod 4, Dependabot, audit
 
