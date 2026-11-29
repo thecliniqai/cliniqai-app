@@ -260,10 +260,16 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
         expect((await status(m.id)).status).toBe("dead_letter");
         const { data } = await getAdminClient()
           .from("in_app_notifications")
-          .select("category, recipient_role, title")
+          .select("category, recipient_role, title, message")
           .eq("tenant_id", c.tenantId)
           .eq("event_type", "whatsapp_delivery_failed");
         expect(data).toEqual([expect.objectContaining({ category: "system", recipient_role: "receptionist", title: "WhatsApp Delivery Failed" })]);
+        // 12A-03 (04 hand-off): the note names no phone number, only the fixed copy and the machine reason.
+        const note = (data ?? [])[0] as { message: string };
+        expect(note.message).toBe(
+          "A WhatsApp appointment message could not be delivered to a patient. Check the patient's number in the schedule. Reason: unreachable"
+        );
+        expect(note.message).not.toMatch(/\d{6,}/);
       });
 
       it("a DLR without request_id opens no DB client and echoes nothing", async () => {

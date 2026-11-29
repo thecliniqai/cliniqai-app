@@ -11,6 +11,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
 import type { Result } from "@/lib/errors/app-error";
 import type { DuplicateReason, DuplicateStrength } from "@/features/patients/search";
+import { ReminderConsentField } from "@/components/patients/reminder-consent";
 import { AiObjectionField } from "./ai-objection-field";
 import { SmartAssistLabel } from "./smart-assist-label";
 import { maskPhone, type PatientSex } from "./patient-identity-header";
@@ -53,6 +54,8 @@ export interface QuickRegisterValues {
   sex: PatientSex;
   /** The patient objects to AI-assisted processing (R-12). */
   aiObjected: boolean;
+  /** V2-12A 12A-03 (D-5): the patient agreed to WhatsApp appointment reminders (staff attestation; default unticked). */
+  remindersConsent?: boolean;
 }
 
 /** A patient that may be the same person (the minimal projection the server answers, with the formatted last visit). */
@@ -135,6 +138,7 @@ export function QuickRegisterForm({
   const [age, setAge] = useState<AgeOrDobValue>({ mode: "age", dob: null, approximate: true });
   const [sex, setSex] = useState<PatientSex | "">("");
   const [aiObjected, setAiObjected] = useState(false);
+  const [remindersConsent, setRemindersConsent] = useState(false);
   const [checked, setChecked] = useState<Set<FieldName>>(new Set());
   const [summary, setSummary] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -214,6 +218,7 @@ export function QuickRegisterForm({
         dobApproximate: age.approximate,
         sex: sex as PatientSex,
         aiObjected,
+        remindersConsent,
       });
       if (outcome && typeof outcome === "object" && "ok" in outcome && !outcome.ok) {
         // A failed command keeps what was typed; its fixed message says why.
@@ -354,6 +359,13 @@ export function QuickRegisterForm({
         checked={aiObjected}
         onCheckedChange={(next) => {
           setAiObjected(next);
+          edited();
+        }}
+      />
+      <ReminderConsentField
+        checked={remindersConsent}
+        onCheckedChange={(next) => {
+          setRemindersConsent(next);
           edited();
         }}
       />

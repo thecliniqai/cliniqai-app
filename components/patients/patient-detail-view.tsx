@@ -36,6 +36,7 @@ import { CreateReferralModal } from "@/components/referrals/create-referral-moda
 import { getReferralSignedUrl } from "@/features/referrals/actions";
 import { isViewLinkFresh } from "@/lib/storage/view-link";
 import { ConsentSection } from "@/app/(dashboard)/patients/[id]/consent-section";
+import { ReminderConsentControl } from "@/components/patients/reminder-consent";
 import { DpdpExportActions } from "./dpdp-export-actions";
 import { cn } from "@/lib/utils";
 import { useClinicTimeZone } from "@/lib/datetime/client";
@@ -598,6 +599,16 @@ export function PatientDetailView({
             treatmentConsent={treatmentConsent}
             dataSharingConsent={dataSharingConsent}
           />
+
+          {/* V2-12A 12A-03 (D-5): the WhatsApp reminder opt-in, a standalone component (keep it when this page is rebuilt). */}
+          <Card data-patient-reminder-consent="">
+            <CardHeader>
+              <CardTitle className="text-sm">Appointment reminders</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ReminderConsentControl patientId={patient.id} />
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>

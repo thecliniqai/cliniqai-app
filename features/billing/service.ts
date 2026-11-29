@@ -40,6 +40,7 @@ import {
 import { archiveSealedPrescriptionPdf } from "@/features/consultation/service";
 import { createShareToken } from "@/features/sharing/tokens";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
+import { messageBlockCopy } from "@/lib/messaging/block-reasons";
 import type { InteractiveButton } from "@/lib/messaging/types";
 import {
   compileAndArchiveReceiptPdf,
@@ -1477,7 +1478,7 @@ export async function shareReceiptViaWhatsApp(
 
     // 3. Enqueue Event #11 (receipt_issued)
     // V2-04 04-03a: queued through the enqueue RPC; the job runner sends it (per-row key, R-24).
-    await enqueueMessage(ctx, {
+    const queued = await enqueueMessage(ctx, {
       patientId: inv.patient_id,
       channel: "whatsapp",
       messageType: "receipt_issued",
@@ -1501,6 +1502,10 @@ export async function shareReceiptViaWhatsApp(
         ],
       },
     });
+    // 12A-03 (D-3): the governance rule in SQL blocked the message (opted out, consent withdrawn, clinic locked, …).
+    if (queued.blocked) {
+      return { success: false, error: messageBlockCopy(queued.reason) };
+    }
 
     // 4. Record audit log
     await recordAudit(ctx, {
@@ -1730,7 +1735,11 @@ export async function sendConsolidatedConsultationWhatsApp(
     });
 
     // 10. Record consolidated audit log (a deduplicated repeat queued nothing new, so it is not audited again)
-    if (!queueItem?.deduped) {
+    // 12A-03 (D-3): the governance rule in SQL blocked the message (opted out, consent withdrawn, clinic locked, …).
+    if (queueItem.blocked) {
+      return { success: false, error: messageBlockCopy(queueItem.reason) };
+    }
+    if (!queueItem.deduped) {
       await recordAudit(ctx, {
         action: "consultation.share_consolidated_whatsapp",
         entityType: "visit",

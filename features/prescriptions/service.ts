@@ -7,6 +7,7 @@ import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
 import { PrescriptionItem } from "@/lib/db/types";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
+import { MESSAGE_BLOCK_COPY, messageBlockCopy } from "@/lib/messaging/block-reasons";
 import { z } from "zod";
 import {
   PrescriptionItemInput,
@@ -460,7 +461,7 @@ export async function getVisitPrescription(ctx: ServiceContext, visitId: string)
 export type SharePrescriptionViaWhatsAppResult = { success: boolean; shareUrl?: string; token?: string; error?: string };
 
 /** 09C-06a (A-19): the fixed text of a share that is not queued because the patient opted out of WhatsApp. */
-export const SHARE_RX_OPTED_OUT_TEXT = "The patient asked not to receive WhatsApp messages. Nothing was sent.";
+export const SHARE_RX_OPTED_OUT_TEXT = MESSAGE_BLOCK_COPY.OPTED_OUT;
 
 /**
  * Shares an official prescription via WhatsApp with a 7-day secure tokenized link (/r/[token]).
@@ -512,7 +513,8 @@ export async function sharePrescriptionViaWhatsApp(
     if (!rx.patient?.phone) {
       return { success: false, error: "Patient does not have a phone number registered." };
     }
-    // 09C-06a (A-19): nothing is queued that the messaging layer would suppress (the patient opted out), so nothing ever reads "Sent" for it.
+    // 09C-06a (A-19): no share link is minted for a patient who opted out (data minimisation). The decision itself is SQL's
+    // (12A-03 message_governance at enqueue and at send); this early read only avoids minting a link that would never be sent.
     if (rx.patient.whatsapp_opt_out === true) {
       return { success: false, error: SHARE_RX_OPTED_OUT_TEXT };
     }
@@ -529,7 +531,7 @@ export async function sharePrescriptionViaWhatsApp(
 
     // 3. Enqueue Event #6 (prescription_ready)
     // V2-04 04-03a: queued through the enqueue RPC; the job runner sends it (per-row key, R-24).
-    await enqueueMessage(ctx, {
+    const queued = await enqueueMessage(ctx, {
       patientId: rx.patient_id,
       channel: "whatsapp",
       messageType: "prescription_ready",
@@ -552,6 +554,10 @@ export async function sharePrescriptionViaWhatsApp(
         ],
       },
     });
+    // 12A-03 (D-3): the governance rule in SQL decided not to send (opted out since the read above, consent withdrawn, clinic locked, …).
+    if (queued.blocked) {
+      return { success: false, error: messageBlockCopy(queued.reason) };
+    }
 
     // 4. Record audit log (no token or phone in the audit trail)
     await recordAudit(ctx, {

@@ -97,20 +97,21 @@ create function pg_temp.audit_sql(p_action text, p_metadata text default null) r
       'b11b0000-0000-4000-8000-000000004001', %s)$q$, p_action, coalesce(quote_literal(p_metadata) || '::jsonb', 'null'))
 $f$;
 
--- 1. consent_records: recorded_by is the caller (M-ACTOR) ----------------------------------------------------------------
+-- 1. consent_records: recorded_by is the caller (M-ACTOR; since 12A-03 000161 forced from the session, not refused) ----------
+select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000404', 'b11b0000-0000-4000-8000-00000000040a',
+  $$insert into public.consent_records (id, tenant_id, patient_id, consent_type, status, recorded_by)
+    values ('b11b0000-0000-4000-8000-00000000c001', 'b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001',
+            'treatment', 'granted', 'b11b0000-0000-4000-8000-000000000401')$$,
+  $$select recorded_by::text from public.consent_records where id = 'b11b0000-0000-4000-8000-00000000c001'$$),
+  'b11b0000-0000-4000-8000-000000000404', 'a receptionist naming the owner as recorder is recorded as themselves (RLS M-3 repro, 12A-03 forced)');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000404', 'b11b0000-0000-4000-8000-00000000040a',
   $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
-    values ('b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001', 'data_processing', 'granted',
-            'b11b0000-0000-4000-8000-000000000401')$$),
-  'denied:ACTOR_INVALID', 'a receptionist cannot record a consent as given by the owner (RLS M-3 repro)');
-select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000404', 'b11b0000-0000-4000-8000-00000000040a',
-  $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
-    values ('b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001', 'data_processing', 'granted',
+    values ('b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001', 'treatment', 'granted',
             'b11b0000-0000-4000-8000-000000000404')$$),
   '1', 'in their own name it is recorded (the app''s write)');
 select lives_ok(
   $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
-    values ('b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001', 'data_processing', 'granted',
+    values ('b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001', 'treatment', 'granted',
             'b11b0000-0000-4000-8000-000000000401')$$,
   'a system writer (no session) is not limited');
 

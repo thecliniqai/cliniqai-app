@@ -218,6 +218,7 @@ insert into c2c_definer values
   -- the member helper
   ('public.current_user_tenant_ids', 'member', 'every clinic of the caller (switcher); no policy or function uses it'),
   ('public.my_tenant_access', 'member', 'SUB §6.2 wrapper: the access level of one of the caller''s own clinics, else null (000083, 05-09a)'),
+  ('public.record_consent', 'bound', 'p_tenant_id = active clinic with patients:edit; staff_attestation only, recorded_by forced, request-id replay (000161, 12A-03)'),
   ('public.session_status_check', 'member', 'the caller''s own session.status hit and my_tenant_access of one of the caller''s own clinics, else null (000160, 12A-02)'),
   ('public.my_entitlements', 'member', 'SUB §6.2 wrapper: entitlements of one of the caller''s own clinics, else no rows (000083, 05-09a)'),
   -- exempt: authorised by something other than a clinic membership
@@ -247,6 +248,7 @@ insert into c2c_definer values
   ('public.create_reschedule_token', 'system', 'reminder job'),
   ('public.reschedule_token_visit', 'system', 'reschedule route (A1)'),
   ('public.enqueue_message_system', 'system', 'system message writer'),
+  ('public.record_patient_reply_opt_out', 'system', 'inbound STOP reply: whatsapp_opt_out + withdrawn appointment_communications (patient_reply); service role + closed actor (000161, 12A-03)'),
   ('public.enqueue_unmatched_reply_system', 'system', 'system message writer'),
   ('public.enqueue_webhook_event_system', 'system', 'system webhook writer'),
   ('public.get_tenant_table_rls_policies', 'system', 'RLS catalogue helper for tests'),
@@ -405,7 +407,8 @@ select set_eq(
     'public.enqueue_walk_in:authenticated', 'public.register_and_book:authenticated', 'public.complete_and_bill:authenticated',
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
     'private.tenants_create_default_location:', 'private.fill_default_location:',
-    'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:'
+    'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:',
+    'public.record_consent:authenticated', 'public.record_patient_reply_opt_out:service_role'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -598,6 +601,8 @@ insert into c2c_access values
   ('public.is_platform_admin', 'neutral'), ('public.session_is_live', 'neutral'),
   -- 000160 (12A-02): a limiter hit reads no tenant data; session_status_check answers my_tenant_access (the level itself).
   ('public.rate_limit_hit', 'neutral'), ('public.session_status_check', 'neutral'),
+  -- 000161 (12A-03): record_consent needs the active, full clinic; a patient's STOP reply is honoured at any level (it only withdraws).
+  ('public.record_consent', 'refuses'), ('public.record_patient_reply_opt_out', 'neutral'),
   ('public.consume_reschedule_token', 'token'), ('public.get_reschedule_context', 'token'), ('public.get_reschedule_slots', 'token'), ('public.resolve_share_token', 'token'),
   ('public.share_token_object', 'token'),
   ('public.claim_jobs', 'claim'), ('public.complete_job', 'claim'), ('public.defer_job', 'claim'), ('public.fail_job', 'claim'),

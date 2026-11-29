@@ -288,6 +288,25 @@ async function main(): Promise<void> {
       };
       return () => receptionist.client.rpc("register_patient", args);
     });
+    // V2-12A 12A-03 (000161, D-5): one staff-attested reminder opt-in per fresh patient (guard block, claim, insert, audit), and the per-purpose
+    // consent read of the patient record.
+    await measure("record_consent", "command", async () => {
+      const { patientId } = await seedVisit(t, undefined, { status: "waiting" });
+      const args = {
+        p_tenant_id: t.tenantId,
+        p_patient_id: patientId,
+        p_purpose: "appointment_communications",
+        p_status: "granted",
+        p_notice_version: null as unknown as string,
+        p_evidence: "staff_attestation",
+        p_client_request_id: randomUUID(),
+      };
+      return () => receptionist.client.rpc("record_consent", args);
+    });
+    await measure("read: consent_snapshot", "read", async () => {
+      const { patientId } = await seedVisit(t, undefined, { status: "waiting" });
+      return () => receptionist.client.rpc("consent_snapshot", { p_tenant_id: t.tenantId, p_patient_id: patientId });
+    });
     await measure("reschedule_visit", "command", async () => {
       const { visitId } = await seedVisit(t, undefined, { status: "booked", scheduledAt: seedSlotIso(), overbooked: true });
       const args = sched.rescheduleArgs(t, visitId, nextFreeSlot());

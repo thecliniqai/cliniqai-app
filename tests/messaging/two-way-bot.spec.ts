@@ -14,6 +14,14 @@ describe("Two-Way WhatsApp Bot action parsing (REQ-reminders-notifications, T-05
       expect(parseInboundAction("1")).toBe("confirm");
     });
 
+    it("12A-03: only the exact STOP words are an opt-out", () => {
+      expect(parseInboundAction("STOP")).toBe("opt_out");
+      expect(parseInboundAction("  stop. ")).toBe("opt_out");
+      expect(parseInboundAction("Stop   reminders!")).toBe("opt_out");
+      expect(parseInboundAction("please stop calling me")).toBe("unhandled");
+      expect(parseInboundAction("stopped")).toBe("unhandled");
+    });
+
     it("parses cancellation aliases", () => {
       expect(parseInboundAction("btn_cancel")).toBe("cancel");
       expect(parseInboundAction("Cancel", true)).toBe("cancel");

@@ -25,6 +25,25 @@ const PINNED: Record<string, string[]> = {
 };
 
 /**
+ * V2-12A forward-fix (parallel lanes): a second local stack on the same machine runs with every port shifted by
+ * `CLINICOS_LANE_PORT_OFFSET` (a multiple of 100, 0..9000; unset = 0 = the defaults below). The offset moves the local
+ * Supabase API (54321), Mailpit (54324) and the e2e server with its two loopback fakes (3100-3102); the stack itself
+ * gets the same offset in its own (uncommitted) `supabase/config.toml` (`project_id` and ports). Everything stays on
+ * loopback, and the guard below still checks every URL.
+ */
+export function lanePortOffset(env: EnvMap = process.env): number {
+  const raw = env.CLINICOS_LANE_PORT_OFFSET;
+  if (raw === undefined || raw === "") return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 9000 || n % 100 !== 0) {
+    throw new Error("CLINICOS_LANE_PORT_OFFSET must be a multiple of 100 between 0 and 9000");
+  }
+  return n;
+}
+const LANE_OFFSET = lanePortOffset();
+export const LOCAL_SUPABASE_API_URL = `http://127.0.0.1:${54321 + LANE_OFFSET}`;
+
+/**
  * V2-03 03-01 (R-11): the env-schema tier of each lane. Vitest (and the seed/Playwright runner processes that share
  * this loader) run as `test`; the e2e app server as `e2e`. `loadTestEnv` fills `APP_ENV=test` when unset.
  */
@@ -60,13 +79,13 @@ export const LOCAL_JOBS_RUNNER_SECRET = ["not", "real", "jobs", "runner", "secre
  */
 export const LOCAL_OPS_ALERT_EMAIL = "ops-alerts@example.test";
 /** V2-03 03-11b: the local stack's Mailpit API (the CLI default port). */
-export const LOCAL_MAILPIT_API_URL = "http://127.0.0.1:54324";
+export const LOCAL_MAILPIT_API_URL = `http://127.0.0.1:${54324 + LANE_OFFSET}`;
 
 /**
  * V2-03 03-12a (FT-05): the e2e app server's breached-password check points at the loopback fake range API that
  * Playwright's global setup starts (tests/e2e/support/pwned-range-server.ts). Fixed port, next to the e2e server.
  */
-export const E2E_PWNED_RANGE_PORT = 3101;
+export const E2E_PWNED_RANGE_PORT = 3101 + LANE_OFFSET;
 export const E2E_PWNED_API_BASE_URL = `http://127.0.0.1:${E2E_PWNED_RANGE_PORT}`;
 
 /**
@@ -96,7 +115,7 @@ export const TURNSTILE_ALWAYS_FAIL_SITE_KEY = "2x00000000000000000000AB";
 export const TURNSTILE_TEST_SECRET_KEYS: readonly string[] = ["1", "2", "3"].map((d) => `${d}x${"0".repeat(31)}AA`);
 /** Always passes (the e2e server's secret; the fake siteverify decides the outcome by the widget token). */
 export const TURNSTILE_PASS_SECRET_KEY = TURNSTILE_TEST_SECRET_KEYS[0];
-export const E2E_TURNSTILE_VERIFY_PORT = 3102;
+export const E2E_TURNSTILE_VERIFY_PORT = 3102 + LANE_OFFSET;
 export const E2E_TURNSTILE_VERIFY_URL = `http://127.0.0.1:${E2E_TURNSTILE_VERIFY_PORT}/turnstile/v0/siteverify`;
 
 /**
@@ -260,6 +279,12 @@ export function loadTestEnv(rootDir: string, env: EnvMap = process.env): Record<
     throw new TestEnvGuardError([`${TEST_ENV_FILE} not found at ${file}`]);
   }
   const parsed = parseEnvFile(fs.readFileSync(file, "utf8"));
+  // A shifted lane (CLINICOS_LANE_PORT_OFFSET) points at its own stack unless the shell names one.
+  if (lanePortOffset(env) !== 0) {
+    const api = `http://127.0.0.1:${54321 + lanePortOffset(env)}`;
+    for (const key of ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL"]) if (!env[key]) env[key] = api;
+    if (!env.MAILPIT_API_URL) env.MAILPIT_API_URL = `http://127.0.0.1:${54324 + lanePortOffset(env)}`;
+  }
   for (const [key, value] of Object.entries(parsed)) {
     if (env[key] === undefined || env[key] === "") env[key] = value;
   }

@@ -527,7 +527,9 @@ describe("DPDP Act 2023 Compliance & Patient Privacy Rights (D-13, D-14, D-15, D
       consentPatientId = cp!.id;
     });
 
-    it("toggleGlobalConsent records global, treatment, and data_sharing consent entries", async () => {
+    // V2-12A 12A-03 (000161): the switch writes v2 purposes through record_consent (legacy global/data_sharing rows stay readable as
+    // treatment/referral_history_sharing); a withdrawal also stops outbound messages; free text is no longer stored.
+    it("toggleGlobalConsent records the v2 purposes through record_consent (withdrawal also stops messages)", async () => {
       const ctx = ctxFor(tenantA);
 
       // 1. Withdraw consent globally
@@ -545,26 +547,24 @@ describe("DPDP Act 2023 Compliance & Patient Privacy Rights (D-13, D-14, D-15, D
         .select("*")
         .eq("patient_id", consentPatientId)
         .order("recorded_at", { ascending: false })
-        .limit(3);
+        .limit(4);
 
       expect(withdrawnRecords).toBeDefined();
-      expect(withdrawnRecords!.length).toBe(3);
-      expect(withdrawnRecords!.every((r) => r.status === "withdrawn")).toBe(true);
-      const typesWithdrawn = withdrawnRecords!.map((r) => r.consent_type);
-      expect(typesWithdrawn).toContain("global");
-      expect(typesWithdrawn).toContain("treatment");
-      expect(typesWithdrawn).toContain("data_sharing");
+      expect(withdrawnRecords!.length).toBe(4);
+      expect(withdrawnRecords!.every((r) => r.status === "withdrawn" && r.evidence === "staff_attestation")).toBe(true);
+      expect(withdrawnRecords!.map((r) => r.consent_type).sort()).toEqual(
+        ["appointment_communications", "document_sharing_via_link", "referral_history_sharing", "treatment"]
+      );
 
-      // Verify audit log
+      // Verify audit log: written by record_consent in the same transaction, fixed metadata only.
       const { data: withdrawLogs } = await admin
         .from("audit_logs")
         .select("*")
         .eq("entity_id", withdrawnRecords![0].id)
         .eq("action", "patient.consent.withdrawn");
-      expect(withdrawLogs!.length).toBeGreaterThanOrEqual(1);
-      // F2: the free-text note stays on the consent record; the audit trail carries a fixed reason code only
-      expect(withdrawnRecords![0].note).toBe("Patient withdrew all processing consent");
-      expect(jsonObject(withdrawLogs![0].metadata).reason).toBe("global_consent_withdrawn");
+      expect(withdrawLogs!.length).toBe(1);
+      expect(withdrawnRecords![0].note).toBeNull();
+      expect(jsonObject(withdrawLogs![0].metadata)).toMatchObject({ status: "withdrawn", reason: "staff_attestation" });
       expect(JSON.stringify(withdrawLogs![0].metadata)).not.toContain("Patient withdrew");
       expect(withdrawLogs![0].actor_id).toBe(tenantA.userId);
 
@@ -582,13 +582,11 @@ describe("DPDP Act 2023 Compliance & Patient Privacy Rights (D-13, D-14, D-15, D
         .select("*")
         .eq("patient_id", consentPatientId)
         .order("recorded_at", { ascending: false })
-        .limit(3);
+        .limit(2);
 
       expect(grantedRecords!.every((r) => r.status === "granted")).toBe(true);
-      const typesGranted = grantedRecords!.map((r) => r.consent_type);
-      expect(typesGranted).toContain("global");
-      expect(typesGranted).toContain("treatment");
-      expect(typesGranted).toContain("data_sharing");
+      // The reminder opt-in is never granted by the switch (D-5: the patient's own agreement, the reminder box).
+      expect(grantedRecords!.map((r) => r.consent_type).sort()).toEqual(["referral_history_sharing", "treatment"]);
     });
 
     it("updateStatutorySettings persists registration numbers and audits changes", async () => {
