@@ -46,6 +46,9 @@ const LLM_FEATURE_FILES = new Set([
   "components/clinical/ai-objection-field.tsx",
   // The /dev/ui gallery's AI-02 section (V2-06 06-02a step 5): renders the labels above, no price copy.
   "app/dev/ui/sections/ai.tsx",
+  // V2-12B: the AI Scribe panel (12B-03) and the owner's AI opt-in page (12B-02). No price copy (L1-R6 has no exceptions).
+  "components/consultation/scribe-panel.tsx",
+  "app/(dashboard)/settings/ai/page.tsx",
 ]);
 const MAX_WAIVER_DAYS = 90;
 const SOURCE_RE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;

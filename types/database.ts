@@ -9,6 +9,88 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      ai_calls: {
+        Row: {
+          accepted: string;
+          cost_estimate_paise: number;
+          created_at: string;
+          error_class: string | null;
+          fabrication_drops: number;
+          feature: string;
+          id: string;
+          input_tokens: number;
+          latency_ms: number;
+          model: string;
+          output_tokens: number;
+          pii_blocked: boolean;
+          prompt_version: string;
+          provider: string;
+          region: string;
+          status: string;
+          tenant_id: string;
+          user_id: string;
+          visit_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          accepted?: string;
+          cost_estimate_paise?: number;
+          created_at?: string;
+          error_class?: string | null;
+          fabrication_drops?: number;
+          feature: string;
+          id?: string;
+          input_tokens?: number;
+          latency_ms?: number;
+          model: string;
+          output_tokens?: number;
+          pii_blocked?: boolean;
+          prompt_version: string;
+          provider: string;
+          region: string;
+          status: string;
+          tenant_id: string;
+          user_id: string;
+          visit_id?: string | null;
+        };
+        Update: {
+          accepted?: string;
+          cost_estimate_paise?: number;
+          created_at?: string;
+          error_class?: string | null;
+          fabrication_drops?: number;
+          feature?: string;
+          id?: string;
+          input_tokens?: number;
+          latency_ms?: number;
+          model?: string;
+          output_tokens?: number;
+          pii_blocked?: boolean;
+          prompt_version?: string;
+          provider?: string;
+          region?: string;
+          status?: string;
+          tenant_id?: string;
+          user_id?: string;
+          visit_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_calls_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ai_calls_visit_id_fkey";
+            columns: ["visit_id"];
+            isOneToOne: false;
+            referencedRelation: "visits";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       ai_quota_reservations: {
         Row: {
           created_at: string;
@@ -18,6 +100,7 @@ export type Database = {
           id: string;
           period: string;
           tenant_id: string;
+          visit_id: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -28,6 +111,7 @@ export type Database = {
           id?: string;
           period: string;
           tenant_id: string;
+          visit_id?: string | null;
         };
         Update: {
           created_at?: string;
@@ -37,6 +121,7 @@ export type Database = {
           id?: string;
           period?: string;
           tenant_id?: string;
+          visit_id?: string | null;
         };
         Relationships: [
           {
@@ -44,6 +129,13 @@ export type Database = {
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "ai_quota_reservations_visit_id_fkey";
+            columns: ["visit_id"];
+            isOneToOne: false;
+            referencedRelation: "visits";
             referencedColumns: ["id"];
           },
         ];
@@ -547,6 +639,7 @@ export type Database = {
       clinical_notes: {
         Row: {
           advice: string[];
+          ai_provenance: Json | null;
           chief_complaints: NonNullable<Json>;
           clinical_notes: string | null;
           created_at: string;
@@ -561,6 +654,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           advice?: string[];
+          ai_provenance?: Json | null;
           chief_complaints?: NonNullable<Json>;
           clinical_notes?: string | null;
           created_at?: string;
@@ -574,6 +668,7 @@ export type Database = {
         };
         Update: {
           advice?: string[];
+          ai_provenance?: Json | null;
           chief_complaints?: NonNullable<Json>;
           clinical_notes?: string | null;
           created_at?: string;
@@ -3493,6 +3588,23 @@ export type Database = {
         Args: { p_feature: string; p_visit_id: string };
         Returns: string;
       };
+      ai_record_call: {
+        Args: {
+          p_cost_estimate_paise: number;
+          p_error_class: string;
+          p_fabrication_drops: number;
+          p_feature: string;
+          p_input_tokens: number;
+          p_latency_ms: number;
+          p_model: string;
+          p_output_tokens: number;
+          p_prompt_version: string;
+          p_reservation: string;
+          p_status: string;
+          p_visit_id: string;
+        };
+        Returns: Json;
+      };
       ai_release: { Args: { p_reservation: string }; Returns: boolean };
       ai_reserve: {
         Args: { p_feature: string; p_timeout_s: number; p_visit_id: string };
@@ -4279,6 +4391,7 @@ export type Database = {
       };
       save_consultation_draft: {
         Args: {
+          p_ai_provenance?: Json;
           p_client_request_id: string;
           p_expected_version: number;
           p_patch: Json;

@@ -12,7 +12,7 @@
  * Real PostgREST session for the doctor; the lock holder is a superuser psql session (no API role can touch the usage
  * table). Local stack only; synthetic data.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { mapDbError } from "@/lib/db/errors";
 import type { TestDb } from "../helpers/db";
@@ -38,6 +38,11 @@ async function waitFor(check: () => boolean, what: string): Promise<void> {
   }
   throw new Error(`timed out waiting for ${what}`);
 }
+
+let flagBefore: string | undefined;
+afterAll(() => {
+  psql(`update public.platform_settings set ai_features = ai_features || jsonb_build_object('ai.scribe', ${flagBefore === "true" ? "true" : "false"}) where id`);
+});
 
 describe("ai_commit after the usage-row lock, at the wall clock (re-verification N-1)", () => {
   let owner: SeededTenant;
@@ -73,7 +78,9 @@ describe("ai_commit after the usage-row lock, at the wall clock (re-verification
 
     const { error: optErr } = await rpc(owner.client)("set_ai_opt_in", { p_tenant: owner.tenantId, p_enabled: true, p_terms_version: "2026-11" });
     expect(optErr).toBeNull();
-    expect(psql("select (ai_features -> 'ai.scribe')::text from public.platform_settings where id")).toEqual(["true"]);
+    // 000166 (12B, D-4) ships the scribe killed: switch it on for this file (files run one at a time) and restore it after.
+    flagBefore = psql("select (ai_features -> 'ai.scribe')::text from public.platform_settings where id")[0];
+    psql("update public.platform_settings set ai_features = ai_features || '{\"ai.scribe\": true}'::jsonb where id");
     // The period the database meters this clinic in (000092: the IST date of the stored trial start).
     [period] = psql(`select private.ai_period('${uuid(owner.tenantId)}', now())`);
     expect(period).toMatch(/^trial:\d{4}-\d{2}-\d{2}$/);

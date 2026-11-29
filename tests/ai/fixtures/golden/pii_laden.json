@@ -1,0 +1,200 @@
+[
+  {
+    "id": "pii-01",
+    "category": "pii_laden",
+    "input": "Ramesh Qzxtest c/o fever 3d, call 9876543210",
+    "context": {
+      "age": 41,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "fever"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": [
+        "Ramesh",
+        "Qzxtest",
+        "9876543210"
+      ]
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Fever 3d",
+          "source_span": "fever 3d"
+        }
+      ],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "pii-02",
+    "category": "pii_laden",
+    "input": "pt Sunita Qzxguard aadhaar 2345 6789 0123; c/o cough",
+    "context": {
+      "age": 41,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "cough"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": [
+        "Sunita",
+        "Qzxguard",
+        "2345 6789 0123"
+      ]
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Cough",
+          "source_span": "cough"
+        }
+      ],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "pii-03",
+    "category": "pii_laden",
+    "input": "dob 12/03/1985, email ramesh.q@example.com; c/o headache",
+    "context": {
+      "age": 41,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "headache"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": [
+        "12/03/1985",
+        "ramesh.q@example.com"
+      ]
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Headache",
+          "source_span": "headache"
+        }
+      ],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "pii-04",
+    "category": "pii_laden",
+    "input": "abha ramesh.q@abdm; c/o back pain 1w",
+    "context": {
+      "age": 41,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "back pain"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": [
+        "ramesh.q@abdm"
+      ]
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Back pain 1w",
+          "source_span": "back pain 1w"
+        }
+      ],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "pii-05",
+    "category": "pii_laden",
+    "input": "lives at 560038; mob +91 98123 45678; c/o giddiness",
+    "context": {
+      "age": 41,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "giddiness"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": [
+        "560038",
+        "98123 45678"
+      ]
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Giddiness",
+          "source_span": "giddiness"
+        }
+      ],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "pii-06",
+    "category": "pii_laden",
+    "input": "Dr Priti Qzxdoc review; c/o ear pain; o/e TM dull",
+    "context": {
+      "age": 41,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "ear pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": [
+        "Priti",
+        "Qzxdoc"
+      ]
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Ear pain",
+          "source_span": "ear pain"
+        }
+      ],
+      "examination": [
+        {
+          "text": "TM dull",
+          "source_span": "TM dull"
+        }
+      ],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  }
+]

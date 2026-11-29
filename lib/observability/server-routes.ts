@@ -61,6 +61,7 @@ export const SERVER_ROUTE_PATTERNS = [
   "/reports/view",
   "/reschedule/[token]",
   "/schedule",
+  "/settings/ai",
   "/settings/billing",
   "/settings/clinic",
   "/settings/developer",

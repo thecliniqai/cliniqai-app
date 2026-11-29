@@ -121,6 +121,15 @@ export const TURNSTILE_TEST_SECRET_KEYS: readonly string[] = ["1", "2", "3"].map
 /** Always passes (the e2e server's secret; the fake siteverify decides the outcome by the widget token). */
 export const TURNSTILE_PASS_SECRET_KEY = TURNSTILE_TEST_SECRET_KEYS[0];
 export const E2E_TURNSTILE_VERIFY_PORT = 3102 + LANE_OFFSET;
+/**
+ * V2-12B 12B-03 (D-5): the loopback Vertex AI stub that Playwright's global setup starts (tests/e2e/support/vertex-stub-server.ts). The e2e app
+ * server's one Vertex adapter points at it through AI_VERTEX_BASE_URL (the env schema allows a loopback base URL in the test tiers only); no
+ * request of any lane reaches Google.
+ */
+export const E2E_VERTEX_STUB_PORT = 3103 + LANE_OFFSET;
+export const E2E_VERTEX_STUB_URL = `http://127.0.0.1:${E2E_VERTEX_STUB_PORT}`;
+/** The synthetic GCP project the e2e server names (never a real project). */
+export const E2E_VERTEX_PROJECT = "synthetic-e2e-project";
 export const E2E_TURNSTILE_VERIFY_URL = `http://127.0.0.1:${E2E_TURNSTILE_VERIFY_PORT}/turnstile/v0/siteverify`;
 
 /**
@@ -178,6 +187,10 @@ export const FORBIDDEN_VARS = [
   "R2_SECRET_ACCESS_KEY",
   "R2_BUCKET_NAME",
   "AI_BASE_URL",
+  // 12B-01: no Vertex credential of any kind in a test lane (the e2e server reaches only the loopback stub, with no key).
+  "GOOGLE_VERTEX_CREDENTIALS",
+  "GOOGLE_VERTEX_API_KEY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
   "GEMINI_API_KEY",
   "GOOGLE_GENERATIVE_AI_API_KEY",
   "OPENAI_API_KEY",
@@ -216,6 +229,8 @@ const URL_VARS = [
   "PWNED_API_BASE_URL",
   // 05-07b (R-46): so is the Turnstile siteverify of invite acceptance.
   "TURNSTILE_VERIFY_URL",
+  // 12B-03: and the Vertex AI stub of the e2e server.
+  "AI_VERTEX_BASE_URL",
 ];
 
 /**
@@ -376,6 +391,12 @@ export interface TestEnvRuleOptions {
    * `.planning/dev-messages.txt`); the Vitest lane stays on `dev` and specs inject a recording provider.
    */
   sinkMessaging?: boolean;
+  /**
+   * V2-12B 12B-03 (D-5): the e2e app server runs the AI gateway against the loopback Vertex stub: AI_PROVIDER `vertex`, AI_ENABLED may be true
+   * only with a loopback AI_VERTEX_BASE_URL and the synthetic project. The Vitest lane keeps AI off (`mock`, AI_ENABLED false; specs inject
+   * a provider).
+   */
+  vertexStub?: boolean;
 }
 
 /** Collect every reason the environment is not the local test stack. Empty array = safe. */
@@ -383,11 +404,13 @@ export function findTestEnvProblems(env: EnvMap, options: TestEnvRuleOptions = {
   const problems: string[] = [];
   const pinnedIfSet: Record<string, string[]> = {
     ...PINNED_IF_SET,
+    ...(options.vertexStub ? { AI_ENABLED: ["true", "false"], GOOGLE_VERTEX_PROJECT: [E2E_VERTEX_PROJECT] } : {}),
     NODE_ENV: [...PINNED_IF_SET.NODE_ENV, ...(options.allowNodeEnv ?? [])],
   };
   const pinned: Record<string, string[]> = {
     ...PINNED,
     ...(options.sinkMessaging ? { MESSAGING_PROVIDER: ["sink"] } : {}),
+    ...(options.vertexStub ? { AI_PROVIDER: ["vertex"] } : {}),
     APP_ENV: [options.appEnv ?? TEST_APP_ENV],
   };
 
@@ -447,6 +470,11 @@ export function findTestEnvProblems(env: EnvMap, options: TestEnvRuleOptions = {
   if (env.OPS_ALERT_EMAIL && env.OPS_ALERT_EMAIL !== LOCAL_OPS_ALERT_EMAIL) {
     problems.push("OPS_ALERT_EMAIL must be unset or the local synthetic inbox (LOCAL_OPS_ALERT_EMAIL) in the test lane");
   }
+  // 12B-03: AI on only against the loopback stub (the URL itself is checked with the other URLs above).
+  if (env.AI_ENABLED === "true" && !env.AI_VERTEX_BASE_URL) {
+    problems.push("AI_ENABLED=true needs AI_VERTEX_BASE_URL (the loopback Vertex stub) in this lane");
+  }
+  if (!options.vertexStub && env.AI_VERTEX_BASE_URL) problems.push("AI_VERTEX_BASE_URL must not be set in this lane");
   const drillAllowed = options.drillJobs ? ["true", "false"] : ["false"];
   if (env.JOBS_DRILL_ENABLED && !drillAllowed.includes(env.JOBS_DRILL_ENABLED)) {
     problems.push(`JOBS_DRILL_ENABLED must be unset or ${drillAllowed.join(" or ")} in this lane`);
@@ -529,6 +557,7 @@ export function findAppServerEnvProblems(env: EnvMap): string[] {
     pwnedCheck: true,
     drillJobs: true,
     sinkMessaging: true,
+    vertexStub: true,
   });
   if (env.__NEXT_PROCESSED_ENV !== "true") {
     problems.push("__NEXT_PROCESSED_ENV must be \"true\" so Next loads no .env file into the e2e server");

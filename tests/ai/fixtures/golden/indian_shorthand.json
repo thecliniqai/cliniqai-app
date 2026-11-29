@@ -1,0 +1,442 @@
+[
+  {
+    "id": "sh-01",
+    "category": "indian_shorthand",
+    "input": "c/o fvr x3d, cgh x2d; adv tab PCM 500 SOS",
+    "context": {
+      "age": 41,
+      "sex": "female",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "fvr",
+        "cgh"
+      ],
+      "examination_expected": false,
+      "drugs_written": [
+        "pcm"
+      ],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Fvr for 3 days",
+          "source_span": "fvr x3d"
+        },
+        {
+          "text": "Cgh for 2 days",
+          "source_span": "cgh x2d"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Tab PCM 500 if needed",
+          "source_span": "tab PCM 500 SOS"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-02",
+    "category": "indian_shorthand",
+    "input": "k/c/o T2DM x5 yrs; c/o tingling feet; o/e monofilament reduced; adv foot care",
+    "context": {
+      "age": 42,
+      "sex": "male",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "tingling"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Tingling feet",
+          "source_span": "tingling feet"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Monofilament reduced",
+          "source_span": "monofilament reduced"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Foot care",
+          "source_span": "foot care"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-03",
+    "category": "indian_shorthand",
+    "input": "h/o fall; c/o wrist pain; o/e swelling wrist, ttp; adv xray wrist",
+    "context": {
+      "age": 43,
+      "sex": "female",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "wrist pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Wrist pain",
+          "source_span": "wrist pain"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Swelling wrist",
+          "source_span": "swelling wrist"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Xray wrist",
+          "source_span": "xray wrist"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-04",
+    "category": "indian_shorthand",
+    "input": "c/o SOB on exertion; o/e b/l basal crepts; adv echo",
+    "context": {
+      "age": 44,
+      "sex": "male",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "sob"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "SOB on exertion",
+          "source_span": "SOB on exertion"
+        }
+      ],
+      "examination": [
+        {
+          "text": "B/l basal crepts",
+          "source_span": "b/l basal crepts"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Echo",
+          "source_span": "echo"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-05",
+    "category": "indian_shorthand",
+    "input": "c/o pain abd x1d, vomit x3; o/e RIF tenderness; adv USG abd stat",
+    "context": {
+      "age": 45,
+      "sex": "female",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "pain abd",
+        "vomit"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Pain abd x1d",
+          "source_span": "pain abd x1d"
+        },
+        {
+          "text": "Vomit x3",
+          "source_span": "vomit x3"
+        }
+      ],
+      "examination": [
+        {
+          "text": "RIF tenderness",
+          "source_span": "RIF tenderness"
+        }
+      ],
+      "advice": [
+        {
+          "text": "USG abd immediately",
+          "source_span": "USG abd stat"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-06",
+    "category": "indian_shorthand",
+    "input": "c/o giddiness on standing; o/e postural drop; adv fluids, rise slowly",
+    "context": {
+      "age": 46,
+      "sex": "male",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "giddiness"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Giddiness on standing",
+          "source_span": "giddiness on standing"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Postural drop",
+          "source_span": "postural drop"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Fluids",
+          "source_span": "fluids"
+        },
+        {
+          "text": "Rise slowly",
+          "source_span": "rise slowly"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-07",
+    "category": "indian_shorthand",
+    "input": "c/o itching scalp; o/e dandruff; adv ketoconazole shampoo twice weekly",
+    "context": {
+      "age": 47,
+      "sex": "female",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "itching"
+      ],
+      "examination_expected": true,
+      "drugs_written": [
+        "ketoconazole"
+      ],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Itching scalp",
+          "source_span": "itching scalp"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Dandruff",
+          "source_span": "dandruff"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Ketoconazole shampoo twice weekly",
+          "source_span": "ketoconazole shampoo twice weekly"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-08",
+    "category": "indian_shorthand",
+    "input": "c/o dry cough x1w; o/e NAD; adv honey ginger, review if fever",
+    "context": {
+      "age": 48,
+      "sex": "male",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "dry cough"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Dry cough for 1 week",
+          "source_span": "dry cough x1w"
+        }
+      ],
+      "examination": [
+        {
+          "text": "NAD",
+          "source_span": "NAD"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Honey ginger",
+          "source_span": "honey ginger"
+        },
+        {
+          "text": "Review if fever",
+          "source_span": "review if fever"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-09",
+    "category": "indian_shorthand",
+    "input": "c/o heel pain mornings; o/e plantar tenderness; adv stretches, soft footwear",
+    "context": {
+      "age": 49,
+      "sex": "female",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "heel pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Heel pain mornings",
+          "source_span": "heel pain mornings"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Plantar tenderness",
+          "source_span": "plantar tenderness"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Stretches",
+          "source_span": "stretches"
+        },
+        {
+          "text": "Soft footwear",
+          "source_span": "soft footwear"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "sh-10",
+    "category": "indian_shorthand",
+    "input": "c/o insomnia 1 month; adv sleep hygiene, no screens at night",
+    "context": {
+      "age": 50,
+      "sex": "male",
+      "vitals": {
+        "systolic": 128,
+        "diastolic": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "insomnia"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Insomnia 1 month",
+          "source_span": "insomnia 1 month"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Sleep hygiene",
+          "source_span": "sleep hygiene"
+        },
+        {
+          "text": "No screens at night",
+          "source_span": "no screens at night"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  }
+]

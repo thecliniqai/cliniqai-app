@@ -19,6 +19,8 @@ import {
   E2E_PWNED_API_BASE_URL,
   E2E_TURNSTILE_SITE_KEY,
   E2E_TURNSTILE_VERIFY_URL,
+  E2E_VERTEX_PROJECT,
+  E2E_VERTEX_STUB_URL,
   LOCAL_ERROR_INGEST_KEY,
   LOCAL_SESSION_CONTEXT_SECRET,
   LOCAL_RATE_LIMIT_KEY_SECRET,
@@ -105,8 +107,14 @@ export function buildAppServerEnv(options: AppServerEnvOptions = {}): EnvMap {
     // V2-04 04-03a (R-9): a runner pass in e2e sends nothing and writes no .planning/dev-messages.txt.
     MESSAGING_PROVIDER: "sink",
     MSG91_AUTH_KEY: "x",
-    AI_ENABLED: "false",
-    AI_PROVIDER: "mock",
+    // V2-12B 12B-03 (D-5): the AI gateway runs against the loopback Vertex stub global setup starts (no key, the synthetic project); the
+    // platform kill switch, the clinic's opt-in and the entitlement still decide per call, as in production.
+    AI_ENABLED: "true",
+    AI_PROVIDER: "vertex",
+    GOOGLE_VERTEX_PROJECT: E2E_VERTEX_PROJECT,
+    GOOGLE_VERTEX_LOCATION: "asia-south1",
+    AI_MODEL_ID: "gemini-3.5-flash-lite",
+    AI_VERTEX_BASE_URL: E2E_VERTEX_STUB_URL,
     API_V1_ENABLED: "false",
     CRON_SECRET: E2E_CRON_SECRET,
     // V2-03 03-09b (R-18): the sink is on (synthetic key, its hash installed by global setup) and so is the

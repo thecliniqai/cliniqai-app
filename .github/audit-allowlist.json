@@ -1,11 +1,1 @@
-[
-  {
-    "id": "GHSA-j4fx-xxwh-2485",
-    "package": "jsondiffpatch",
-    "severity": "high",
-    "reason": "Transitive via ai@4 (AI SDK v4 chain). AI is disabled and server-side only; removed when 12B-01 replaces the AI SDK packages (12A-01 shortened the expiry to the 12B deadline).",
-    "owner": "V2-12B 12B-01",
-    "ruling": "P1-19",
-    "expires": "2026-12-06"
-  }
-]
+[]

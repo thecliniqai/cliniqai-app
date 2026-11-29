@@ -215,7 +215,11 @@ export const ACTION_RATE_LIMITS: Readonly<Record<string, AppRateLimitPolicyName>
 
 export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": "clinic:manage",
-  "features/ai/actions.ts#generateSoapAction": "consultations:edit",
+  // V2-12B: the scribe (consultations:edit; tenant and visit from the session, the database gate checks the visit's clinic) and the owner's
+  // AI opt-in (membership guard, then owner only in the body and in set_ai_opt_in, 42501 AI_OPT_IN_OWNER_ONLY).
+  "features/ai/scribe-action.ts#generateScribeDraft": "consultations:edit",
+  "features/ai/opt-in-action.ts#setAiOptIn":
+    { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited)." },
   "features/api-keys/actions.ts#createApiKey": "clinic:manage",
   "features/api-keys/actions.ts#getApiAccess": "clinic:manage",
   "features/api-keys/actions.ts#listApiKeys": "clinic:manage",
@@ -289,6 +293,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/patients/actions.ts#getPatients": "patients:view",
   "features/patients/actions.ts#getPatientVisitHistory": "patients:view",
   "features/patients/actions.ts#updatePatient": "patients:edit",
+  // V2-12B 12B-02 (D-10): the consult's AI objection switch (patient-update path, RLS; tenant from the session).
+  "features/patients/actions.ts#setPatientAiObjection": "patients:edit",
   "features/patients/consent.ts#getCurrentConsent": "patients:view",
   "features/patients/consent.ts#getReminderConsent": "patients:view",
   "features/patients/consent.ts#grantConsent": "patients:edit",
@@ -389,6 +395,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/ai/scribe-action.ts#generateScribeDraft":
+    "V2-12B: AI is off in the Vitest lane (no provider: the deploy switch answers killed before any read), so a tenant-A draft cannot succeed here. The success path and the cross-tenant refusal (another clinic's visit: forbidden, zero provider requests) are proven against the real gateway in tests/ai/gateway-l2.spec.ts and the database gate in definer_functions.test.sql (ai_preflight on B's visit is forbidden). The forged-id variants still run.",
   "features/billing/actions.ts#cancelInvoice":
     "V2-10 10-04: a successful control would cancel the world's one fresh invoice, which the line-command and payment controls use afterwards. The success path, the stale refusal, the money-held refusal and the other clinic are covered by supabase/tests/database/cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run (B's ids: not found).",
   "features/billing/actions.ts#refundPayment":

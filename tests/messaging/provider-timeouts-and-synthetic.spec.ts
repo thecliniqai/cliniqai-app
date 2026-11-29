@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GupshupProvider, Msg91Provider, TwilioProvider, type MessagingSendResult } from "@/lib/messaging";
 import { MESSAGING_PROVIDER_TIMEOUT_MS } from "@/lib/messaging/provider-guard";
 import { isSyntheticPhone, SYNTHETIC_PHONE_PREFIX } from "@/lib/messaging/synthetic-numbers";
-import { AI_TIMEOUT_MS, AiUnavailableError, OpenAiGatewayClient } from "@/lib/ai/client";
 import templates from "@/lib/messaging/templates/whatsapp-templates.json";
 
 const REAL_LOOKING = "+919812300045"; // not in the synthetic range; never contacted (fetch is stubbed)
@@ -63,14 +62,7 @@ describe("provider calls are time-bounded (review E-6)", () => {
     expect(fetchStub).toHaveBeenCalledTimes(1);
     expect(requestedTimeouts).toEqual([MESSAGING_PROVIDER_TIMEOUT_MS]);
   });
-
-  it("the AI client gives up on a hung provider with AiUnavailableError", async () => {
-    vi.stubGlobal("fetch", hangingFetch());
-    const client = new OpenAiGatewayClient({ provider: "openai", apiKey: "k", model: "m", baseUrl: "https://ai.example.test/v1" });
-    const outcome = await within(client.chatCompletion({ messages: [{ role: "user", content: "synthetic" }] }).catch((e) => e));
-    expect(outcome).toBeInstanceOf(AiUnavailableError);
-    expect(requestedTimeouts).toEqual([AI_TIMEOUT_MS]);
-  });
+  // 12B-01: the AI client case moved with the gateway (tests/ai/gateway-l2.spec.ts: the provider call is aborted at the reserved timeout).
 });
 
 describe("synthetic recipients are never sent to (M-SEEDPHONE)", () => {

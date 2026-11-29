@@ -243,11 +243,32 @@ export const draftPatchSchema = z
   })
   .partial();
 
+/**
+ * V2-12B 12B-03 (AI §4.4 Rule H1, migration 000166): which AI call the accepted sections came from and how each was accepted. Sent only with
+ * the save that carries the doctor's accept; the database checks the call is this visit's, clinic's and caller's own.
+ */
+export const aiProvenanceSchema = z
+  .object({
+    ai_call_id: z.guid(),
+    sections: z
+      .object({
+        complaints: z.enum(["as_is", "edited"]).optional(),
+        examination: z.enum(["as_is", "edited"]).optional(),
+        advice: z.enum(["as_is", "edited"]).optional(),
+      })
+      .strict()
+      .refine((s) => Object.keys(s).length > 0, "At least one section"),
+    all: z.boolean().optional(),
+  })
+  .strict();
+export type AiProvenance = z.infer<typeof aiProvenanceSchema>;
+
 export const saveDraftCommandSchema = z.object({
   visit_id: z.string().guid("Invalid visit ID"),
   expected_version: z.number().int().min(0),
   patch: draftPatchSchema,
   client_request_id: clientRequestIdSchema,
+  ai_provenance: aiProvenanceSchema.optional(),
 });
 
 export type DraftPatch = z.infer<typeof draftPatchSchema>;

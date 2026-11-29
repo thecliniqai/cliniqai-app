@@ -6,6 +6,7 @@
  * expectations (which parts each state and role must carry), so the comparison does not depend on the old loader being right. Real rows, the caller's
  * own client for every read (RLS applies), synthetic data only.
  */
+import { psql } from "../helpers/sql";
 import { beforeAll, describe, expect, it } from "vitest";
 import { hasPerm } from "@/lib/permissions";
 import { clinicalContent, clinicalNotesEmbed, embeddedClinicalNotes } from "@/lib/db/clinical-notes";
@@ -74,7 +75,11 @@ async function legacyScreen(ctx: ServiceContext, visitId: string): Promise<Consu
   const assist: Record<string, boolean> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: entitlements } = await (supabase as any).rpc("my_entitlements", { p_tenant: ctx.tenantId });
-  for (const row of (entitlements ?? []) as Array<{ key: string; enabled: boolean }>) if (row.key.startsWith("assist.")) assist[row.key] = row.enabled === true;
+  let aiEntitled = false;
+  for (const row of (entitlements ?? []) as Array<{ key: string; enabled: boolean }>) {
+    if (row.key.startsWith("assist.")) assist[row.key] = row.enabled === true;
+    if (row.key === "ai.scribe") aiEntitled = row.enabled === true;
+  }
 
   let assistContext: ConsultScreen["assistContext"] = null;
   let rxAssistContext: ConsultScreen["rxAssistContext"] = null;
@@ -105,6 +110,15 @@ async function legacyScreen(ctx: ServiceContext, visitId: string): Promise<Consu
   }
   const loaded = await getRxAllergyContext(ctx, visitId);
   const allergyContext = loaded.success ? loaded.context : null;
+
+  // 12B-03 (000166): the scribe's entry point, from its separate facts: the opt-in, the objection, the platform switch (superuser read) and the gates above.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: aiSettings } = await (supabase.from("tenant_ai_settings") as any).select("enabled").eq("tenant_id", ctx.tenantId).maybeSingle();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: objection } = await (supabase.from("patients") as any).select("ai_processing_objected").eq("id", visitRow.patient_id).maybeSingle();
+  const scribeSwitch = psql("select coalesce((ai_features -> 'ai.scribe') = 'true'::jsonb, false) from public.platform_settings where id")[0] === "t";
+  const objected = objection?.ai_processing_objected === true;
+  const aiScribe = { available: mayAssist && aiEntitled && scribeSwitch && !objected, optedIn: aiSettings?.enabled === true, objected };
 
   // The lists are new in 09E-05 (R-8): the reads the consult's query now holds, read here with the caller's own client and the same caps.
   let lists: ConsultScreen["lists"] = null;
@@ -179,6 +193,7 @@ async function legacyScreen(ctx: ServiceContext, visitId: string): Promise<Consu
     documents,
     allergyContext,
     lists,
+    aiScribe,
   };
 }
 

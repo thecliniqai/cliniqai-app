@@ -15,6 +15,7 @@ import type { PrescriptionPdfPayload } from "@/features/prescriptions/pdf/types"
 import { createRequestQueryClient, dehydrateRequest } from "@/lib/query/server";
 import { queryKeys } from "@/lib/query/keys";
 import { errorTag, log } from "@/lib/log";
+import { aiConfig } from "@/lib/integrations/ai/config";
 import { getRequestId } from "@/lib/log/request-id";
 
 interface ConsultationPageProps {
@@ -96,6 +97,19 @@ async function ConsultationPage(props: ConsultationPageProps) {
         canBook={hasPerm(membership.role, "appointments:edit")}
         documents={screen.documents}
         canUpload={hasPerm(membership.role, "labs:edit")}
+        // 12B-03: the scribe's entry point (the database decides entitlement, the kill switch, the objection and the record state; the deploy
+        // switch is the env). No extra read: consult_screen answers it.
+        scribe={{
+          available: screen.aiScribe.available && aiConfig() !== null,
+          optedIn: screen.aiScribe.optedIn,
+          viewerIsOwner: membership.role === "owner",
+        }}
+        // 12B-02 (D-10): the objection switch while AI is offered here (or the patient already objected), for a role that edits patients.
+        aiObjection={
+          aiConfig() !== null && (screen.aiScribe.available || screen.aiScribe.objected) && hasPerm(membership.role, "patients:edit")
+            ? { objected: screen.aiScribe.objected }
+            : undefined
+        }
         canRecordAllergies={hasPerm(membership.role, "patients:edit") && hasPerm(membership.role, "consultations:view")}
         canEditRx={hasPerm(membership.role, "prescriptions:edit")}
         canViewRx={hasPerm(membership.role, "prescriptions:view")}

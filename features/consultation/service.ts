@@ -56,6 +56,8 @@ const DRAFT_SAVE_MESSAGES = {
   IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
   DRAFT_CONFLICT: "This consultation was changed in another tab or device.",
   DRAFT_LOCKED: SIGNED_CONSULTATION_MESSAGE,
+  // 12B-03 (000166): the AI draft this accept names is not this visit's own recent draft (nothing was saved).
+  AI_PROVENANCE_INVALID: "This AI draft can no longer be accepted. Draft again.",
   INTERNAL: "Failed to save draft. Please try again.",
 } as const satisfies DbErrorMessages;
 
@@ -106,7 +108,13 @@ export async function saveConsultationDraft(
   const outcome = await callCommand(
     ctx,
     "save_consultation_draft",
-    { p_visit_id: visitId, p_expected_version: expectedVersion, p_patch: patch, p_client_request_id: clientRequestId },
+    {
+      p_visit_id: visitId,
+      p_expected_version: expectedVersion,
+      p_patch: patch,
+      p_client_request_id: clientRequestId,
+      ...(parsed.data.ai_provenance ? { p_ai_provenance: parsed.data.ai_provenance } : {}),
+    },
     saveDraftRpcResultSchema,
     DRAFT_SAVE_MESSAGES,
     { event: "consultation.draft_save.failed" }

@@ -73,12 +73,14 @@ test("@golden cancel from a stale screen: refused with the fixed text, the visit
   // Nothing was cancelled.
   expect(await visitStatusOf(visitId)).toBe("booked");
   // A's row shows the latest after the re-read it asked for.
-  await dialog.getByRole("button", { name: "Keep appointment" }).click();
   if (sameDay) {
+    await dialog.getByRole("button", { name: "Keep appointment" }).click();
     await showLane(page, "Booked");
     await expect(rowOf(page, name)).toContainText(formatClinicTime(istClock(at)));
   } else {
+    // Past the clinic's midnight the re-read drops the row from today's board, and its dialog goes with it.
     await expect(rowOf(page, name)).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
   }
   expect(await visitStatusOf(visitId)).toBe("booked");
 });

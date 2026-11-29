@@ -507,4 +507,5 @@ Runs (stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0
   started at 21:30 IST, inside the default quiet hours, so the claims deferred. Root cause = time-of-day dependence in the
   12A-04/05 pgTAP claim helpers (appointment_reminders.test.sql had the same latent defect, reproduced locally at 21:34 IST:
   8 failures). Fixed in the tests (quiet hours lifted for the claim only; producer quiet-hours rules stay pinned with fixed
-  times); the full pgTAP lane passes at 21:3x and 02:44 IST (94 files, 10765). Not retried.
+  times); the full pgTAP lane passes at 21:3x and 02:44 IST (94 files, 10765). Not retried. The 12B lane landed the same
+  forward-fix first (36c33cf7, quiet hours start = end during the claim); merging feature/v2 into the close branch kept its version.

@@ -309,11 +309,6 @@ select is((select status from public.visits where id = 'c1630000-0000-4000-8000-
 insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by, evidence) values
   ('c1630000-0000-4000-8000-00000000000a', 'c1630000-0000-4000-8000-000000001001', 'appointment_communications', 'granted',
    'c1630000-0000-4000-8000-000000000101', 'staff_attestation');
--- The claims below run at the wall clock (communication_queue_claim re-checks governance at now()): with quiet hours on, a run
--- between 21:00 and 08:00 IST defers instead of claiming (CI 46281210350 ran at 21:30 IST). Quiet hours are not under test here
--- (message_governance.test.sql and appointment_reminders.test.sql pin them with fixed times), so this clinic has none.
-insert into public.tenant_messaging_config (tenant_id, quiet_hours_enabled) values ('c1630000-0000-4000-8000-00000000000a', false)
-on conflict (tenant_id) do update set quiet_hours_enabled = false;
 create function pg_temp.rem_rows(p_visit uuid) returns text[] language sql stable as $f$
   select coalesce(array_agg(r.window_h || '|' || r.status || '|' || coalesce(r.reason, '-') order by r.scheduled_at, r.window_h desc), '{}')
     from public.appointment_reminders r where r.visit_id = p_visit
@@ -322,11 +317,24 @@ create function pg_temp.rem_queue(p_visit uuid) returns uuid language sql stable
   select r.queue_id from public.appointment_reminders r where r.visit_id = p_visit order by r.created_at desc, r.scheduled_at desc limit 1
 $f$;
 create function pg_temp.rem_claim(p_queue uuid) returns text language plpgsql as $f$
-declare v_claimed text; v_row text;
+declare v_claimed text; v_row text; v_qs time; v_qe time;
 begin
+  -- V2-12B forward-fix (CI 46281846299): the claim runs at the wall clock, so between 21:00 and 08:00 IST the default quiet hours deferred it
+  -- and these send-time cases failed by time of day. The clinic's quiet hours are off for the claim only (start = end), then put back.
+  select c.quiet_hours_start, c.quiet_hours_end into v_qs, v_qe
+    from public.tenant_messaging_config c where c.tenant_id = (select q.tenant_id from public.communication_queue q where q.id = p_queue);
+  insert into public.tenant_messaging_config (tenant_id, quiet_hours_start, quiet_hours_end)
+  select q.tenant_id, time '00:00', time '00:00' from public.communication_queue q where q.id = p_queue
+  on conflict (tenant_id) do update set quiet_hours_start = time '00:00', quiet_hours_end = time '00:00';
   update public.communication_queue set next_retry_at = now() - interval '1 minute' where id = p_queue;
   select c.status into v_claimed from public.communication_queue_claim(p_queue) c;
   select q.status || ':' || coalesce(q.error_message, '-') into v_row from public.communication_queue q where q.id = p_queue;
+  if v_qs is null then
+    delete from public.tenant_messaging_config c where c.tenant_id = (select q.tenant_id from public.communication_queue q where q.id = p_queue);
+  else
+    update public.tenant_messaging_config c set quiet_hours_start = v_qs, quiet_hours_end = v_qe
+     where c.tenant_id = (select q.tenant_id from public.communication_queue q where q.id = p_queue);
+  end if;
   return coalesce(v_claimed, 'none') || '|' || v_row;
 end $f$;
 create temp table rbooked as

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveAiProviderConfig } from "@/lib/ai/client";
+import { aiConfigFrom } from "@/lib/integrations/ai/config";
 import { REAL_EMAIL_PROVIDERS } from "@/lib/env";
 import { serverEnv } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
@@ -21,6 +21,8 @@ import { EXPECTED_MIGRATION } from "./expected-migration";
  */
 
 type ProviderState = "configured" | "disabled";
+/** 12B-01: AI is `disabled` (env off or incomplete), `killed` (configured, platform flag off) or `configured` (both on). */
+type AiState = ProviderState | "killed";
 
 interface ProbeResult {
   schemaCurrent: boolean | null;
@@ -30,6 +32,8 @@ interface ProbeResult {
   webhooksFailed24h: boolean;
   /** 04-04: null when the database predates migration 000039 (then `schema` is `behind`). */
   jobs: JobFlags | null;
+  /** 12B-01: the platform kill switch of ai.scribe; false when the database predates 000165. */
+  aiScribeOn: boolean;
 }
 
 interface JobFlags {
@@ -58,7 +62,9 @@ function parseProbe(data: unknown): ProbeResult | null {
   for (const key of present) {
     if (typeof row[key] !== "boolean") return null;
   }
+  if ("ai_scribe_on" in row && typeof row.ai_scribe_on !== "boolean") return null;
   return {
+    aiScribeOn: row.ai_scribe_on === true,
     schemaCurrent: schema,
     messagesBacklog: row.messages_backlog as boolean,
     messagesFailed24h: row.messages_failed_24h as boolean,
@@ -76,13 +82,14 @@ function parseProbe(data: unknown): ProbeResult | null {
   };
 }
 
-function providerStates(): { ai: ProviderState; messaging: ProviderState; email: ProviderState } {
+function providerStates(aiScribeOn: boolean): { ai: AiState; messaging: ProviderState; email: ProviderState } {
   try {
     const env = serverEnv();
+    const aiConfigured = aiConfigFrom(env) !== null;
     // 04-03a: `sink` (R-9) sends nothing, like `dev` and `disabled`.
     const realMessaging = !["dev", "disabled", "sink"].includes(env.MESSAGING_PROVIDER);
     return {
-      ai: resolveAiProviderConfig(env) ? "configured" : "disabled",
+      ai: !aiConfigured ? "disabled" : aiScribeOn ? "configured" : "killed",
       messaging: realMessaging ? "configured" : "disabled",
       // 03-11b (R-16), 04-00b: only SES and Resend deliver real mail; Mailpit is a local catcher and `disabled` sends
       // nothing. The env schema has already required each one's credentials, so the provider name is enough.
@@ -126,7 +133,7 @@ export async function GET() {
           }
         : null,
       jobs: probe ? probe.jobs : null,
-      providers: providerStates(),
+      providers: providerStates(probe?.aiScribeOn === true),
       correlationId,
       timestamp: new Date().toISOString(),
     },

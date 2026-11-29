@@ -143,6 +143,12 @@ const MESSAGING_PROVIDER_MODULE = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)
 // (`../webhooks/dispatcher`, `./transport`, with or without an extension or `/index`).
 const WEBHOOK_DELIVER_MODULE = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)?)webhooks\/(?:dispatcher|transport)(?:\/index)?(?:\.[cm]?[jt]sx?)?$|^(?:\.{1,2}\/)+(?:dispatcher|transport)(?:\/index)?(?:\.[cm]?[jt]sx?)?$`;
 const WEBHOOK_DELIVER_WHERE = "lib/jobs/internal/** (the webhook.deliver handler) and lib/webhooks/**";
+// V2-12B 12B-01 (AI §4.1, 12B-PLAN D-5): the AI SDK by any spelling, and the gateway's fake provider (a test seam).
+const AI_SDK_MODULE = String.raw`^(?:ai|ai\/.+|@ai-sdk\/.+)$`;
+const AI_FAKE_MODULE = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)?)(?:integrations\/ai\/)?fake(?:\/index)?(?:\.[cm]?[jt]sx?)?$`;
+const AI_SDK_WHERE = "lib/integrations/ai/** (the gateway and the Vertex adapter)";
+// 12B-05a (adversarial L-2): the adapter itself, so no caller outside the AI module can reach a provider without the gateway's steps.
+const AI_ADAPTER_MODULE = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)?)integrations\/ai\/(?:vertex|provider)(?:\.[cm]?[jt]sx?)?$`;
 // The messaging barrel by any spelling (`@/lib/messaging`, `@/lib/messaging/index`, `../../lib/messaging`).
 const MESSAGING_BARREL = String.raw`^(?:@\/lib\/|(?:\.{1,2}\/)+(?:.*\/)?)messaging(?:\/index)?$`;
 const SYSTEM_TAIL = String.raw`system(?:\/index)?(?:\.[cm]?[jt]sx?)?\/?$`;
@@ -244,6 +250,18 @@ const BOUNDARY_SYNTAX = {
         `CallExpression[callee.name="require"][arguments.0.value=/${WEBHOOK_DELIVER_MODULE}/i]`,
       ].join(", "),
       message: `${P012} a request path never delivers a webhook; a dynamic import()/require() of the webhook deliverer or its pinned transport is allowed only in ${WEBHOOK_DELIVER_WHERE} (R-33). Enqueue through @/lib/jobs/enqueue (enqueueWebhookEvent).`,
+    },
+  ],
+  // V2-12B 12B-01: the AI SDK and the fake provider by dynamic import()/require() follow the static aiSdk / aiFake rules.
+  aiDynamic: [
+    {
+      selector: [
+        `ImportExpression[source.value=/${AI_SDK_MODULE}/i]`,
+        `CallExpression[callee.name="require"][arguments.0.value=/${AI_SDK_MODULE}/i]`,
+        `ImportExpression[source.value=/${AI_FAKE_MODULE}/i]`,
+        `CallExpression[callee.name="require"][arguments.0.value=/${AI_FAKE_MODULE}/i]`,
+      ].join(", "),
+      message: `12B-01 (AI §4.1): every LLM call goes through lib/integrations/ai/gateway.ts; the AI SDK is importable only from ${AI_SDK_WHERE} and the fake provider only from tests/**.`,
     },
   ],
   // P1-15 / 03-01: configuration is read through the typed env modules.
@@ -374,6 +392,21 @@ const BOUNDARY_IMPORT_PATTERNS = {
   queryPersist: {
     regex: String.raw`^@tanstack\/(?:[^/]*persist[^/]*|react-query-devtools|query-devtools|query-broadcast-client-experimental)(?:\/|$)`,
     message: "R-14: the client data layer (@tanstack/react-query) is memory only: no persister package, no devtools and no broadcast client (a persister would put patient data into browser storage, PWA_STRATEGY D-4; a broadcast client would share one tab's cache with the others, across a clinic switch).",
+  },
+  // V2-12B 12B-01 (AI §4.1 "no other import path to the provider", D-5): the AI SDK only in lib/integrations/ai/**; the fake provider nowhere
+  // in app code (tests are excepted from the boundary gates).
+  aiSdk: {
+    regex: AI_SDK_MODULE,
+    message: `12B-01 (AI §4.1): every LLM call goes through lib/integrations/ai/gateway.ts; the AI SDK (ai, @ai-sdk/*) is importable only from ${AI_SDK_WHERE}.`,
+  },
+  aiAdapter: {
+    regex: AI_ADAPTER_MODULE,
+    allowTypeImports: true,
+    message: `12B-05a (AI §4.1): the Vertex adapter is reached only through lib/integrations/ai/gateway.ts (deployProvider + generateScribe); importable from ${AI_SDK_WHERE} only.`,
+  },
+  aiFake: {
+    regex: AI_FAKE_MODULE,
+    message: "12B-01 (D-5): lib/integrations/ai/fake.ts is a test seam, importable from tests/** only; production code has no path to it.",
   },
   jobsInternal: {
     regex: JOBS_INTERNAL_MODULE,
@@ -524,6 +557,8 @@ const BOUNDARY_IMPORT_ZONES = [
     allow: ["featureSystem"],
     extraPatterns: [A1_SHARING_ONLY],
   },
+  // V2-12B 12B-01: the gateway and the Vertex adapter are the only importers of the AI SDK (never of the fake provider).
+  { files: ["lib/integrations/ai/**"], allow: ["aiSdk", "aiAdapter"] },
   // ADR-0005 D2: the jobs runner route and the jobs internals (after lib/jobs/** so the internals get the superset).
   { files: ["lib/jobs/internal/**", "app/api/jobs/**"], allow: [...SYSTEM_MODULES, "jobsInternal"] },
   // P0-12 (R-33): only the internals (the message.send / webhook.deliver handlers) build a provider or deliver a
