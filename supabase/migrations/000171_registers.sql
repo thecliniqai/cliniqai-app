@@ -1,4 +1,4 @@
--- Migration: 000151_registers.sql
+-- Migration: 000171_registers.sql
 -- V2-11 11-01 (D-1, D-2; P2-05 paginated registers with URL filters; threat T-11-01 register reads and search).
 --
 -- Three register reads, each ONE STABLE SECURITY INVOKER call answering one keyset page (lib/pagination/keyset.ts, V2-10 10-05), or NULL:
@@ -50,7 +50,7 @@ $$;
 REVOKE ALL ON FUNCTION private.register_cursor_ok(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.register_cursor_ok(jsonb) TO authenticated;
 COMMENT ON FUNCTION private.register_cursor_ok(jsonb) IS
-    'V2-11 11-01 (000151): true when p_cursor is NULL or a keyset cursor {at (timestamp with zone), id (uuid), dir next|prev} as the register reads answer it.';
+    'V2-11 11-01 (000171): true when p_cursor is NULL or a keyset cursor {at (timestamp with zone), id (uuid), dir next|prev} as the register reads answer it.';
 
 -- 2. Search normalisation -----------------------------------------------------------------------------------------------------------------------------
 -- q: the cleaned query when it has 2 letters or more (a name or ABHA query), else NULL; digits: the digits when the query has no letter and 3 digits or
@@ -81,7 +81,7 @@ $$;
 REVOKE ALL ON FUNCTION private.register_query(text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.register_query(text) TO authenticated;
 COMMENT ON FUNCTION private.register_query(text) IS
-    'V2-11 11-01 (000151): register search normalisation (the public.search_patients rules): q = the cleaned query when it has 2+ letters, digits = its digits when it has no letter and 3+ digits; both NULL = no search.';
+    'V2-11 11-01 (000171): register search normalisation (the public.search_patients rules): q = the cleaned query when it has 2+ letters, digits = its digits when it has no letter and 3+ digits; both NULL = no search.';
 
 -- 3. Patients ----------------------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION public.patients_page(

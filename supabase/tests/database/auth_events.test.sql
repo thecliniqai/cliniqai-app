@@ -1,4 +1,4 @@
--- auth_events.test.sql — V2-11 11-04 (D-10, FT-07, AUTH §4.5; T-11-08; migration 000154).
+-- auth_events.test.sql — V2-11 11-04 (D-10, FT-07, AUTH §4.5; T-11-08; migration 000174).
 --   1. objects and grants: RLS on both ops tables with no policy, no API role reads or writes them or uses `ops`;
 --      log_auth_event / my_account_security / my_totp_enrolled are pinned definer functions executable by `authenticated` only;
 --      the caps and the cleanup by nobody;
@@ -15,8 +15,8 @@ insert into auth.users (id, email, last_sign_in_at) values
   ('c1540000-0000-4000-8000-000000000101', 'c154-owner@example.test', now() - interval '2 hours'),
   ('c1540000-0000-4000-8000-000000000102', 'c154-other@example.test', now() - interval '9 days');
 insert into public.tenants (id, name) values
-  ('c1540000-0000-4000-8000-00000000010a', 'Synthetic 000154 Clinic A'),
-  ('c1540000-0000-4000-8000-00000000010b', 'Synthetic 000154 Clinic B');
+  ('c1540000-0000-4000-8000-00000000010a', 'Synthetic 000174 Clinic A'),
+  ('c1540000-0000-4000-8000-00000000010b', 'Synthetic 000174 Clinic B');
 insert into public.memberships (user_id, tenant_id, role) values
   ('c1540000-0000-4000-8000-000000000101', 'c1540000-0000-4000-8000-00000000010a', 'owner'),
   ('c1540000-0000-4000-8000-000000000102', 'c1540000-0000-4000-8000-00000000010b', 'owner');

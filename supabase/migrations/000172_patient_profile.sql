@@ -1,4 +1,4 @@
--- Migration: 000152_patient_profile.sql
+-- Migration: 000172_patient_profile.sql
 -- V2-11 11-02 (D-3, D-4, D-5; P2-05 patient profile and history; P1-24 documents, PO-5; 09A hand-off Q-5 / T-09A-11 document void; threat T-11-02
 -- profile, history, documents; T-11-09 voided documents' share links).
 --
@@ -621,4 +621,4 @@ END;
 $$;
 REVOKE ALL ON FUNCTION private.log_command_audit(uuid, text, text, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON FUNCTION private.log_command_audit(uuid, text, text, uuid, jsonb) IS
-    'V2-07 07-04a (F-1), V2-08 08-01b, 08-04a, 08-06a, V2-09b 000112, V2-09c 000117, 000118, 000119, V2-10 000142, 000143, V2-11 000152: writes an audit row as the session user for the actions only a command writes (visit.complete_and_sign, visit.reopen_for_amendment, visit.amend_finalized, invoice.create, queue.check_in, visit.consultation_start, visit.complete_at_desk, visit.reschedule, visit.no_show, visit.cancel, visit.confirm, visit.auto_promoted_from_waitlist, waitlist.add, waitlist.promote, visit.create, consultation.draft_save, prescription.lines_change, patient.allergies_record, visit.repeat_plan, invoice.item_add, invoice.item_update, invoice.item_remove, invoice.discount_set, invoice.cancel, invoice.refund, invoice.void, patient_document.void), with log_audit''s metadata rules. The active clinic and a membership are required. No API grant: public.log_audit refuses these actions.';
+    'V2-07 07-04a (F-1), V2-08 08-01b, 08-04a, 08-06a, V2-09b 000112, V2-09c 000117, 000118, 000119, V2-10 000142, 000143, V2-11 000172: writes an audit row as the session user for the actions only a command writes (visit.complete_and_sign, visit.reopen_for_amendment, visit.amend_finalized, invoice.create, queue.check_in, visit.consultation_start, visit.complete_at_desk, visit.reschedule, visit.no_show, visit.cancel, visit.confirm, visit.auto_promoted_from_waitlist, waitlist.add, waitlist.promote, visit.create, consultation.draft_save, prescription.lines_change, patient.allergies_record, visit.repeat_plan, invoice.item_add, invoice.item_update, invoice.item_remove, invoice.discount_set, invoice.cancel, invoice.refund, invoice.void, patient_document.void), with log_audit''s metadata rules. The active clinic and a membership are required. No API grant: public.log_audit refuses these actions.';

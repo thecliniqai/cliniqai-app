@@ -1,5 +1,5 @@
 /**
- * V2-11 11-02 (D-3 to D-5; migration 000152): the patient record's service on the real local stack.
+ * V2-11 11-02 (D-3 to D-5; migration 000172): the patient record's service on the real local stack.
  *   - `public.void_patient_document` is a V2-07 command (catalog), refused for a role without labs:edit and for an empty reason, idempotent by request id
  *     (one audit row), and its share links are revoked;
  *   - `readPatientProfile` writes ONE `patient.view` row for an opening and none for a tab (`opening` false); the clinical fields follow the role;

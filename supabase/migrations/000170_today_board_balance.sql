@@ -1,4 +1,4 @@
--- Migration: 000150_today_board_balance.sql
+-- Migration: 000170_today_board_balance.sql
 -- V2-11 11-00 (V2-10 carry-over F-9): public.today_board without the per-row call of private.invoice_balance.
 --
 -- 000143 (10-04) made the board's invoice part read `paid` through private.invoice_balance(i.id) in a LATERAL per visit. That helper is a SQL
@@ -68,7 +68,7 @@ BEGIN
      WHERE d.tenant_id = p_tenant_id
        AND (d.role = 'doctor' OR (d.role = 'owner' AND coalesce((SELECT t.owner_is_practicing_doctor FROM public.tenants t WHERE t.id = p_tenant_id), true)));
 
-    -- 000150 (F-9): the board's live invoices (the visit's latest that is not cancelled or void, as before) and their net paid in one aggregate.
+    -- 000170 (F-9): the board's live invoices (the visit's latest that is not cancelled or void, as before) and their net paid in one aggregate.
     WITH inv AS (
         SELECT DISTINCT ON (bv.id) bv.id AS visit_id, i0.id, i0.total_amount, i0.row_version
           FROM public.visits bv

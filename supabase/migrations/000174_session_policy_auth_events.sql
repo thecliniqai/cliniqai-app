@@ -1,4 +1,4 @@
--- Migration: 000154_session_policy_auth_events.sql
+-- Migration: 000174_session_policy_auth_events.sql
 -- V2-11 plan 11-04 (AUTH-08 clinic side, AUTH-09, FT-06, FT-07; decisions D-8, D-10, D-11; 11-NOTES E-9 numbering).
 --
 -- 1. Session policy on Supabase Free (D-8, AUTH_REDESIGN §3.6 AUTH-D2). Supabase's time-box and inactivity timeout are
@@ -20,7 +20,7 @@
 --    factor (id, since) for Profile > Security in one call (the plan's last-sign-in function, widened: 11-NOTES E-47).
 -- 4. `public.my_totp_enrolled()` (DEFINER): whether the caller has a verified TOTP factor (`requireRecentAuth`, D-11;
 --    `auth.mfa_factors` is unreadable to API roles). The caller's own row only.
--- Expand only: one table pair in ops, new functions, two replaced bodies (the hook, ops.cleanup) with the same
+-- Expand only: one table pair in ops, new functions, two replaced bodies (the hook; ops.cleanup from the 000164 body) with the same
 -- signatures, volatility, definer flags and ACLs.
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -326,7 +326,8 @@ GRANT EXECUTE ON FUNCTION public.my_account_security() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.my_totp_enrolled() TO authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- 4. Retention: ops.cleanup() (body of 000122) also removes auth events and their overflow rows past 180 days
+-- 4. Retention: ops.cleanup() (body of 000164, the latest after 000160-000169) also removes auth events and their overflow rows
+--    past 180 days (renumbered from 000174 above 000169: 11-NOTES E-69)
 -- ---------------------------------------------------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION ops.cleanup()
@@ -391,7 +392,6 @@ BEGIN
 
     v_out := v_out || jsonb_build_object('error_events', ops.purge_error_events(INTERVAL '180 days'));
 
-    -- V2-09e 09E-02: real-user timing histograms and their overflow counter, 90 days.
     DELETE FROM ops.rum_daily d WHERE d.day < (now() AT TIME ZONE 'utc')::date - 90;
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_out := v_out || jsonb_build_object('rum_daily', v_n);
@@ -400,7 +400,7 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_out := v_out || jsonb_build_object('rum_overflow', v_n);
 
-    -- V2-11 11-04 (D-10, FT-07): auth events and their overflow counter, 180 days.
+    -- V2-11 11-04 (D-10, FT-07): auth events and their overflow counter, 180 days (on top of the 000164 body).
     DELETE FROM ops.auth_events e WHERE e.at < now() - INTERVAL '180 days';
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_out := v_out || jsonb_build_object('auth_events', v_n);
@@ -409,12 +409,27 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_out := v_out || jsonb_build_object('auth_events_overflow', v_n);
 
+    DELETE FROM private.rate_limit_buckets b WHERE b.window_start < now() - INTERVAL '1 day';
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    v_out := v_out || jsonb_build_object('rate_limit_buckets', v_n);
+
+    DELETE FROM private.idempotency_keys k WHERE k.created_at < now() - INTERVAL '24 hours';
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    v_out := v_out || jsonb_build_object('idempotency_keys', v_n);
+
+    -- V2-12A 12A-06a L-5: a rotated-out webhook secret is kept only while it is valid (the claim stops returning it at expiry).
+    UPDATE public.webhook_subscriptions s
+       SET previous_signing_secret = NULL, previous_secret_expires_at = NULL
+     WHERE s.previous_secret_expires_at IS NOT NULL AND s.previous_secret_expires_at <= now();
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    v_out := v_out || jsonb_build_object('webhook_previous_secrets', v_n);
+
     RETURN v_out;
 END;
 $$;
-
 COMMENT ON FUNCTION ops.cleanup() IS
-    'V2-04 04-06 (R-2, V2-03 R-27), V2-09e 09E-02, V2-11 11-04: deletes ops rows past their retention (jobs done/cancelled 7 d, dead '
-    '30 d; runner runs 14 d; inbound events 30 d; resolved alerts 180 d; heartbeats 90 d; quota snapshots and backup runs 400 d; '
-    'error events 180 d; real-user timing rows rum_daily and rum_overflow 90 d; auth events and their overflow 180 d) and returns '
-    'the counts. Keeps the newest heartbeat, snapshot, ok runner run and backup run per environment. pg_cron daily; postgres only.';
+    'V2-04 04-06 (R-2, V2-03 R-27), V2-09e 09E-02, V2-11 11-04, V2-12A 12A-02 + 12A-06a: deletes ops rows past their '
+    'retention (jobs done/cancelled 7 d, dead 30 d; runner runs 14 d; inbound events 30 d; resolved alerts 180 d; heartbeats 90 d; quota '
+    'snapshots and backup runs 400 d; error events 180 d; real-user timing rows rum_daily and rum_overflow 90 d; auth events and their '
+    'overflow 180 d; rate-limit buckets 1 d; idempotency keys 24 h), clears expired previous webhook signing secrets, and returns the '
+    'counts. Keeps the newest heartbeat, snapshot, ok runner run and backup run per environment. pg_cron daily; postgres only.';

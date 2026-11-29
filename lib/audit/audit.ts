@@ -96,7 +96,7 @@ export const COMMAND_ONLY_AUDIT_ACTIONS = [
   "invoice.cancel",
   "invoice.refund",
   "invoice.void",
-  // V2-11 11-02 (migration 000152): one row per document void, written inside void_patient_document (status and links revoked; never the reason text).
+  // V2-11 11-02 (migration 000172): one row per document void, written inside void_patient_document (status and links revoked; never the reason text).
   "patient_document.void",
 ] as const;
 

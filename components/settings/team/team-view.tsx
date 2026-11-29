@@ -35,7 +35,7 @@ const ROLE_COLOR: Record<Role, BadgeColor> = { owner: "primary", admin: "primary
 
 const OWNER_ADMIN = new Set<Role>(["owner", "admin"]);
 
-/** Owners manage everyone; an admin manages every member who is not an owner or an admin (the database rule, 000087 / 000153). */
+/** Owners manage everyone; an admin manages every member who is not an owner or an admin (the database rule, 000087 / 000173). */
 function canManage(viewer: Role, target: Role): boolean {
   return viewer === "owner" || !OWNER_ADMIN.has(target);
 }

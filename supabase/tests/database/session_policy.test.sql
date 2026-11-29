@@ -1,4 +1,4 @@
--- session_policy.test.sql — V2-11 11-04 (D-8, AUTH-09, FT-06; T-11-04; migration 000154).
+-- session_policy.test.sql — V2-11 11-04 (D-8, AUTH-09, FT-06; T-11-04; migration 000174).
 -- The Custom Access Token hook `private.session_age_token_hook` enforces the session policy on Supabase Free:
 --   1. objects: the two constants (14 days, 7 days), the hook still SECURITY INVOKER with search_path '' and executable by
 --      supabase_auth_admin alone;

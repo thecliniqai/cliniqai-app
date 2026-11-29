@@ -22,7 +22,7 @@ import {
 } from "./schema";
 
 /**
- * The registers' reads (V2-11 11-01, D-1, D-2): each page is ONE call of its STABLE INVOKER function (migration 000151) on the caller's own client, the
+ * The registers' reads (V2-11 11-01, D-1, D-2): each page is ONE call of its STABLE INVOKER function (migration 000171) on the caller's own client, the
  * tenant from the session only (ADR-0005 D1). The permission is checked here and again in the database (NULL = refused). PHI: the answers are rendered
  * server-side into `private, no-store` pages and never cached on the device.
  */

@@ -1,4 +1,4 @@
--- registers.test.sql — V2-11 11-01 (D-1, D-2; migration 000151; threat T-11-01 register reads and search).
+-- registers.test.sql — V2-11 11-01 (D-1, D-2; migration 000171; threat T-11-01 register reads and search).
 -- public.patients_page, public.visits_page, public.referrals_page: the registers, each one STABLE INVOKER keyset read.
 --   1. grants and shape: INVOKER, STABLE, search_path pinned, planned per call, EXECUTE for authenticated only (anon and service_role refused);
 --   2. who answers: another clinic, a forged tenant, no session, a user with no membership get NULL; clinic B's rows never reach clinic A;
@@ -25,9 +25,9 @@ insert into auth.users (id, email) values
   ('c1510000-0000-4000-8000-000000000301', 'c151-outsider@example.test'),
   ('c1510000-0000-4000-8000-000000000401', 'c151-owner-c@example.test');
 insert into public.tenants (id, name, timezone) values
-  ('c1510000-0000-4000-8000-00000000000a', 'Synthetic 000151 Clinic A', 'Asia/Kolkata'),
-  ('c1510000-0000-4000-8000-00000000000b', 'Synthetic 000151 Clinic B', 'Asia/Kolkata'),
-  ('c1510000-0000-4000-8000-00000000000c', 'Synthetic 000151 Clinic C', 'Asia/Kolkata');
+  ('c1510000-0000-4000-8000-00000000000a', 'Synthetic 000171 Clinic A', 'Asia/Kolkata'),
+  ('c1510000-0000-4000-8000-00000000000b', 'Synthetic 000171 Clinic B', 'Asia/Kolkata'),
+  ('c1510000-0000-4000-8000-00000000000c', 'Synthetic 000171 Clinic C', 'Asia/Kolkata');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,
@@ -307,7 +307,7 @@ select is((select (r #>> '{patient,full_name}') || '|' || (r #>> '{doctor,full_n
 select is(pg_temp.ids(pg_temp.ref('101', 'inbound')), '4102,4101', 'referrals inbound: the referrals sent to clinic A');
 select is((select jsonb_build_object('patient', r -> 'patient', 'clinic', r #>> '{clinic,name}', 'history', r -> 'history')
              from (select pg_temp.row_of(pg_temp.ref('105', 'inbound'), '4101') r) x),
-  '{"patient": null, "clinic": "Synthetic 000151 Clinic B", "history": {"encounters": []}}'::jsonb,
+  '{"patient": null, "clinic": "Synthetic 000171 Clinic B", "history": {"encounters": []}}'::jsonb,
   'inbound row: the sender clinic''s name, the consented history, never the sender''s patient record');
 select is((pg_temp.row_of(pg_temp.ref('101', 'inbound'), '4102') ->> 'history') is null, true, 'inbound row without consent: no history');
 select is(pg_temp.ref('101') -> 'counts', '{"outbound": 2, "inbound": 2, "outbound_capped": false, "inbound_capped": false}'::jsonb,

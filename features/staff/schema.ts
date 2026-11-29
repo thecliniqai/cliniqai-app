@@ -18,7 +18,7 @@ export const removeStaffSchema = z.object({
 export type RemoveStaffInput = z.infer<typeof removeStaffSchema>;
 
 /**
- * V2-11 11-03: the Team settings page (`public.team_page`, migration 000153). Members are active or suspended (never removed); email and last
+ * V2-11 11-03: the Team settings page (`public.team_page`, migration 000173). Members are active or suspended (never removed); email and last
  * sign-in come from Auth through a definer helper limited to the clinic's own members.
  */
 export const teamMemberSchema = z.object({

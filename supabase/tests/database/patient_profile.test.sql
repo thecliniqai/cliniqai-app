@@ -1,4 +1,4 @@
--- patient_profile.test.sql — V2-11 11-02 (D-3, D-4, D-5; migration 000152; threats T-11-02 profile/history/documents, T-11-09 voided documents' links).
+-- patient_profile.test.sql — V2-11 11-02 (D-3, D-4, D-5; migration 000172; threats T-11-02 profile/history/documents, T-11-09 voided documents' links).
 -- public.patient_profile, public.patient_history_page, public.patient_documents_page, public.void_patient_document, private.share_token_document_live.
 --   1. grants and shape: the reads INVOKER, the command DEFINER with lock_timeout, EXECUTE for authenticated only;
 --   2. who answers: another clinic, a forged tenant, no session get NULL; clinic B's rows never reach clinic A;
@@ -22,8 +22,8 @@ insert into auth.users (id, email) values
   ('c1520000-0000-4000-8000-000000000106', 'c152-admin-a@example.test'),
   ('c1520000-0000-4000-8000-000000000201', 'c152-owner-b@example.test');
 insert into public.tenants (id, name, timezone) values
-  ('c1520000-0000-4000-8000-00000000000a', 'Synthetic 000152 Clinic A', 'Asia/Kolkata'),
-  ('c1520000-0000-4000-8000-00000000000b', 'Synthetic 000152 Clinic B', 'Asia/Kolkata');
+  ('c1520000-0000-4000-8000-00000000000a', 'Synthetic 000172 Clinic A', 'Asia/Kolkata'),
+  ('c1520000-0000-4000-8000-00000000000b', 'Synthetic 000172 Clinic B', 'Asia/Kolkata');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,

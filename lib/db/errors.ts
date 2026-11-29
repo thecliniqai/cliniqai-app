@@ -178,11 +178,11 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   INVOICE_NOT_REFUNDABLE: "CONFLICT",
   // V2-10 10-06 (migration 000145, L-2): a refund by a method above what that method collected net on the bill (money goes back the way it came).
   REFUND_METHOD_EXCEEDS_COLLECTED: "CONFLICT",
-  // V2-11 11-02 (migration 000152, D-5): a document void needs a reason of 3-500 characters; a voided document is not voided again and takes no new
+  // V2-11 11-02 (migration 000172, D-5): a document void needs a reason of 3-500 characters; a voided document is not voided again and takes no new
   // share link. DOCUMENT_NOT_FOUND is P0002 (-> NOT_FOUND).
   VOID_REASON_INVALID: "VALIDATION_FAILED",
   DOCUMENT_VOIDED: "CONFLICT",
-  // V2-11 11-03 (migration 000153, D-6, D-7): nobody suspends themself; reactivate only a suspended member; an owner transfer goes to an active admin of
+  // V2-11 11-03 (migration 000173, D-6, D-7): nobody suspends themself; reactivate only a suspended member; an owner transfer goes to an active admin of
   // the clinic. MEMBER_NOT_FOUND is P0002 (-> NOT_FOUND); OWNER_REQUIRED and FORBIDDEN are 42501 (-> FORBIDDEN by SQLSTATE).
   SELF_SUSPENSION: "VALIDATION_FAILED",
   MEMBER_NOT_SUSPENDED: "CONFLICT",

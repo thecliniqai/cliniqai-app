@@ -65,6 +65,6 @@ describe("Flexible Phone Search Normalization (D-06, D-07 / Plan 05.2-03)", () =
       expect(filter).toContain("phone.ilike.%+9198765%");
     });
   });
-  // V2-11 11-01: the visits register's patient search is in SQL now (public.visits_page, migration 000151): its mobile-digit, name and ABHA
+  // V2-11 11-01: the visits register's patient search is in SQL now (public.visits_page, migration 000171): its mobile-digit, name and ABHA
   // matching is asserted in supabase/tests/database/registers.test.sql (parity with this service's old query and the digits-only rule).
 });

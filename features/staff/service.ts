@@ -198,7 +198,7 @@ export async function removeStaff(ctx: ServiceContext, input: RemoveStaffInput):
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// V2-11 11-03: Team page, suspend, reactivate, owner transfer (migration 000153; D-6, D-7)
+// V2-11 11-03: Team page, suspend, reactivate, owner transfer (migration 000173; D-6, D-7)
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** The Team page in one read (`public.team_page`, staff:invite). `null` when the database answers nothing (no permission, another clinic). */

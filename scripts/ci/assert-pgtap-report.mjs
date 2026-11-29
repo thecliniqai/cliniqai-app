@@ -180,11 +180,11 @@
  *  10226 — V2-10 10-05 (000144 billing_collections): 10179 + billing_collections 47 (new file, every one required; F-6 case included) = 10226 (86 files).
  *  10258 — V2-10 10-06 (000145 review_fixes_10): 10226 + review_fixes_10 32 (new file, every one required; cancel_void_refund 69 and billing_rpc_only 23
  *           unchanged in count, updated for the per-method refund cap and the required version) = 10258 (87 files).
- *  10267 — V2-11 11-00 (000150 today_board_balance): 10258 + today_board_balance 9 (new file, every one required) = 10267 (88 files).
- *  10335 — V2-11 11-01 (000151 registers): 10267 + registers 68 (new file, every one required) = 10335 (89 files).
- *  10402 — V2-11 11-02 (000152 patient_profile): 10335 + patient_profile 67 (new file, every one required) = 10402 (90 files).
- *  10465 — V2-11 11-03 (000153 staff_lifecycle): 10402 + staff_lifecycle 63 (new file, every one required) = 10465 (91 files).
- *  10619 — V2-11 11-04 (000154 session_policy_auth_events): 10465 + session_policy 24 + auth_events 34 (new files, every one required)
+ *  10267 — V2-11 11-00 (000170 today_board_balance): 10258 + today_board_balance 9 (new file, every one required) = 10267 (88 files).
+ *  10335 — V2-11 11-01 (000171 registers): 10267 + registers 68 (new file, every one required) = 10335 (89 files).
+ *  10402 — V2-11 11-02 (000172 patient_profile): 10335 + patient_profile 67 (new file, every one required) = 10402 (90 files).
+ *  10465 — V2-11 11-03 (000173 staff_lifecycle): 10402 + staff_lifecycle 63 (new file, every one required) = 10465 (91 files).
+ *  10619 — V2-11 11-04 (000174 session_policy_auth_events): 10465 + session_policy 24 + auth_events 34 (new files, every one required)
  *           + authz_matrix 96 (the ops.auth_events matrix row: 6720 -> 6816) = 10619 (93 files).
  *  10310 — V2-12A 12A-02 (000160 rate_limits_idempotency): 10258 + rate_limits 33 + idempotency 19 (new files, every one required;
  *           definer_functions keeps its 106: its lists gained the five new definer functions) = 10310 (89 files).
@@ -215,7 +215,8 @@
  *           = 10911 (96 files; measured). definer_functions, access_lock_rls and authz_completeness keep their counts (lists united, regenerated).
  *  11272 — V2-11 merged with V2-12A/12B (feature/v2 at 64878e98): 10911 + V2-11's 361 (10619 - 10258: today_board_balance 9 + registers 68
  *           + patient_profile 67 + staff_lifecycle 63 + session_policy 24 + auth_events 34 + authz_matrix 96 (the ops.auth_events row:
- *           7008 -> 7104, regenerated)) = 11272 (102 files; measured).
+ *           7008 -> 7104, regenerated)) = 11272 (102 files; measured). V2-11's migrations renumbered 000150-000154 -> 000170-000174
+ *           (above feature/v2's 000169; 11-NOTES E-69); same counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -378,10 +379,10 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/billing_collections.test.sql",
   // V2-10 10-06 (000145)
   "supabase/tests/database/review_fixes_10.test.sql",
-  // V2-11 11-00 (000150)
+  // V2-11 11-00 (000170)
   "supabase/tests/database/today_board_balance.test.sql",
   "supabase/tests/database/registers.test.sql",
-  // V2-11 11-02 (000152)
+  // V2-11 11-02 (000172)
   "supabase/tests/database/patient_profile.test.sql",
   "supabase/tests/database/staff_lifecycle.test.sql",
   "supabase/tests/database/session_policy.test.sql",

@@ -4,7 +4,7 @@ import type { KeysetCursor } from "@/lib/pagination/keyset";
 
 /**
  * The patient record's shapes (V2-11 11-02, D-3 to D-5): the database answers of `public.patient_profile`, `public.patient_history_page` and
- * `public.patient_documents_page` (migration 000152), the history's URL filters, and the forms the record's tabs use. Shared by the server pages and
+ * `public.patient_documents_page` (migration 000172), the history's URL filters, and the forms the record's tabs use. Shared by the server pages and
  * the client tabs (no server-only import here).
  */
 export const HISTORY_PAGE_SIZE = 20;

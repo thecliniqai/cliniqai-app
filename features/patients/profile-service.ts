@@ -30,7 +30,7 @@ import {
 } from "./profile-schema";
 
 /**
- * The patient record's reads and the document void (V2-11 11-02, D-3 to D-5; migration 000152). Each read is ONE call of its database function on the
+ * The patient record's reads and the document void (V2-11 11-02, D-3 to D-5; migration 000172). Each read is ONE call of its database function on the
  * caller's own client, the tenant from the session only (ADR-0005 D1); the permission is checked here and again in the database (NULL = refused). PHI: the
  * answers are rendered server-side into `private, no-store` pages and never cached on the device.
  */

@@ -5,7 +5,7 @@ import type { Versions } from "@/lib/live/domains";
 
 /**
  * The registers' shapes (V2-11 11-01, D-1, D-2): the URL filters (lib/pagination/url-filters.ts), the database answers of `public.patients_page`,
- * `public.visits_page` and `public.referrals_page` (migration 000151) and the forms the screens use. Shared by the server pages and the client registers
+ * `public.visits_page` and `public.referrals_page` (migration 000171) and the forms the screens use. Shared by the server pages and the client registers
  * (no server-only import here).
  */
 export const REGISTER_PAGE_SIZE = 50;

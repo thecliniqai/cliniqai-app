@@ -1,5 +1,5 @@
 /**
- * V2-11 11-03 (D-6, D-7; migration 000153): the staff lifecycle service on the real local stack.
+ * V2-11 11-03 (D-6, D-7; migration 000173): the staff lifecycle service on the real local stack.
  *   - suspend_member, reactivate_member and transfer_ownership are V2-07 commands (catalog);
  *   - an admin suspends a receptionist: the receptionist's own client then reads no patient and the service context's tenant read answers nothing;
  *     reactivate restores it; a replay by request id writes one audit row; a receptionist cannot suspend;

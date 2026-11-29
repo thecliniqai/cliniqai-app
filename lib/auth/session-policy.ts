@@ -2,7 +2,7 @@
  * V2-11 11-04 (D-8, AUTH_REDESIGN §3.6 AUTH-D2, FT-06): the session policy on Supabase Free. Pure and client-safe.
  *
  * The database enforces it where it cannot be skipped: the Custom Access Token hook (`private.session_age_token_hook`,
- * migration 000154) refuses to mint a token for a session older than {@link SESSION_MAX_AGE_SECONDS} or whose previous
+ * migration 000174) refuses to mint a token for a session older than {@link SESSION_MAX_AGE_SECONDS} or whose previous
  * refresh is older than {@link SESSION_IDLE_SECONDS}, and stamps every token it mints with `sess_iat` (the session's
  * creation). `proxy.ts` ends a session past the time-box between two refreshes from that claim alone (no database call).
  * The two numbers equal `private.session_policy_max_age_seconds()` / `private.session_policy_idle_seconds()`

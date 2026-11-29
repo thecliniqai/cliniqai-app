@@ -1,5 +1,5 @@
--- Migration: 000153_staff_lifecycle.sql
--- V2-11 plan 11-03 (AUTH-05 UI, AUTH-06 UI; D-6, D-7; AUTH_REDESIGN §3.6, §3.7; threat T-11-03). Numbered 000153 (11-NOTES E-9).
+-- Migration: 000173_staff_lifecycle.sql
+-- V2-11 plan 11-03 (AUTH-05 UI, AUTH-06 UI; D-6, D-7; AUTH_REDESIGN §3.6, §3.7; threat T-11-03). Numbered 000173 (11-NOTES E-9).
 --
 -- 1. public.suspend_member(p_tenant_id, p_membership_id, p_client_request_id) and public.reactivate_member(...): V2-07 commands (SECURITY DEFINER:
 --    members hold no UPDATE of memberships.status). staff:invite in the session's active full clinic; an owner or admin target needs an owner caller

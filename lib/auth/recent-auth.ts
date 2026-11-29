@@ -21,7 +21,7 @@ export { RECENT_AUTH_REQUIRED, RECENT_AUTH_MESSAGES, type RecentAuthLevel, type 
  * actions in `RECENT_AUTH_ACTIONS` (`lib/auth/sensitive-actions.ts`). Each awaits it after its context guard and before any
  * write; `tests/auth/recent-auth-db.spec.ts` calls every listed entry point with a stale session and expects the refusal.
  *
- * - The factor fact comes from the database (`public.my_totp_enrolled()`, migration 000154), never from the cookie's user
+ * - The factor fact comes from the database (`public.my_totp_enrolled()`, migration 000174), never from the cookie's user
  *   object; the `aal` and `amr` from the verified JWT claims.
  * - `most-sensitive` also asks `session_is_live` (memoised per request: free when the action's `sensitive` guard ran it).
  * - Refusal: `{ ok: false, reason: "RECENT_AUTH_REQUIRED", method, error }` with the fixed text of the step the user must

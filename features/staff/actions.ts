@@ -307,7 +307,7 @@ export async function getTenantDoctorMap(): Promise<Record<string, string>> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// V2-11 11-03: suspend, reactivate, owner transfer (migration 000153; D-6, D-7). Confirm-class commands: one request id per submit, the
+// V2-11 11-03: suspend, reactivate, owner transfer (migration 000173; D-6, D-7). Confirm-class commands: one request id per submit, the
 // answer applied by the Team page. Each authenticates, checks staff:invite (transfer: the owner role) with the fresh-membership checks of a
 // sensitive action, before reading any input; the clinic is the session's.
 // ---------------------------------------------------------------------------------------------------------------------

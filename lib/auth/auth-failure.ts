@@ -30,7 +30,7 @@ export const DEFINITIVE_AUTH_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * V2-11 11-04 (D-8): the token hook's refusal (`private.session_age_token_hook`, migrations 000030 / 000154: a session past
+ * V2-11 11-04 (D-8): the token hook's refusal (`private.session_age_token_hook`, migrations 000030 / 000174: a session past
  * 14 days, idle 7 days, or an emailed-code session past 600 s). GoTrue answers a hook error 403 with code `unknown` and the
  * hook's own message, so the message, fixed in the hook, is what marks it: only GoTrue (behind the transport, on a session
  * call) can send it, and only for a session it refused to extend. Definitive: the session ends here and on every device

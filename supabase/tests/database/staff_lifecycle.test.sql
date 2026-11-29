@@ -1,4 +1,4 @@
--- staff_lifecycle.test.sql — V2-11 plan 11-03 (D-6, D-7; AUTH-05 UI; threat T-11-03). Migration 000153_staff_lifecycle.
+-- staff_lifecycle.test.sql — V2-11 plan 11-03 (D-6, D-7; AUTH-05 UI; threat T-11-03). Migration 000173_staff_lifecycle.
 --   1. catalogue: definer flags, lock_timeout, EXECUTE grants of the three commands, team_page INVOKER, the auth helper;
 --   2. suspend_member role matrix and refusals (anon, no staff:invite, admin on the owner or another admin, self, another clinic, no request id);
 --   3. suspend effects: status, sessions ended when it is the only active clinic (D-6), kept for a member active elsewhere, audit, replay, again =

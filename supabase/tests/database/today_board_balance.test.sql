@@ -1,4 +1,4 @@
--- today_board_balance.test.sql — V2-11 11-00 (V2-10 carry-over F-9; migration 000150).
+-- today_board_balance.test.sql — V2-11 11-00 (V2-10 carry-over F-9; migration 000170).
 -- public.today_board computes the board invoices' net paid in one aggregate (no per-row private.invoice_balance call). Parity: for every board row with an
 -- invoice part, `paid` equals private.invoice_balance(id).net_paid as text (the same value and scale), in front mode, doctor mode and for each role that
 -- sees the invoice part (owner, receptionist); the exact values per case (no payment, one, several, paise, two part refunds, a full refund); a void bill
@@ -14,8 +14,8 @@ insert into auth.users (id, email) values
   ('c1500000-0000-4000-8000-000000000105', 'c150-nurse-a@example.test'),
   ('c1500000-0000-4000-8000-000000000201', 'c150-owner-b@example.test');
 insert into public.tenants (id, name) values
-  ('c1500000-0000-4000-8000-00000000000a', 'Synthetic 000150 Clinic A'),
-  ('c1500000-0000-4000-8000-00000000000b', 'Synthetic 000150 Clinic B');
+  ('c1500000-0000-4000-8000-00000000000a', 'Synthetic 000170 Clinic A'),
+  ('c1500000-0000-4000-8000-00000000000b', 'Synthetic 000170 Clinic B');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,
