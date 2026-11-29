@@ -13,7 +13,7 @@ import { macroInputSchema, MACRO_LIMIT, type DoctorMacro, type MacroInput, type 
  * (the BEFORE INSERT trigger sets `doctor_id` itself). The expansion text is user content: it is never logged and never put in an audit row.
  */
 
-const rowSchema = z.object({ id: z.string().uuid(), shortcut: z.string(), expansion: z.string() });
+const rowSchema = z.object({ id: z.string().guid(), shortcut: z.string(), expansion: z.string() });
 
 const SELECT = "id, shortcut, expansion";
 
@@ -61,7 +61,7 @@ export async function createDoctorMacro(ctx: ServiceContext, input: MacroInput):
 export async function updateDoctorMacro(ctx: ServiceContext, id: string, input: MacroInput): Promise<MacroResult<DoctorMacro>> {
   try {
     assertPerm(ctx.role, "consultations:edit");
-    if (!z.string().uuid().safeParse(id).success) return { success: false, error: "Macro not found." };
+    if (!z.string().guid().safeParse(id).success) return { success: false, error: "Macro not found." };
     const parsed = macroInputSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the shortcut and the text." };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -83,7 +83,7 @@ export async function updateDoctorMacro(ctx: ServiceContext, id: string, input: 
 export async function deleteDoctorMacro(ctx: ServiceContext, id: string): Promise<MacroResult<{ id: string }>> {
   try {
     assertPerm(ctx.role, "consultations:edit");
-    if (!z.string().uuid().safeParse(id).success) return { success: false, error: "Macro not found." };
+    if (!z.string().guid().safeParse(id).success) return { success: false, error: "Macro not found." };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (ctx.db.from("doctor_text_macros") as any)
       .delete()

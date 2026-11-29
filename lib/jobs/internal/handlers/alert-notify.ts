@@ -36,7 +36,7 @@ import type { HandlerResult, JobHandler } from "../types";
 export const ALERT_NOTIFY_KIND = "alert.notify";
 export const ALERT_CHANNEL_UNCONFIGURED = "alert_channel_unconfigured";
 
-const PAYLOAD = z.object({ alert_id: z.string().uuid(), seq: z.number().int().min(1).max(1_000_000) }).strict();
+const PAYLOAD = z.object({ alert_id: z.string().guid(), seq: z.number().int().min(1).max(1_000_000) }).strict();
 type Payload = z.infer<typeof PAYLOAD>;
 
 const RULE = /^[a-z][a-z0-9_]{1,62}$/;
@@ -68,7 +68,7 @@ const ALERT = z.object({
   first_seen: z.string().regex(ISO_TIMESTAMP),
   last_seen: z.string().regex(ISO_TIMESTAMP),
   count: z.number().int().min(1),
-  details: z.record(z.unknown()),
+  details: z.record(z.string(), z.unknown()),
   notify_count: z.number().int().min(0),
 });
 

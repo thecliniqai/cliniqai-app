@@ -128,11 +128,14 @@ export type Database = {
         Row: {
           created_at: string;
           created_by: string;
+          expires_at: string;
           id: string;
           key_hash: string;
           key_prefix: string;
           last_used_at: string | null;
+          last4: string | null;
           name: string;
+          principal_membership_id: string | null;
           revoked_at: string | null;
           scopes: string[];
           tenant_id: string;
@@ -142,11 +145,14 @@ export type Database = {
         Insert: {
           created_at?: string;
           created_by: string;
+          expires_at?: string;
           id?: string;
           key_hash: string;
           key_prefix: string;
           last_used_at?: string | null;
+          last4?: string | null;
           name: string;
+          principal_membership_id?: string | null;
           revoked_at?: string | null;
           scopes?: string[];
           tenant_id: string;
@@ -155,11 +161,14 @@ export type Database = {
         Update: {
           created_at?: string;
           created_by?: string;
+          expires_at?: string;
           id?: string;
           key_hash?: string;
           key_prefix?: string;
           last_used_at?: string | null;
+          last4?: string | null;
           name?: string;
+          principal_membership_id?: string | null;
           revoked_at?: string | null;
           scopes?: string[];
           tenant_id?: string;
@@ -167,11 +176,83 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "api_keys_principal_membership_id_fkey";
+            columns: ["principal_membership_id"];
+            isOneToOne: false;
+            referencedRelation: "memberships";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "api_keys_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
             referencedColumns: ["id"];
+          },
+        ];
+      };
+      appointment_reminders: {
+        Row: {
+          created_at: string;
+          due_at: string;
+          id: string;
+          queue_id: string | null;
+          reason: string | null;
+          scheduled_at: string;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+          visit_id: string;
+          window_h: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          due_at: string;
+          id?: string;
+          queue_id?: string | null;
+          reason?: string | null;
+          scheduled_at: string;
+          status?: string;
+          tenant_id: string;
+          updated_at?: string;
+          visit_id: string;
+          window_h: number;
+        };
+        Update: {
+          created_at?: string;
+          due_at?: string;
+          id?: string;
+          queue_id?: string | null;
+          reason?: string | null;
+          scheduled_at?: string;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          visit_id?: string;
+          window_h?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "appointment_reminders_queue_id_fkey";
+            columns: ["queue_id"];
+            isOneToOne: false;
+            referencedRelation: "communication_queue";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "appointment_reminders_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "appointment_reminders_tenant_visit_fkey";
+            columns: ["tenant_id", "visit_id"];
+            isOneToOne: false;
+            referencedRelation: "visits";
+            referencedColumns: ["tenant_id", "id"];
           },
         ];
       };
@@ -621,33 +702,45 @@ export type Database = {
       };
       consent_records: {
         Row: {
+          channel: string | null;
           consent_type: string;
+          evidence: string;
           id: string;
+          language: string | null;
           note: string | null;
+          notice_version: string | null;
           patient_id: string;
           recorded_at: string;
-          recorded_by: string;
+          recorded_by: string | null;
           status: string;
           tenant_id: string;
         };
         ComputedFields: never;
         Insert: {
+          channel?: string | null;
           consent_type: string;
+          evidence?: string;
           id?: string;
+          language?: string | null;
           note?: string | null;
+          notice_version?: string | null;
           patient_id: string;
           recorded_at?: string;
-          recorded_by: string;
+          recorded_by?: string | null;
           status: string;
           tenant_id: string;
         };
         Update: {
+          channel?: string | null;
           consent_type?: string;
+          evidence?: string;
           id?: string;
+          language?: string | null;
           note?: string | null;
+          notice_version?: string | null;
           patient_id?: string;
           recorded_at?: string;
-          recorded_by?: string;
+          recorded_by?: string | null;
           status?: string;
           tenant_id?: string;
         };
@@ -2061,6 +2154,7 @@ export type Database = {
       platform_settings: {
         Row: {
           ai_features: NonNullable<Json>;
+          api_v1_enabled: boolean;
           gst_retention_months: number;
           id: boolean;
           lock_window_days: number;
@@ -2075,6 +2169,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           ai_features?: NonNullable<Json>;
+          api_v1_enabled?: boolean;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2088,6 +2183,7 @@ export type Database = {
         };
         Update: {
           ai_features?: NonNullable<Json>;
+          api_v1_enabled?: boolean;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2644,6 +2740,36 @@ export type Database = {
           },
         ];
       };
+      tenant_api_settings: {
+        Row: {
+          api_enabled: boolean;
+          tenant_id: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          api_enabled?: boolean;
+          tenant_id: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          api_enabled?: boolean;
+          tenant_id?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_api_settings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       tenant_entitlement_overrides: {
         Row: {
           created_at: string;
@@ -2711,6 +2837,8 @@ export type Database = {
           quiet_hours_start: string;
           quota_warning_sent_at: string | null;
           quota_warning_threshold: number;
+          reminder_windows_h: number[];
+          reminders_enabled: boolean;
           sms_enabled: boolean;
           tenant_id: string;
           updated_at: string;
@@ -2731,6 +2859,8 @@ export type Database = {
           quiet_hours_start?: string;
           quota_warning_sent_at?: string | null;
           quota_warning_threshold?: number;
+          reminder_windows_h?: number[];
+          reminders_enabled?: boolean;
           sms_enabled?: boolean;
           tenant_id: string;
           updated_at?: string;
@@ -2750,6 +2880,8 @@ export type Database = {
           quiet_hours_start?: string;
           quota_warning_sent_at?: string | null;
           quota_warning_threshold?: number;
+          reminder_windows_h?: number[];
+          reminders_enabled?: boolean;
           sms_enabled?: boolean;
           tenant_id?: string;
           updated_at?: string;
@@ -3282,6 +3414,9 @@ export type Database = {
           event_types: string[];
           id: string;
           is_active: boolean;
+          previous_secret_expires_at: string | null;
+          previous_signing_secret: string | null;
+          secret_last4: string | null;
           signing_secret: string;
           tenant_id: string;
           updated_at: string;
@@ -3294,6 +3429,9 @@ export type Database = {
           event_types: string[];
           id?: string;
           is_active?: boolean;
+          previous_secret_expires_at?: string | null;
+          previous_signing_secret?: string | null;
+          secret_last4?: string | null;
           signing_secret: string;
           tenant_id: string;
           updated_at?: string;
@@ -3305,6 +3443,9 @@ export type Database = {
           event_types?: string[];
           id?: string;
           is_active?: boolean;
+          previous_secret_expires_at?: string | null;
+          previous_signing_secret?: string | null;
+          secret_last4?: string | null;
           signing_secret?: string;
           tenant_id?: string;
           updated_at?: string;
@@ -3356,6 +3497,65 @@ export type Database = {
       ai_reserve: {
         Args: { p_feature: string; p_timeout_s: number; p_visit_id: string };
         Returns: string;
+      };
+      api_v1_appointments_list: {
+        Args: {
+          p_doctor_id?: string;
+          p_from: string;
+          p_key_hash: string;
+          p_patient_id?: string;
+          p_to: string;
+        };
+        Returns: Json;
+      };
+      api_v1_book: {
+        Args: {
+          p_doctor_id: string;
+          p_duration_minutes?: number;
+          p_idempotency_key: string;
+          p_key_hash: string;
+          p_new_patient?: Json;
+          p_patient_id?: string;
+          p_scheduled_at: string;
+        };
+        Returns: Json;
+      };
+      api_v1_cancel: {
+        Args: {
+          p_appointment_id: string;
+          p_expected_version: number;
+          p_idempotency_key: string;
+          p_key_hash: string;
+          p_reason?: string;
+        };
+        Returns: Json;
+      };
+      api_v1_patient_lookup: {
+        Args: { p_key_hash: string; p_mobile: string };
+        Returns: Json;
+      };
+      api_v1_reschedule: {
+        Args: {
+          p_appointment_id: string;
+          p_expected_version: number;
+          p_idempotency_key: string;
+          p_key_hash: string;
+          p_scheduled_at: string;
+        };
+        Returns: Json;
+      };
+      api_v1_set_enabled: {
+        Args: { p_enabled: boolean; p_tenant_id: string };
+        Returns: boolean;
+      };
+      api_v1_slots: {
+        Args: {
+          p_doctor_id: string;
+          p_from: string;
+          p_key_hash: string;
+          p_to: string;
+        };
+        Returns: Json;
       };
       available_slots: {
         Args: {
@@ -3578,6 +3778,10 @@ export type Database = {
           p_tenant_id: string;
           p_visit_id: string;
         };
+        Returns: Json;
+      };
+      consent_snapshot: {
+        Args: { p_patient_id: string; p_tenant_id: string };
         Returns: Json;
       };
       consult_assist_context: { Args: { p_tenant_id: string }; Returns: Json };
@@ -3891,8 +4095,30 @@ export type Database = {
         };
         Returns: Json;
       };
+      rate_limit_hit: {
+        Args: { p_key?: string; p_policy: string };
+        Returns: {
+          allowed: boolean;
+          remaining: number;
+          reset_at: string;
+        }[];
+      };
       readiness_probe: {
         Args: { p_expected_migration?: string };
+        Returns: Json;
+      };
+      record_consent: {
+        Args: {
+          p_channel?: string;
+          p_client_request_id: string;
+          p_evidence: string;
+          p_language?: string;
+          p_notice_version: string;
+          p_patient_id: string;
+          p_purpose: string;
+          p_status: string;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       record_patient_allergies: {
@@ -3903,6 +4129,14 @@ export type Database = {
           p_patient_id: string;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      record_patient_reply_opt_out: {
+        Args: { p_queue_id: string; p_system_actor: string };
+        Returns: Json;
+      };
+      record_patient_reply_opt_out_by_number: {
+        Args: { p_sender: string; p_system_actor: string };
         Returns: Json;
       };
       record_payment: {
@@ -3977,6 +4211,10 @@ export type Database = {
       release_job: {
         Args: { p_id: string; p_lease_token: string };
         Returns: boolean;
+      };
+      reminder_scan_system: {
+        Args: { p_limit: number; p_now: string };
+        Returns: Json;
       };
       remove_invoice_item: {
         Args: {
@@ -4110,6 +4348,7 @@ export type Database = {
       };
       session_bootstrap: { Args: { p_tenant_id: string }; Returns: Json };
       session_is_live: { Args: Record<PropertyKey, never>; Returns: boolean };
+      session_status_check: { Args: { p_tenant: string }; Returns: Json };
       set_ai_opt_in: {
         Args: { p_enabled: boolean; p_tenant: string; p_terms_version: string };
         Returns: {
@@ -4245,6 +4484,7 @@ export type Database = {
           is_active: boolean;
           max_retries: number;
           payload: string;
+          previous_signing_secret: string;
           retry_count: number;
           signing_secret: string;
           subscription_id: string;
@@ -4265,6 +4505,10 @@ export type Database = {
           new_status: string;
           next_retry_at: string;
         }[];
+      };
+      webhook_secret_rotate: {
+        Args: { p_subscription_id: string; p_tenant_id: string };
+        Returns: Json;
       };
     };
     Enums: {

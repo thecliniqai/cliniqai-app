@@ -1,16 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import {
-  isQuietHours,
-  calculateNextEligibleSendTime,
-  evaluateMessageEligibility,
-} from "@/lib/messaging/governance";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
 import { createMessageSendHandler } from "@/lib/jobs/internal/handlers/message-send";
 import type { ClaimedJob, JobContext } from "@/lib/jobs/internal/types";
 import { DevLoggerProvider, type MessagingProvider } from "@/lib/messaging";
 import { mockCtx } from "../helpers/context";
 
-describe("Outbox Queue & Governance Engine (REQ-reminders-notifications, T-05-02, T-05-03)", () => {
+describe("Outbox Queue (REQ-reminders-notifications, T-05-02)", () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
@@ -22,84 +17,8 @@ describe("Outbox Queue & Governance Engine (REQ-reminders-notifications, T-05-02
     vi.restoreAllMocks();
   });
 
-  describe("1. Quiet Hours Evaluation (T-05-03)", () => {
-    it("identifies 22:30 IST (10:30 PM) as quiet hours", () => {
-      // 22:30 IST is 17:00 UTC
-      const date = new Date("2026-10-26T17:00:00.000Z");
-      expect(isQuietHours(date)).toBe(true);
-    });
-
-    it("identifies 03:00 IST (3:00 AM) as quiet hours", () => {
-      // 03:00 IST is 21:30 UTC previous day
-      const date = new Date("2026-10-25T21:30:00.000Z");
-      expect(isQuietHours(date)).toBe(true);
-    });
-
-    it("identifies 14:00 IST (2:00 PM) as active business hours (not quiet)", () => {
-      // 14:00 IST is 08:30 UTC
-      const date = new Date("2026-10-26T08:30:00.000Z");
-      expect(isQuietHours(date)).toBe(false);
-    });
-
-    it("calculateNextEligibleSendTime targets 08:01 IST", () => {
-      const fromTime = new Date("2026-10-26T17:00:00.000Z"); // 22:30 IST
-      const nextTime = calculateNextEligibleSendTime(fromTime);
-      // 08:01 IST is 02:31 UTC next day
-      expect(nextTime.toISOString()).toContain(":31:00.000Z");
-    });
-  });
-
-  describe("2. Two-Tier Message Eligibility Governance (D-06, D-10, D-11)", () => {
-    it("permits in_app notifications unconditionally without deducting from external quota", () => {
-      const result = evaluateMessageEligibility({
-        tenantId: "t1",
-        eventType: "patient_checked_in",
-        requestedChannel: "in_app",
-        config: { monthly_quota: 100, messages_sent_this_month: 100 },
-      });
-      expect(result.eligible).toBe(true);
-      expect(result.resolvedChannel).toBe("in_app");
-    });
-
-    it("suppresses non-urgent external messages when monthly quota is exhausted", () => {
-      const result = evaluateMessageEligibility({
-        tenantId: "t1",
-        eventType: "appointment_reminder",
-        requestedChannel: "whatsapp",
-        isUrgent: false,
-        config: { monthly_quota: 200, messages_sent_this_month: 200 },
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toBe("monthly_quota_exhausted");
-    });
-
-    it("falls back to SMS when patient opts out of WhatsApp for booking events (D-09, D-11)", () => {
-      const result = evaluateMessageEligibility({
-        tenantId: "t1",
-        eventType: "appointment_booked",
-        requestedChannel: "whatsapp",
-        patientPreferences: { whatsapp_opt_out: true, preferred_language: "mr" },
-        config: { sms_enabled: true, whatsapp_enabled: true },
-      });
-      expect(result.eligible).toBe(true);
-      expect(result.resolvedChannel).toBe("sms");
-      expect(result.language).toBe("mr");
-    });
-
-    it("defers non-urgent reminders during quiet hours", () => {
-      // 23:00 IST
-      const lateNight = new Date("2026-10-26T17:30:00.000Z");
-      const result = evaluateMessageEligibility({
-        tenantId: "t1",
-        eventType: "appointment_reminder",
-        requestedChannel: "whatsapp",
-        isUrgent: false,
-        now: lateNight,
-      });
-      expect(result.eligible).toBe(true);
-      expect(result.delayUntil).toBeDefined();
-    });
-  });
+  // 12A-03 (D-3): the quiet-hours and eligibility cases of the deleted lib/messaging/governance.ts moved to SQL
+  // (supabase/tests/database/message_governance.test.sql): one rule, enforced at enqueue and at claim.
 
   // V2-04 04-03a (pitfall 9 rewrite): the request only enqueues through the RPC; the message.send job sends.
   describe("3. Outbox enqueue (request path)", () => {
@@ -121,7 +40,7 @@ describe("Outbox Queue & Governance Engine (REQ-reminders-notifications, T-05-02
         recipientPhone: "+919000000012",
       });
 
-      expect(item).toEqual({ id: "queue-123", status: "pending", deduped: false });
+      expect(item).toEqual({ blocked: false, id: "queue-123", status: "pending", deduped: false });
       expect(rpc).toHaveBeenCalledTimes(1);
       expect(rpc).toHaveBeenCalledWith(
         "enqueue_message",

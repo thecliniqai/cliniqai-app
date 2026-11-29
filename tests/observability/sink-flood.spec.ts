@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOOD_DISTINCT_PER_KEY, reportRequestError, resetSinkFloodState } from "@/lib/observability/sink";
 import { LOCAL_ERROR_INGEST_KEY } from "../setup/test-env";
 
-const CONTEXT = { routePath: "/api/v1/patients/[id]", routeType: "route" } as const;
+const CONTEXT = { routePath: "/api/v1/appointments/[id]", routeType: "route" } as const;
 
 beforeEach(() => {
   resetSinkFloodState();

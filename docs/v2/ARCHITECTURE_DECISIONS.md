@@ -193,6 +193,19 @@
   - (+) RLS backstop for API traffic; least privilege.
   - (−) Existing keys need a default scope (grant full scopes to existing keys to stay compatible, and announce the change).
 - **Evidence:** API-02, API-09, API-11; `lib/api/auth.ts:8-151`.
+- **Amendment (V2-12A 12A-05, plan decisions D-9..D-13, C-2/C-3):** the **explicit per-endpoint RPC** option is chosen.
+  Each `/api/v1` endpoint is one SECURITY DEFINER RPC granted to `anon` only, taking the SHA-256 of the bearer key;
+  `private.api_principal` (in place of `api_authenticate`) checks the key, expiry, the principal (the creating membership,
+  still active and a manager), the clinic's access level and its own API switch, both rate limits and the scope, and counts
+  usage, in the same round trip as the work. Writes run the staff commands as the key's principal with audit
+  `actor_type = 'api_key'` + the key id. Scopes are the closed list `slots:read`, `appointments:read`, `appointments:write`,
+  `patients:lookup`, `webhooks:manage`; existing keys got **no** scopes (no consumers, PO-16), not full scopes. The surface
+  is narrowed to the voice bot (D-9); `lib/api/auth.ts` is deleted. Migration 000163.
+  **12A-06a (migration 000164):** the request still presents SHA-256(raw key) hex, but `api_keys.key_hash` stores the SHA-256 of
+  that hex (the stored value is not a credential; members cannot SELECT it; keys stored earlier were revoked). A platform kill
+  switch `platform_settings.api_v1_enabled` (default off, no tenant access, set per environment by SQL in the deploy runbook) is
+  checked first by `private.api_principal` (`API_DISABLED`, answered as the plain 404), in addition to `API_V1_ENABLED` and the
+  clinic's own switch. Keys expire at most 730 days from their real creation time (created_at forced).
 
 ## ADR-012: Structured logging, request IDs and error tracking
 - **Context:** 191 `console.*` calls, no correlation, no error tracking, and possible PHI in logs.

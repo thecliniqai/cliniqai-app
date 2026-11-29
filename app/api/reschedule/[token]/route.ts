@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { limitPublicTokenRequest } from "@/lib/rate-limit/public";
 import {
   CLINIC_UNAVAILABLE_MESSAGE,
   consumeRescheduleToken,
@@ -32,6 +33,9 @@ function closedMessage(visitStatus: string): string {
 const RESCHEDULE_HORIZON_DAYS = 90;
 
 export async function GET(request: NextRequest, context: { params: Promise<{ token: string }> }) {
+  // V2-12A 12A-02 (D-14): 30 hits a minute per client address across the public token routes and pages; 429 before the token is read.
+  const limited = await limitPublicTokenRequest(request);
+  if (limited) return limited;
   try {
     const { token } = await context.params;
 
@@ -113,6 +117,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ token: string }> }) {
+  // V2-12A 12A-02 (D-14): 30 hits a minute per client address across the public token routes and pages; 429 before the token is read.
+  const limited = await limitPublicTokenRequest(request);
+  if (limited) return limited;
   try {
     const { token } = await context.params;
 

@@ -20,6 +20,7 @@ const updateProfileSchema = z.object({
   specialties: z.array(z.string()).default([]),
   timezone: z.string().default("Asia/Kolkata").refine(isIanaZoneName, "Enter a time zone name such as Asia/Kolkata."),
   working_hours: z.record(
+    z.string(),
     z.object({
       open: z.string(),
       close: z.string(),
@@ -112,7 +113,7 @@ export async function updateClinicProfile(input: UpdateProfileInput): Promise<Up
     }
 
     // Record audit trail for admin configuration change
-    await recordAudit({ ...session, actorType: "user", db: supabase }, {
+    await recordAudit({ ...session, db: supabase }, {
       action: "clinic.profile.update",
       entityType: "clinic",
       entityId: session.tenantId,

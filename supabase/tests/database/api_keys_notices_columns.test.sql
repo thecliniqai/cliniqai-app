@@ -30,7 +30,7 @@ insert into public.memberships (user_id, tenant_id, role) values
   ('b11b0000-0000-4000-8000-000000000303', 'b11b0000-0000-4000-8000-00000000030a', 'receptionist');
 insert into public.api_keys (id, tenant_id, name, key_prefix, key_hash, created_by, scopes, revoked_at) values
   ('b11b0000-0000-4000-8000-000000003001', 'b11b0000-0000-4000-8000-00000000030a', 'Owner export key', 'fixture-own',
-   repeat('7', 64), 'b11b0000-0000-4000-8000-000000000301', '{exports:create}', null),
+   repeat('7', 64), 'b11b0000-0000-4000-8000-000000000301', '{slots:read}', null),
   ('b11b0000-0000-4000-8000-000000003002', 'b11b0000-0000-4000-8000-00000000030a', 'Old key', 'fixture-old',
    repeat('8', 64), 'b11b0000-0000-4000-8000-000000000301', '{}', '2030-01-01T00:00:00Z');
 insert into public.in_app_notifications (id, tenant_id, recipient_user_id, recipient_role, category, event_type, title, message, link_url) values
@@ -96,12 +96,12 @@ select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes)
     values ('b11b0000-0000-4000-8000-00000000030a', 'Scoped', 'fixture-sco', repeat('a', 64), 'b11b0000-0000-4000-8000-000000000302', '{exports:create}')$$),
-  'denied:API_KEY_SCOPE_FORBIDDEN', 'the 000067 scope rule still holds on INSERT');
+  'denied:API_KEY_SCOPE_FORBIDDEN', 'the scope rule still holds on INSERT (000163: a scope outside the D-11 list)');
 
 -- 2. API keys: what the app does still works ------------------------------------------------------------------------------
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by)
-    values ('b11b0000-0000-4000-8000-00000000030a', 'Admin key', 'fixture-new', repeat('a', 64), 'b11b0000-0000-4000-8000-000000000302')$$),
+  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
+    values ('b11b0000-0000-4000-8000-00000000030a', 'Admin key', 'fixture-new', repeat('a', 64), 'b11b0000-0000-4000-8000-000000000302', '{slots:read}', 'aaaa')$$),
   '1', 'an admin creates a key in their own name (createApiKey)');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   $$update public.api_keys set revoked_at = now(), updated_at = now() where id = 'b11b0000-0000-4000-8000-000000003001'$$),
@@ -111,7 +111,7 @@ select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   '1', 'and renames one');
 select is(pg_temp.as_user(null,
   $$update public.api_keys set last_used_at = now() where id = 'b11b0000-0000-4000-8000-000000003001'$$),
-  '1', 'the v1 authenticator (service role) still stamps last_used_at');
+  '1', 'a system writer still stamps last_used_at (000163: private.api_principal does)');
 
 -- 3. API keys: the guard covers every path with a session -----------------------------------------------------------------
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
@@ -122,7 +122,7 @@ select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   'denied:API_KEY_IMMUTABLE', 'nor re-attribute');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   $$update public.api_keys set scopes = '{exports:create}' where id = 'b11b0000-0000-4000-8000-000000003002'$$, true),
-  'denied:API_KEY_SCOPE_FORBIDDEN', 'nor add a scope');
+  'denied:API_KEY_IMMUTABLE', 'nor change the scopes (immutable since 000163)');
 select is((select string_agg(column_name, ',' order by column_name) from information_schema.column_privileges
             where table_schema = 'public' and table_name = 'api_keys' and grantee = 'authenticated' and privilege_type = 'UPDATE'),
   'name,revoked_at,updated_at', 'catalogue: members update name, revoked_at, updated_at only');

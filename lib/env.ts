@@ -123,6 +123,11 @@ export const MIN_ERROR_INGEST_KEY_LENGTH = 32;
  */
 export const MIN_SESSION_CONTEXT_SECRET_LENGTH = 32;
 /**
+ * V2-12A 12A-06a (M-2): the HMAC-SHA256 key that turns a client address into the opaque rate-limit key of the `ip` policies
+ * (`lib/rate-limit/limit.ts`), so no address reaches the database. At least 32 characters; required in staging/production.
+ */
+export const MIN_RATE_LIMIT_KEY_SECRET_LENGTH = 32;
+/**
  * 03-11b: the Send Email hook secret as Supabase shows it, `v1,whsec_<base64>`. The decoded key must be at least 24
  * bytes (the Standard Webhooks secret range is 24 to 64 bytes); the Supabase CLI itself refuses a shorter string.
  */
@@ -219,6 +224,7 @@ const shapeSchema = z.object({
   AI_BASE_URL: text.url().optional(),
   ERROR_INGEST_KEY: text.optional(),
   SESSION_CONTEXT_SECRET: text.optional(),
+  RATE_LIMIT_KEY_SECRET: text.optional(),
   DIAG_ERROR_ROUTE_ENABLED: flag.optional(),
   EMAIL_PROVIDER: z.enum(EMAIL_PROVIDERS).optional(),
   EMAIL_FROM: text.email().optional(),
@@ -305,6 +311,8 @@ export interface Env {
   ERROR_INGEST_KEY?: string;
   /** V2-09d: key of the signed session-context cookie; unset = no cookie (context from the database every request). */
   SESSION_CONTEXT_SECRET?: string;
+  /** 12A-06a (M-2): HMAC key of the `ip` rate-limit keys; required in staging/production (a local fallback key elsewhere). */
+  RATE_LIMIT_KEY_SECRET?: string;
   DIAG_ERROR_ROUTE_ENABLED: boolean;
   /** Defaults to `disabled` outside staging and production; required there. */
   EMAIL_PROVIDER: EmailProviderName;
@@ -354,14 +362,14 @@ export class EnvConfigError extends Error {
 }
 
 /** Value-free messages for shape errors (zod's defaults can quote the received value). */
-const shapeErrorMap: z.ZodErrorMap = (issue) => {
+const shapeErrorMap: z.core.$ZodErrorMap = (issue) => {
   switch (issue.code) {
-    case z.ZodIssueCode.invalid_type:
-      return { message: issue.received === "undefined" ? "required" : "must be a string" };
-    case z.ZodIssueCode.invalid_enum_value:
-      return { message: `must be one of ${issue.options.join(" | ")}` };
-    case z.ZodIssueCode.invalid_string:
-      return { message: issue.validation === "email" ? "must be an email address" : "must be a valid URL" };
+    case "invalid_type":
+      return { message: issue.input === undefined ? "required" : "must be a string" };
+    case "invalid_value":
+      return { message: `must be one of ${issue.values.map(String).join(" | ")}` };
+    case "invalid_format":
+      return { message: issue.format === "email" ? "must be an email address" : "must be a valid URL" };
     default:
       return { message: "invalid" };
   }
@@ -542,10 +550,8 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
     }
   }
 
-  // PO-16 / ADR-0005 §17.1: the public REST API is never on in a production build until P1-37.
-  if (raw.API_V1_ENABLED === "true" && (nodeProduction || deploy)) {
-    add("API_V1_ENABLED", "must not be true in production or staging (P1-37)");
-  }
+  // V2-12A 12A-05 (C-3): API_V1_ENABLED may be true in production and staging (P1-37 done: no service role, per-key scopes, and each
+  // clinic's own switch); it stays false by default.
 
   // AI-06 L1 / AI_STRATEGY §4.6: an enabled AI kill switch needs a complete provider configuration to build.
   if (raw.AI_ENABLED === "true" && (nodeProduction || deploy)) {
@@ -581,6 +587,18 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
   if (present(raw.SESSION_CONTEXT_SECRET)) {
     const reused = SECRET_ENV_NAMES.filter((name) => name !== "SESSION_CONTEXT_SECRET" && raw[name] === raw.SESSION_CONTEXT_SECRET);
     for (const name of reused) add("SESSION_CONTEXT_SECRET", `must differ from ${name} (its own value)`);
+  }
+  // 12A-06a (M-2): the rate-limit address key: long enough, set in every deploy tier, never a placeholder, its own value.
+  if (present(raw.RATE_LIMIT_KEY_SECRET) && raw.RATE_LIMIT_KEY_SECRET.length < MIN_RATE_LIMIT_KEY_SECRET_LENGTH) {
+    add("RATE_LIMIT_KEY_SECRET", `at least ${MIN_RATE_LIMIT_KEY_SECRET_LENGTH} characters`);
+  }
+  if (deploy && !present(raw.RATE_LIMIT_KEY_SECRET)) add("RATE_LIMIT_KEY_SECRET", `required in ${tier}`);
+  if (deploy && present(raw.RATE_LIMIT_KEY_SECRET) && /not-real/i.test(raw.RATE_LIMIT_KEY_SECRET)) {
+    add("RATE_LIMIT_KEY_SECRET", `must not be a local placeholder in ${tier}`);
+  }
+  if (present(raw.RATE_LIMIT_KEY_SECRET)) {
+    const reused = SECRET_ENV_NAMES.filter((name) => name !== "RATE_LIMIT_KEY_SECRET" && raw[name] === raw.RATE_LIMIT_KEY_SECRET);
+    for (const name of reused) add("RATE_LIMIT_KEY_SECRET", `must differ from ${name} (its own value)`);
   }
   if (raw.DIAG_ERROR_ROUTE_ENABLED === "true" && tier === "production") {
     add("DIAG_ERROR_ROUTE_ENABLED", "must not be true in production (R-18)");
@@ -810,7 +828,7 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
 export function parseEnv(source: EnvSource): Env {
   const raw = normalise(source);
   const { tier, issue: tierIssue } = resolveTier(raw);
-  const shaped = shapeSchema.safeParse(raw, { errorMap: shapeErrorMap });
+  const shaped = shapeSchema.safeParse(raw, { error: shapeErrorMap });
 
   const issues: string[] = [];
   if (tierIssue) issues.push(tierIssue);
@@ -989,7 +1007,7 @@ export const ENV_DOCS: Record<
   },
   API_V1_ENABLED: {
     group: "App",
-    notes: ["true | false (default false). Public REST API switch; refused in production builds and staging (PO-16)."],
+    notes: ["true | false (default false). The voice-bot API v1 switch; allowed in every tier (12A-05, C-3); each clinic also has its own switch."],
     example: "false",
   },
   MESSAGING_PROVIDER: {
@@ -1107,6 +1125,15 @@ export const ENV_DOCS: Record<
       `HMAC-SHA256 key of the signed session-context cookie (V2-09d), at least ${MIN_SESSION_CONTEXT_SECRET_LENGTH} characters. Server only.`,
       "Generate with: openssl rand -hex 32. Rotating it only makes every open session look its clinic context up once more.",
       "Required in production; unset elsewhere means no context cookie (every request reads the context from the database).",
+    ],
+    example: SET_IN_VERCEL,
+  },
+  RATE_LIMIT_KEY_SECRET: {
+    group: "Supabase",
+    notes: [
+      `HMAC-SHA256 key of the per-address rate-limit keys (V2-12A 12A-06a), at least ${MIN_RATE_LIMIT_KEY_SECRET_LENGTH} characters. Server only.`,
+      "Generate with: openssl rand -hex 32; its own value. Rotating it only starts the per-address counts afresh.",
+      "Required in staging and production; unset locally means a fixed local key.",
     ],
     example: SET_IN_VERCEL,
   },

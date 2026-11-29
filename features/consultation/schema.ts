@@ -198,7 +198,7 @@ export type FollowUpInput = z.infer<typeof followUpSchema>;
  * Complete consultation draft save schema.
  */
 export const saveConsultationDraftSchema = z.object({
-  visit_id: z.string().uuid("Invalid visit ID"),
+  visit_id: z.string().guid("Invalid visit ID"),
   vitals: vitalsSchema.nullable().optional(),
   chief_complaints: z.array(chiefComplaintItemSchema).default([]),
   clinical_notes: z.string().nullable().optional(),
@@ -244,7 +244,7 @@ export const draftPatchSchema = z
   .partial();
 
 export const saveDraftCommandSchema = z.object({
-  visit_id: z.string().uuid("Invalid visit ID"),
+  visit_id: z.string().guid("Invalid visit ID"),
   expected_version: z.number().int().min(0),
   patch: draftPatchSchema,
   client_request_id: clientRequestIdSchema,

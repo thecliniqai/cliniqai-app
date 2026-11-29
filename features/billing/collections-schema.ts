@@ -24,7 +24,7 @@ export const COLLECTION_FILTER_SPEC = {
   method: z.enum(COLLECTION_METHODS),
   kind: z.enum(COLLECTION_KINDS),
   status: z.enum(COLLECTION_STATUSES),
-  doctor: z.string().uuid(),
+  doctor: z.string().guid(),
 } as const;
 
 export type CollectionMethod = (typeof COLLECTION_METHODS)[number];
@@ -43,7 +43,7 @@ export interface CollectionsQuery {
 }
 
 const money = z.union([z.number(), z.string()]);
-const cursorRow = z.object({ at: z.string(), id: z.string().uuid(), dir: z.enum(["next", "prev"]) }).nullable();
+const cursorRow = z.object({ at: z.string(), id: z.string().guid(), dir: z.enum(["next", "prev"]) }).nullable();
 const methodTotals = z.object({ collected: money, refunded: money, net: money });
 
 /** The database answer (numeric rupees as JSON numbers). */
@@ -52,17 +52,17 @@ export const collectionsRowSchema = z.object({
   versions: z.record(z.string(), z.number()).nullable(),
   rows: z.array(
     z.object({
-      id: z.string().uuid(),
+      id: z.string().guid(),
       kind: z.enum(["payment", "refund", "void"]),
       at: z.string(),
       amount: money,
       method: z.enum(COLLECTION_METHODS),
       reference: z.string().nullable(),
-      invoice_id: z.string().uuid(),
+      invoice_id: z.string().guid(),
       invoice_number: z.string(),
       invoice_status: z.string(),
       patient_name: z.string().nullable(),
-      doctor_id: z.string().uuid().nullable(),
+      doctor_id: z.string().guid().nullable(),
       doctor_name: z.string().nullable(),
     }),
   ),

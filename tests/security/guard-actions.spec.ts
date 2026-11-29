@@ -22,7 +22,7 @@
  * seeded user's JWT client) behind a recording proxy.
  */
 import path from "node:path";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildInventory } from "@/scripts/inventory-server-actions";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { signInActingIn } from "../helpers/active-tenant";
@@ -54,6 +54,7 @@ import {
 } from "./guard/engine";
 import { VALID_INPUTS } from "./guard/valid-inputs";
 import { seedGuardWorld, type Caller, type GuardWorld, type TenantRowIds } from "./guard/world";
+import { clearBucket } from "../helpers/rate-limit";
 
 const slot = vi.hoisted((): RequestSlot => ({ client: null, activeTenant: null }));
 
@@ -172,6 +173,13 @@ describe("P0-13: every server action is in the guard manifest and guarded", () =
     beforeAll(async () => {
       world = await seedGuardWorld("Actions");
     }, 120_000);
+
+    // V2-12A 12A-02: the legs send more invitations from the world's clinic than invite.tenant allows in an hour (20); each
+    // leg starts with that bucket empty, so a control is refused only by its guard, never by the limit (covered by
+    // tests/security/rate-limit-guard.spec.ts).
+    beforeEach(() => {
+      clearBucket("invite.tenant", world.tenantA);
+    });
 
     describe("leg 1: no session", () => {
       let before: Record<string, number>;

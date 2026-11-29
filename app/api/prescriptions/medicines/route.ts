@@ -4,6 +4,7 @@ import { cleanQuery } from "@/features/terminology/abbreviations";
 import { searchMedicines } from "@/features/prescriptions/service";
 import { MEDICINE_QUERY_MAX, MEDICINE_SEARCH_LIMIT } from "@/features/prescriptions/schema";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { enforce, rateLimitedResponse } from "@/lib/rate-limit/limit";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -18,7 +19,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
  * - 200 `{ results: [{ id, kind, medicine_name, generic_name, dose_form, substance_ids, dosage, timing, duration }] }`, at most 15, in rank order: the doctor's own
  *   custom medicines first, then the catalogue. A custom row carries the doctor's stored dose; a catalogue row never carries a dosage, a timing or a duration.
  *   `tests/prescriptions/medicine-search-route.spec.ts` pins the keys. `Cache-Control: private, no-store`.
- * Rate limiting is V2-12 (accepted until then, as T-08-02).
+ * - V2-12A 12A-02 (D-14): 120 searches per user per minute (`search.medicines`); then 429 with `Retry-After` and the fixed body.
  */
 async function handleGet(request: NextRequest) {
   const resolved = await resolveServiceContext("prescriptions:edit");
@@ -41,6 +42,8 @@ async function handleGet(request: NextRequest) {
 
   const query = cleanQuery(request.nextUrl.searchParams.get("q") ?? "").slice(0, MEDICINE_QUERY_MAX).trim();
   if (query.length < 1) return NextResponse.json({ results: [] }, { status: 200, headers: NO_STORE });
+  const rate = await enforce(resolved.ctx.db, "search.medicines");
+  if (!rate.ok) return rateLimitedResponse(rate.retryAfterSeconds);
   const requested = Number(request.nextUrl.searchParams.get("limit"));
   const limit = Number.isFinite(requested) && requested >= 1 ? Math.min(Math.trunc(requested), MEDICINE_SEARCH_LIMIT) : MEDICINE_SEARCH_LIMIT;
 

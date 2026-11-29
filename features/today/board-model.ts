@@ -68,7 +68,7 @@ const visitSchema = z.object({
   vitals: z.unknown().optional(),
   // V2-10 10-04 (000143): `paid` is net of refunds (private.invoice_balance) and the invoice's id comes with it (the bill chip opens the invoice sheet).
   invoice: z
-    .object({ id: z.string().uuid().optional(), total_amount: numeric, paid: numeric, row_version: z.number().int().nonnegative() })
+    .object({ id: z.string().guid().optional(), total_amount: numeric, paid: numeric, row_version: z.number().int().nonnegative() })
     .nullable()
     .optional(),
   follow_up: z.object({ date: z.string(), booked: z.boolean() }).nullable().optional(),

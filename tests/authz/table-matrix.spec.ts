@@ -185,6 +185,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.doctor_prescription_templates": "perm(consultations:edit) AND self(doctor_id)",
   "public.doctor_text_macros": "perm(consultations:edit) AND self(doctor_id)", // V2-09b 000115: the owning doctor only, every operation
   "public.communication_queue": "rpc_only",
+  "public.appointment_reminders": "rpc_only", // V2-12A 000162: the reminder producer and the queue follow trigger are the only writers
   "public.in_app_notifications": "self(recipient_user_id) AND full",
   "public.tenant_messaging_config": "rpc_only",
   "public.audit_logs": "rpc_only",
@@ -203,6 +204,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.platform_admins": "rpc_only",
   "public.platform_audit_log": "rpc_only",
   "public.tenant_ai_settings": "rpc_only",
+  "public.tenant_api_settings": "rpc_only",
   "public.ai_usage_monthly": "rpc_only",
   "public.ai_quota_reservations": "rpc_only",
   "public.cdci_brands": "rpc_only",
@@ -259,7 +261,8 @@ describe("the DELETE column (final since 05-04)", () => {
 const TARGET_SIU_05_02B: Record<string, [string, string, string]> = {
   // V2-08 08-06a (S-8): a patient is registered by register_patient and the walk-in / booking commands (definer), never by an insert.
   "public.patients": ["perm(patients:view)", "rpc_only", "perm(patients:edit)"],
-  "public.consent_records": ["perm(patients:view)", "perm(patients:edit)", "rpc_only"],
+  // V2-12A 12A-06a (L-6): consent records are written by public.record_consent and the definer steps only.
+  "public.consent_records": ["perm(patients:view)", "rpc_only", "rpc_only"],
   // V2-08 08-06a (S-1): visits are created by the definer commands and the service role, never by an insert.
   "public.visits": ["perm(appointments:view)", "rpc_only", "perm(appointments:edit)"],
   // 05-11a M-TOKEN: token rows are written only by issue_queue_token (SECURITY DEFINER).

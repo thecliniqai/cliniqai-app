@@ -44,7 +44,7 @@ export function RevokeKeyModal({
               Revoke API Key
             </h3>
             <p className="text-sm text-gray-600 mt-2 leading-relaxed">
-              Are you sure you want to revoke key <span className="font-semibold text-gray-900">&ldquo;{apiKey.name}&rdquo;</span> (<code className="font-mono text-xs px-1.5 py-0.5 rounded bg-gray-100">{apiKey.keyPrefix}••••</code>)? Any external services, AI voice agents, or partner EHR integrations using this key will immediately lose access. This action cannot be undone.
+              Are you sure you want to revoke key <span className="font-semibold text-gray-900">&ldquo;{apiKey.name}&rdquo;</span> (<code className="font-mono text-xs px-1.5 py-0.5 rounded bg-gray-100">clq_live_…{apiKey.last4 ?? "????"}</code>)? Any external services, AI voice agents, or partner EHR integrations using this key will immediately lose access. This action cannot be undone.
             </p>
           </div>
         </div>

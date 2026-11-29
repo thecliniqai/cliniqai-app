@@ -6,7 +6,7 @@
  *   - It describes the migrated stack exactly: its expected set equals every `cron.job` name, and on the live stack it
  *     creates and updates nothing (same schedule, same command). A later migration that adds a schedule without
  *     replacing this function fails here.
- *   - On a stack with no schedule (a restore) it creates all nine, `jobs-kick` inactive; a second call changes nothing
+ *   - On a stack with no schedule (a restore) it creates all ten, `jobs-kick` inactive; a second call changes nothing
  *     (no duplicate row); a drifted schedule or command is put back; `ensure_schedules(true)` activates `jobs-kick`.
  *   - postgres only: no API role executes it; it is not SECURITY DEFINER.
  *
@@ -37,7 +37,7 @@ function session(steps: string[]): Result {
   };
 }
 
-const NINE = [
+const TEN = [
   "cron-history-cleanup",
   "delivery-reap",
   "jobs-kick",
@@ -47,24 +47,26 @@ const NINE = [
   "ops-heartbeat",
   "ops-quota-snapshot",
   "ops-quota-weekly-summary",
+  // V2-12A 12A-04 (000162): the reminder.scan enqueue.
+  "reminder-scan",
 ];
 
 describe("ops.ensure_schedules() (M-RESTORE)", () => {
   it("matches the migrated stack: same names, schedules and commands, so it creates and updates nothing there", () => {
     const live = psql("select jobname from cron.job where username = 'postgres' order by jobname");
-    expect(live).toEqual(NINE);
+    expect(live).toEqual(TEN);
     const { calls, jobs } = session([ENSURE()]);
     expect([...calls[0].expected].sort()).toEqual(live);
     expect(calls[0]).toMatchObject({ created: [], updated: [], inactive: [], activated: [] });
-    expect(jobs.map((j) => j.name)).toEqual(NINE);
+    expect(jobs.map((j) => j.name)).toEqual(TEN);
   });
 
-  it("on a restored project (no schedule) creates all nine, jobs-kick inactive; a second call is a no-op", () => {
+  it("on a restored project (no schedule) creates all ten, jobs-kick inactive; a second call is a no-op", () => {
     const { calls, jobs } = session([UNSCHEDULE_ALL, ENSURE(), ENSURE()]);
-    expect([...calls[0].created].sort()).toEqual(NINE);
+    expect([...calls[0].created].sort()).toEqual(TEN);
     expect(calls[0].inactive).toEqual(["jobs-kick"]);
     expect(calls[1]).toMatchObject({ created: [], updated: [], inactive: [], activated: [] });
-    expect(jobs.map((j) => j.name)).toEqual(NINE); // one row each, no duplicate
+    expect(jobs.map((j) => j.name)).toEqual(TEN); // one row each, no duplicate
     expect(jobs.filter((j) => !j.active).map((j) => j.name)).toEqual(["jobs-kick"]);
     expect(jobs.find((j) => j.name === "ops-evaluate-alerts")?.schedule).toBe("*/5 * * * *");
   });

@@ -1,0 +1,22 @@
+# V2-12A 12A-01 (P1-19): weekly npm updates, minor and patch grouped into one PR, each major on its own PR;
+# GitHub Actions monthly. PRs target feature/v2 (the v2 integration branch); every PR runs the full CI.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    target-branch: "feature/v2"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      timezone: "Asia/Kolkata"
+    open-pull-requests-limit: 10
+    groups:
+      npm-minor-patch:
+        update-types: ["minor", "patch"]
+    labels: ["dependencies"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "feature/v2"
+    schedule:
+      interval: "monthly"
+    labels: ["dependencies"]

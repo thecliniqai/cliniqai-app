@@ -157,9 +157,9 @@ export interface ActiveDoctorOption {
  */
 export const registerAndBookSchema = z
   .object({
-    patient_id: z.string().uuid("Invalid patient ID").nullable().optional(),
+    patient_id: z.string().guid("Invalid patient ID").nullable().optional(),
     new_patient: z.unknown().nullable().optional(),
-    doctor_id: z.string().uuid("Invalid doctor ID"),
+    doctor_id: z.string().guid("Invalid doctor ID"),
     scheduled_at: z.string().datetime({ offset: true }),
     estimated_duration_minutes: visitDurationSchema.default(DEFAULT_VISIT_DURATION_MINUTES),
     reason_for_visit: z.string().max(500).nullable().optional(),
@@ -179,9 +179,9 @@ export type CancelReasonCode = (typeof CANCEL_REASON_CODES)[number];
 
 /** What a staff member sends to `reschedule_visit` (the tenant and the actor come from the session, never from here). */
 export const rescheduleVisitSchema = z.object({
-  visit_id: z.string().uuid("Invalid visit ID"),
+  visit_id: z.string().guid("Invalid visit ID"),
   new_scheduled_at: z.string().datetime({ offset: true }),
-  doctor_id: z.string().uuid("Invalid doctor ID").nullable().optional(),
+  doctor_id: z.string().guid("Invalid doctor ID").nullable().optional(),
   estimated_duration_minutes: visitDurationSchema.nullable().optional(),
   is_overbooked: z.boolean().default(false),
   override_off_duty: z.boolean().default(false),
@@ -197,7 +197,7 @@ export type RescheduleVisitRequest = RescheduleVisitInput & { expected_version: 
 
 /** What a staff member sends to `cancel_visit`. The note is free text that stays on the visit (never in a message or a result). */
 export const cancelVisitSchema = z.object({
-  visit_id: z.string().uuid("Invalid visit ID"),
+  visit_id: z.string().guid("Invalid visit ID"),
   reason_code: z.enum(CANCEL_REASON_CODES),
   reason_note: z.string().max(500).nullable().optional(),
   notify: z.boolean().default(false),
@@ -211,7 +211,7 @@ export type CancelVisitInput = z.input<typeof cancelVisitSchema>;
 export type CancelVisitRequest = CancelVisitInput & { expected_version: number };
 
 export const createScheduleBlockSchema = z.object({
-  doctor_id: z.string().uuid("Invalid doctor ID").nullable().optional(),
+  doctor_id: z.string().guid("Invalid doctor ID").nullable().optional(),
   start_time: z.string().datetime({ offset: true }),
   end_time: z.string().datetime({ offset: true }),
   reason: z.string().max(500).nullable().optional(),

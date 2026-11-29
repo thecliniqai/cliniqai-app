@@ -29,7 +29,7 @@ import { getRequestId } from "@/lib/log/request-id";
 // Clinic, profile and staff settings use-cases. Tenant and actor come only from `ctx` (ADR-0005 D1); each use-case
 // checks the permission its server action checked before the move (some only require a clinic membership).
 
-function toFieldErrors(issues: { path: (string | number)[]; message: string }[]): Record<string, string[]> {
+function toFieldErrors(issues: readonly { path: readonly PropertyKey[]; message: string }[]): Record<string, string[]> {
   const fieldErrors: Record<string, string[]> = {};
   for (const issue of issues) {
     const field = issue.path[0]?.toString() || "form";

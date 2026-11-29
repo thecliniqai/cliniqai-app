@@ -36,7 +36,7 @@ describe("03-13a (review D L-5): safeNextPath refuses route handlers (/api, /aut
   it.each([
     "/api",
     "/api/patients/abc/export",
-    "/api/v1/patients?x=1",
+    "/api/v1/slots?x=1",
     "/API/patients/abc/export",
     "/Api/x",
     "/%61pi/patients/abc/export",

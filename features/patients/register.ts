@@ -28,7 +28,7 @@ export const REGISTER_PATIENT_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const registerPatientResultSchema = z.object({
-  patient_id: z.string().uuid(),
+  patient_id: z.string().guid(),
   replayed: z.boolean(),
 });
 

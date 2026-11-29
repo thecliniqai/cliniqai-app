@@ -148,7 +148,7 @@ test("public paths stay reachable without a session (never redirected to /login)
   await post("/api/cron/dispatch-communications", [404]);
   await get("/api/cron/webhooks", [404]);
   await post("/api/cron/webhooks", [404]);
-  await get("/api/v1/patients", [401, 404]);
+  await get("/api/v1/slots", [401, 404]);
   await get("/api/v1/openapi.json", [200, 404]);
   await get(`/api/r/${token}`, [404]);
   await get(`/api/reports/view?token=${token}`, [404]);

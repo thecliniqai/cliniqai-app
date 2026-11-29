@@ -59,7 +59,7 @@ const FAILING: Array<[string, string, Array<[number, string]>]> = [
   // deliverer / pinned transport.
   ["webhook-fire-and-forget.ts", "features/labs/service.ts", at(1)],
   ["webhook-fire-and-forget.ts", "features/webhooks/actions.ts", at(1)],
-  ["webhook-fire-and-forget.ts", "app/api/v1/prescriptions/route.ts", at(1)],
+  ["webhook-fire-and-forget.ts", "app/api/v1/appointments/route.ts", at(1)],
   ["webhook-fire-and-forget.ts", "features/appointments/system.ts", at(1)],
   ["webhook-fire-and-forget.ts", "app/api/jobs/run/route.ts", at(1)],
   ["webhook-fire-and-forget.ts", "lib/jobs/enqueue.ts", at(1)],

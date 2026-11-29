@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { limitPublicTokenRequest } from "@/lib/rate-limit/public";
 import { isPlausibleToken, REPORT_LINK_KINDS, resolveShareToken } from "@/features/sharing/public-links";
 import { signSharedObject } from "@/features/sharing/system";
 import { errorTag, log } from "@/lib/log";
@@ -12,6 +13,9 @@ const NOT_FOUND_MESSAGE =
   "This document link has expired or is invalid. Please contact your clinic for a new link.";
 
 async function handleGet(request: NextRequest) {
+  // V2-12A 12A-02 (D-14): 30 hits a minute per client address across the public token routes and pages; 429 before the token is read.
+  const limited = await limitPublicTokenRequest(request);
+  if (limited) return limited;
   try {
     const { searchParams } = new URL(request.url);
     const token = searchParams.get("token");

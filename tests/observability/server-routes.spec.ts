@@ -25,7 +25,7 @@ describe("server route patterns", () => {
     expect(routePatternOfPath("/api/patients/search")).toBe("/api/patients/search");
     expect(routePatternOfPath(`/api/patients/${ID}/export`)).toBe("/api/patients/[id]/export");
     expect(routePatternOfPath("/r/Zm9vYmFyMTIzNDU2Nzg5MA")).toBe("/r/[token]");
-    expect(routePatternOfPath("/api/v1/visits/anything")).toBe("/api/v1/visits/[id]");
+    expect(routePatternOfPath("/api/v1/appointments/anything")).toBe("/api/v1/appointments/[id]");
     expect(routePatternOfPath("/api/terminology/diagnoses/")).toBe("/api/terminology/diagnoses");
   });
 

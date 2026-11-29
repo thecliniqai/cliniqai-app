@@ -34,7 +34,7 @@ export interface RemoteTemplateStatus {
 }
 
 /**
- * Builds creation payloads for all 13 ClinicQ WhatsApp templates for a given integrated number.
+ * Builds creation payloads for the WhatsApp templates for a given integrated number.
  */
 export function buildAllPayloads(integratedNumber: string): TemplateSyncPayloadItem[] {
   const templates: WhatsAppTemplateDefinition[] =

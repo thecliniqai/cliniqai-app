@@ -209,7 +209,7 @@ const historyEncounterSchema = z.object({
 });
 
 const macroSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   shortcut: z.string(),
   expansion: z.string(),
 });

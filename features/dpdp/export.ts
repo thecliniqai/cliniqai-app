@@ -1,6 +1,6 @@
 import "server-only";
 
-import { assertPerm, PermissionDeniedError } from "@/lib/permissions";
+import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
 import { errorTag, log } from "@/lib/log";
@@ -46,28 +46,13 @@ export interface ExportPatientDpdpArchiveOptions {
  * Strictly scoped to the acting tenant (`ctx.tenantId`, ADR-0005 D1) and `patientId`; runs on `ctx.db`, so a staff
  * session reads under RLS and only the `/api/v1` register path reads with its own client.
  *
- * Permission (ruling 01-09, V2-05 05-06 P1-11): `exports:create` on both paths. A staff session needs the
- * `exports:create` permission (owner only today). The `/api/v1` API-key principal (actorType "api_key", role "admin"
- * by D-02) keeps the `patients:view` role check AND needs the `exports:create` scope on its key
- * (`api_keys.scopes`, migration 000062; checked here, so every caller of the service is covered); a key without it
- * gets `ExportScopeMissingError` (a `PermissionDeniedError`, 403). That route stays off in production (PO-16).
+ * Permission (ruling 01-09, V2-05 05-06 P1-11): `exports:create` (owner only today). V2-12A 12A-05 (D-9) removed the
+ * `/api/v1` export: the session route `app/api/patients/[id]/export` is the only caller.
  *
  * The payload is built only through `export-dto.ts` (explicit allow-list per entity, used for the selected columns
  * and for the copy into the bundle): no storage paths, token hashes, staff ids or internal columns.
  */
 export const DPDP_EXPORT_PERMISSION = "exports:create" as const;
-
-/** The API-key scope the `/api/v1` export requires (`api_keys.scopes`). */
-export const DPDP_EXPORT_SCOPE = "exports:create" as const;
-
-/** An API key without {@link DPDP_EXPORT_SCOPE}: a permission denial (403 on the route). */
-export class ExportScopeMissingError extends PermissionDeniedError {
-  readonly reason = "EXPORT_SCOPE_MISSING";
-  constructor() {
-    super("This API key does not have the exports:create scope.");
-    this.name = "ExportScopeMissingError";
-  }
-}
 
 /**
  * A section of the archive could not be read (V2-05 05a review INT L-1, plan 05-11c). A Right-to-Access answer must be
@@ -116,34 +101,12 @@ export async function recordDpdpExportAudit(ctx: ServiceContext, patientId: stri
   }
 }
 
-export function dpdpExportPermission(ctx: Pick<ServiceContext, "actorType">): "exports:create" | "patients:view" {
-  return ctx.actorType === "api_key" ? "patients:view" : DPDP_EXPORT_PERMISSION;
-}
-
-/** An API-key principal must hold the export scope on its (unrevoked, same-clinic) key; other principals pass. */
-async function assertExportScope(ctx: ServiceContext): Promise<void> {
-  if (ctx.actorType !== "api_key") return;
-  if (!ctx.apiKeyId) throw new ExportScopeMissingError();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: key, error } = await (ctx.db.from("api_keys") as any)
-    .select("scopes")
-    .eq("id", ctx.apiKeyId)
-    .eq("tenant_id", ctx.tenantId)
-    .is("revoked_at", null)
-    .maybeSingle();
-  const scopes: unknown = key?.scopes;
-  if (error || !Array.isArray(scopes) || !scopes.includes(DPDP_EXPORT_SCOPE)) {
-    throw new ExportScopeMissingError();
-  }
-}
-
 export async function exportPatientDpdpArchive(
   ctx: ServiceContext,
   patientId: string,
   options?: ExportPatientDpdpArchiveOptions
 ): Promise<DpdpExportBundle> {
-  assertPerm(ctx.role, dpdpExportPermission(ctx));
-  await assertExportScope(ctx);
+  assertPerm(ctx.role, DPDP_EXPORT_PERMISSION);
   const supabase = ctx.db;
   const tenantId = ctx.tenantId;
 

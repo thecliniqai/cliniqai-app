@@ -8,7 +8,7 @@ import { z } from "zod";
 export const keysetCursorSchema = z
   .object({
     at: z.string().datetime({ offset: true }),
-    id: z.string().uuid(),
+    id: z.string().guid(),
     dir: z.enum(["next", "prev"]),
   })
   .strict();

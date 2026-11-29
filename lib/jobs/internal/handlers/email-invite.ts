@@ -40,14 +40,14 @@ import type { HandlerResult, JobHandler, JobsDb } from "../types";
 export const EMAIL_INVITE_KIND = "email.invite";
 
 const PAYLOAD = z
-  .object({ invitation_id: z.string().uuid(), token_version: z.number().int().min(1).max(1_000_000) })
+  .object({ invitation_id: z.string().guid(), token_version: z.number().int().min(1).max(1_000_000) })
   .strict();
 type Payload = z.infer<typeof PAYLOAD>;
 
 const RAW_TOKEN = /^[0-9a-f]{64}$/;
 
 const INVITATION = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   role: z.string(),
   invited_address: z.string().email(),
   expires_at: z.string(),

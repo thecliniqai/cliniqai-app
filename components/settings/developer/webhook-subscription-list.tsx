@@ -5,10 +5,7 @@ import {
   Webhook,
   Plus,
   Lock,
-  Eye,
-  EyeOff,
-  Copy,
-  Check,
+  KeyRound,
   RefreshCw,
   FileText,
   Trash2,
@@ -18,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { WebhookSubscriptionItem } from "@/features/webhooks/actions";
-import { reportClientError } from "@/lib/log/client";
 
 export interface WebhookSubscriptionListProps {
   subscriptions: WebhookSubscriptionItem[];
@@ -27,6 +23,9 @@ export interface WebhookSubscriptionListProps {
   onViewLogs: (sub: WebhookSubscriptionItem) => void;
   /** V2-04 04-03b (R-26): the ping is queued, never sent from the request; the result appears in the delivery logs. */
   onTestPing: (subId: string) => Promise<{ success: boolean; queued?: boolean; error?: string }>;
+  /** 12A-05 (D-16): a new signing secret, shown once by the caller; the old one stays valid for 24 h. */
+  onRotateSecret: (sub: WebhookSubscriptionItem) => void;
+  rotatingId?: string | null;
 }
 
 export function WebhookSubscriptionList({
@@ -35,25 +34,11 @@ export function WebhookSubscriptionList({
   onDeleteSubscription,
   onViewLogs,
   onTestPing,
+  onRotateSecret,
+  rotatingId = null,
 }: WebhookSubscriptionListProps) {
-  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
-  const [copiedSecretId, setCopiedSecretId] = useState<string | null>(null);
   const [pingingId, setPingingId] = useState<string | null>(null);
   const [pingResults, setPingResults] = useState<Record<string, { queued: boolean; error?: string }>>({});
-
-  const toggleSecretReveal = (id: string) => {
-    setRevealedSecrets((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const copySecret = async (id: string, secret: string) => {
-    try {
-      await navigator.clipboard.writeText(secret);
-      setCopiedSecretId(id);
-      setTimeout(() => setCopiedSecretId(null), 2000);
-    } catch (err) {
-      reportClientError("webhooks.secret_copy.failed", err);
-    }
-  };
 
   const handlePing = async (id: string) => {
     setPingingId(id);
@@ -128,8 +113,7 @@ export function WebhookSubscriptionList({
             </TableHeader>
             <TableBody>
               {subscriptions.map((sub) => {
-                const isRevealed = Boolean(revealedSecrets[sub.id]);
-                const isCopied = copiedSecretId === sub.id;
+                const isRotating = rotatingId === sub.id;
                 const isPinging = pingingId === sub.id;
                 const pingResult = pingResults[sub.id];
 
@@ -164,28 +148,21 @@ export function WebhookSubscriptionList({
                       </div>
                     </TableCell>
 
-                    {/* Signing Secret */}
+                    {/* Signing secret (12A-05, D-16): masked to its last four characters; shown in full only at create and rotate. */}
                     <TableCell>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs tabular-nums text-gray-700 bg-gray-50 px-2 py-1 rounded border border-gray-200">
-                          {isRevealed ? sub.signingSecret : `${sub.signingSecret.slice(0, 10)}••••••••••••`}
+                      <div className="flex flex-col gap-1">
+                        <span
+                          data-testid="webhook-secret-last4"
+                          className="font-mono text-xs tabular-nums text-gray-700 bg-gray-50 px-2 py-1 rounded border border-gray-200 w-fit"
+                        >
+                          whsec_…{sub.secretLast4}
                         </span>
-                        <button
-                          onClick={() => toggleSecretReveal(sub.id)}
-                          className="p-1 text-fg-subtle hover:text-gray-600 rounded transition-colors cursor-pointer"
-                          aria-label={isRevealed ? "Hide signing secret" : "Reveal signing secret"}
-                          title={isRevealed ? "Hide secret" : "Reveal secret"}
-                        >
-                          {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
-                        <button
-                          onClick={() => copySecret(sub.id, sub.signingSecret)}
-                          className="p-1 text-fg-subtle hover:text-gray-600 rounded transition-colors cursor-pointer"
-                          aria-label="Copy signing secret to clipboard"
-                          title="Copy secret"
-                        >
-                          {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                        </button>
+                        {sub.previousSecretValidUntil ? (
+                          <span className="text-xs text-fg-secondary">
+                            Previous secret valid until{" "}
+                            {new Date(sub.previousSecretValidUntil).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" })}
+                          </span>
+                        ) : null}
                       </div>
                     </TableCell>
 
@@ -215,6 +192,17 @@ export function WebhookSubscriptionList({
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${isPinging ? "animate-spin text-accent" : ""}`} />
                           <span>{isPinging ? "Queuing..." : "Send Test Ping"}</span>
+                        </button>
+
+                        {/* Rotate the signing secret */}
+                        <button
+                          onClick={() => onRotateSecret(sub)}
+                          disabled={isRotating}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-gray-700 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                          aria-label={`Rotate the signing secret of ${sub.endpointUrl}`}
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>{isRotating ? "Rotating..." : "Rotate secret"}</span>
                         </button>
 
                         {/* View Logs button */}

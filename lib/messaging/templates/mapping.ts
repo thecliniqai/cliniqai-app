@@ -21,7 +21,7 @@ export interface ComponentItem {
 export type TemplateComponents = Record<string, ComponentItem>;
 
 /**
- * Positional mapping dictionary for all 13 pre-approved ClinicQ WhatsApp templates.
+ * Positional mapping dictionary for the pre-approved WhatsApp templates.
  */
 export const TEMPLATE_POSITIONAL_MAP: Record<string, TemplatePositionalConfig> = {
   appointment_booked: {
@@ -33,8 +33,9 @@ export const TEMPLATE_POSITIONAL_MAP: Record<string, TemplatePositionalConfig> =
   appointment_cancelled: {
     body: ["patient_name", "clinic_name", "cancellation_reason"],
   },
+  // V2-12A 12A-04 (000162): the five parameters of the reminder, in the order of the template text.
   appointment_reminder: {
-    body: ["patient_name", "doctor_name", "clinic_name", "appointment_time"],
+    body: ["patient_name", "clinic_name", "appointment_date", "appointment_time", "doctor_name"],
   },
   prescription_ready: {
     body: ["patient_name", "doctor_name", "clinic_name"],
