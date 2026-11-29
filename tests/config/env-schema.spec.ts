@@ -131,7 +131,7 @@ function expectRejected(source: EnvSource, key: string): string[] {
 
 const SYNTHETIC_SA_KEY = Buffer.from(
   JSON.stringify({
-    type: "service_account",
+    type: "service_account", // nosemgrep: detected-google-gcm-service-account -- synthetic fixture (MARKER-not-a-real-key)
     project_id: "synthetic-ai-project",
     client_email: "scribe@synthetic-ai-project.iam.gserviceaccount.com",
     private_key: ["-----BEGIN", "PRIVATE KEY-----\nMARKER-not-a-real-key\n-----END", "PRIVATE KEY-----\n"].join(" "),
