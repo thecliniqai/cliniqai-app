@@ -4,7 +4,7 @@ import { isYmd } from "@/lib/datetime";
 // Guards for values that are interpolated into PostgREST filter strings (`.or(...)`). supabase-js passes the
 // whole string through as filter syntax, so a caller-supplied value there must be validated first (V2-01 R7).
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().guid();
 
 /** True when `value` is a UUID (any version), the only shape an id may take inside a filter string. */
 export function isUuid(value: unknown): value is string {

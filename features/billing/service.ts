@@ -151,7 +151,7 @@ export const INVOICE_COMMAND_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const createInvoiceRpcResultSchema = z.object({
-  invoice_id: z.string().uuid(),
+  invoice_id: z.string().guid(),
   invoice_number: z.string(),
   status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   total_amount: z.number(),
@@ -394,7 +394,7 @@ export type RecordPaymentResult =
 
 /** The `record_payment` RPC result (000027), parsed at the service boundary (TARGET §3.2). */
 export const recordPaymentRpcResultSchema = z.object({
-  payment_id: z.string().uuid(),
+  payment_id: z.string().guid(),
   invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   paid_total: z.number(),
   total_amount: z.number(),
@@ -406,7 +406,7 @@ export const recordPaymentRpcResultSchema = z.object({
 export type RecordPaymentRpcResult = z.infer<typeof recordPaymentRpcResultSchema>;
 
 const collectPaymentRpcResultSchema = recordPaymentRpcResultSchema.omit({ replayed: true }).extend({
-  invoice_id: z.string().uuid(),
+  invoice_id: z.string().guid(),
   invoice_number: z.string(),
   invoice_created: z.boolean(),
   replayed: z.boolean().optional(),
@@ -685,7 +685,7 @@ export async function getSignAndBillContext(ctx: ServiceContext, visitId: string
   if (!hasPerm(ctx.role, "consultations:edit") && !hasPerm(ctx.role, "billing:collect")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.FORBIDDEN }) };
   }
-  if (!z.string().uuid().safeParse(visitId).success) {
+  if (!z.string().guid().safeParse(visitId).success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.NOT_FOUND }) };
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -740,7 +740,7 @@ export const INVOICE_LINE_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const invoiceLinesRpcResultSchema = z.object({
-  invoice_id: z.string().uuid(),
+  invoice_id: z.string().guid(),
   invoice_number: z.string(),
   invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   subtotal: z.number(),
@@ -751,7 +751,7 @@ const invoiceLinesRpcResultSchema = z.object({
   balance_due: z.number(),
   items_count: z.number().int(),
   row_version: z.number().int().nonnegative(),
-  item_id: z.string().uuid().optional(),
+  item_id: z.string().guid().optional(),
   item_type: z.enum(["consultation", "procedure", "medicine", "other"]).optional(),
   unit_price: z.number().optional(),
   quantity: z.number().int().optional(),
@@ -922,7 +922,7 @@ export const INVOICE_CORRECTION_MESSAGES = {
 const CANCEL_INVOICE_MESSAGES = { ...INVOICE_CORRECTION_MESSAGES, FORBIDDEN: BILLING_COLLECT_FORBIDDEN_MESSAGE } as const satisfies DbErrorMessages;
 
 const invoiceCorrectionRpcResultSchema = z.object({
-  invoice_id: z.string().uuid(),
+  invoice_id: z.string().guid(),
   invoice_number: z.string(),
   invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   total_amount: z.number(),
@@ -931,7 +931,7 @@ const invoiceCorrectionRpcResultSchema = z.object({
   net_paid: z.number(),
   balance_due: z.number(),
   row_version: z.number().int().nonnegative(),
-  refund_id: z.string().uuid().nullable().optional(),
+  refund_id: z.string().guid().nullable().optional(),
   refund_amount: z.number().optional(),
   replayed: z.boolean().optional(),
   versions: commandVersionsSchema,
@@ -1074,7 +1074,7 @@ export const INVOICE_SHEET_MESSAGES = {
  */
 export async function getInvoiceSheet(ctx: ServiceContext, invoiceId: string): Promise<Result<InvoiceSheet>> {
   if (!hasPerm(ctx.role, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: INVOICE_SHEET_MESSAGES.FORBIDDEN }) };
-  if (!z.string().uuid().safeParse(invoiceId).success) {
+  if (!z.string().guid().safeParse(invoiceId).success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: INVOICE_SHEET_MESSAGES.NOT_FOUND }) };
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1174,11 +1174,11 @@ export const COMPLETE_AND_BILL_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const completeAndBillRpcResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   signed_at: z.string(),
   sealed_prescriptions: z.number().int(),
   resumed: z.boolean(),
-  invoice_id: z.string().uuid(),
+  invoice_id: z.string().guid(),
   invoice_number: z.string(),
   total_amount: z.number(),
   already_billed: z.boolean(),
@@ -1369,7 +1369,7 @@ export type GetReceiptViewResult =
 export async function getReceiptView(ctx: ServiceContext, invoiceId: string): Promise<GetReceiptViewResult> {
   try {
     assertPerm(ctx.role, "appointments:view");
-    if (!z.string().uuid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
+    if (!z.string().guid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
     const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
     if (!payload) return { success: false, error: "Invoice not found or access denied." };
     return { success: true, payload };
@@ -1387,7 +1387,7 @@ export async function getInvoiceReceiptPdfSignedUrl(
 ): Promise<GetReceiptPdfResult> {
   try {
     assertPerm(ctx.role, "appointments:view");
-    if (!z.string().uuid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
+    if (!z.string().guid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
     const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
     if (!payload || payload.invoice_id !== invoiceId) {
       return { success: false, error: "Invoice not found or access denied." };

@@ -60,7 +60,7 @@ async function ConsultationPage(props: ConsultationPageProps) {
   if (!hasPerm(membership.role, "consultations:view")) redirect(navForRole(membership.role).home);
 
   // Not a visit id: the same answer as a visit that is not there (no call).
-  if (!z.string().uuid().safeParse(id).success) notFound();
+  if (!z.string().guid().safeParse(id).success) notFound();
 
   const supabase = await createClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -354,14 +354,14 @@ export class EnvConfigError extends Error {
 }
 
 /** Value-free messages for shape errors (zod's defaults can quote the received value). */
-const shapeErrorMap: z.ZodErrorMap = (issue) => {
+const shapeErrorMap: z.core.$ZodErrorMap = (issue) => {
   switch (issue.code) {
-    case z.ZodIssueCode.invalid_type:
-      return { message: issue.received === "undefined" ? "required" : "must be a string" };
-    case z.ZodIssueCode.invalid_enum_value:
-      return { message: `must be one of ${issue.options.join(" | ")}` };
-    case z.ZodIssueCode.invalid_string:
-      return { message: issue.validation === "email" ? "must be an email address" : "must be a valid URL" };
+    case "invalid_type":
+      return { message: issue.input === undefined ? "required" : "must be a string" };
+    case "invalid_value":
+      return { message: `must be one of ${issue.values.map(String).join(" | ")}` };
+    case "invalid_format":
+      return { message: issue.format === "email" ? "must be an email address" : "must be a valid URL" };
     default:
       return { message: "invalid" };
   }
@@ -810,7 +810,7 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
 export function parseEnv(source: EnvSource): Env {
   const raw = normalise(source);
   const { tier, issue: tierIssue } = resolveTier(raw);
-  const shaped = shapeSchema.safeParse(raw, { errorMap: shapeErrorMap });
+  const shaped = shapeSchema.safeParse(raw, { error: shapeErrorMap });
 
   const issues: string[] = [];
   if (tierIssue) issues.push(tierIssue);

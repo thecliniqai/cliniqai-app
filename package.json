@@ -71,7 +71,7 @@
     "sonner": "2.0.8",
     "standardwebhooks": "1.1.1",
     "tailwind-merge": "^3.7.0",
-    "zod": "^3.24.2"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
@@ -95,5 +95,25 @@
     "tsx": "4.23.15",
     "typescript": "^5.8.2",
     "vitest": "^3.0.8"
+  },
+  "overrides": {
+    "ai": {
+      "zod": "$zod"
+    },
+    "@ai-sdk/google": {
+      "zod": "$zod"
+    },
+    "@ai-sdk/openai": {
+      "zod": "$zod"
+    },
+    "@ai-sdk/provider-utils": {
+      "zod": "$zod"
+    },
+    "@ai-sdk/react": {
+      "zod": "$zod"
+    },
+    "@ai-sdk/ui-utils": {
+      "zod": "$zod"
+    }
   }
 }

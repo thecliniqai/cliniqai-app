@@ -96,8 +96,8 @@ export async function searchMedicines(ctx: ServiceContext, query: string, limit 
 }
 
 const changeRpcResultSchema = z.object({
-  prescription_id: z.string().uuid(),
-  added_item_ids: z.array(z.string().uuid()),
+  prescription_id: z.string().guid(),
+  added_item_ids: z.array(z.string().guid()),
   replayed: z.boolean(),
 });
 
@@ -163,9 +163,9 @@ export async function changePrescription(ctx: ServiceContext, input: ChangePresc
 }
 
 const repeatRpcResultSchema = z.object({
-  prescription_id: z.string().uuid().nullable(),
-  added_item_ids: z.array(z.string().uuid()),
-  skipped_item_ids: z.array(z.string().uuid()),
+  prescription_id: z.string().guid().nullable(),
+  added_item_ids: z.array(z.string().guid()),
+  skipped_item_ids: z.array(z.string().guid()),
   diagnoses_added: z.number().int().min(0),
   replayed: z.boolean(),
 });
@@ -579,7 +579,7 @@ export type GetRxAllergyContextResult = { success: true; context: RxAllergyConte
 export async function getRxAllergyContext(ctx: ServiceContext, visitId: string): Promise<GetRxAllergyContextResult> {
   try {
     assertPerm(ctx.role, "consultations:view");
-    if (!z.string().uuid().safeParse(visitId).success) return { success: true, context: null };
+    if (!z.string().guid().safeParse(visitId).success) return { success: true, context: null };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (ctx.db as any).rpc("rx_allergy_context", { p_tenant_id: ctx.tenantId, p_visit_id: visitId });
     if (error) throw error;

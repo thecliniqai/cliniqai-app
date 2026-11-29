@@ -32,9 +32,9 @@ const patientUpdateSchema = z.object({
   date_of_birth: z.string().optional().nullable(),
   age: z.number().int().min(0).max(130).optional().nullable(),
   sex: z.enum(["male", "female", "other"]).optional().nullable(),
-  address: z.record(z.unknown()).optional().nullable(),
+  address: z.record(z.string(), z.unknown()).optional().nullable(),
   // allergies / chronic_conditions are clinical: refused before parsing (05-11d, N-6).
-  emergency_contact: z.record(z.unknown()).optional().nullable(),
+  emergency_contact: z.record(z.string(), z.unknown()).optional().nullable(),
   abha_id: z.string().optional().nullable(),
 });
 

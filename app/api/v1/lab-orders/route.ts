@@ -16,8 +16,8 @@ const LAB_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/web
 
 /** P0-05: body of `POST /api/v1/lab-orders`. Unknown keys are ignored; tenant and uploader come from the key. */
 const labOrderCreateSchema = z.object({
-  patient_id: z.string().uuid(),
-  visit_id: z.string().uuid().nullish(),
+  patient_id: z.string().guid(),
+  visit_id: z.string().guid().nullish(),
   title: z.string().trim().min(1).max(200),
   original_filename: z.string().trim().max(255).nullish(),
   storage_path: z.string().trim().min(1).max(512),

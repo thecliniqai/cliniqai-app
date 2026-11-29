@@ -34,8 +34,8 @@ export const CHECK_IN_COMMAND_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const checkInRpcResultSchema = z.object({
-  visit_id: z.string().uuid(),
-  queue_token_id: z.string().uuid(),
+  visit_id: z.string().guid(),
+  queue_token_id: z.string().guid(),
   token_number: z.number().int(),
   priority: z.string(),
   reused: z.boolean(),
@@ -75,7 +75,7 @@ export async function checkInVisit(
   }
 
   const input = z
-    .object({ visit: z.string().uuid(), priority: z.enum(["normal", "urgent", "vip"]), request: clientRequestIdSchema })
+    .object({ visit: z.string().guid(), priority: z.enum(["normal", "urgent", "vip"]), request: clientRequestIdSchema })
     .safeParse({ visit: visitId, priority, request: clientRequestId });
   if (!input.success) {
     return { success: false, error: CHECK_IN_COMMAND_MESSAGES.VALIDATION_FAILED, code: "VALIDATION_FAILED" };
@@ -121,10 +121,10 @@ export const WALK_IN_COMMAND_MESSAGES = {
 const walkInInputSchema = z
   .object({
     /** An existing patient of the clinic; exactly one of this and `new_patient`. */
-    patient_id: z.string().uuid("Invalid patient ID").nullable().optional(),
+    patient_id: z.string().guid("Invalid patient ID").nullable().optional(),
     /** A new patient (the patient form's fields); registered in the same transaction as the visit. */
     new_patient: z.unknown().nullable().optional(),
-    doctor_id: z.string().uuid("Invalid doctor ID"),
+    doctor_id: z.string().guid("Invalid doctor ID"),
     priority: z.enum(["normal", "urgent", "vip"]).default("normal"),
     reason_for_visit: z.string().trim().max(500).nullable().optional(),
     estimated_duration_minutes: visitDurationSchema.default(DEFAULT_VISIT_DURATION_MINUTES),
@@ -136,10 +136,10 @@ const walkInInputSchema = z
 export type EnqueueWalkInInput = z.input<typeof walkInInputSchema>;
 
 const walkInRpcResultSchema = z.object({
-  patient_id: z.string().uuid(),
+  patient_id: z.string().guid(),
   patient_created: z.boolean(),
-  visit_id: z.string().uuid(),
-  queue_token_id: z.string().uuid(),
+  visit_id: z.string().guid(),
+  queue_token_id: z.string().guid(),
   token_number: z.number().int(),
   priority: z.string(),
   replayed: z.boolean(),
@@ -251,7 +251,7 @@ export const START_CONSULTATION_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const startConsultationResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   token_number: z.number().int().nullable(),
   already_started: z.boolean(),
   replayed: z.boolean(),
@@ -280,7 +280,7 @@ export async function startConsultation(
   clientRequestId: string,
   expectedVersion?: number | null
 ): Promise<Result<StartConsultationValue>> {
-  const input = z.object({ visit: z.string().uuid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
+  const input = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!input.success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: START_CONSULTATION_MESSAGES.VALIDATION_FAILED }) };
   }
@@ -317,7 +317,7 @@ export const COMPLETE_VISIT_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const completeVisitResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   already_completed: z.boolean(),
   replayed: z.boolean(),
   row_version: z.number().int().optional(),
@@ -343,7 +343,7 @@ export async function completeVisit(
   clientRequestId: string,
   expectedVersion?: number | null
 ): Promise<Result<CompleteVisitValue>> {
-  const input = z.object({ visit: z.string().uuid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
+  const input = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!input.success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: COMPLETE_VISIT_MESSAGES.VALIDATION_FAILED }) };
   }

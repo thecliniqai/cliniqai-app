@@ -21,7 +21,9 @@ export const optionalIndianPhone = z
     if (val === undefined) return undefined;
     if (val === null) return null;
     return toE164(val);
-  });
+  })
+  // zod 4: an outer optional keeps the key optional in the output type (zod 3 inferred it from the inner optional).
+  .optional();
 
 export const optionalGstin = z
   .string()
@@ -37,7 +39,8 @@ export const optionalGstin = z
     {
       message: "Please enter a valid 15-character Indian GSTIN (e.g. 27AAPCU5050M1ZV).",
     }
-  );
+  )
+  .optional();
 
 export const statutorySettingsSchema = z.object({
   clinical_establishment_reg_no: z.string().trim().optional().nullable(),
@@ -181,7 +184,7 @@ export const userProfileSchema = z.object({
 export type UserProfileInput = z.infer<typeof userProfileSchema>;
 
 export const staffEditSchema = z.object({
-  membership_id: z.string().uuid("Invalid membership ID"),
+  membership_id: z.string().guid("Invalid membership ID"),
   full_name: z.string().min(2, "Full name must be at least 2 characters."),
   phone: optionalIndianPhone,
   role: z.enum(["owner", "admin", "doctor", "receptionist", "nurse"]),

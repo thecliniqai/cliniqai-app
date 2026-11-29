@@ -25,7 +25,7 @@ import type { HandlerResult, JobContext, JobHandler } from "../types";
 
 export const WEBHOOK_DELIVER_KIND = "webhook.deliver";
 
-const PAYLOAD = z.object({ delivery_id: z.string().uuid() }).strict();
+const PAYLOAD = z.object({ delivery_id: z.string().guid() }).strict();
 type Payload = z.infer<typeof PAYLOAD>;
 
 const IN_PROGRESS_RETRY_MS = 60_000;

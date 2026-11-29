@@ -25,7 +25,7 @@ export type SearchDiagnosesResult =
   { success: true; results: DiagnosisHit[] } | { success: false; error: string };
 
 const searchRowSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   name: z.string(),
   icd11_code: z.string().nullable(),
   snomed_concept_id: z.string().nullable(),

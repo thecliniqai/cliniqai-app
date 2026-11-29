@@ -3,18 +3,9 @@
     "id": "GHSA-j4fx-xxwh-2485",
     "package": "jsondiffpatch",
     "severity": "high",
-    "reason": "Transitive via ai@4 (AI SDK v4 chain). AI is disabled and server-side only; removed by the AI SDK upgrade.",
-    "owner": "V2-12 P1-19",
+    "reason": "Transitive via ai@4 (AI SDK v4 chain). AI is disabled and server-side only; removed when 12B-01 replaces the AI SDK packages (12A-01 shortened the expiry to the 12B deadline).",
+    "owner": "V2-12B 12B-01",
     "ruling": "P1-19",
-    "expires": "2027-02-10"
-  },
-  {
-    "id": "GHSA-mrhx-c7xc-m3w5",
-    "package": "zod",
-    "severity": "high",
-    "reason": "zod 3 (oversized constrained collections). Inputs are bounded by server-action body limits; fixed by the zod 4 migration with the AI SDK upgrade.",
-    "owner": "V2-12 P1-19",
-    "ruling": "P1-19",
-    "expires": "2027-02-10"
+    "expires": "2026-12-06"
   }
 ]
