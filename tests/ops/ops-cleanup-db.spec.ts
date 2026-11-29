@@ -1,8 +1,8 @@
 /**
  * V2-04 04-06 (R-2, V2-03 R-27; threat T-04-18): `ops.cleanup()` removes ops rows past their retention and keeps the
  * newer ones, per table: jobs done/cancelled 7 d, dead 30 d (pending/running never); runner runs 14 d; inbound webhook
- * events 30 d; resolved alerts 180 d (open never); heartbeats 90 d; quota snapshots and backup runs 400 d; error events
- * 180 d through `ops.purge_error_events` (with the overflow counters). The newest heartbeat, quota snapshot, ok runner
+ * events 30 d; resolved alerts 180 d (open never); heartbeats 90 d; quota snapshots and backup runs 400 d (error events
+ * moved to the V2-13 retention registry). The newest heartbeat, quota snapshot, ok runner
  * run and backup run per environment are kept even when old, so a stopped schedule keeps its alert firing. Each case
  * runs in one session inside `begin … rollback` from emptied tables (nothing committed); ages are read back in days.
  */
@@ -138,20 +138,16 @@ describe("ops.cleanup(): retention per table", () => {
     expect(counts.backup_runs).toBe(3);
   });
 
-  it("error events not seen for 180 days go (V2-03 R-27 purge, with the old overflow counters)", () => {
+  // V2-13 (000171): error events, limiter buckets and idempotency keys moved to the retention registry (rules error_events_30d,
+  // rate_limit_buckets_1d, idempotency_keys_24h; retention_registry.test.sql). ops.cleanup no longer touches them.
+  it("leaves error events to the retention registry (V2-13)", () => {
     const event = (daysAgo: number) =>
       `insert into ops.error_events (fingerprint, occurred_on, first_seen, last_seen, count, environment, error_name, message) values ` +
       `(md5(random()::text) || md5(random()::text), (now() at time zone 'UTC')::date - ${daysAgo}, now() - interval '${daysAgo} days', ` +
       `now() - interval '${daysAgo} days', 1, 'test', 'Error', 'synthetic cleanup spec')`;
-    const overflow = (daysAgo: number) =>
-      `insert into ops.error_event_overflow (day, dropped) values ((now() at time zone 'UTC')::date - ${daysAgo}, 1)`;
-    const { counts, rows } = run([event(181), event(179), event(0), overflow(200), overflow(10)], {
-      E: ages("ops.error_events", "last_seen"),
-      O: "select string_agg(((now() at time zone 'UTC')::date - day)::text, ',' order by day) from ops.error_event_overflow",
-    });
-    expect(rows.E).toBe("179,0");
-    expect(rows.O).toBe("10");
-    expect(counts.error_events).toBe(1);
+    const { counts, rows } = run([event(181), event(0)], { E: ages("ops.error_events", "last_seen") });
+    expect(rows.E).toBe("181,0");
+    expect(counts.error_events).toBeUndefined();
   });
 
   it("returns a count per table and is a no-op on an empty or fresh state", () => {
@@ -165,13 +161,14 @@ describe("ops.cleanup(): retention per table", () => {
       heartbeats: 0,
       quota_snapshots: 0,
       backup_runs: 0,
-      error_events: 0,
       // 000122 (09E-02): the real-user timing tables are cleaned too (rows older than 90 days).
       rum_daily: 0,
       rum_overflow: 0,
-      // 000160 (12A-02): limiter buckets older than 1 day and idempotency keys older than 24 h.
-      rate_limit_buckets: 0,
-      idempotency_keys: 0,
+      // V2-13 (000171): retention runs, finished storage deletions and seal checks (limiter buckets, idempotency keys and
+      // error events moved to the retention registry).
+      retention_runs: 0,
+      storage_deletions: 0,
+      audit_seal_checks: 0,
       // 000164 (12A-06a L-5): expired previous webhook signing secrets are cleared (pgTAP review_fixes_12a covers the clearing).
       webhook_previous_secrets: 0,
     });

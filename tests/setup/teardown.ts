@@ -358,7 +358,14 @@ export async function teardownRun(
   psql(`delete from ops.inbound_webhook_events where received_at >= '${marker.startedAt}'::timestamptz`);
   // V2-05 05-09b: the platform audit trail has no tenant either (it outlives clinics by design); on the local test
   // stack the run's rows (platform_admins grants/removals, platform.* calls) are removed like the dedupe keys.
-  psql(`delete from public.platform_audit_log where occurred_at >= '${marker.startedAt}'::timestamptz`);
+  // V2-13 (000170): platform audit rows are immutable outside private.retention_execute; this local-stack teardown takes the same
+  // retention token path as postgres (a transaction-scoped token row plus the matching GUC), removed in the same transaction.
+  psql(
+    `begin; insert into private.retention_tx (xid, token) values (pg_current_xact_id(), 'teardown'); ` +
+      `select set_config('clinicos.retention', 'teardown', true); ` +
+      `delete from public.platform_audit_log where occurred_at >= '${marker.startedAt}'::timestamptz; ` +
+      `delete from private.retention_tx where xid = pg_current_xact_id(); commit;`,
+  );
 
   for (const file of SIDE_EFFECT_FILES) {
     if (!marker.preexistingFiles.includes(file)) fs.rmSync(path.join(rootDir, file), { force: true });

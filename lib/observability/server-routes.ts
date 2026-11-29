@@ -65,6 +65,7 @@ export const SERVER_ROUTE_PATTERNS = [
   "/settings/billing",
   "/settings/clinic",
   "/settings/developer",
+  "/settings/privacy",
   "/staff",
   "/sw.js",
   "/today",

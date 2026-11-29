@@ -165,9 +165,9 @@ select is((select count(*)::int from public.consent_records where patient_id = '
   'nothing was written for the other clinic''s patient');
 
 -- 5. grants -------------------------------------------------------------------------------------------------------------------------------------
-select ok(has_function_privilege('authenticated', 'public.record_consent(uuid,uuid,text,text,text,text,uuid,text,text)', 'EXECUTE')
-          and not has_function_privilege('anon', 'public.record_consent(uuid,uuid,text,text,text,text,uuid,text,text)', 'EXECUTE')
-          and not has_function_privilege('service_role', 'public.record_consent(uuid,uuid,text,text,text,text,uuid,text,text)', 'EXECUTE'),
+select ok(has_function_privilege('authenticated', 'public.record_consent(uuid,uuid,text,text,text,text,uuid,text,text,text,text)', 'EXECUTE')
+          and not has_function_privilege('anon', 'public.record_consent(uuid,uuid,text,text,text,text,uuid,text,text,text,text)', 'EXECUTE')
+          and not has_function_privilege('service_role', 'public.record_consent(uuid,uuid,text,text,text,text,uuid,text,text,text,text)', 'EXECUTE'),
   'record_consent: EXECUTE for authenticated only');
 select ok(has_function_privilege('service_role', 'public.record_patient_reply_opt_out(text,uuid)', 'EXECUTE')
           and not has_function_privilege('authenticated', 'public.record_patient_reply_opt_out(text,uuid)', 'EXECUTE')

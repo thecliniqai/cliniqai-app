@@ -9,7 +9,7 @@
  * | Patients       | Patients `/patients`                               | ●            | ●     | ●      | ●     | ●     |
  * | Reports        | Billing & Reports `/billing/reports`               | –            | –     | – (P3, no billing:view) | ● | ● |
  * | Records        | Visits `/visits`, Referrals `/referrals`           | ○            | ○     | ○ (under More) | ○ (§3.3 secondary) | ○ |
- * | Settings       | Staff & Team, Clinic Profile, Subscription & Billing `/settings/billing` (R-34), Developer Settings | – | – | – (own profile = user menu) | ○ | ○ |
+ * | Settings       | Staff & Team, Clinic Profile, Subscription & Billing `/settings/billing` (R-34), Developer Settings, Privacy requests `/settings/privacy` (V2-13) | – | – | – (own profile = user menu) | ○ | ○ |
  *
  * ● primary, ○ secondary, – hidden. Collections has no v1 page (IA §3.2 assumption), so it is absent.
  */
@@ -38,6 +38,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
       "Clinic Profile /settings/clinic",
       "Subscription & Billing /settings/billing",
       "Developer Settings /settings/developer",
+      "Privacy requests /settings/privacy",
     ],
   },
   admin: {
@@ -49,6 +50,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
       "Clinic Profile /settings/clinic",
       "Subscription & Billing /settings/billing",
       "Developer Settings /settings/developer",
+      "Privacy requests /settings/privacy",
     ],
   },
   doctor: {
@@ -65,7 +67,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
   },
 };
 
-const SETTINGS = ["/staff", "/settings/clinic", "/settings/billing", "/settings/developer"];
+const SETTINGS = ["/staff", "/settings/clinic", "/settings/billing", "/settings/developer", "/settings/privacy"];
 const flat = (m: NavModel) => [...m.primary, ...m.secondary];
 const pairs = (list: { label: string; href: string }[]) => list.map((d) => `${d.label} ${d.href}`);
 

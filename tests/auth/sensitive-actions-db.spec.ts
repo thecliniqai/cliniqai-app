@@ -118,6 +118,7 @@ import {
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateScribeDraft } from "@/features/ai/scribe-action";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
+import { decidePrivacyRequest, liftPatientRestriction, setClinicRetention } from "@/features/privacy/actions";
 import { checkInVisit } from "@/features/queue/actions";
 import { publicEnv } from "@/lib/env";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -183,6 +184,12 @@ const CASES: Record<string, Call> = {
   "features/ai/scribe-action.ts#generateScribeDraft": () =>
     generateScribeDraft({ visitId: "00000000-0000-4000-8000-0000000000b1", shorthand: "Synthetic shorthand" }),
   "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
+  // V2-13 13-02: the owner's privacy decisions (a live call on a random id answers not found; nothing is written).
+  "features/privacy/actions.ts#decidePrivacyRequest": () =>
+    decidePrivacyRequest({ requestId: randomUUID(), decision: "reject", reason: "Synthetic reason" }, randomUUID()),
+  "features/privacy/actions.ts#liftPatientRestriction": () =>
+    liftPatientRestriction({ patientId: randomUUID(), reason: "Synthetic reason" }, randomUUID()),
+  "features/privacy/actions.ts#setClinicRetention": () => setClinicRetention({ clinicalYears: 7 }, randomUUID()),
 };
 
 const ENTRIES = sensitiveEntryPoints();

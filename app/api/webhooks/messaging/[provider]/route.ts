@@ -231,6 +231,9 @@ async function resolveAppointmentByReply(supabase: any, replyMsgId: string | und
     .maybeSingle();
 
   if (!visit) return null;
+  // V2-13 13-02: a restricted or erased patient's reply is unmatched (it changes nothing in their record).
+  const patient = visit.patient as { status?: string | null; erased_at?: string | null } | null;
+  if (patient?.status === "restricted" || patient?.status === "erased" || patient?.erased_at) return null;
   return { visit, recipientPhone: queueItem.recipient_phone as string };
 }
 

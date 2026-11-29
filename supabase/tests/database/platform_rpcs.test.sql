@@ -165,8 +165,11 @@ select set_eq(
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'platform' $$,
   array['extend_trial:true:true:authenticated,service_role', 'set_comp:true:true:authenticated,service_role',
         'grant_override:true:true:authenticated,service_role', 'create_plan_price:true:true:authenticated,service_role',
-        'set_product_availability:true:true:authenticated,service_role']::text[],
-  'platform has exactly the five RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only');
+        'set_product_availability:true:true:authenticated,service_role',
+        -- V2-13 (000171, 000173): the retention dry run, approval and suspension.
+        'retention_dry_run_all:true:true:authenticated,service_role', 'approve_retention_rule:true:true:authenticated,service_role',
+        'suspend_retention_rule:true:true:authenticated,service_role']::text[],
+  'platform has exactly the eight RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||
           coalesce((select string_agg(a.grantee::regrole::text, ',' order by 1)

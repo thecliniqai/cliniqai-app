@@ -37,9 +37,9 @@ function session(steps: string[]): Result {
   };
 }
 
-// 12B-01 (000165): the eleventh schedule, ai-housekeeping (reservation cleanup and the ai_calls rollup).
+// V2-13: audit-seal (000170), retention-sweep (000171), storage-delete (000173); ai-housekeeping (12B-01) was replaced by retention rules.
 const TEN = [
-  "ai-housekeeping",
+  "audit-seal",
   "cron-history-cleanup",
   "delivery-reap",
   "jobs-kick",
@@ -51,6 +51,8 @@ const TEN = [
   "ops-quota-weekly-summary",
   // V2-12A 12A-04 (000162): the reminder.scan enqueue.
   "reminder-scan",
+  "retention-sweep",
+  "storage-delete",
 ];
 
 describe("ops.ensure_schedules() (M-RESTORE)", () => {

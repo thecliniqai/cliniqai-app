@@ -29,6 +29,9 @@ export const PERMISSION_KEYS = [
   "labs:edit",
   "reports:view",
   "exports:create",
+  // V2-13 13-02 (migration 000172): record and withdraw a privacy (rights) request; decide one, lift a restriction, set retention (owner).
+  "privacy:request",
+  "privacy:decide",
 ] as const;
 
 export type Permission = "*" | (typeof PERMISSION_KEYS)[number];
@@ -49,6 +52,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "appointments:view",
     "appointments:edit",
     "reports:view",
+    "privacy:request",
   ],
   doctor: [
     "clinic:view",
@@ -65,6 +69,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "vitals:edit",
     "labs:view",
     "labs:edit",
+    "privacy:request",
   ],
   // PO-3 (V2-05 05-01b, ruling R-6): receptionists register patients and collect payments.
   receptionist: [
@@ -76,6 +81,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "patients:edit",
     "appointments:view",
     "appointments:edit",
+    "privacy:request",
   ],
   nurse: [
     "clinic:view",
