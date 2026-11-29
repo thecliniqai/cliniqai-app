@@ -45,10 +45,16 @@ export const SENSITIVE_ACTIONS = {
   // Billing and subscription writes (no in-app subscription write exists today; a new one joins this list).
   "billing.invoice.create": ["features/billing/actions.ts#createInvoice"],
   "billing.invoice_item.add": ["features/billing/actions.ts#addInvoiceItem"],
-  "billing.invoice_item.delete": ["features/billing/actions.ts#deleteInvoiceItem"],
+  "billing.invoice_item.update": ["features/billing/actions.ts#updateInvoiceItem"],
+  "billing.invoice_item.remove": ["features/billing/actions.ts#removeInvoiceItem"],
+  "billing.invoice.discount": ["features/billing/actions.ts#setInvoiceDiscount"],
   "billing.payment.record": ["features/billing/actions.ts#recordPayment"],
   "billing.payment.collect": ["features/billing/actions.ts#collectPayment"],
   "billing.complete_and_bill": ["features/billing/actions.ts#completeAndBillConsultation"],
+  // V2-10 10-04 (migration 000143): bill corrections.
+  "billing.invoice.cancel": ["features/billing/actions.ts#cancelInvoice"],
+  "billing.refund": ["features/billing/actions.ts#refundPayment"],
+  "billing.invoice.void": ["features/billing/actions.ts#voidInvoice"],
   // Password and account security.
   "account.password.change": ["features/auth/actions.ts#changePasswordAction"],
   "account.password.reset": ["features/auth/actions.ts#setNewPasswordAction"],

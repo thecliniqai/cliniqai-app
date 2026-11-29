@@ -18,7 +18,7 @@ import { rowActions } from "@/features/visits/state-machine";
 import type { TodayBoard as NewBoard, TodayPriority, TodayRow as NewRow } from "@/features/today/schema";
 
 /** The old model had no row versions (000123 added them to the board with 09E-06): the parity compares everything else. */
-export type TodayRow = Omit<NewRow, "rowVersion" | "invoiceVersion">;
+export type TodayRow = Omit<NewRow, "rowVersion" | "invoiceVersion" | "invoiceId">;
 export type TodayBoard = Omit<NewBoard, "rows"> & { rows: TodayRow[] };
 
 /**

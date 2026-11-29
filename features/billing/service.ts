@@ -18,7 +18,24 @@ import {
   completeAndBillSchema,
   CompleteAndBillInput,
   addInvoiceItemSchema,
-  AddInvoiceItemInput,
+  type AddInvoiceItemInput,
+  updateInvoiceItemSchema,
+  type UpdateInvoiceItemInput,
+  removeInvoiceItemSchema,
+  type RemoveInvoiceItemInput,
+  setInvoiceDiscountSchema,
+  type SetInvoiceDiscountInput,
+  cancelInvoiceSchema,
+  type CancelInvoiceInput,
+  refundPaymentSchema,
+  type RefundPaymentInput,
+  voidInvoiceSchema,
+  type VoidInvoiceInput,
+  invoiceSheetRowSchema,
+  type InvoiceSheet,
+  signAndBillContextRowSchema,
+  type PaymentMethod,
+  type SignAndBillContext,
 } from "./schema";
 import { archiveSealedPrescriptionPdf } from "@/features/consultation/service";
 import { createShareToken } from "@/features/sharing/tokens";
@@ -26,16 +43,21 @@ import { enqueueMessage } from "@/lib/jobs/enqueue";
 import type { InteractiveButton } from "@/lib/messaging/types";
 import {
   compileAndArchiveReceiptPdf,
+  compileReceiptPayload,
   generateAndArchiveReceiptPdf,
   receiptArchived,
 } from "./pdf/generator";
+import type { ReceiptPdfPayload } from "./pdf/receipt-document";
 import { callCommand } from "@/lib/commands/call-command";
+import { commandVersionsSchema, type CommandVersions } from "@/lib/commands/command-versions";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
-import { mapDbError, unaffectedRowsError, type DbErrorMessages } from "@/lib/db/errors";
+import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
 import { appError, type AppErrorCode, type Result } from "@/lib/errors/app-error";
 import { ROW_CHANGED_MESSAGE, versionArg } from "@/lib/errors/row-changed";
 import { clientErrorMessage } from "@/lib/errors/client-message";
+import { roundRupees, toPaise } from "@/lib/money";
+import { invoiceMoney } from "./invoice-money";
 
 // Billing use-cases. Tenant and actor come only from `ctx` (ADR-0005 D1); each use-case checks the permission its
 // server action checked before the move, and completeAndBillConsultation calls the consultation, invoice, payment and
@@ -50,17 +72,8 @@ import { clientErrorMessage } from "@/lib/errors/client-message";
 export const BILLING_COLLECT_FORBIDDEN_MESSAGE =
   "Only the front desk can collect payments. Sign and route the bill to reception instead.";
 
-/** Fixed texts for the invoice item guard's refusals (V2-05 05-11d, N-3: invoice_items_integrity_guard). */
-export const INVOICE_LOCKED_MESSAGE = "A paid or cancelled invoice cannot be changed.";
-export const INVOICE_BELOW_COLLECTED_MESSAGE =
-  "This change would bring the bill to or below the amount already collected, and refunds are not available yet.";
-
-function invoiceItemRefusal(err: { code?: string; message?: string } | null | undefined): string | null {
-  if (err?.code !== "42501") return null;
-  if (err.message === "INVOICE_ITEMS_LOCKED") return INVOICE_LOCKED_MESSAGE;
-  if (err.message === "INVOICE_BELOW_COLLECTED") return INVOICE_BELOW_COLLECTED_MESSAGE;
-  return null;
-}
+/** Fixed text when a bill's lines or discount are locked (V2-10 10-03, D-4: once any payment exists, or the invoice is not issued). */
+export const INVOICE_LOCKED_MESSAGE = "Money was already taken on this bill. Refund or void to change this bill.";
 
 /**
  * True when the caller may create the invoice of `visitId`: a collector (billing:collect), or a clinician
@@ -116,6 +129,8 @@ const INVOICE_ITEM_REASON_MESSAGES = {
   ITEM_PRICE_INVALID: "Each item price must be between ₹0 and ₹10,00,000.",
   ITEM_QUANTITY_INVALID: "Each item quantity must be a whole number from 1 to 99.",
   INVOICE_TOTAL_INVALID: "The bill total is too large.",
+  // V2-10 10-01 (D-8, migration 000140): a new bill for a cancelled or no-show visit.
+  VISIT_NOT_BILLABLE: "This visit was cancelled or marked no-show, so it cannot be billed.",
 } as const;
 
 /** Fixed, data-free texts by reason or code for `create_invoice` and `collect_payment` (V2-07 07-02). The driver message never reaches the caller. */
@@ -138,7 +153,7 @@ export const INVOICE_COMMAND_MESSAGES = {
 const createInvoiceRpcResultSchema = z.object({
   invoice_id: z.string().uuid(),
   invoice_number: z.string(),
-  status: z.enum(["draft", "issued", "paid", "cancelled"]),
+  status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   total_amount: z.number(),
   existing: z.boolean(),
   replayed: z.boolean().optional(),
@@ -164,7 +179,7 @@ export interface CollectPaymentValue {
 export interface CreateInvoiceValue {
   invoiceId: string;
   invoiceNumber: string;
-  status: "draft" | "issued" | "paid" | "cancelled";
+  status: "draft" | "issued" | "paid" | "cancelled" | "void";
   totalAmount: number;
   /** True when the visit already had a live invoice (AR3-N2): that invoice is returned and nothing was created. */
   existing: boolean;
@@ -174,7 +189,7 @@ export interface CreateInvoiceValue {
 
 /**
  * Creates the visit's invoice as one atomic command (V2-07 07-02): `public.create_invoice` locks the visit, takes the
- * number from `generate_tenant_invoice_number` (no fallback: a failure fails the command), inserts the invoice and its
+ * number from the clinic's FY counter (`INV/2026-27/00001`, migration 000140; a failure fails the command), inserts the invoice and its
  * items and writes the `invoice.create` audit row in one transaction. A visit that already has a live invoice gets it
  * back (`existing: true`, nothing written, AR3-N2).
  *
@@ -215,8 +230,8 @@ export async function createInvoice(ctx: ServiceContext, input: CreateInvoiceInp
       {
         p_visit_id: data.visit_id,
         p_items: invoiceItemsPayload(data.items),
-        p_discount: toPaise(data.discount),
-        p_tax: toPaise(data.tax),
+        p_discount: toRupeeParam(data.discount),
+        p_tax: toRupeeParam(data.tax),
         p_client_request_id: data.client_request_id,
       },
       createInvoiceRpcResultSchema,
@@ -284,7 +299,7 @@ function invoiceItemsPayload(items: CreateInvoiceInput["items"]) {
   return items.map((item) => ({
     item_type: item.item_type,
     description: item.description,
-    unit_price: toPaise(item.unit_price),
+    unit_price: toRupeeParam(item.unit_price),
     quantity: Number(item.quantity) || 1,
   }));
 }
@@ -331,12 +346,12 @@ export async function collectPayment(
     {
       p_visit_id: data.visit_id,
       p_items: invoiceItemsPayload(data.items),
-      p_amount: toPaise(data.amount),
+      p_amount: toRupeeParam(data.amount),
       p_method: data.payment_method,
       p_reference: data.reference_number ?? "",
       p_notes: data.notes ?? "",
-      p_discount: toPaise(data.discount),
-      p_tax: toPaise(data.tax),
+      p_discount: toRupeeParam(data.discount),
+      p_tax: toRupeeParam(data.tax),
       p_client_request_id: data.client_request_id,
       ...versionArg("p_expected_invoice_version", data.expected_invoice_version),
     },
@@ -380,7 +395,7 @@ export type RecordPaymentResult =
 /** The `record_payment` RPC result (000027), parsed at the service boundary (TARGET §3.2). */
 export const recordPaymentRpcResultSchema = z.object({
   payment_id: z.string().uuid(),
-  invoice_status: z.enum(["draft", "issued", "paid", "cancelled"]),
+  invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
   paid_total: z.number(),
   total_amount: z.number(),
   balance_due: z.number(),
@@ -469,9 +484,12 @@ export async function callRecordPayment(
   return { ok: true, value: parsed.data };
 }
 
-/** Rounds to paise without float drift (the RPC refuses more than 2 decimals). */
-function toPaise(amount: number): number {
-  return Math.round((Number(amount) + Number.EPSILON) * 100) / 100;
+/**
+ * A rupee amount rounded to the paisa for a `numeric(10,2)` command parameter (the RPCs refuse more than 2 decimals):
+ * `lib/money` converts through integer paise, exact for every 2-decimal value (V2-10 10-01, D-1).
+ */
+function toRupeeParam(amount: number): number {
+  return roundRupees(amount);
 }
 
 /**
@@ -504,7 +522,7 @@ export async function recordPayment(
       {
         tenantId: ctx.tenantId,
         invoiceId: data.invoice_id,
-        amount: toPaise(data.amount),
+        amount: toRupeeParam(data.amount),
         method: data.payment_method,
         reference: data.reference_number,
         notes: data.notes,
@@ -549,6 +567,8 @@ export type GetVisitBillingResult =
        * that has no invoice yet (the new bill's starting fee); null when the visit has an invoice or the clinic has none set.
        */
       clinicFee?: number | null;
+      /** V2-10 10-02 (D-11): the clinic's follow-up fee, read with the consultation fee (the drawer's second fee chip); null as `clinicFee`. */
+      clinicFollowupFee?: number | null;
     }
   | { success: false; error: string };
 
@@ -562,14 +582,16 @@ export async function getVisitBillingDetails(
     assertPerm(ctx.role, "appointments:view");
     const session = ctx;
 
-    // Fetch invoice for visit (ordered by created_at DESC with limit 1 so multiple invoices never cause PGRST116)
+    // The visit's LIVE invoice (V2-10 10-04, F-4: a cancelled or void bill is closed and the visit is billed again), newest first so several never
+    // cause PGRST116; its refunds come with it so the totals are net (D-2).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: invoices, error: invErr } = await (
       supabase.from("invoices") as any
     )
-      .select("*, invoice_items(*), payments(*)")
+      .select("*, invoice_items(*), payments(*), invoice_refunds(amount)")
       .eq("visit_id", visitId)
       .eq("tenant_id", session.tenantId)
+      .not("status", "in", "(cancelled,void)")
       .order("created_at", { ascending: false })
       .limit(1);
 
@@ -584,7 +606,7 @@ export async function getVisitBillingDetails(
       // V2-09e 09E-13 (R-13): the fee a new bill starts from is read here, with the bill, every time (never from the session bootstrap or another copy).
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: tenant, error: feeErr } = await (supabase.from("tenants") as any)
-        .select("default_consultation_fee")
+        .select("default_consultation_fee, default_followup_fee")
         .eq("id", session.tenantId)
         .maybeSingle();
       if (feeErr) {
@@ -592,7 +614,7 @@ export async function getVisitBillingDetails(
         log.error({ event: "billing.clinic_fee_load.failed", code: errorTag(feeErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
         return { success: false, error: CLINIC_FEE_UNAVAILABLE };
       }
-      const fee = tenant?.default_consultation_fee;
+      const feeOf = (fee: unknown): number | null => (fee === null || fee === undefined || !Number.isFinite(Number(fee)) ? null : Number(fee));
       return {
         success: true,
         invoice: null,
@@ -600,25 +622,18 @@ export async function getVisitBillingDetails(
         payments: [],
         totalPaid: 0,
         balanceDue: 0,
-        clinicFee: fee === null || fee === undefined || !Number.isFinite(Number(fee)) ? null : Number(fee),
+        clinicFee: feeOf(tenant?.default_consultation_fee),
+        clinicFollowupFee: feeOf(tenant?.default_followup_fee),
       };
     }
 
     const items: InvoiceItem[] = invoice.invoice_items || [];
     const payments: Payment[] = invoice.payments || [];
 
-    const totalPaid =
-      Math.round(
-        (payments.reduce((acc, curr) => acc + Number(curr.amount), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-    const balanceDue = Math.max(
-      0,
-      Math.round(
-        (Number(invoice.total_amount) - totalPaid + Number.EPSILON) * 100
-      ) / 100
-    );
+    // V2-10 10-04 (D-2): what the clinic holds (payments − refunds) and the balance, by the rule of private.invoice_balance.
+    const money = invoiceMoney(invoice.total_amount, payments, invoice.invoice_refunds ?? [], invoice.status);
+    const totalPaid = money.netPaid;
+    const balanceDue = money.balanceDue;
 
     return {
       success: true,
@@ -651,153 +666,461 @@ export async function getVisitBillingDetails(
   }
 }
 
-export async function addInvoiceItem(
-  ctx: ServiceContext,
-  input: AddInvoiceItemInput
-): Promise<{ success: boolean; item?: InvoiceItem; error?: string }> {
-  const parseResult = addInvoiceItemSchema.safeParse(input);
-  if (!parseResult.success) {
-    return {
-      success: false,
-      error: parseResult.error.issues[0]?.message || "Invalid item details.",
-    };
+/** Fixed, data-free texts of the Sign & Bill context read (V2-10 10-02). */
+export const SIGN_AND_BILL_CONTEXT_MESSAGES = {
+  NOT_FOUND: "Visit not found or access denied.",
+  FORBIDDEN: "You do not have permission to sign and bill this consultation.",
+  FAILED: "The bill details could not be loaded. Nothing was signed. Try again.",
+} as const;
+
+const METHOD_ORDER: readonly PaymentMethod[] = ["cash", "upi", "card"];
+
+/**
+ * What Sign & Bill reads when it opens (V2-10 10-02, D-10): one STABLE INVOKER read, `public.sign_and_bill_context` (migration 000141), on the user's own JWT
+ * client: the clinic's consultation and follow-up fee now (never held, 09E R-13), the accepted methods, the visit's `row_version` (sent back as the sign-off's
+ * `expected_version`) and status, and the live invoice if the desk billed first. The tenant comes from `ctx` (ADR-0005 D1); the database answers NULL for
+ * another clinic, another doctor's visit (without billing:collect) or a role with neither permission. Money is converted to integer paise here (D-1).
+ */
+export async function getSignAndBillContext(ctx: ServiceContext, visitId: string): Promise<Result<SignAndBillContext>> {
+  if (!hasPerm(ctx.role, "consultations:edit") && !hasPerm(ctx.role, "billing:collect")) {
+    return { ok: false, error: appError("FORBIDDEN", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.FORBIDDEN }) };
   }
-
-  const supabase = ctx.db;
-
-  try {
-    assertPerm(ctx.role, "billing:collect");
-    const session = ctx;
-    const data = parseResult.data;
-
-    // 1. Fetch invoice to ensure tenant ownership
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: invoice, error: invErr } = await (
-      supabase.from("invoices") as any
-    )
-      .select("id, tenant_id, discount, tax, subtotal, total_amount, status")
-      .eq("id", data.invoice_id)
-      .eq("tenant_id", session.tenantId)
-      .single();
-
-    if (invErr || !invoice) {
-      return { success: false, error: "Invoice not found or access denied." };
-    }
-
-    const qty = data.quantity > 0 ? data.quantity : 1;
-    const unitPrice = Math.max(0, Number(data.unit_price) || 0);
-    const totalPrice =
-      Math.round((unitPrice * qty + Number.EPSILON) * 100) / 100;
-
-    // 2. Insert into invoice_items
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: newItem, error: itemErr } = await (
-      supabase.from("invoice_items") as any
-    )
-      .insert({
-        tenant_id: session.tenantId,
-        invoice_id: data.invoice_id,
-        item_type: data.item_type,
-        description: data.description.trim(),
-        unit_price: unitPrice,
-        quantity: qty,
-        total_price: totalPrice,
-      })
-      .select("*")
-      .single();
-
-    if (itemErr || !newItem) {
-      const refused = invoiceItemRefusal(itemErr);
-      if (refused) return { success: false, error: refused };
-      log.error({ event: "billing.invoice_item_add.failed", code: errorTag(itemErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
-      return { success: false, error: "Failed to add charge to invoice." };
-    }
-
-    // 3. The invoice's subtotal, total and paid/issued status follow its items in the database
-    // (`invoice_items_sync_invoice`, V2-05 05-11b): members hold no UPDATE on invoices.
-
-    await recordAudit(ctx, {
-      action: "invoice.item_add",
-      entityType: "invoice",
-      entityId: data.invoice_id,
-      metadata: {
-        item_id: newItem.id,
-        description: data.description,
-        amount: totalPrice,
-      },
-    });
-
-    return { success: true, item: newItem };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: clientErrorMessage(err, "Failed to add invoice item.", "billing.item_add.failed"),
-    };
+  if (!z.string().uuid().safeParse(visitId).success) {
+    return { ok: false, error: appError("VALIDATION_FAILED", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.NOT_FOUND }) };
   }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (ctx.db as any).rpc("sign_and_bill_context", { p_tenant_id: ctx.tenantId, p_visit_id: visitId });
+  if (error) {
+    log.error({ event: "billing.sign_and_bill_context.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.FAILED }) };
+  }
+  if (data === null) {
+    // The database's refusal (another clinic or doctor, the role, the active clinic): an answer, not an outage.
+    log.info({ event: "billing.sign_and_bill_context.refused", requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("NOT_FOUND", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.NOT_FOUND }) };
+  }
+  const parsed = signAndBillContextRowSchema.safeParse(data);
+  if (!parsed.success) {
+    log.error({ event: "billing.sign_and_bill_context.failed", code: "shape", requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.FAILED }) };
+  }
+  const row = parsed.data;
+  const paise = (rupees: number | null) => (rupees === null ? null : toPaise(rupees));
+  return {
+    ok: true,
+    value: {
+      fee: { consultation: paise(row.fee.consultation), followup: paise(row.fee.followup) },
+      methods: METHOD_ORDER.filter((m) => row.methods.includes(m)),
+      visit: { id: row.visit.id, rowVersion: row.visit.row_version, status: row.visit.status },
+      invoice: row.invoice
+        ? { id: row.invoice.id, rowVersion: row.invoice.row_version, totalPaise: toPaise(row.invoice.total), paidPaise: toPaise(row.invoice.paid) }
+        : null,
+    },
+  };
 }
 
-export async function deleteInvoiceItem(
-  ctx: ServiceContext,
-  itemId: string
-): Promise<{ success: boolean; error?: string }> {
-  const supabase = ctx.db;
+/**
+ * Fixed, data-free texts of the invoice line commands (V2-10 10-03, migration 000142). `ROW_CHANGED` gets the one stale-write text from `callCommand`.
+ */
+export const INVOICE_LINE_MESSAGES = {
+  NOT_FOUND: "Invoice not found or access denied.",
+  INVOICE_NOT_FOUND: "Invoice not found or access denied.",
+  INVOICE_ITEM_NOT_FOUND: "This charge is no longer on the bill.",
+  FORBIDDEN: BILLING_COLLECT_FORBIDDEN_MESSAGE,
+  VALIDATION_FAILED: "Invalid charge details.",
+  INPUT_INVALID: "Invalid charge details.",
+  ...INVOICE_ITEM_REASON_MESSAGES,
+  ITEM_COUNT_INVALID: "A bill keeps between 1 and 50 charges. To drop the whole bill, cancel it.",
+  INVOICE_LOCKED: INVOICE_LOCKED_MESSAGE,
+  DISCOUNT_EXCEEDS_SUBTOTAL: "The discount cannot be more than the charges on the bill.",
+  LOCK_TIMEOUT: "This bill is being updated. Try again.",
+  IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
+  CONFLICT: "The bill changed while saving. Refresh and try again.",
+  INTERNAL: "The bill could not be updated. Try again.",
+} as const satisfies DbErrorMessages;
 
-  try {
-    assertPerm(ctx.role, "billing:collect");
-    const session = ctx;
+const invoiceLinesRpcResultSchema = z.object({
+  invoice_id: z.string().uuid(),
+  invoice_number: z.string(),
+  invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
+  subtotal: z.number(),
+  discount: z.number(),
+  tax: z.number(),
+  total_amount: z.number(),
+  paid_total: z.number(),
+  balance_due: z.number(),
+  items_count: z.number().int(),
+  row_version: z.number().int().nonnegative(),
+  item_id: z.string().uuid().optional(),
+  item_type: z.enum(["consultation", "procedure", "medicine", "other"]).optional(),
+  unit_price: z.number().optional(),
+  quantity: z.number().int().optional(),
+  total_price: z.number().optional(),
+  replayed: z.boolean().optional(),
+  versions: commandVersionsSchema,
+});
 
-    // 1. Fetch item to find invoice_id and verify tenant
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: item, error: itemErr } = await (
-      supabase.from("invoice_items") as any
-    )
-      .select("id, invoice_id, tenant_id, total_price")
-      .eq("id", itemId)
-      .eq("tenant_id", session.tenantId)
-      .single();
+/** What every invoice line command answers (V2-10 10-03): the invoice header after the write and, for add/update, the line. Rupees as the database holds them. */
+export interface InvoiceLinesValue {
+  invoiceId: string;
+  invoiceNumber: string;
+  status: "draft" | "issued" | "paid" | "cancelled" | "void";
+  subtotal: number;
+  discount: number;
+  tax: number;
+  totalAmount: number;
+  paidTotal: number;
+  balanceDue: number;
+  itemsCount: number;
+  /** The invoice's new `row_version`: what the screen sends with its next change. */
+  rowVersion: number;
+  /** The line added or changed (add, update), or the removed line's id only (remove). No description: the caller knows what it sent. */
+  item?: { id: string; itemType?: "consultation" | "procedure" | "medicine" | "other"; unitPrice?: number; quantity?: number; totalPrice?: number };
+  replayed: boolean;
+  versions?: CommandVersions;
+}
 
-    if (itemErr || !item) {
-      return { success: false, error: "Invoice item not found." };
-    }
+function invoiceLinesValue(v: z.infer<typeof invoiceLinesRpcResultSchema>): InvoiceLinesValue {
+  return {
+    invoiceId: v.invoice_id,
+    invoiceNumber: v.invoice_number,
+    status: v.invoice_status,
+    subtotal: v.subtotal,
+    discount: v.discount,
+    tax: v.tax,
+    totalAmount: v.total_amount,
+    paidTotal: v.paid_total,
+    balanceDue: v.balance_due,
+    itemsCount: v.items_count,
+    rowVersion: v.row_version,
+    ...(v.item_id
+      ? { item: { id: v.item_id, itemType: v.item_type, unitPrice: v.unit_price, quantity: v.quantity, totalPrice: v.total_price } }
+      : {}),
+    replayed: v.replayed ?? false,
+    ...(v.versions ? { versions: v.versions } : {}),
+  };
+}
 
-    // 2. Delete item
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: deleted, error: delErr } = await (supabase.from("invoice_items") as any)
-      .delete()
-      .eq("id", itemId)
-      .eq("tenant_id", session.tenantId)
-      .select("id");
-
-    if (delErr) {
-      return { success: false, error: invoiceItemRefusal(delErr) ?? "Failed to delete item." };
-    }
-    // RLS may filter the delete to 0 rows (V2-05 05-04; the DELETE policy needs billing:collect): refuse the no-op
-    // before the totals are recomputed or an audit row is written.
-    const refused = unaffectedRowsError(deleted);
-    if (refused) {
-      log.warn({ event: "billing.item_remove.refused", reason: "row_not_affected", requestId: await getRequestId(), tenantId: ctx.tenantId });
-      return { success: false, error: refused.message };
-    }
-
-    // 3. The invoice's totals and status follow in the database (`invoice_items_sync_invoice`, V2-05 05-11b).
-
-    await recordAudit(ctx, {
-      action: "invoice.item_remove",
-      entityType: "invoice",
-      entityId: item.invoice_id,
-      metadata: {
-        item_id: itemId,
-        amount: item.total_price,
-      },
-    });
-
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: clientErrorMessage(err, "Failed to remove invoice item.", "billing.item_remove.failed"),
-    };
+function lineValidationError(issues: z.ZodIssue[]): Result<never> {
+  const fieldErrors: Record<string, string[]> = {};
+  for (const issue of issues) {
+    const field = issue.path[0]?.toString() || "form";
+    fieldErrors[field] = fieldErrors[field] || [];
+    fieldErrors[field].push(issue.message);
   }
+  return { ok: false, error: appError("VALIDATION_FAILED", { message: issues[0]?.message || INVOICE_LINE_MESSAGES.VALIDATION_FAILED, fieldErrors }) };
+}
+
+/** PO-3: only collectors (owner, admin, receptionist) change a bill; the command repeats it. */
+function lineForbidden(ctx: ServiceContext): Result<never> | null {
+  return hasPerm(ctx.role, "billing:collect") ? null : { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
+}
+
+async function callInvoiceLineCommand(
+  ctx: ServiceContext,
+  fn: "add_invoice_item" | "update_invoice_item" | "remove_invoice_item" | "set_invoice_discount",
+  args: Record<string, unknown>
+): Promise<Result<InvoiceLinesValue>> {
+  const outcome = await callCommand(ctx, fn, args, invoiceLinesRpcResultSchema, INVOICE_LINE_MESSAGES, { event: `billing.${fn}.failed` });
+  return outcome.ok ? { ok: true, value: invoiceLinesValue(outcome.value) } : outcome;
+}
+
+/**
+ * Adds one charge to an issued, unpaid invoice (V2-10 10-03, `public.add_invoice_item`, migration 000142): one command on the caller's JWT client. The database
+ * locks the invoice, refuses a stale `expected_version` (`ROW_CHANGED`) and a bill with any payment (`INVOICE_LOCKED`, D-4), writes the line and its audit row;
+ * the totals follow by trigger. No direct table write (INSERT is revoked from `authenticated`).
+ */
+export async function addInvoiceItem(ctx: ServiceContext, input: AddInvoiceItemInput): Promise<Result<InvoiceLinesValue>> {
+  const forbidden = lineForbidden(ctx);
+  if (forbidden) return forbidden;
+  const parsed = addInvoiceItemSchema.safeParse(input);
+  if (!parsed.success) return lineValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceLineCommand(ctx, "add_invoice_item", {
+    p_invoice_id: data.invoice_id,
+    p_item: { item_type: data.item_type, description: data.description, unit_price: toRupeeParam(data.unit_price), quantity: data.quantity },
+    p_client_request_id: data.client_request_id,
+    ...versionArg("p_expected_version", data.expected_version),
+  });
+}
+
+/** Changes one charge's description, unit price and/or quantity (`public.update_invoice_item`, 000142); the same refusals as {@link addInvoiceItem}. */
+export async function updateInvoiceItem(ctx: ServiceContext, input: UpdateInvoiceItemInput): Promise<Result<InvoiceLinesValue>> {
+  const forbidden = lineForbidden(ctx);
+  if (forbidden) return forbidden;
+  const parsed = updateInvoiceItemSchema.safeParse(input);
+  if (!parsed.success) return lineValidationError(parsed.error.issues);
+  const data = parsed.data;
+  const changes: Record<string, unknown> = {};
+  if (data.changes.description !== undefined) changes.description = data.changes.description;
+  if (data.changes.unit_price !== undefined) changes.unit_price = toRupeeParam(data.changes.unit_price);
+  if (data.changes.quantity !== undefined) changes.quantity = data.changes.quantity;
+  return callInvoiceLineCommand(ctx, "update_invoice_item", {
+    p_invoice_id: data.invoice_id,
+    p_item_id: data.item_id,
+    p_item: changes,
+    p_client_request_id: data.client_request_id,
+    ...versionArg("p_expected_version", data.expected_version),
+  });
+}
+
+/** Removes one charge (`public.remove_invoice_item`, 000142); the last charge stays (cancel the bill instead). No direct table write. */
+export async function removeInvoiceItem(ctx: ServiceContext, input: RemoveInvoiceItemInput): Promise<Result<InvoiceLinesValue>> {
+  const forbidden = lineForbidden(ctx);
+  if (forbidden) return forbidden;
+  const parsed = removeInvoiceItemSchema.safeParse(input);
+  if (!parsed.success) return lineValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceLineCommand(ctx, "remove_invoice_item", {
+    p_invoice_id: data.invoice_id,
+    p_item_id: data.item_id,
+    p_client_request_id: data.client_request_id,
+    ...versionArg("p_expected_version", data.expected_version),
+  });
+}
+
+/** Sets an issued, unpaid invoice's discount (`public.set_invoice_discount`, 000142); never above the charges (`DISCOUNT_EXCEEDS_SUBTOTAL`). */
+export async function setInvoiceDiscount(ctx: ServiceContext, input: SetInvoiceDiscountInput): Promise<Result<InvoiceLinesValue>> {
+  const forbidden = lineForbidden(ctx);
+  if (forbidden) return forbidden;
+  const parsed = setInvoiceDiscountSchema.safeParse(input);
+  if (!parsed.success) return lineValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceLineCommand(ctx, "set_invoice_discount", {
+    p_invoice_id: data.invoice_id,
+    p_discount: toRupeeParam(data.discount),
+    p_client_request_id: data.client_request_id,
+    ...versionArg("p_expected_version", data.expected_version),
+  });
+}
+
+/** Fixed text when a bill correction is refused to a role without `billing:refund` (V2-10 10-04, D-5). */
+export const BILLING_REFUND_FORBIDDEN_MESSAGE = "Only the clinic owner or an admin can refund or void a bill.";
+
+/**
+ * Fixed, data-free texts of the bill corrections (V2-10 10-04, migration 000143). `ROW_CHANGED` gets the one stale-write text from `callCommand`.
+ */
+export const INVOICE_CORRECTION_MESSAGES = {
+  NOT_FOUND: "Invoice not found or access denied.",
+  INVOICE_NOT_FOUND: "Invoice not found or access denied.",
+  FORBIDDEN: BILLING_REFUND_FORBIDDEN_MESSAGE,
+  VALIDATION_FAILED: "Check the correction details.",
+  INPUT_INVALID: "Choose a reason.",
+  AMOUNT_INVALID: "Enter an amount above ₹0 with at most 2 decimals.",
+  METHOD_INVALID: "Choose how the money goes back.",
+  INVOICE_HAS_PAYMENTS: "Money was taken on this bill, so it cannot be cancelled. Refund or void it instead.",
+  REFUND_EXCEEDS_PAID: "The refund is more than what was collected on this bill.",
+  REFUND_METHOD_EXCEEDS_COLLECTED: "The refund is more than what was collected by this method. Choose the method the patient paid with.",
+  INVOICE_NOT_REFUNDABLE: "This bill is already cancelled or void.",
+  LOCK_TIMEOUT: "This bill is being updated. Try again.",
+  IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
+  CONFLICT: "The bill changed while saving. Refresh and try again.",
+  INTERNAL: "The bill could not be corrected. Try again.",
+} as const satisfies DbErrorMessages;
+
+/** Cancel is a desk action (billing:collect); its FORBIDDEN text is the collector's. */
+const CANCEL_INVOICE_MESSAGES = { ...INVOICE_CORRECTION_MESSAGES, FORBIDDEN: BILLING_COLLECT_FORBIDDEN_MESSAGE } as const satisfies DbErrorMessages;
+
+const invoiceCorrectionRpcResultSchema = z.object({
+  invoice_id: z.string().uuid(),
+  invoice_number: z.string(),
+  invoice_status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
+  total_amount: z.number(),
+  paid_total: z.number(),
+  refunded_total: z.number(),
+  net_paid: z.number(),
+  balance_due: z.number(),
+  row_version: z.number().int().nonnegative(),
+  refund_id: z.string().uuid().nullable().optional(),
+  refund_amount: z.number().optional(),
+  replayed: z.boolean().optional(),
+  versions: commandVersionsSchema,
+});
+
+/** What every bill correction answers (V2-10 10-04): the invoice after the write. Rupees as the database holds them. */
+export interface InvoiceCorrectionValue {
+  invoiceId: string;
+  invoiceNumber: string;
+  status: "draft" | "issued" | "paid" | "cancelled" | "void";
+  totalAmount: number;
+  paidTotal: number;
+  refundedTotal: number;
+  netPaid: number;
+  balanceDue: number;
+  /** The invoice's new `row_version`: what the sheet sends with its next correction. */
+  rowVersion: number;
+  /** The refund row written (refund; void when money was held), and its amount. */
+  refundId: string | null;
+  refundAmount: number;
+  replayed: boolean;
+  versions?: CommandVersions;
+}
+
+function invoiceCorrectionValue(v: z.infer<typeof invoiceCorrectionRpcResultSchema>): InvoiceCorrectionValue {
+  return {
+    invoiceId: v.invoice_id,
+    invoiceNumber: v.invoice_number,
+    status: v.invoice_status,
+    totalAmount: v.total_amount,
+    paidTotal: v.paid_total,
+    refundedTotal: v.refunded_total,
+    netPaid: v.net_paid,
+    balanceDue: v.balance_due,
+    rowVersion: v.row_version,
+    refundId: v.refund_id ?? null,
+    refundAmount: v.refund_amount ?? 0,
+    replayed: v.replayed ?? false,
+    ...(v.versions ? { versions: v.versions } : {}),
+  };
+}
+
+async function callInvoiceCorrection(
+  ctx: ServiceContext,
+  fn: "cancel_invoice" | "refund_payment" | "void_invoice",
+  args: Record<string, unknown>,
+  messages: DbErrorMessages
+): Promise<Result<InvoiceCorrectionValue>> {
+  const outcome = await callCommand(ctx, fn, args, invoiceCorrectionRpcResultSchema, messages, { event: `billing.${fn}.failed` });
+  return outcome.ok ? { ok: true, value: invoiceCorrectionValue(outcome.value) } : outcome;
+}
+
+function correctionValidationError(issues: z.ZodIssue[]): Result<never> {
+  const fieldErrors: Record<string, string[]> = {};
+  for (const issue of issues) {
+    const field = issue.path[0]?.toString() || "form";
+    fieldErrors[field] = fieldErrors[field] || [];
+    fieldErrors[field].push(issue.message);
+  }
+  return { ok: false, error: appError("VALIDATION_FAILED", { message: issues[0]?.message || INVOICE_CORRECTION_MESSAGES.VALIDATION_FAILED, fieldErrors }) };
+}
+
+/**
+ * Cancels a bill with nothing collected net (V2-10 10-04, `public.cancel_invoice`, migration 000143; D-3): the visit can be billed again and the cancelled bill
+ * keeps its number. `billing:collect`. The database locks the invoice, refuses a stale version (`ROW_CHANGED`), a bill with money held
+ * (`INVOICE_HAS_PAYMENTS`) and a closed one (`INVOICE_NOT_REFUNDABLE`), and writes the `invoice.cancel` audit row with the reason code.
+ */
+export async function cancelInvoice(ctx: ServiceContext, input: CancelInvoiceInput): Promise<Result<InvoiceCorrectionValue>> {
+  if (!hasPerm(ctx.role, "billing:collect")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
+  const parsed = cancelInvoiceSchema.safeParse(input);
+  if (!parsed.success) return correctionValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceCorrection(
+    ctx,
+    "cancel_invoice",
+    { p_invoice_id: data.invoice_id, p_reason: data.reason, p_client_request_id: data.client_request_id, ...versionArg("p_expected_version", data.expected_version) },
+    CANCEL_INVOICE_MESSAGES
+  );
+}
+
+/**
+ * Refunds part of what was collected on a bill (`public.refund_payment`, 000143; D-3, D-5): one refund row, never above the payments (`REFUND_EXCEEDS_PAID`,
+ * checked under the invoice lock) nor above what the chosen method collected net (`REFUND_METHOD_EXCEEDS_COLLECTED`, 000145, L-2); a paid bill whose
+ * balance reappears is issued again. `billing:refund` (owner, admin).
+ */
+export async function refundPayment(ctx: ServiceContext, input: RefundPaymentInput): Promise<Result<InvoiceCorrectionValue>> {
+  if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
+  const parsed = refundPaymentSchema.safeParse(input);
+  if (!parsed.success) return correctionValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceCorrection(
+    ctx,
+    "refund_payment",
+    {
+      p_invoice_id: data.invoice_id,
+      p_amount: toRupeeParam(data.amount),
+      p_method: data.payment_method,
+      p_reason: data.reason,
+      p_client_request_id: data.client_request_id,
+      ...versionArg("p_expected_version", data.expected_version),
+    },
+    INVOICE_CORRECTION_MESSAGES
+  );
+}
+
+/**
+ * Voids a bill (`public.void_invoice`, 000143; D-3): everything still held is refunded, then the bill is void. `billing:refund`. V2-10 10-06 (000145, L-2): the
+ * database refunds each method's money by that method (one row per method); `payment_method` is still accepted (API stable) and ignored.
+ */
+export async function voidInvoice(ctx: ServiceContext, input: VoidInvoiceInput): Promise<Result<InvoiceCorrectionValue>> {
+  if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
+  const parsed = voidInvoiceSchema.safeParse(input);
+  if (!parsed.success) return correctionValidationError(parsed.error.issues);
+  const data = parsed.data;
+  return callInvoiceCorrection(
+    ctx,
+    "void_invoice",
+    {
+      p_invoice_id: data.invoice_id,
+      p_reason: data.reason,
+      p_method: data.payment_method ?? null,
+      p_client_request_id: data.client_request_id,
+      ...versionArg("p_expected_version", data.expected_version),
+    },
+    INVOICE_CORRECTION_MESSAGES
+  );
+}
+
+/** Fixed, data-free texts of the invoice sheet read (V2-10 10-04). */
+export const INVOICE_SHEET_MESSAGES = {
+  NOT_FOUND: "Invoice not found or access denied.",
+  FORBIDDEN: "You do not have permission to view bills.",
+  FAILED: "The bill could not be loaded. Try again.",
+} as const;
+
+/**
+ * What the invoice sheet reads (V2-10 10-04): one STABLE INVOKER read, `public.invoice_sheet` (migration 000143), on the caller's own JWT client: the header with
+ * its money from `private.invoice_balance` (the one balance expression), the lines, the payments and the refunds. The tenant comes from `ctx`; the database
+ * answers NULL for another clinic or a role without billing:view. Money is converted to integer paise here (D-1).
+ */
+export async function getInvoiceSheet(ctx: ServiceContext, invoiceId: string): Promise<Result<InvoiceSheet>> {
+  if (!hasPerm(ctx.role, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: INVOICE_SHEET_MESSAGES.FORBIDDEN }) };
+  if (!z.string().uuid().safeParse(invoiceId).success) {
+    return { ok: false, error: appError("VALIDATION_FAILED", { message: INVOICE_SHEET_MESSAGES.NOT_FOUND }) };
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (ctx.db as any).rpc("invoice_sheet", { p_tenant_id: ctx.tenantId, p_invoice_id: invoiceId });
+  if (error) {
+    log.error({ event: "billing.invoice_sheet.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: INVOICE_SHEET_MESSAGES.FAILED }) };
+  }
+  if (data === null) return { ok: false, error: appError("NOT_FOUND", { message: INVOICE_SHEET_MESSAGES.NOT_FOUND }) };
+  const parsed = invoiceSheetRowSchema.safeParse(data);
+  if (!parsed.success) {
+    log.error({ event: "billing.invoice_sheet.failed", code: "shape", requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: INVOICE_SHEET_MESSAGES.FAILED }) };
+  }
+  const { invoice: i, items, payments, refunds } = parsed.data;
+  return {
+    ok: true,
+    value: {
+      invoice: {
+        id: i.id,
+        visitId: i.visit_id,
+        invoiceNumber: i.invoice_number,
+        status: i.status,
+        subtotalPaise: toPaise(i.subtotal),
+        discountPaise: toPaise(i.discount),
+        taxPaise: toPaise(i.tax),
+        totalPaise: toPaise(i.total_amount),
+        paidPaise: toPaise(i.paid_total),
+        refundedPaise: toPaise(i.refunded_total),
+        netPaidPaise: toPaise(i.net_paid),
+        balancePaise: toPaise(i.balance_due),
+        rowVersion: i.row_version,
+        createdAt: i.created_at,
+      },
+      items: items.map((it) => ({
+        id: it.id,
+        itemType: it.item_type,
+        description: it.description,
+        unitPricePaise: toPaise(it.unit_price),
+        quantity: it.quantity,
+        totalPaise: toPaise(it.total_price),
+      })),
+      payments: payments.map((p) => ({ id: p.id, amountPaise: toPaise(p.amount), method: p.payment_method, recordedAt: p.recorded_at })),
+      refunds: refunds.map((r) => ({ id: r.id, amountPaise: toPaise(r.amount), method: r.payment_method, reason: r.reason, kind: r.kind, recordedAt: r.recorded_at })),
+    },
+  };
 }
 
 export type CompleteAndBillResult =
@@ -923,7 +1246,7 @@ export async function completeAndBillConsultation(
       {
         p_visit_id: data.visit_id,
         p_items: invoiceItemsPayload(items),
-        p_discount: toPaise(data.discount),
+        p_discount: toRupeeParam(data.discount),
         p_tax: 0,
         p_payment: data.payment_collected
           ? { method: data.payment_method, reference: data.reference_number ?? null }
@@ -1034,174 +1357,43 @@ export type GetReceiptPdfResult =
   | { success: true; signedUrl: string; invoiceNumber: string }
   | { success: false; error: string };
 
+export type GetReceiptViewResult =
+  | { success: true; payload: ReceiptPdfPayload }
+  | { success: false; error: string };
+
 /**
- * Generates or retrieves signed PDF URL for an invoice payment receipt.
+ * The receipt's words for the in-app view and its print copy (V2-10 10-05, P2-10): the same payload the PDF is drawn from (`compileReceiptPayload`, one
+ * builder), read on the user's client in the session's tenant (RLS applies: a doctor sees only the receipts of their own visits). `appointments:view`, as the
+ * receipt route. Nothing is stored or audited here: the PDF route archives and audits when the PDF itself is fetched (download, share).
+ */
+export async function getReceiptView(ctx: ServiceContext, invoiceId: string): Promise<GetReceiptViewResult> {
+  try {
+    assertPerm(ctx.role, "appointments:view");
+    if (!z.string().uuid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
+    const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
+    if (!payload) return { success: false, error: "Invoice not found or access denied." };
+    return { success: true, payload };
+  } catch (err: unknown) {
+    return { success: false, error: clientErrorMessage(err, "Failed to load the receipt.", "billing.receipt_view.failed") };
+  }
+}
+
+/**
+ * Generates or retrieves signed PDF URL for an invoice payment receipt (V2-10 10-05: through the one receipt builder, `compileReceiptPayload`).
  */
 export async function getInvoiceReceiptPdfSignedUrl(
   ctx: ServiceContext,
   invoiceId: string
 ): Promise<GetReceiptPdfResult> {
-  const supabase = ctx.db;
-
   try {
     assertPerm(ctx.role, "appointments:view");
-    const session = ctx;
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: invoice, error: invoiceErr } = await (
-      supabase.from("invoices") as any
-    )
-      .select("*")
-      .eq("id", invoiceId)
-      .eq("tenant_id", session.tenantId)
-      .single();
-
-    if (invoiceErr || !invoice) {
+    if (!z.string().uuid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
+    const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
+    if (!payload || payload.invoice_id !== invoiceId) {
       return { success: false, error: "Invoice not found or access denied." };
     }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: tenant } = await (supabase.from("tenants") as any)
-      .select("id, name, address, phone, registration_number, logo_url")
-      .eq("id", session.tenantId)
-      .single();
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: patient } = await (supabase.from("patients") as any)
-      .select("id, full_name, age, sex, phone, address")
-      .eq("id", invoice.patient_id)
-      .eq("tenant_id", session.tenantId)
-      .single();
-
-    let doctorInfo: {
-      name: string;
-      qualifications?: string | null;
-      registration_no?: string | null;
-    } | null = null;
-    if (invoice.visit_id) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: visit } = await (supabase.from("visits") as any)
-        .select("doctor_id")
-        .eq("id", invoice.visit_id)
-        .eq("tenant_id", session.tenantId)
-        .maybeSingle();
-
-      if (visit?.doctor_id) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { data: doctorMember } = await (
-          supabase.from("memberships") as any
-        )
-          .select("qualifications, medical_council_reg_no")
-          .eq("tenant_id", session.tenantId)
-          .eq("user_id", visit.doctor_id)
-          .maybeSingle();
-
-        doctorInfo = {
-          name: "Doctor",
-          qualifications: doctorMember?.qualifications || null,
-          registration_no: doctorMember?.medical_council_reg_no || null,
-        };
-      }
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: items } = await (supabase.from("invoice_items") as any)
-      .select("*")
-      .eq("invoice_id", invoiceId)
-      .eq("tenant_id", session.tenantId)
-      .order("created_at", { ascending: true });
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: payments } = await (supabase.from("payments") as any)
-      .select("*")
-      .eq("invoice_id", invoiceId)
-      .eq("tenant_id", session.tenantId)
-      .order("recorded_at", { ascending: true });
-
-    const totalPaid =
-      Math.round(
-        ((payments || []).reduce(
-          (acc: number, curr: { amount: number }) => acc + Number(curr.amount),
-          0
-        ) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-
-    const totalAmount = Number(invoice.total_amount);
-    const balanceDue = Math.max(
-      0,
-      Math.round((totalAmount - totalPaid + Number.EPSILON) * 100) / 100
-    );
-
-    const { signedUrl } = await generateAndArchiveReceiptPdf(ctx, {
-      tenant_id: session.tenantId,
-      invoice_id: invoice.id,
-      invoice_number: invoice.invoice_number,
-      receipt_number: `REC-${invoice.invoice_number}`,
-      date: invoice.created_at,
-      clinic: {
-        name: tenant?.name || "Clinic",
-        address: tenant?.address || null,
-        phone: tenant?.phone || null,
-        registration_number: tenant?.registration_number || null,
-        logo_url: tenant?.logo_url || null,
-      },
-      patient: {
-        full_name: patient?.full_name || "Patient",
-        age: patient?.age || null,
-        sex: patient?.sex || null,
-        phone: patient?.phone || null,
-        uhid: patient?.id ? patient.id.slice(0, 8).toUpperCase() : null,
-        address: typeof patient?.address === "string" ? patient.address : null,
-      },
-      doctor: doctorInfo,
-      items: (items || []).map(
-        (it: {
-          id: string;
-          description: string;
-          item_type: string;
-          unit_price: number;
-          quantity: number;
-          total_price: number;
-        }) => ({
-          id: it.id,
-          description: it.description,
-          item_type: it.item_type,
-          unit_price: Number(it.unit_price),
-          quantity: Number(it.quantity),
-          total_price: Number(it.total_price),
-        })
-      ),
-      subtotal: Number(invoice.subtotal),
-      discount: Number(invoice.discount),
-      tax: Number(invoice.tax),
-      total_amount: totalAmount,
-      payments: (payments || []).map(
-        (p: {
-          id: string;
-          amount: number;
-          payment_method: "cash" | "upi" | "card";
-          reference_number?: string | null;
-          recorded_at: string;
-        }) => ({
-          id: p.id,
-          amount: Number(p.amount),
-          payment_method: p.payment_method,
-          reference_number: p.reference_number || null,
-          recorded_at: p.recorded_at,
-        })
-      ),
-      total_paid: totalPaid,
-      balance_due: balanceDue,
-      status: invoice.status,
-    });
-
-    return {
-      success: true,
-      signedUrl,
-      invoiceNumber: invoice.invoice_number,
-    };
+    const { signedUrl } = await generateAndArchiveReceiptPdf(ctx, payload);
+    return { success: true, signedUrl, invoiceNumber: payload.invoice_number };
   } catch (err: unknown) {
     return {
       success: false,

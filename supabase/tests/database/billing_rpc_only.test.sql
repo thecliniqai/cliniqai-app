@@ -6,7 +6,8 @@
 --      its total is the formula's;
 --   2. no API role inserts payments; record_payment (SECURITY DEFINER, billing:collect in the active clinic) is the
 --      only way to pay, and still writes the payment, the status, the audit row;
---   3. adding or removing a charge recomputes the totals and the paid/issued status in the database.
+--   3. adding or removing a charge recomputes the totals and the paid/issued status in the database (V2-10 000142: charges change only
+--      through the line commands, and not after a payment; the item guard still holds on the definer path).
 -- Synthetic data only; every probe and the file roll back.
 begin;
 select plan(23);
@@ -136,7 +137,7 @@ select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000203', 'b11b0000-0000
 select is(pg_temp.as_definer('b11b0000-0000-4000-8000-000000000203', 'b11b0000-0000-4000-8000-00000000020a',
   $$insert into public.invoices (id, tenant_id, visit_id, patient_id, invoice_number, subtotal, discount, tax, total_amount, status)
     values ('b11b0000-0000-4000-8000-000000002007', 'b11b0000-0000-4000-8000-00000000020a',
-            'b11b0000-0000-4000-8000-000000002003', 'b11b0000-0000-4000-8000-000000002001', 'B11B-0002', 300, 20, 5, 1,
+            'b11b0000-0000-4000-8000-000000002003', 'b11b0000-0000-4000-8000-000000002001', 'B11B-0002', 300, 20, 5, 285,
             'issued')$$, true),
   '1', 'the definer step''s role (private.step_create_invoice) still inserts the header of the doctor''s Sign & Bill');
 -- (000099: the insert guard's status and formula rules apply to the API roles' own INSERT, which no longer exists; the definer
@@ -167,29 +168,32 @@ select is((select count(*)::int from public.audit_logs where tenant_id = 'b11b00
   'and is audited in the same call');
 
 -- 3. charges recompute the totals and the status ----------------------------------------------------------------------
+-- V2-10 10-03 (000142, D-4): charges change only through the line commands (direct item writes are revoked from authenticated), and not once money
+-- was taken: this invoice already has a 200 payment, so a new charge is INVOICE_LOCKED (refund or void, then bill again; 10-04).
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',
-  $$insert into public.invoice_items (id, tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
-    values ('b11b0000-0000-4000-8000-000000002008', 'b11b0000-0000-4000-8000-00000000020a',
-            'b11b0000-0000-4000-8000-000000002005', 'procedure', 'Synthetic dressing', 150, 1, 150)$$, true),
-  '1', 'the receptionist adds a 150 charge');
-select is(pg_temp.invoice_state(), '650.00/650.00/issued', 'subtotal and total follow the items');
+  $$select public.add_invoice_item('b11b0000-0000-4000-8000-00000000020a', 'b11b0000-0000-4000-8000-000000002005',
+      '{"item_type":"procedure","description":"Synthetic dressing","unit_price":150,"quantity":1}'::jsonb, gen_random_uuid(),
+      (select i.row_version from public.invoices i where i.id = 'b11b0000-0000-4000-8000-000000002005'))$$, true),
+  'error:P0001:INVOICE_LOCKED', 'a 150 charge after a partial payment is refused (add_invoice_item, D-4)');
+select is(pg_temp.invoice_state(), '500.00/500.00/issued', 'subtotal and total are unchanged');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',
-  pg_temp.pay_sql(450, 'b11b0000-0000-4000-8000-00000000c005'), true),
+  pg_temp.pay_sql(300, 'b11b0000-0000-4000-8000-00000000c005'), true),
   '1', 'the balance is paid through record_payment');
-select is(pg_temp.invoice_state(), '650.00/650.00/paid', 'the invoice is paid');
+select is(pg_temp.invoice_state(), '500.00/500.00/paid', 'the invoice is paid');
 -- 05-11d (N-3): a paid invoice's items are locked (no adjustment or refund path before V2-10), and the totals trigger
 -- never promotes an invoice to paid (reverify_integrity.test.sql). Before: a later charge reopened the balance and
--- removing it "settled" the invoice again without a payment.
-select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',
+-- removing it "settled" the invoice again without a payment. V2-10 10-03: clients hold no item write; the guard is checked on the definer path
+-- (owner role, the caller's session), which is how the line commands write (they refuse earlier with INVOICE_LOCKED: invoice_item_commands.test.sql).
+select is(pg_temp.as_definer('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',
   $$insert into public.invoice_items (id, tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
     values ('b11b0000-0000-4000-8000-000000002009', 'b11b0000-0000-4000-8000-00000000020a',
             'b11b0000-0000-4000-8000-000000002005', 'other', 'Synthetic extra', 100, 1, 100)$$, true),
   'denied:INVOICE_ITEMS_LOCKED', 'a later charge on the paid invoice is refused (05-11d)');
-select is(pg_temp.invoice_state(), '650.00/650.00/paid', 'and the paid invoice is unchanged');
-select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',
-  $$delete from public.invoice_items where id = 'b11b0000-0000-4000-8000-000000002008'$$, true),
+select is(pg_temp.invoice_state(), '500.00/500.00/paid', 'and the paid invoice is unchanged');
+select is(pg_temp.as_definer('b11b0000-0000-4000-8000-000000000202', 'b11b0000-0000-4000-8000-00000000020a',
+  $$delete from public.invoice_items where id = 'b11b0000-0000-4000-8000-000000002006'$$, true),
   'denied:INVOICE_ITEMS_LOCKED', 'so is removing one of its charges');
-select is(pg_temp.invoice_state(), '650.00/650.00/paid', 'it stays paid with its total');
+select is(pg_temp.invoice_state(), '500.00/500.00/paid', 'it stays paid with its total');
 
 -- 4. catalogue -----------------------------------------------------------------------------------------------------
 select ok(not has_table_privilege('authenticated', 'public.invoices', 'UPDATE')

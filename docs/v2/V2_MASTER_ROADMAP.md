@@ -425,7 +425,7 @@ Every item traces to a verified finding in VERIFICATION_LOG, unless it is marked
 | P1-03 | Clinical immutability: triggers on signed rows + amendment RPC; write-once PDFs (`upsert:false`, versioned path, SHA-256); no member DELETE on lab docs; interim API PATCH guard | Security / Clinical | DB-13, SEC-18; ADR-015; BACKEND A6, E2 | M-L | P1-01 | V2-09a |
 | P1-04 | Audit v2: actor forced from `auth.uid()`, written inside the tx; revoke direct INSERT; read-access events | Security | SEC-02, SEC-06, ARC-09; SEC-REM P1-3 | M | D1 confirmation spike (V2-03) for the trigger part; P1-05 for the in-tx part | V2-05 (triggers), V2-07 (in-tx) |
 | P1-05 | Atomic server commands as plpgsql RPCs (C18) for invoice+items, payment, sign-off (+audit+outbox), amendment, check-in, walk-in, register+book, collect | Backend | ARC-09, ARC-10, F-03, F-04, D11; PR-5; BACKEND D1-D4 | L | P0-10, D1 confirmation spike (V2-03) | V2-07 |
-| P1-06 | Billing invariants (**PO-4 ✅ accepted**): status guards, overpayment cap, cancel/void/refund, Indian-FY counter table (`INV/2026-27/00001`, shared `lib/fy` with SUB-05), money CHECKs, one active invoice per visit; no patient payment gateway | Backend / Billing | D14, DB-11, D11/D12; BACKEND C5, C6, C8 | M | PO-4, P1-05 | V2-10 |
+| P1-06 | Billing invariants (**PO-4 ✅ accepted**): status guards, overpayment cap, cancel/void/refund, Indian-FY counter table (`INV/2026-27/00001`, shared `lib/fy` with SUB-05), money CHECKs, one active invoice per visit; no patient payment gateway. As built (V2-10): statuses `issued`, `paid`, `cancelled`, `void`; refunds in `invoice_refunds` (a separate table, X-2); patient bills carry no GST (D-9) | Backend / Billing | D14, DB-11, D11/D12; BACKEND C5, C6, C8 | M | PO-4, P1-05 | V2-10 |
 | P1-07 | Visit state machine (DB + service); check-in validation; role-gated consult entry; `/consultation/[id]` permission gate | Backend / UX | D13, UX-3.2 | M | PO-3 | V2-08 |
 | P1-08 | CASCADE → RESTRICT on clinical and financial children; drop `visits_delete_member` | DB | DB-03; BACKEND C4 | S | — | V2-05 |
 | ~~P1-09~~ | ~~Staff lifecycle~~ **Replaced by AUTH-05** (membership status, removal, session revocation, API-key revocation); key scopes and expiry stay in P1-37 | Security | SEC-07, API-11 | — | — | see AUTH-05 |
@@ -849,7 +849,7 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* golden-file PDF tests; Rx builder e2e; allergy-check unit tests.
 - *Evidence:* CI links, PDF samples, PO walkthrough notes.
 
-**V2-10 Billing & collections** (prompt Phase 4) · M · G4
+**V2-10 Billing & collections** (prompt Phase 4) · M · G4 · **Status 2026-11-28: built; merged via PR #24 (`4fb1b33f`)**
 - *Objective:* billing is correct, GST-compliant and fast to collect.
 - *Scope:* P1-06 (PO-4 ✅: cancel, void, refund, Indian-FY numbering), P1-33, P2-10 (receipt print), P1-42 journey 7, PWA-06b, PWA-12 (share the invoice PDF).
 - *Dependencies:* PO-4 ✅, V2-07.

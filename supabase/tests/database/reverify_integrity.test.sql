@@ -133,6 +133,32 @@ begin
 end;
 $f$;
 
+-- V2-10 10-03 (000142): clients hold no invoice_items write; the line commands write as the owner with the caller's session. The item guard
+-- (N-3) is checked on that path: the same as as_user, without the role switch (auth.uid() is the caller's, RLS is the owner's).
+create function pg_temp.as_definer(p_user uuid, p_header uuid, p_sql text) returns text language plpgsql as $f$
+declare
+  v_out text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  perform set_config('request.headers', json_build_object('x-clinicos-tenant', p_header)::text, true);
+  begin
+    execute p_sql into v_out;
+    v_out := coalesce(v_out, 'none');
+  exception
+    when insufficient_privilege then v_out := 'denied:' || sqlerrm;
+    when others then v_out := 'error:' || sqlstate;
+  end;
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.headers', '', true);
+  return v_out;
+end;
+$f$;
+create function pg_temp.dr_d(p_sql text) returns text language sql as $f$
+  select pg_temp.as_definer('c11d0000-0000-4000-8000-000000000102', 'c11d0000-0000-4000-8000-00000000000a', p_sql)
+$f$;
+create function pg_temp.rc_d(p_sql text) returns text language sql as $f$
+  select pg_temp.as_definer('c11d0000-0000-4000-8000-000000000104', 'c11d0000-0000-4000-8000-00000000000a', p_sql)
+$f$;
 create function pg_temp.dr(p_sql text) returns text language sql as $f$
   select pg_temp.as_user('c11d0000-0000-4000-8000-000000000102', 'c11d0000-0000-4000-8000-00000000000a', p_sql)
 $f$;
@@ -251,37 +277,37 @@ select is(pg_temp.as_user('c11d0000-0000-4000-8000-000000000201', 'c11d0000-0000
             'c11d0000-0000-4000-8000-000000000201', 'Synthetic foreign amendment', '{}') returning revision_number::text$$),
   'denied:AMENDMENT_FORBIDDEN', 'another clinic''s owner is refused before anything is read');
 
--- N-3: invoice items -----------------------------------------------------------------------------------------------------
-select is(pg_temp.dr($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
+-- N-3: invoice items (the guard on the definer path since 000142) -----------------------------------------------------------------------------------------------------
+select is(pg_temp.dr_d($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
     values ('c11d0000-0000-4000-8000-00000000000a', 'c11d0000-0000-4000-8000-000000004004', 'other', 'Synthetic credit',
             -500, 1, -500) returning 'ok'$$),
   'error:23514', 'N-3 repro (MI6): a negative charge is refused');
-select is(pg_temp.dr($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
+select is(pg_temp.dr_d($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
     values ('c11d0000-0000-4000-8000-00000000000a', 'c11d0000-0000-4000-8000-000000004004', 'procedure', 'Synthetic dressing',
             200, 1, 1) returning total_price::text$$),
   '200.00', 'N-3 repro (MI7): the line total is price x quantity, not the typed 1');
 select is(pg_temp.invoice_state('c11d0000-0000-4000-8000-000000004004'), '500.00/500.00/issued', 'the invoice follows');
-select is(pg_temp.dr($$update public.invoice_items set total_price = 1 where id = 'c11d0000-0000-4000-8000-000000004104'
+select is(pg_temp.dr_d($$update public.invoice_items set total_price = 1 where id = 'c11d0000-0000-4000-8000-000000004104'
     returning total_price::text$$),
   '300.00', 'an UPDATE of the line total alone is recomputed too');
 select is(pg_temp.rc(pg_temp.pay_sql(100, 'c11d0000-0000-4000-8000-00000000c001')), 'issued',
   'the receptionist collects ₹100 of ₹500 through record_payment');
-select is(pg_temp.dr($$update public.invoice_items set unit_price = 100, total_price = 100
+select is(pg_temp.dr_d($$update public.invoice_items set unit_price = 100, total_price = 100
     where id = 'c11d0000-0000-4000-8000-000000004101' returning 'ok'$$),
   'denied:INVOICE_BELOW_COLLECTED', 'N-3 repro (MI5): the doctor cannot lower the bill to what was collected');
 select is(pg_temp.invoice_state('c11d0000-0000-4000-8000-000000004001'), '500.00/500.00/issued', 'the invoice is unchanged, not paid');
-select is(pg_temp.dr($$update public.invoice_items set unit_price = 400
+select is(pg_temp.dr_d($$update public.invoice_items set unit_price = 400
     where id = 'c11d0000-0000-4000-8000-000000004101' returning 'ok'$$),
   'ok', 'a reduction that leaves a balance due is still allowed');
-select is(pg_temp.rc($$delete from public.invoice_items where id = 'c11d0000-0000-4000-8000-000000004101' returning 'ok'$$),
+select is(pg_temp.rc_d($$delete from public.invoice_items where id = 'c11d0000-0000-4000-8000-000000004101' returning 'ok'$$),
   'denied:INVOICE_BELOW_COLLECTED', 'a collector cannot remove the charge that was partly paid either (no refund path)');
 select is(pg_temp.rc(pg_temp.pay_sql(300, 'c11d0000-0000-4000-8000-00000000c002')), 'paid',
   'the balance is collected through record_payment: paid');
-select is(pg_temp.rc($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
+select is(pg_temp.rc_d($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
     values ('c11d0000-0000-4000-8000-00000000000a', 'c11d0000-0000-4000-8000-000000004001', 'other', 'Synthetic extra',
             100, 1, 100) returning 'ok'$$),
   'denied:INVOICE_ITEMS_LOCKED', 'a paid invoice''s items cannot be added to');
-select is(pg_temp.dr($$update public.invoice_items set unit_price = 50 where id = 'c11d0000-0000-4000-8000-000000004101' returning 'ok'$$),
+select is(pg_temp.dr_d($$update public.invoice_items set unit_price = 50 where id = 'c11d0000-0000-4000-8000-000000004101' returning 'ok'$$),
   'denied:INVOICE_ITEMS_LOCKED', 'or changed');
 select is(pg_temp.invoice_state('c11d0000-0000-4000-8000-000000004001'), '400.00/400.00/paid', 'the paid invoice is intact');
 select throws_ok($$update public.invoice_items set invoice_id = 'c11d0000-0000-4000-8000-000000004004'
@@ -292,10 +318,10 @@ insert into public.payments (tenant_id, invoice_id, amount, payment_method, reco
 update public.invoice_items set unit_price = 0 where id = 'c11d0000-0000-4000-8000-000000004104';
 select is(pg_temp.invoice_state('c11d0000-0000-4000-8000-000000004004'), '200.00/200.00/issued',
   'items brought down to the amount paid (system path) leave the invoice issued: only record_payment sets paid');
-select ok(pg_temp.dr2($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
+select is(pg_temp.dr2($$insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
     values ('c11d0000-0000-4000-8000-00000000000a', 'c11d0000-0000-4000-8000-000000004001', 'other', 'Synthetic colleague',
-            1, 1, 1) returning 'ok'$$) like 'denied:new row violates row-level security policy%',
-  'a doctor who is not the visit''s doctor is refused by the item policy, as before (the guard reveals nothing)');
+            1, 1, 1) returning 'ok'$$), 'denied:permission denied for table invoice_items',
+  'a doctor who is not the visit''s doctor holds no item write at all (000142 revoked INSERT/UPDATE/DELETE; the guard reveals nothing)');
 select is((select count(*)::int from pg_constraint where conrelid = 'public.invoice_items'::regclass and convalidated
             and conname in ('invoice_items_unit_price_nonnegative', 'invoice_items_total_matches')), 2,
   'catalogue: both invoice item CHECKs are validated (000076)');

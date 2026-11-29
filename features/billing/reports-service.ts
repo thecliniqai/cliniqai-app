@@ -2,26 +2,26 @@ import "server-only";
 
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
-import { errorTag, log } from "@/lib/log";
-import { getRequestId } from "@/lib/log/request-id";
 import { clientErrorMessage } from "@/lib/errors/client-message";
-import { isYmd, rangeWindowUtc } from "@/lib/datetime";
-import { getTenantTimeZone } from "@/lib/datetime/server";
+import { isYmd } from "@/lib/datetime";
+import { fromPaise } from "@/lib/money";
+import type { Versions } from "@/lib/live/domains";
+import { readCollections } from "./collections-service";
 
 // Collection report use-case. Tenant comes only from `ctx` (ADR-0005 D1); requires billing:view as before.
 
 export interface CollectionReportPaymentItem {
   id: string;
+  /** V2-10 10-05: refunds are listed too, with a negative amount. */
+  kind: "payment" | "refund" | "void";
   amount: number;
   payment_method: "cash" | "upi" | "card";
   reference_number: string | null;
-  notes: string | null;
   recorded_at: string;
   invoice_id: string;
   invoice_number: string;
   invoice_status: string;
   patient_name: string;
-  patient_phone: string | null;
   doctor_name: string | null;
 }
 
@@ -38,6 +38,13 @@ export interface CollectionReportData {
     outstandingReceivables: number;
   };
   payments: CollectionReportPaymentItem[];
+  /**
+   * V2-10 10-06 (independent review 2): how many movements are listed out of the range's total. The page lists at most 1,000 (the newest); the totals are
+   * always of the whole range, and the CSV is the server's export of every row, so a long range is never filtered or exported from a cut list.
+   */
+  listing: { listed: number; total: number; truncated: boolean };
+  /** The clinic versions of the same statement (the changed-elsewhere basis), or null. */
+  versions?: Versions | null;
 }
 
 export type GetCollectionReportResult =
@@ -45,152 +52,60 @@ export type GetCollectionReportResult =
   | { success: false; error: string };
 
 /**
- * Aggregates daily, weekly, or monthly collection reports for clinic owners and billers.
+ * The daily summary of /billing/reports (V2-10 10-05: read through the collections register's one database read, `public.billing_collections`, so the
+ * summary, the register and its CSV agree). Payments and refunds of the range (refunds negative), the totals net of refunds by method, and the bills
+ * created in the range (count, average, outstanding balance; live bills only). At most 1,000 rows are listed (`listing` says when more exist); the totals are
+ * always of the whole range. No phone or notes (minimal PHI: the register never carried them, 10-06). `billing:view`.
  */
 export async function getDailyCollectionReport(
   ctx: ServiceContext,
   startDateStr: string,
   endDateStr: string
 ): Promise<GetCollectionReportResult> {
-  const supabase = ctx.db;
-
   try {
     assertPerm(ctx.role, "billing:view");
-    const session = ctx;
-
-    // Whole clinic days in the tenant's zone, half-open (V2-03 03-05): a payment at 00:30 IST counts on its IST date.
-    if (!isYmd(startDateStr) || !isYmd(endDateStr)) {
+    // Two empty dates: the clinic's today (the database reads it in the clinic's zone; the page needs no zone read of its own).
+    const today = startDateStr === "" && endDateStr === "";
+    if (!today && (!isYmd(startDateStr) || !isYmd(endDateStr))) {
       return { success: false, error: "Please choose a valid date range." };
     }
-    const { startIso, endIsoExclusive: endIso } = rangeWindowUtc(
-      startDateStr,
-      endDateStr,
-      await getTenantTimeZone(supabase, session.tenantId)
-    );
-
-    // `Promise.resolve` starts the request now (a PostgREST builder runs only when it is awaited).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const periodInvoicesRead: Promise<{ data: any[] | null }> = Promise.resolve(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (supabase.from("invoices") as any)
-        .select("id, total_amount, status")
-        .eq("tenant_id", session.tenantId)
-        .gte("created_at", startIso)
-        .lt("created_at", endIso)
-    );
-
-    // 1. Fetch payments within date range for this tenant
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: rawPayments, error: payErr } = await (supabase.from("payments") as any)
-      .select(`
-        id,
-        invoice_id,
-        amount,
-        payment_method,
-        reference_number,
-        notes,
-        recorded_at,
-        invoices:invoices!payments_tenant_invoice_fkey (
-          id,
-          invoice_number,
-          total_amount,
-          status,
-          visit_id,
-          patient_id,
-          patients:patients!invoices_tenant_patient_fkey (
-            full_name,
-            phone
-          ),
-          visits:visits!invoices_tenant_visit_fkey (
-            doctor_id
-          )
-        )
-      `)
-      .eq("tenant_id", session.tenantId)
-      .gte("recorded_at", startIso)
-      .lt("recorded_at", endIso)
-      .order("recorded_at", { ascending: false });
-
-    if (payErr) {
-      log.error({ event: "billing.daily_collection_query.failed", code: errorTag(payErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
-      return { success: false, error: "Failed to fetch collection payments." };
-    }
-
-    // 2. Compute payment metrics
-    let totalCollection = 0;
-    let cashTotal = 0;
-    let upiTotal = 0;
-    let cardTotal = 0;
-    const uniqueInvoiceIds = new Set<string>();
-
-    const paymentsList: CollectionReportPaymentItem[] = (rawPayments || []).map(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (p: any) => {
-        const amt = Number(p.amount) || 0;
-        totalCollection += amt;
-        if (p.payment_method === "cash") cashTotal += amt;
-        else if (p.payment_method === "upi") upiTotal += amt;
-        else if (p.payment_method === "card") cardTotal += amt;
-
-        if (p.invoice_id) uniqueInvoiceIds.add(p.invoice_id);
-
-        const inv = p.invoices;
-        const pat = inv?.patients;
-
-        return {
-          id: p.id,
-          amount: amt,
-          payment_method: p.payment_method,
-          reference_number: p.reference_number || null,
-          notes: p.notes || null,
-          recorded_at: p.recorded_at,
-          invoice_id: p.invoice_id,
-          invoice_number: inv?.invoice_number || "—",
-          invoice_status: inv?.status || "issued",
-          patient_name: pat?.full_name || "Walk-in Patient",
-          patient_phone: pat?.phone || null,
-          doctor_name: null,
-        };
-      }
-    );
-
-    // 3. The invoices created in this period (outstanding receivables): independent of the payments, so read beside them (V2-09e 09E-06, R-9).
-    const { data: periodInvoices } = await periodInvoicesRead;
-
-    let periodInvoiceTotal = 0;
-    let outstandingReceivables = 0;
-
-    (periodInvoices || []).forEach((inv: { id: string; total_amount: number; status: string }) => {
-      const amt = Number(inv.total_amount) || 0;
-      periodInvoiceTotal += amt;
-      if (inv.status !== "paid" && inv.status !== "cancelled") {
-        outstandingReceivables += amt;
-      }
-    });
-
-    const invoicesCount = (periodInvoices || []).length || uniqueInvoiceIds.size;
-    const averageInvoiceValue =
-      invoicesCount > 0
-        ? Math.round((periodInvoiceTotal / invoicesCount + Number.EPSILON) * 100) / 100
-        : 0;
-
-    const round2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
-
+    const read = await readCollections(ctx, today ? { limit: 1000, summary: true } : { from: startDateStr, to: endDateStr, limit: 1000, summary: true });
+    if (!read.ok) return { success: false, error: read.error.message };
+    const page = read.value;
+    const rupees = (paise: number) => fromPaise(paise);
+    const payments: CollectionReportPaymentItem[] = page.rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      amount: rupees(r.amountPaise),
+      payment_method: r.method,
+      reference_number: r.reference,
+      recorded_at: r.at,
+      invoice_id: r.invoiceId,
+      invoice_number: r.invoiceNumber,
+      invoice_status: r.invoiceStatus,
+      patient_name: r.patientName,
+      doctor_name: r.doctorName,
+    }));
+    const t = page.totals;
+    const bills = page.invoices ?? { count: 0, billedPaise: 0, outstandingPaise: 0 };
+    const invoicesCount = bills.count;
     return {
       success: true,
       data: {
-        dateRange: { start: startDateStr, end: endDateStr },
+        dateRange: { start: page.range.from, end: page.range.to },
         summary: {
-          totalCollection: round2(totalCollection),
-          cashTotal: round2(cashTotal),
-          upiTotal: round2(upiTotal),
-          cardTotal: round2(cardTotal),
-          paymentsCount: paymentsList.length,
+          totalCollection: rupees(t.netPaise),
+          cashTotal: rupees(t.byMethod.cash.netPaise),
+          upiTotal: rupees(t.byMethod.upi.netPaise),
+          cardTotal: rupees(t.byMethod.card.netPaise),
+          paymentsCount: t.count,
           invoicesCount,
-          averageInvoiceValue: round2(averageInvoiceValue),
-          outstandingReceivables: round2(outstandingReceivables),
+          averageInvoiceValue: invoicesCount > 0 ? rupees(Math.round(bills.billedPaise / invoicesCount)) : 0,
+          outstandingReceivables: rupees(bills.outstandingPaise),
         },
-        payments: paymentsList,
+        payments,
+        listing: { listed: payments.length, total: t.count, truncated: page.nextCursor !== null },
+        versions: page.versions,
       },
     };
   } catch (err: unknown) {
@@ -200,4 +115,3 @@ export async function getDailyCollectionReport(
     };
   }
 }
-

@@ -168,6 +168,18 @@
  *   9881 — V2-09e PR 2 review fixes N4, N-7 (000133): 9877 + reference_catalogues 4 (84 -> 88: statements that change no row move nothing) = 9881
  *          (80 files). session_bootstrap keeps its 30 (three assertions now expect the has_permission gate).
  *   9892 — V2-09e PR 2, PO option A (000134 command_versions): 9881 + command_versions 11 (new file, every one required) = 9892 (81 files).
+ *   9920 — V2-10 10-01 (000140 billing_invariants_fy): 9892 + billing_invariants 37 (new file, every one required) − domain_policies 6 (42 → 36: the ten
+ *          generate_tenant_invoice_number cases become four: dropped, and receptionist / doctor / anon refused on private.next_invoice_number)
+ *          − definer_functions 3 (109 → 106: the dropped function's two dual-member legs and its locked-clinic leg) = 9920 (82 files).
+ *   9950 — V2-10 10-02 (000141 sign_and_bill_context): 9920 + sign_and_bill_context 30 (new file, every one required) = 9950 (83 files).
+ *  10009 — V2-10 10-03 (000142 invoice_item_commands): 9950 + invoice_item_commands 59 (new file, every one required; billing_rpc_only, reverify_integrity,
+ *           delete_rules, domain_policies, definer_functions and authz_matrix rewritten for the revoked item writes, counts unchanged) = 10009 (84 files).
+ *  10179 — V2-10 10-04 (000143 cancel_void_refund): 10009 + cancel_void_refund 69 (new file, every one required) + authz_matrix 96 (6624 → 6720: the
+ *           invoice_refunds table's cells, generated) + composite_fks 4 (113 → 117: the two invoice_refunds FKs, a refused and a control leg each)
+ *           + authz_helpers 1 (77 → 78: billing:refund owner and admin only) = 10179 (85 files).
+ *  10226 — V2-10 10-05 (000144 billing_collections): 10179 + billing_collections 47 (new file, every one required; F-6 case included) = 10226 (86 files).
+ *  10258 — V2-10 10-06 (000145 review_fixes_10): 10226 + review_fixes_10 32 (new file, every one required; cancel_void_refund 69 and billing_rpc_only 23
+ *           unchanged in count, updated for the per-method refund cap and the required version) = 10258 (87 files).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -179,7 +191,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 9892;
+export const FLOOR = 10258;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -320,6 +332,16 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/doctor_directory_versions.test.sql",
   // V2-09e PR 2, PO option A (000134)
   "supabase/tests/database/command_versions.test.sql",
+  // V2-10 10-01 (000140)
+  "supabase/tests/database/billing_invariants.test.sql",
+  // V2-10 10-02 (000141)
+  "supabase/tests/database/sign_and_bill_context.test.sql",
+  "supabase/tests/database/invoice_item_commands.test.sql",
+  "supabase/tests/database/cancel_void_refund.test.sql",
+  // V2-10 10-05 (000144)
+  "supabase/tests/database/billing_collections.test.sql",
+  // V2-10 10-06 (000145)
+  "supabase/tests/database/review_fixes_10.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

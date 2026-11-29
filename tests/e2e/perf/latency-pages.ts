@@ -8,7 +8,9 @@
 import type { Locator, Page } from "@playwright/test";
 import type { MarkSpec } from "../support/latency";
 import type { E2eRole } from "../support/run-data";
-import { run, seedSignedConsultation } from "../support/m0-data";
+import { run, seedPatient, seedSignedConsultation, seedVisit, testTag } from "../support/m0-data";
+import { getAdminClient } from "../../helpers/supabase-admin";
+import { todayInTz } from "@/lib/datetime";
 
 /** What a row needs to know about this run: the seeded ids and names. */
 export interface PageContext {
@@ -20,10 +22,11 @@ export interface PageContext {
   sealed?: { visitId: string; patientName: string; medicine: string };
 }
 
-export async function pageContext(withSealed: boolean): Promise<PageContext> {
+export async function pageContext(def: { sealed?: boolean; collections?: boolean }): Promise<PageContext> {
   const { tenantA } = run();
   const base = { patientId: tenantA.patientId, patientName: tenantA.patientName, visitId: tenantA.visitId };
-  if (!withSealed) return base;
+  if (def.collections) await seedCollectionsToday();
+  if (!def.sealed) return base;
   const sealed = await seedSignedConsultation("Perf sealed");
   return { ...base, sealed: { visitId: sealed.visitId, patientName: sealed.patientName, medicine: sealed.medicine } };
 }
@@ -41,6 +44,34 @@ export interface PageRowDef {
   data: (ctx: PageContext) => MarkSpec;
   /** The row opens a sealed consultation: seed one first. */
   sealed?: boolean;
+  /** V2-10 10-05: the row pages the collections register: seed more than one page (51 payments) of today first. */
+  collections?: boolean;
+}
+
+/**
+ * V2-10 10-05: 51 payments of ₹1 today (00:01 IST) on one bill of tenant A, so the register has a second page. Seeded once per run (the bill's number is
+ * fixed): the register's own reads are what is measured, not these rows.
+ */
+async function seedCollectionsToday(): Promise<void> {
+  const { tenantA } = run();
+  const admin = getAdminClient();
+  const number = "E2E-PERF-COLLECTIONS";
+  const existing = await admin.from("invoices").select("id").eq("tenant_id", tenantA.id).eq("invoice_number", number).maybeSingle();
+  if (existing.data) return;
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, `E2E Synthetic PerfCollections ${testTag()}`);
+  const visitId = await seedVisit({ tenantId: tenantA.id, patientId: patient.id, doctorId: tenantA.users.doctor.id, createdBy: tenantA.users.receptionist.id, status: "completed" });
+  const { data: invoice } = await admin
+    .from("invoices")
+    .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, invoice_number: number, subtotal: 1000, total_amount: 1000, status: "issued" })
+    .select("id")
+    .single()
+    .throwOnError();
+  const today = todayInTz("Asia/Kolkata");
+  const at = Date.parse(`${today}T00:01:00+05:30`);
+  await admin
+    .from("payments")
+    .insert(Array.from({ length: 51 }, (_, i) => ({ tenant_id: tenantA.id, invoice_id: invoice!.id, amount: 1, payment_method: "cash", recorded_by: tenantA.users.receptionist.id, recorded_at: new Date(at + i * 1000).toISOString() })))
+    .throwOnError();
 }
 
 const nav = (name: string) => (page: Page) => page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true });
@@ -65,7 +96,8 @@ export const PAGE_ROWS: readonly PageRowDef[] = [
     from: () => "/schedule",
     to: () => "/schedule?view=week",
     click: (page) => page.getByRole("radio", { name: "Week" }),
-    data: () => ({ selector: "#main [data-week-overview]" }),
+    // V2-09f: the week view is the time grid from 768 px and the overview list below; both sit in `[data-week-view]`.
+    data: () => ({ selector: "#main [data-week-view]" }),
   },
   {
     id: "in-app.R.patients",
@@ -141,6 +173,25 @@ export const PAGE_ROWS: readonly PageRowDef[] = [
     click: nav("Billing & Reports"),
     data: () => TABLE_ROW,
   },
+  {
+    // V2-10 10-05: the register opened from its link on Billing & Reports; the first data is the totals of the filter (present with or without rows).
+    id: "in-app.O.collections",
+    role: "owner",
+    from: () => "/billing/reports",
+    to: () => "/billing/collections",
+    click: inMain("/billing/collections"),
+    data: () => ({ selector: '#main [data-collections-total="net"]' }),
+  },
+  {
+    // V2-10 10-05: Next on the register (a link: the keyset cursor and the page number in the URL); the first data is the second page's range.
+    id: "in-app.O.collections-next-page",
+    role: "owner",
+    from: () => "/billing/collections",
+    to: () => "/billing/collections",
+    click: (page) => page.getByRole("navigation", { name: "Collections pages" }).getByRole("link", { name: "Next" }),
+    data: () => ({ selector: '#main nav[aria-label="Collections pages"] p', text: "Showing 51" }),
+    collections: true,
+  },
 ];
 
 export function fullLoadId(id: string): string {
@@ -152,6 +203,7 @@ export function fullLoadId(id: string): string {
  * owner's (the receptionist has the permission but no nav link); its full-load row is the receptionist's, as the plan lists it.
  */
 export const FULL_ROWS: readonly PageRowDef[] = [
-  ...PAGE_ROWS.filter((r) => r.id !== "in-app.O.billing-reports").map((r) => ({ ...r, id: fullLoadId(r.id) })),
+  // The next-page row is a step inside the register (no full-load twin: a full load of the register is full.O.collections).
+  ...PAGE_ROWS.filter((r) => r.id !== "in-app.O.billing-reports" && r.id !== "in-app.O.collections-next-page").map((r) => ({ ...r, id: fullLoadId(r.id) })),
   { ...PAGE_ROWS.find((r) => r.id === "in-app.O.billing-reports")!, id: "full.R.billing-reports", role: "receptionist" as const },
 ];

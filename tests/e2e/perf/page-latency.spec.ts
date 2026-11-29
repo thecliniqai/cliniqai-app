@@ -43,7 +43,7 @@ test.describe("page rows, in-app (B-1, B-2)", () => {
       const row = budgetRow(def.id);
       test(`${def.id}${row.pr ? " @budget" : ""}: ${row.label}`, async ({ page, context }) => {
         test.setTimeout(TEST_TIMEOUT_MS);
-        const ctx = await pageContext(Boolean(def.sealed));
+        const ctx = await pageContext(def);
         const holds = await holdBackground(page);
         const result = await runRow({
           id: def.id,
@@ -81,7 +81,7 @@ test.describe("page rows, full load (B-3)", () => {
       const row = budgetRow(def.id);
       test(`${def.id}${row.pr ? " @budget" : ""}: ${row.label}`, async ({ page, context }) => {
         test.setTimeout(TEST_TIMEOUT_MS);
-        const ctx = await pageContext(Boolean(def.sealed));
+        const ctx = await pageContext(def);
         const holds = await holdBackground(page);
         const result = await runRow({
           id: def.id,

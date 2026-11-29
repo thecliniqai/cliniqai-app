@@ -1,6 +1,7 @@
 import React from "react";
 import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
-import { resolveTimeZone, ymdOf } from "@/lib/datetime";
+import { PDF_SANS, registerPdfFonts } from "@/lib/pdf/fonts";
+import { buildReceiptContent } from "./receipt-content";
 
 export interface ReceiptPdfPayload {
   tenant_id: string;
@@ -57,10 +58,33 @@ export interface ReceiptPdfPayload {
     recorded_at: string;
   }>;
 
+  /**
+   * V2-10 10-04 (D-3, D-12): money returned on this bill (refund rows, and the void row that returned what was still held), oldest first. Absent: none.
+   */
+  refunds?: Array<{
+    id?: string;
+    amount: number;
+    payment_method: "cash" | "upi" | "card";
+    kind: "refund" | "void";
+    recorded_at: string;
+  }>;
+
+  /** Σ payments (rupees). */
   total_paid: number;
+  /** Σ refunds (rupees); absent or 0 when nothing was returned. */
+  total_refunded?: number;
+  /** total − payments + refunds, 0 for a cancelled or void bill (the rule of private.invoice_balance, migration 000143). */
   balance_due: number;
-  status: "draft" | "issued" | "paid" | "cancelled";
+  status: "draft" | "issued" | "paid" | "cancelled" | "void";
+
+  /** V2-10 10-05 (P2-10): the clinic's print settings (09C `tenants.rx_paper_size`, `rx_letterhead_mode`, `letterhead_*_margin`). A4, blank paper when absent. */
+  paper_size?: "A4" | "A5";
+  letterhead_mode?: "blank_paper" | "preprinted_letterhead";
+  letterhead_margins?: { top: number; bottom: number } | null;
 }
+
+/** The status stamp (V2-10 10-04); the words of the receipt are `receipt-content.ts`'s (10-05). */
+export { receiptStamp } from "./receipt-content";
 
 const styles = StyleSheet.create({
   page: {
@@ -68,7 +92,7 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
     paddingLeft: 36,
     paddingRight: 36,
-    fontFamily: "Helvetica",
+    fontFamily: PDF_SANS,
     fontSize: 9,
     color: "#0F172A",
     backgroundColor: "#FFFFFF",
@@ -87,7 +111,7 @@ const styles = StyleSheet.create({
   },
   clinicName: {
     fontSize: 15,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#0F172A",
     marginBottom: 3,
   },
@@ -102,7 +126,7 @@ const styles = StyleSheet.create({
   },
   receiptTitle: {
     fontSize: 14,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#1769E0",
     textTransform: "uppercase",
     letterSpacing: 0.5,
@@ -113,7 +137,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 4,
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     textTransform: "uppercase",
   },
   statusPaid: {
@@ -123,6 +147,10 @@ const styles = StyleSheet.create({
   statusIssued: {
     backgroundColor: "#FEF3C7",
     color: "#D97706",
+  },
+  statusClosed: {
+    backgroundColor: "#FEE2E2",
+    color: "#B91C1C",
   },
   patientBox: {
     flexDirection: "row",
@@ -148,12 +176,12 @@ const styles = StyleSheet.create({
   },
   metaValue: {
     fontSize: 8.5,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#1E293B",
   },
   sectionTitle: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#0F172A",
     marginBottom: 6,
     textTransform: "uppercase",
@@ -201,7 +229,7 @@ const styles = StyleSheet.create({
   },
   tableHeaderText: {
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#475569",
     textTransform: "uppercase",
   },
@@ -241,17 +269,17 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     fontSize: 8.5,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#1E293B",
   },
   grandTotalLabel: {
     fontSize: 9.5,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#0F172A",
   },
   grandTotalValue: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#1769E0",
   },
   paymentsBox: {
@@ -276,7 +304,7 @@ const styles = StyleSheet.create({
   },
   paymentAmount: {
     fontSize: 8.5,
-    fontFamily: "Helvetica-Bold",
+    fontWeight: 600,
     color: "#059669",
   },
   footer: {
@@ -310,200 +338,130 @@ const styles = StyleSheet.create({
   },
 });
 
+/**
+ * The receipt PDF (V2-10 10-05): the words are `buildReceiptContent`'s (the print view draws the same), in IBM Plex Sans (embedded: ₹ and the minus sign,
+ * F-1), on the clinic's paper (A4 or A5) and letterhead mode (on pre-printed stationery the clinic's header is left to the paper and its margins kept clear).
+ */
 export const ReceiptDocument: React.FC<{ payload: ReceiptPdfPayload }> = ({ payload }) => {
-  const isPaid = payload.status === "paid" || payload.balance_due <= 0;
+  registerPdfFonts();
+  const c = buildReceiptContent(payload);
+  const scale = c.paper === "A5" ? 0.85 : 1;
+  const fs = (n: number) => Math.round(n * scale * 10) / 10;
+  const stampStyle = c.stamp === "PAID" ? styles.statusPaid : c.stamp === "BALANCE DUE" ? styles.statusIssued : styles.statusClosed;
+  const toneColor = (tone?: string) =>
+    tone === "danger" ? "#BE123C" : tone === "warning" ? "#B45309" : tone === "success" ? "#047857" : tone === "strong" ? "#0F172A" : "#1E293B";
 
   return (
-    <Document>
-      <Page size="A4" style={styles.page}>
-        {/* Clinic Header & Receipt Meta */}
+    <Document title={`Receipt ${c.receiptNumber}`}>
+      <Page
+        size={c.paper}
+        style={[styles.page, { fontSize: fs(9), paddingTop: c.margins.top, paddingBottom: c.margins.bottom, paddingLeft: c.margins.side, paddingRight: c.margins.side }]}
+      >
         <View style={styles.headerContainer}>
           <View style={styles.clinicInfo}>
-            <Text style={styles.clinicName}>{payload.clinic.name}</Text>
-            {payload.clinic.address && (
-              <Text style={styles.clinicSubText}>{payload.clinic.address}</Text>
+            {c.clinic && (
+              <>
+                <Text style={[styles.clinicName, { fontSize: fs(15) }]}>{c.clinic.name}</Text>
+                {c.clinic.address && <Text style={styles.clinicSubText}>{c.clinic.address}</Text>}
+                {c.clinic.contact && <Text style={styles.clinicSubText}>{c.clinic.contact}</Text>}
+                {c.clinic.statutory && <Text style={styles.clinicSubText}>{c.clinic.statutory}</Text>}
+              </>
             )}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {payload.clinic.phone && (
-                <Text style={styles.clinicSubText}>Tel: {payload.clinic.phone}</Text>
-              )}
-              {payload.clinic.registration_number && (
-                <Text style={styles.clinicSubText}>Reg: {payload.clinic.registration_number}</Text>
-              )}
-              {payload.clinic.gstin && (
-                <Text style={styles.clinicSubText}>GSTIN: {payload.clinic.gstin}</Text>
-              )}
-            </View>
           </View>
-
           <View style={styles.receiptBadgeContainer}>
-            <Text style={styles.receiptTitle}>Payment Receipt</Text>
-            <Text style={[styles.statusBadge, isPaid ? styles.statusPaid : styles.statusIssued]}>
-              {isPaid ? "PAID" : "BALANCE DUE"}
-            </Text>
+            <Text style={[styles.receiptTitle, { fontSize: fs(14) }]}>{c.title}</Text>
+            <Text style={[styles.statusBadge, stampStyle]}>{c.stamp}</Text>
             <View style={{ marginTop: 6, alignItems: "flex-end" }}>
-              <Text style={{ fontSize: 8, color: "#64748B" }}>
-                Receipt: {payload.receipt_number || payload.invoice_number}
-              </Text>
-              <Text style={{ fontSize: 8, color: "#64748B" }}>
-                Date: {ymdOf(payload.date, resolveTimeZone(payload.clinic.timezone))}
-              </Text>
+              <Text style={{ fontSize: fs(8), color: "#475569" }}>{`Receipt: ${c.receiptNumber}`}</Text>
+              <Text style={{ fontSize: fs(8), color: "#475569" }}>{`Date: ${c.date}`}</Text>
             </View>
           </View>
         </View>
 
-        {/* Patient & Doctor Demographics */}
         <View style={styles.patientBox}>
-          <View style={styles.metaColumn}>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Patient Name:</Text>
-              <Text style={styles.metaValue}>{payload.patient.full_name}</Text>
-            </View>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Age / Sex:</Text>
-              <Text style={styles.metaValue}>
-                {[payload.patient.age ? `${payload.patient.age} Y` : null, payload.patient.sex]
-                  .filter(Boolean)
-                  .join(" / ") || "—"}
-              </Text>
-            </View>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Phone:</Text>
-              <Text style={styles.metaValue}>{payload.patient.phone || "—"}</Text>
-            </View>
-          </View>
-
-          <View style={styles.metaColumn}>
-            <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Invoice No:</Text>
-              <Text style={styles.metaValue}>{payload.invoice_number}</Text>
-            </View>
-            {payload.patient.uhid && (
-              <View style={styles.metaRow}>
-                <Text style={styles.metaLabel}>UHID:</Text>
-                <Text style={styles.metaValue}>{payload.patient.uhid}</Text>
-              </View>
-            )}
-            {payload.doctor?.name && (
-              <View style={styles.metaRow}>
-                <Text style={styles.metaLabel}>Doctor:</Text>
-                <Text style={styles.metaValue}>
-                  Dr. {payload.doctor.name}{" "}
-                  {payload.doctor.qualifications ? `(${payload.doctor.qualifications})` : ""}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-
-        {/* Itemized Charges Table */}
-        <Text style={styles.sectionTitle}>Itemized Billing Particulars</Text>
-        <View style={styles.table}>
-          <View style={styles.tableHeader}>
-            <Text style={[styles.colSl, styles.tableHeaderText]}>#</Text>
-            <Text style={[styles.colDesc, styles.tableHeaderText]}>Description</Text>
-            <Text style={[styles.colPrice, styles.tableHeaderText]}>Rate (₹)</Text>
-            <Text style={[styles.colQty, styles.tableHeaderText]}>Qty</Text>
-            <Text style={[styles.colTotal, styles.tableHeaderText]}>Total (₹)</Text>
-          </View>
-
-          {payload.items.map((item, index) => (
-            <View key={item.id || index} style={styles.tableRow}>
-              <Text style={[styles.colSl, styles.tableRowText]}>{index + 1}</Text>
-              <Text style={[styles.colDesc, styles.tableRowText]}>
-                {item.description}{" "}
-                <Text style={{ fontSize: 7, color: "#64748B" }}>
-                  ({item.item_type.toUpperCase()})
-                </Text>
-              </Text>
-              <Text style={[styles.colPrice, styles.tableRowText]}>
-                {Number(item.unit_price).toFixed(2)}
-              </Text>
-              <Text style={[styles.colQty, styles.tableRowText]}>{item.quantity}</Text>
-              <Text style={[styles.colTotal, styles.tableRowText]}>
-                {Number(item.total_price).toFixed(2)}
-              </Text>
+          {[c.meta.left, c.meta.right].map((column, ci) => (
+            <View key={ci} style={styles.metaColumn}>
+              {column.map(([label, value]) => (
+                <View key={label} style={styles.metaRow}>
+                  <Text style={styles.metaLabel}>{`${label}:`}</Text>
+                  <Text style={styles.metaValue}>{value}</Text>
+                </View>
+              ))}
             </View>
           ))}
         </View>
 
-        {/* Totals Summary */}
+        <Text style={styles.sectionTitle}>Charges</Text>
+        <View style={styles.table}>
+          <View style={styles.tableHeader}>
+            <Text style={[styles.colSl, styles.tableHeaderText]}>#</Text>
+            <Text style={[styles.colDesc, styles.tableHeaderText]}>Description</Text>
+            <Text style={[styles.colPrice, styles.tableHeaderText]}>Rate</Text>
+            <Text style={[styles.colQty, styles.tableHeaderText]}>Qty</Text>
+            <Text style={[styles.colTotal, styles.tableHeaderText]}>Total</Text>
+          </View>
+          {c.items.map((item) => (
+            <View key={item.n} style={styles.tableRow}>
+              <Text style={[styles.colSl, styles.tableRowText]}>{item.n}</Text>
+              <Text style={[styles.colDesc, styles.tableRowText]}>
+                {item.description} <Text style={{ fontSize: fs(7), color: "#475569" }}>({item.kind})</Text>
+              </Text>
+              <Text style={[styles.colPrice, styles.tableRowText]}>{item.rate}</Text>
+              <Text style={[styles.colQty, styles.tableRowText]}>{item.quantity}</Text>
+              <Text style={[styles.colTotal, styles.tableRowText]}>{item.total}</Text>
+            </View>
+          ))}
+        </View>
+
         <View style={styles.totalsContainer}>
           <View style={styles.totalsBox}>
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Subtotal:</Text>
-              <Text style={styles.totalValue}>₹{Number(payload.subtotal).toFixed(2)}</Text>
-            </View>
-            {payload.discount > 0 && (
-              <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Discount:</Text>
-                <Text style={[styles.totalValue, { color: "#E11D48" }]}>
-                  -₹{Number(payload.discount).toFixed(2)}
-                </Text>
+            {c.totals.map((t) => (
+              <View key={t.label} style={t.tone === "strong" ? styles.grandTotalRow : styles.totalRow}>
+                <Text style={t.tone === "strong" ? styles.grandTotalLabel : styles.totalLabel}>{`${t.label}:`}</Text>
+                <Text style={[t.tone === "strong" ? styles.grandTotalValue : styles.totalValue, { color: toneColor(t.tone) }]}>{t.value}</Text>
               </View>
-            )}
-            {payload.tax > 0 && (
-              <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Tax / GST:</Text>
-                <Text style={styles.totalValue}>+₹{Number(payload.tax).toFixed(2)}</Text>
-              </View>
-            )}
-            <View style={styles.grandTotalRow}>
-              <Text style={styles.grandTotalLabel}>Total Amount:</Text>
-              <Text style={styles.grandTotalValue}>₹{Number(payload.total_amount).toFixed(2)}</Text>
-            </View>
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Total Paid:</Text>
-              <Text style={[styles.totalValue, { color: "#059669" }]}>
-                ₹{Number(payload.total_paid).toFixed(2)}
-              </Text>
-            </View>
-            {payload.balance_due > 0 && (
-              <View style={styles.totalRow}>
-                <Text style={[styles.totalLabel, { color: "#D97706", fontFamily: "Helvetica-Bold" }]}>
-                  Balance Due:
-                </Text>
-                <Text style={[styles.totalValue, { color: "#D97706" }]}>
-                  ₹{Number(payload.balance_due).toFixed(2)}
-                </Text>
-              </View>
-            )}
+            ))}
           </View>
         </View>
 
-        {/* Payment History / Transactions */}
-        {payload.payments.length > 0 && (
+        {c.payments.length > 0 && (
           <View>
             <Text style={styles.sectionTitle}>Payment Details</Text>
             <View style={styles.paymentsBox}>
-              {payload.payments.map((p, idx) => (
-                <View key={p.id || idx} style={styles.paymentRow}>
+              {c.payments.map((p, i) => (
+                <View key={i} style={styles.paymentRow}>
                   <Text style={styles.paymentText}>
-                    <Text style={{ fontFamily: "Helvetica-Bold", textTransform: "uppercase" }}>
-                      {p.payment_method}
-                    </Text>{" "}
-                    {p.reference_number ? `(Ref: ${p.reference_number})` : ""} —{" "}
-                    {new Date(p.recorded_at).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    <Text style={{ fontWeight: 600 }}>{p.method}</Text>
+                    {p.reference ? ` (Ref: ${p.reference})` : ""} · {p.time}
                   </Text>
-                  <Text style={styles.paymentAmount}>₹{Number(p.amount).toFixed(2)}</Text>
+                  <Text style={styles.paymentAmount}>{p.amount}</Text>
                 </View>
               ))}
             </View>
           </View>
         )}
 
-        {/* Footer & Signature */}
+        {c.refunds.length > 0 && (
+          <View>
+            <Text style={styles.sectionTitle}>Refund Details</Text>
+            <View style={styles.paymentsBox}>
+              {c.refunds.map((r, i) => (
+                <View key={i} style={styles.paymentRow}>
+                  <Text style={styles.paymentText}>
+                    <Text style={{ fontWeight: 600 }}>{r.label}</Text> {r.method} · {r.time}
+                  </Text>
+                  <Text style={[styles.paymentAmount, { color: "#BE123C" }]}>{r.amount}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
         <View style={styles.footer}>
-          <Text style={styles.footerNote}>
-            Thank you for choosing {payload.clinic.name}. This is a computer-generated tax/billing
-            receipt and requires no physical seal when electronically certified.
-          </Text>
+          <Text style={styles.footerNote}>{c.footer}</Text>
           <View style={styles.signatureBox}>
             <View style={styles.signatureLine} />
-            <Text style={styles.signatureText}>Authorized Signatory</Text>
+            <Text style={styles.signatureText}>Authorised Signatory</Text>
           </View>
         </View>
       </Page>

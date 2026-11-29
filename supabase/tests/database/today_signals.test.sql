@@ -88,7 +88,7 @@ select is(
   (select count(*)::int from pg_trigger t join pg_proc f on f.oid = t.tgfoid
     where not t.tgisinternal and f.pronamespace = 'private'::regnamespace and f.proname like 'cv\_%'
       and (t.tgtype & 1) = 0 and (t.tgtype & 2) = 0 and (t.tgtype & 64) = 0),
-  27, 'the 27 statement triggers (22 of 000123, 5 of 000127): AFTER, FOR EACH STATEMENT, one event each');
+  28, 'the 28 statement triggers (22 of 000123, 5 of 000127, 1 of 000143): AFTER, FOR EACH STATEMENT, one event each');
 
 select is(
   (select string_agg(p.polcmd::text || ':' || coalesce((select string_agg(r.rolname, ',') from pg_roles r where r.oid = any (p.polroles)), 'public'), ';')
@@ -143,9 +143,9 @@ update public.visits set status = 'waiting' where id = 'c1020000-0000-4000-8000-
 insert into public.queue_tokens (tenant_id, visit_id, token_number, date, priority) values
   ('c1020000-0000-4000-8000-00000000000a', 'c1020000-0000-4000-8000-000000002001', 1, current_date, 'normal');
 update public.clinical_notes set vitals = '{"pulse": 72}'::jsonb where visit_id = 'c1020000-0000-4000-8000-000000002001';
-insert into public.invoices (id, tenant_id, visit_id, patient_id, invoice_number, total_amount) values
+insert into public.invoices (id, tenant_id, visit_id, patient_id, invoice_number, subtotal, total_amount) values
   ('c1020000-0000-4000-8000-000000003001', 'c1020000-0000-4000-8000-00000000000a', 'c1020000-0000-4000-8000-000000002001',
-   'c1020000-0000-4000-8000-000000001001', 'INV-C102-1', 100);
+   'c1020000-0000-4000-8000-000000001001', 'INV-C102-1', 100, 100);
 insert into public.payments (tenant_id, invoice_id, amount, payment_method, recorded_by) values
   ('c1020000-0000-4000-8000-00000000000a', 'c1020000-0000-4000-8000-000000003001', 100, 'cash', 'c1020000-0000-4000-8000-000000000101');
 

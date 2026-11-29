@@ -135,3 +135,28 @@ bootstrap SQL); the others can start now.
 - [ ] **6.12 Go or no-go.** Generate and read the checklist:
   `node scripts/prod/g6-checklist.mjs --ci-run <id> --sha <commit> --verified <your-pasted-results.json> --out .planning/phases/15-production-readiness-uat-launch/G6-CHECKLIST.md`,
   then decide UAT start.
+
+## 7. V2-10: billing and collections (after the V2-10 merge)
+
+- [ ] **10-P1 Staging migrate and walkthrough (not delegated).**
+  - Migrate staging to 000144 with the usual approval-gated workflow. Deploy the new app build **together with** the
+    migration: from 000142 the previous build's direct bill-line edits are refused.
+  - Check one receipt PDF on staging. It now embeds the IBM Plex Sans font files; ₹ must print, not "Rs." or "¹".
+  - 10-minute walkthrough on a phone, synthetic data:
+    1. Doctor: Sign & Bill. The fee starts at the clinic's own fee.
+    2. Desk: collect part of the bill, then the balance.
+    3. Owner: refund part of it, then void the bill.
+    4. Print and share the receipt.
+    5. Open Billing → Collections and filter by UPI.
+- [ ] **10-P2 Clinic fees.** In Settings, set each staging clinic's consultation and follow-up fee. Sign & Bill no
+  longer falls back to ₹500; with no fee set, the field starts empty.
+- [ ] **10-P3 GST check (answer only if the CA disagrees).** Ask a CA to confirm that clinic consultation receipts need
+  no GST lines. Today the receipt shows the clinic GSTIN when one is set, and a "Tax / GST" line only when tax is not zero.
+- [ ] **10-P4 Collections in the menu (decision, one line).** The new Collections register is reached from Billing &
+  Reports and the old `/billing/register` link; it has no menu entry of its own, because adding one changes IA §3.2.
+  Add a menu entry for owner, admin and receptionist?
+- [ ] **10-P5 Live badge can show "Live" while signals are not arriving (decision, one line).** Found while
+  root-causing a CI test that failed once (CI 46192757178). The local Realtime server restarts its tenant every 10 minutes. A screen
+  that joined before the restart stays "Live" but receives nothing until the 12 s heartbeat check catches up, so a change made elsewhere
+  can take up to about 12 s to appear instead of under 1 s. Have the live client rejoin when a heartbeat check finds a change it was never
+  told about (a small change to the shared live client, planned in V2-14)?

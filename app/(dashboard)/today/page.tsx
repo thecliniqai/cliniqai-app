@@ -74,6 +74,8 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
           canRegister={hasPerm(ctx.role, "patients:edit")}
           canWalkIn={hasPerm(ctx.role, "appointments:edit")}
           canConsult={hasPerm(ctx.role, "consultations:edit")}
+          canCollect={hasPerm(ctx.role, "billing:collect")}
+          canRefund={hasPerm(ctx.role, "billing:refund")}
           snapshotPanel={snapshotPanel}
           openAmendments={openAmendments}
           versions={versions ?? undefined}

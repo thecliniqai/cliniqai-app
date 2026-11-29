@@ -164,7 +164,9 @@ test("remove and edit show at once and come back with the fixed error and Retry 
   const name = marker("Qzxedit");
   const rx = page.locator("#prescription");
   await addCustomMedicine(rx, name);
-  await page.waitForLoadState("networkidle");
+  // The line shows at once with a pending marker; it is in the database once the marker is gone (V2-10 10-05 PR-lane run: pixel-7 read the database
+  // after "networkidle" but before the line's own call had been sent, 1 run in 4; networkidle does not wait for a save that has not started yet).
+  await expect(rxList(page).filter({ hasText: name })).not.toHaveAttribute("data-pending", "true", { timeout: 15_000 });
   expect(await rxItemsOf(visitId)).toHaveLength(1);
 
   // Remove: gone at once, back with the error when the command cannot be reached.

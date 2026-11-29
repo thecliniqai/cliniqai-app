@@ -133,6 +133,8 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   SLOT_OFF_DUTY: "CONFLICT",
   SLOT_BLOCKED: "CONFLICT",
   ALREADY_BILLED: "CONFLICT",
+  // V2-10 10-01 (migration 000140, D-8): private.step_create_invoice refuses a new bill for a cancelled or no-show visit.
+  VISIT_NOT_BILLABLE: "CONFLICT",
   // V2-07 07-04a (migration 000099): a visit that is not waiting or in consultation cannot be signed (F-6); one reason per
   // invoice-item cause (F-8) instead of the generic INPUT_INVALID.
   VISIT_NOT_SIGNABLE: "CONFLICT",
@@ -160,6 +162,17 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // V2-09e 09E-07 (migration 000126, R-19): the row version the screen showed is not the row's now; nothing was written. The text is fixed
   // (`ROW_CHANGED_MESSAGE`, added to every command's messages by `callCommand`).
   ROW_CHANGED: "CONFLICT",
+  // V2-10 10-03 (migration 000142): the invoice line commands. A bill with any payment (or not issued) cannot change its lines or discount (D-4); a change
+  // that would leave the discount above the charges (F-2, before the 23514 CHECK). INVOICE_ITEM_NOT_FOUND is P0002 (-> NOT_FOUND).
+  INVOICE_LOCKED: "CONFLICT",
+  DISCOUNT_EXCEEDS_SUBTOTAL: "CONFLICT",
+  // V2-10 10-04 (migration 000143): cancel, refund, void. A bill with money held cannot be cancelled (refund or void it); refunds never above payments
+  // (checked under the invoice lock); a cancelled or void bill is closed.
+  INVOICE_HAS_PAYMENTS: "CONFLICT",
+  REFUND_EXCEEDS_PAID: "CONFLICT",
+  INVOICE_NOT_REFUNDABLE: "CONFLICT",
+  // V2-10 10-06 (migration 000145, L-2): a refund by a method above what that method collected net on the bill (money goes back the way it came).
+  REFUND_METHOD_EXCEEDS_COLLECTED: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

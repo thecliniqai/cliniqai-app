@@ -8,6 +8,7 @@
 export const SERVER_ROUTE_PATTERNS = [
   "/",
   "/api/auth/send-email",
+  "/api/billing/collections/csv",
   "/api/diag/error",
   "/api/health",
   "/api/invoices/[id]/receipt-pdf",
@@ -47,6 +48,7 @@ export const SERVER_ROUTE_PATTERNS = [
   "/api/visits/[id]/prescription-pdf",
   "/api/webhooks/messaging/[provider]",
   "/auth/signout",
+  "/billing/collections",
   "/billing/locked",
   "/billing/locked/staff",
   "/billing/register",

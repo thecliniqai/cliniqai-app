@@ -108,11 +108,11 @@ export const recordPaymentSchema = z.object({
 export const completeAndBillSchema = z.object({
   visit_id: z.string().uuid("Invalid visit ID"),
   patient_id: z.string().uuid("Invalid patient ID"),
+  // V2-10 10-02 (D-11): no default amount. The modal starts from the clinic's fee (`sign_and_bill_context`); a caller that sends none is refused.
   consultation_fee: z.coerce
-    .number()
+    .number({ required_error: "Enter the consultation fee.", invalid_type_error: "Enter the consultation fee." })
     .min(0, "Consultation fee cannot be negative")
-    .max(INVOICE_ITEM_LIMITS.priceMax, "Consultation fee cannot be more than ₹10,00,000")
-    .default(500),
+    .max(INVOICE_ITEM_LIMITS.priceMax, "Consultation fee cannot be more than ₹10,00,000"),
   additional_items: z.array(invoiceItemSchema).optional().default([]),
   discount: z.coerce.number().min(0).optional().default(0),
   payment_collected: z.boolean().default(true),
@@ -124,20 +124,55 @@ export const completeAndBillSchema = z.object({
    */
   send_whatsapp: z.boolean().optional(),
   /**
-   * The visit's `row_version` the screen shows (09E-07, R-19). The consult screen's read (000124) does not carry one yet, so the Sign & Bill modal sends none
-   * and nothing is compared; the command supports it (09E-NOTES, deviations).
+   * The visit's `row_version` the screen shows (09E-07, R-19). V2-10 10-02: the Sign & Bill modal sends the version `sign_and_bill_context` answered when it
+   * opened (or re-read after a refusal); the server action requires it (`CompleteAndBillRequest`). Left out (the services' system and test callers), nothing is
+   * compared.
    */
   expected_version: z.number().int().nonnegative().nullable().optional(),
   /** One id per logical submit (V2-07 07-03, PWA-06a): the same id replays the first result and writes nothing new. */
   client_request_id: z.string().uuid("Invalid request ID"),
 });
 
-export const addInvoiceItemSchema = z.object({
+/**
+ * The invoice line commands (V2-10 10-03, migration 000142). Each carries one `client_request_id` per logical submit and the invoice's `row_version` the screen
+ * shows (`expected_version`): a stale one is refused with `ROW_CHANGED`, a bill with any payment with `INVOICE_LOCKED`. The server actions require the version
+ * (`*Request`); left out of the object (system and test callers of the services), nothing is compared.
+ */
+const lineCommandFields = {
   invoice_id: z.string().uuid("Invalid invoice ID"),
+  client_request_id: z.string().uuid("Invalid request ID"),
+  expected_version: z.number().int().nonnegative().nullable().optional(),
+};
+
+export const addInvoiceItemSchema = z.object({
+  ...lineCommandFields,
   item_type: z.enum(["consultation", "procedure", "medicine", "other"]).default("procedure"),
   description: invoiceItemDescriptionSchema,
   unit_price: invoiceItemPriceSchema,
   quantity: invoiceItemQuantitySchema.default(1),
+});
+
+export const updateInvoiceItemSchema = z.object({
+  ...lineCommandFields,
+  item_id: z.string().uuid("Invalid item ID"),
+  changes: z
+    .object({
+      description: invoiceItemDescriptionSchema.optional(),
+      unit_price: invoiceItemPriceSchema.optional(),
+      quantity: invoiceItemQuantitySchema.optional(),
+    })
+    .strict()
+    .refine((c) => c.description !== undefined || c.unit_price !== undefined || c.quantity !== undefined, "Nothing to change"),
+});
+
+export const removeInvoiceItemSchema = z.object({
+  ...lineCommandFields,
+  item_id: z.string().uuid("Invalid item ID"),
+});
+
+export const setInvoiceDiscountSchema = z.object({
+  ...lineCommandFields,
+  discount: z.coerce.number().min(0, "Discount cannot be negative").max(INVOICE_ITEM_LIMITS.priceMax * 99, "Discount is too large"),
 });
 
 export type InvoiceItemInput = z.infer<typeof invoiceItemSchema>;
@@ -148,5 +183,155 @@ export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 export type CollectPaymentRequest = CollectPaymentInput & { expected_invoice_version: number | null };
 export type RecordPaymentRequest = RecordPaymentInput & { expected_invoice_version: number };
 export type CompleteAndBillInput = z.infer<typeof completeAndBillSchema>;
-export type AddInvoiceItemInput = z.infer<typeof addInvoiceItemSchema>;
+/** What the Sign & Bill screen sends (V2-10 10-02): the input with the visit version it shows (from `sign_and_bill_context`). */
+export type CompleteAndBillRequest = CompleteAndBillInput & { expected_version: number };
+export type AddInvoiceItemInput = z.input<typeof addInvoiceItemSchema>;
+export type UpdateInvoiceItemInput = z.input<typeof updateInvoiceItemSchema>;
+export type RemoveInvoiceItemInput = z.input<typeof removeInvoiceItemSchema>;
+export type SetInvoiceDiscountInput = z.input<typeof setInvoiceDiscountSchema>;
+/** What a screen sends to the line commands (V2-10 10-03): the input with the invoice version it shows. */
+export type AddInvoiceItemRequest = AddInvoiceItemInput & { expected_version: number };
+export type UpdateInvoiceItemRequest = UpdateInvoiceItemInput & { expected_version: number };
+export type RemoveInvoiceItemRequest = RemoveInvoiceItemInput & { expected_version: number };
+export type SetInvoiceDiscountRequest = SetInvoiceDiscountInput & { expected_version: number };
 
+/**
+ * Bill corrections (V2-10 10-04, migration 000143; D-3). The reason is a closed code (never free text: the audit row and the stored result carry no PHI).
+ * Cancel: nothing collected net (billing:collect). Refund: part of what was collected (billing:refund). Void: everything still held is refunded, then the
+ * bill is void (billing:refund). Each carries one `client_request_id` per logical submit and the invoice version the sheet shows.
+ */
+export const CORRECTION_REASONS = ["billing_error", "duplicate", "patient_request", "service_not_given", "other"] as const;
+export type CorrectionReason = (typeof CORRECTION_REASONS)[number];
+export const CORRECTION_REASON_LABELS: Record<CorrectionReason, string> = {
+  billing_error: "Billing mistake",
+  duplicate: "Charged twice",
+  patient_request: "Patient asked",
+  service_not_given: "Service not given",
+  other: "Other",
+};
+const correctionFields = {
+  invoice_id: z.string().uuid("Invalid invoice ID"),
+  reason: z.enum(CORRECTION_REASONS, { errorMap: () => ({ message: "Choose a reason." }) }),
+  client_request_id: z.string().uuid("Invalid request ID"),
+  expected_version: z.number().int().nonnegative().nullable().optional(),
+};
+export const cancelInvoiceSchema = z.object(correctionFields);
+export const refundPaymentSchema = z.object({
+  ...correctionFields,
+  /** Rupees (2 decimals), as the database holds them. */
+  amount: z.coerce.number().positive("Enter the amount to refund.").max(INVOICE_ITEM_LIMITS.priceMax * 99, "The amount is too large."),
+  payment_method: z.enum(["cash", "upi", "card"], { errorMap: () => ({ message: "Choose how the money goes back." }) }),
+});
+export const voidInvoiceSchema = z.object({
+  ...correctionFields,
+  /** How the money still held goes back; required by the database only when anything is held. */
+  payment_method: z.enum(["cash", "upi", "card"]).nullable().optional(),
+});
+export type CancelInvoiceInput = z.input<typeof cancelInvoiceSchema>;
+export type RefundPaymentInput = z.input<typeof refundPaymentSchema>;
+export type VoidInvoiceInput = z.input<typeof voidInvoiceSchema>;
+/** What the invoice sheet sends: the input with the invoice version it shows (required by the actions). */
+export type CancelInvoiceRequest = CancelInvoiceInput & { expected_version: number };
+export type RefundPaymentRequest = RefundPaymentInput & { expected_version: number };
+export type VoidInvoiceRequest = VoidInvoiceInput & { expected_version: number };
+
+const sheetMoney = z.number();
+/** `public.invoice_sheet` (migration 000143) as the database answers it: rupees as numbers. Unknown keys are dropped. */
+export const invoiceSheetRowSchema = z.object({
+  invoice: z.object({
+    id: z.string().uuid(),
+    visit_id: z.string().uuid().nullable(),
+    invoice_number: z.string(),
+    status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
+    subtotal: sheetMoney,
+    discount: sheetMoney,
+    tax: sheetMoney,
+    total_amount: sheetMoney,
+    paid_total: sheetMoney,
+    refunded_total: sheetMoney,
+    net_paid: sheetMoney,
+    balance_due: sheetMoney,
+    row_version: z.number().int().nonnegative(),
+    created_at: z.string(),
+  }),
+  items: z.array(
+    z.object({
+      id: z.string().uuid(),
+      item_type: z.string(),
+      description: z.string(),
+      unit_price: sheetMoney,
+      quantity: z.number().int(),
+      total_price: sheetMoney,
+    }),
+  ),
+  payments: z.array(z.object({ id: z.string().uuid(), amount: sheetMoney, payment_method: z.enum(["cash", "upi", "card"]), recorded_at: z.string() })),
+  refunds: z.array(
+    z.object({
+      id: z.string().uuid(),
+      amount: sheetMoney,
+      payment_method: z.enum(["cash", "upi", "card"]),
+      reason: z.enum(CORRECTION_REASONS),
+      kind: z.enum(["refund", "void"]),
+      recorded_at: z.string(),
+    }),
+  ),
+});
+
+/** The invoice sheet on the device (V2-10 10-04): money in integer paise (D-1), ids, statuses. No patient field. */
+export interface InvoiceSheet {
+  invoice: {
+    id: string;
+    visitId: string | null;
+    invoiceNumber: string;
+    status: "draft" | "issued" | "paid" | "cancelled" | "void";
+    subtotalPaise: number;
+    discountPaise: number;
+    taxPaise: number;
+    totalPaise: number;
+    paidPaise: number;
+    refundedPaise: number;
+    netPaidPaise: number;
+    balancePaise: number;
+    rowVersion: number;
+    createdAt: string;
+  };
+  items: Array<{ id: string; itemType: string; description: string; unitPricePaise: number; quantity: number; totalPaise: number }>;
+  payments: Array<{ id: string; amountPaise: number; method: PaymentMethod; recordedAt: string }>;
+  refunds: Array<{ id: string; amountPaise: number; method: PaymentMethod; reason: CorrectionReason; kind: "refund" | "void"; recordedAt: string }>;
+}
+
+
+/**
+ * A file-name-safe form of an invoice number (V2-10 10-01): `INV/2026-27/00001` → `INV-2026-27-00001`. The slashes of the
+ * FY numbering (migration 000140) are path separators in a download name and in `Content-Disposition`.
+ */
+export function invoiceFileStem(invoiceNumber: string): string {
+  return invoiceNumber.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "invoice";
+}
+
+/**
+ * What Sign & Bill reads when it opens (V2-10 10-02, D-10; `public.sign_and_bill_context`, migration 000141), as the database answers it: rupees as numbers.
+ * The service converts it to {@link SignAndBillContext} (integer paise, D-1). Unknown keys are dropped; a shape outside this is a defect.
+ */
+export const signAndBillContextRowSchema = z.object({
+  fee: z.object({ consultation: z.number().nonnegative().nullable(), followup: z.number().nonnegative().nullable() }),
+  methods: z.array(z.string()),
+  visit: z.object({ id: z.string().uuid(), row_version: z.number().int().nonnegative(), status: z.string() }),
+  invoice: z
+    .object({ id: z.string().uuid(), row_version: z.number().int().nonnegative(), total: z.number().nonnegative(), paid: z.number().nonnegative() })
+    .nullable(),
+});
+
+export type PaymentMethod = "cash" | "upi" | "card";
+
+/** Sign & Bill's context on the device (V2-10 10-02): money in integer paise, ids, the visit's version. No PHI. */
+export interface SignAndBillContext {
+  /** The clinic's default fees now (paise), null when the clinic set none (the field then starts empty: never a made-up amount). */
+  fee: { consultation: number | null; followup: number | null };
+  /** The clinic's accepted payment methods, in the order cash, UPI, card. */
+  methods: PaymentMethod[];
+  /** `rowVersion` is what the sign-off sends as `expected_version`. */
+  visit: { id: string; rowVersion: number; status: string };
+  /** The visit's live invoice (made at the desk before the sign-off), or null. */
+  invoice: { id: string; rowVersion: number; totalPaise: number; paidPaise: number } | null;
+}

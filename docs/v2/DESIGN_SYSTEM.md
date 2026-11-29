@@ -401,7 +401,7 @@ Honour `prefers-reduced-motion`. No skeleton shimmer: use a static `sunken` skel
 | Relative (queue wait) | `6 min`, `1 h 05 min` | Live-updating every 30 s |
 | Age | `42 y`, `8 m` (< 2 y), `12 d` (< 1 m) + sex `M/F/O` → `42 y · M` | `formatAge(dob \| age)` |
 | Money (display) | `₹1,25,000`; paise only if non-zero: `₹499.50` | `Intl.NumberFormat('en-IN', { style:'currency', currency:'INR', maximumFractionDigits:2, minimumFractionDigits:0 })` |
-| Money (storage) | Integer **paise** | Workstream C to confirm current column types |
+| Money (storage) | UI and `lib/money` in paise; database `NUMERIC(10,2)` with CHECKs (V2-10 X-1) | Confirmed in V2-10 |
 | Phone (display) | `+91 98765 43210`; masked `+91 ••••• •3210` on shared screens | `formatPhone`, `maskPhone` |
 | Receipt / FY | `CQ/26-27/00123` (FY Apr–Mar) | **Assumption (validate)** against current numbering |
 | Temperature | °F default (Indian OPD practice), toggle to °C per clinic | Clinic setting |
