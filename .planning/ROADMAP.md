@@ -537,7 +537,7 @@ See `milestones/v1.0-ROADMAP.md`.
 | 09C | V2-09c | G4 | Not started |
 | 10 | V2-10 | G4 | Complete, merged (PR #24) |
 | 11 | V2-11 | G4 | Not started |
-| 12 | V2-12 | G4 (may be split at plan time into 12a messaging, dependency majors and API, plans 12-01…12-04 and 12-08; and 12b AI, plans 12-05…12-07) | Not started |
+| 12 | V2-12 | G4 (may be split at plan time into 12a messaging, dependency majors and API, plans 12-01…12-04 and 12-08; and 12b AI, plans 12-05…12-07) | Part A (12a) complete, merge pending CI (PR #26); part B (12b, AI) not started |
 | 13 | V2-13 | G4 | Not started |
 | 13B | V2-13b | G4 (adversarial security review) | Not started |
 | 13C | V2-13c | G4 (adversarial security review) | Not started |

@@ -28,15 +28,14 @@ export const CONTEXT_FAILURE_MESSAGE = "We could not verify your clinic access. 
  *
  * The acting tenant, user and role are derived from the authenticated session by `requireServiceContext()`
  * (server actions, RSC pages, route handlers) — never from caller input. `db` is the user-JWT client, so RLS
- * applies to every query a service makes. Only the `/api/v1` register routes (ADR-0005 Phasing) build a
- * context with `actorType: "api_key"`.
+ * applies to every query a service makes. Since V2-12A 12A-05 no path builds an API-key context: `/api/v1` runs as
+ * one anon-granted RPC per endpoint (the key's principal acts inside the database), so `actorType` is always "user".
  */
 export interface ServiceContext {
   userId: string;
   tenantId: string;
   role: UserRole;
-  actorType: "user" | "api_key";
-  apiKeyId?: string;
+  actorType: "user";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: SupabaseClient<Database, any, any>;
 }

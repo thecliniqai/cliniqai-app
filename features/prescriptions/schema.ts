@@ -161,7 +161,7 @@ export const changeLineSchema = z
 
 export const changeUpdateSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     dosage: z.string().trim().min(1).max(50).optional(),
     timing: optionalText(100),
     duration: z.string().trim().min(1).max(50).optional(),
@@ -172,17 +172,17 @@ export const changeUpdateSchema = z
 /** The input of the Rx change command: at least one operation, at most 30 of each kind, each item named once. */
 export const changePrescriptionSchema = z
   .object({
-    visit_id: z.string().uuid(),
+    visit_id: z.string().guid(),
     changes: z
       .object({
         add: z.array(changeLineSchema).max(30).optional(),
         update: z.array(changeUpdateSchema).max(30).optional(),
-        remove: z.array(z.string().uuid()).max(30).optional(),
+        remove: z.array(z.string().guid()).max(30).optional(),
         // V2-09c 09C-02 (R-7, Q-4): the reason to prescribe a medicine that matches a recorded allergy, 5 to 300 characters.
         allergy_override_reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(300).optional(),
       })
       .strict(),
-    client_request_id: z.string().uuid(),
+    client_request_id: z.string().guid(),
   })
   // Top level: unknown keys (a forged tenant_id or created_by) are dropped, never read; the tenant and the actor are the session's (ADR-0005 D1).
   .superRefine((value, ctx) => {
@@ -204,10 +204,10 @@ export type ChangePrescriptionInput = z.input<typeof changePrescriptionSchema>;
  * Only ids and the parts travel: the lines and diagnoses are read by the database, never taken from the caller.
  */
 export const repeatVisitPlanSchema = z.object({
-  visit_id: z.string().uuid(),
-  source_visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
+  source_visit_id: z.string().guid(),
   parts: z.array(z.enum(["diagnoses", "prescription"])).min(1).max(2),
-  client_request_id: z.string().uuid(),
+  client_request_id: z.string().guid(),
 });
 
 export type RepeatVisitPlanInput = z.input<typeof repeatVisitPlanSchema>;

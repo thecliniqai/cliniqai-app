@@ -94,10 +94,13 @@ const FAILING: Array<[string, string, string, Expected]> = [
   ["lib/jobs/enqueue.ts importing the system factory", "factory-import.ts", "lib/jobs/enqueue.ts", [imp(1)]],
   ["lib/jobs/auth.ts importing the system factory", "factory-import.ts", "lib/jobs/auth.ts", [imp(1)]],
   ["a feature importing a factory wrapper from lint-fixtures/, scripts/, tests/, docs/", "tooling-import.ts", "features/patients/service.ts", TOOLING_LINES],
-  ["a register zone importing the tooling trees", "tooling-import.ts", "app/api/v1/x/route.ts", TOOLING_LINES],
+  ["a former register zone (/api/v1) importing the tooling trees", "tooling-import.ts", "app/api/v1/x/route.ts", TOOLING_LINES],
   // V2-04 04-03c: the V2-04 register entries are deleted; the factory there now fails like any request path.
   ["the factory in lib/webhooks (V2-04 register entry deleted)", "factory-import.ts", "lib/webhooks/x.ts", [imp(1)]],
   ["the factory in lib/messaging/dispatcher.ts (V2-04 register entry deleted)", "factory-import.ts", "lib/messaging/dispatcher.ts", [imp(1)]],
+  // V2-12A 12A-05 (P1-37): the last register entry (/api/v1, lib/api) is deleted; the factory there fails like any request path.
+  ["the factory in app/api/v1 (V2-12A register entry deleted)", "factory-import.ts", "app/api/v1/x/route.ts", [imp(1)]],
+  ["the factory in lib/api (V2-12A register entry deleted)", "factory-import.ts", "lib/api/x.ts", [imp(1)]],
   ["the factory in an app/api/cron route (V2-04 register entry deleted)", "factory-import.ts", "app/api/cron/x/route.ts", [imp(1)]],
   // Proposed ADR-0005 A3 (04-03c): features/auth/system from the Send Email hook route only; nothing else there.
   ["features/auth/system from another auth route", "auth-system-import.ts", "app/api/auth/other/route.ts", [imp(1)]],
@@ -148,7 +151,7 @@ const FAILING: Array<[string, string, string, Expected]> = [
   ["the secret-key names as strings in a feature", "secret-key-names.ts", "features/settings/service.ts", [syn(1), syn(2)]],
   // lib/jobs internals (ADR-0005 D2).
   ["an action importing a lib/jobs internal", "jobs-internal-import.ts", "features/patients/actions.ts", [imp(3)]],
-  ["a register route importing a lib/jobs internal", "jobs-internal-import.ts", "app/api/v1/x/route.ts", [imp(3)]],
+  ["a former register route importing a lib/jobs internal", "jobs-internal-import.ts", "app/api/v1/x/route.ts", [imp(3)]],
   ["the jobs enqueue surface importing a lib/jobs internal", "jobs-internal-import.ts", "lib/jobs/enqueue.ts", [imp(3)]],
   ["the jobs enqueue surface importing ./internal", "jobs-internal-relative.ts", "lib/jobs/enqueue.ts", [imp(2)]],
   // P1-15 / P1-25 / P1-21.
@@ -174,9 +177,7 @@ const PASSING: Array<[string, string]> = [
   ["factory-import.ts", "app/api/jobs/run/route.ts"],
   ["factory-import.ts", "lib/jobs/internal/runner.ts"],
   ["factory-import.ts", "features/x/system.ts"],
-  // Exception register (ADR-0005): since V2-04 04-03c only the P1-37 entry.
-  ["factory-import.ts", "app/api/v1/x/route.ts"],
-  ["factory-import.ts", "lib/api/x.ts"],
+  // Exception register (ADR-0005): empty since V2-12A 12A-05 (the /api/v1 entry is deleted).
   // Proposed ADR-0005 A3 (V2-04 04-03c, R-43).
   ["auth-system-import.ts", "app/api/auth/send-email/route.ts"],
   // Proposed ADR-0005 A4 (V2-05 05-07b, R-44).
@@ -255,7 +256,7 @@ describe("P1-34 boundary lint gates: the real jobs runner files (04-02)", () => 
 
   it.each([
     ["a server action (the factory and two jobs internals)", "features/patients/actions.ts", 3],
-    ["a register route (the two jobs internals; the register may hold the factory until P1-37)", "app/api/v1/x/route.ts", 2],
+    ["a former register route (the factory and two jobs internals; the register is empty since 12A-05)", "app/api/v1/x/route.ts", 3],
     ["the enqueue surface (the factory and two jobs internals)", "lib/jobs/enqueue.ts", 3],
   ])("the runner route's source fails as %s", async (_label, relPath, count) => {
     expect(await boundaryOfSourceAt(real("app/api/jobs/run/route.ts"), relPath)).toEqual(
@@ -287,11 +288,9 @@ describe("P1-34 boundary lint gates: zones keep the base gates", () => {
   // Every override zone spreads the full base list (flat-config option lists replace, never merge): the AUTH-01 and
   // P0-13 bans still fire there, tooling included.
   const ZONE_PATHS = [
-    "app/api/v1/x/route.ts",
     "app/api/auth/send-email/route.ts",
     "app/api/webhooks/x/route.ts",
     "app/api/jobs/run/route.ts",
-    "lib/api/x.ts",
     "lib/webhooks/x.ts",
     "lib/messaging/x.ts",
     "lib/jobs/internal/runner.ts",
@@ -386,13 +385,14 @@ describe("P1-34 acceptance counters (scripts/ci/p1-34-counters.mjs, static-check
     expect(all.filter((f) => /^(app\/api\/cron\/|lib\/webhooks\/|lib\/messaging\/)/.test(f))).toEqual([]);
   }, 180_000);
 
-  it("04-03c: the ADR-0005 exception register holds only the /api/v1 entry (smaller than V2-03's)", async () => {
+  it("12A-05: the ADR-0005 exception register is empty (smaller than V2-03's), and nothing imports the factory from /api/v1 or lib/api", async () => {
     const c = (await p134Counters({ cwd: ROOT })) as Counters;
-    expect(c.exception_register).toEqual(["app/api/v1/**", "lib/api/**"]);
-    expect(c.exception_register_entries).toBe(2);
+    expect(c.exception_register).toEqual([]);
+    expect(c.exception_register_entries).toBe(0);
     expect(c.exception_register_entries).toBeLessThan(V2_03_REGISTER.length);
-    expect(c.exception_register_importers.length).toBeGreaterThan(0);
-    expect(c.exception_register_importers.every((f) => /^(app\/api\/v1\/|lib\/api\/)/.test(f))).toBe(true);
+    expect(c.exception_register_importers).toEqual([]);
+    const all = [...c.system_module_importers.factory, ...c.system_module_importers.feature_system];
+    expect(all.filter((f) => /^(app\/api\/v1\/|lib\/api\/)/.test(f))).toEqual([]);
   }, 180_000);
 
   it("the counters see the fixtures' second factories, system importers, directives and UTC patterns", async () => {

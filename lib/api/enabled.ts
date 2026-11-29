@@ -1,20 +1,23 @@
-import { isDeployTier } from "@/lib/env";
 import { serverEnv } from "@/lib/env-server";
 
 /**
- * PO-16 / V2-01 D8: the public REST API (`/api/v1/**`) is off unless `API_V1_ENABLED` is exactly `"true"`, and it is
- * never on in a production build or a deployed tier until P1-37 (the env schema in `lib/env.ts` refuses both at
- * boot). Enforced in two layers (AR2-H2): the proxy (`apiRequestBlocked`, on the normalised path) and every v1 handler
- * (`authenticateApiKey`, the docs and openapi.json routes, the export route), so a proxy bypass alone does not reach
- * the API. Reads the typed accessor (03-01); an environment the schema refuses keeps the API off (fail closed).
+ * PO-16 / V2-01 D8, V2-12A 12A-05 (C-3): the voice-bot API (`/api/v1/**`) is off unless `API_V1_ENABLED` is exactly
+ * `"true"`; since 12A-05 it may be on in production (no service role, per-key scopes, and each clinic's own switch in the
+ * database). Enforced in two layers (AR2-H2): the proxy (`apiRequestBlocked`, on the normalised path) and every v1
+ * handler (`withApi`, the docs and openapi.json routes), so a proxy bypass alone does not reach the API. Reads the typed
+ * accessor (03-01); an environment the schema refuses keeps the API off (fail closed).
  */
 export function apiV1Enabled(): boolean {
   try {
-    const env = serverEnv();
-    return env.API_V1_ENABLED && env.NODE_ENV !== "production" && !isDeployTier(env.APP_ENV);
+    return serverEnv().API_V1_ENABLED;
   } catch {
     return false;
   }
+}
+
+/** The plain 404 the `/api/v1` switch answers with (as the proxy: empty body, nothing that reveals the API). */
+export function apiV1NotFound(): Response {
+  return new Response(null, { status: 404 });
 }
 
 /** True for `/api/v1` and every path below it (exact, already-normalised pathname). */

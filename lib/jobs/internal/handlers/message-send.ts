@@ -27,7 +27,7 @@ import type { HandlerResult, JobContext, JobHandler } from "../types";
 
 export const MESSAGE_SEND_KIND = "message.send";
 
-const PAYLOAD = z.object({ queue_id: z.string().uuid() }).strict();
+const PAYLOAD = z.object({ queue_id: z.string().guid() }).strict();
 type Payload = z.infer<typeof PAYLOAD>;
 
 const TERMINAL = new Set(["sent", "delivered", "read", "dead_letter", "cancelled"]);

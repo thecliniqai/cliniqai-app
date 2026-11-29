@@ -8,7 +8,7 @@
  * or the message text. Before the sweep these paths printed the raw error through `console.error`.
  *
  * Paths: a labs write (`generateDocumentShareToken`, which replaced `deleteLabDocument` when lab documents became append-only, V2-09a 000110; the patients write case went with the retired `createPatient`, V2-08 08-06a), the prescription PDF route
- * (`GET /api/visits/[id]/prescription-pdf`), the v1 error envelope (`apiError`) (04-03b deleted the cron webhook route and its case).
+ * (`GET /api/visits/[id]/prescription-pdf`) (04-03b deleted the cron webhook route and its case; 12A-05 deleted the v1 error envelope and its case).
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import type { ServiceContext } from "@/lib/auth/context";
@@ -43,7 +43,6 @@ vi.mock("@/lib/supabase/system", () => ({ getSystemDb: mocks.getSystemDb }));
 
 import { generateDocumentShareToken } from "@/features/labs/service";
 import { GET as getPrescriptionPdf } from "@/app/api/visits/[id]/prescription-pdf/route";
-import { apiError } from "@/lib/api/envelope";
 
 type Result = { data: unknown; error: unknown };
 
@@ -159,21 +158,5 @@ describe("server error branches log the event and code, never the raw error (03-
     expectNoRawError();
     const [line] = linesFor("prescriptions.pdf_route.failed");
     expect(line).toMatchObject({ level: "error", code: "23505", requestId: REQUEST_ID });
-  });
-
-  it("v1 envelope: a 5xx logs the envelope code and request id, not the message or details", async () => {
-    const res = await apiError("DATABASE_ERROR", MESSAGE, 500, { detail: `Key (phone)=(${PHONE})` });
-
-    const body = await res.json();
-    expect(body.error).toEqual({
-      code: "DATABASE_ERROR",
-      message: "An internal database error occurred.",
-      correlation_id: REQUEST_ID,
-    });
-    // The PHI check first: before the sweep it fails on the raw text, not only on the missing event.
-    expectNoRawError();
-    const [line] = linesFor("api.v1.failed");
-    // 03-13d M-LOGFIELDS: log words are lower case; the envelope code is written through logWord().
-    expect(line).toMatchObject({ level: "error", reason: "database_error", status: 500, requestId: REQUEST_ID });
   });
 });

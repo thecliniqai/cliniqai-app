@@ -172,6 +172,11 @@ describe("ops.cleanup(): retention per table", () => {
       // 000154 (11-04, D-10): auth events and their overflow counter (180 days; the cases are in auth_events.test.sql).
       auth_events: 0,
       auth_events_overflow: 0,
+      // 000160 (12A-02): limiter buckets older than 1 day and idempotency keys older than 24 h.
+      rate_limit_buckets: 0,
+      idempotency_keys: 0,
+      // 000164 (12A-06a L-5): expired previous webhook signing secrets are cleared (pgTAP review_fixes_12a covers the clearing).
+      webhook_previous_secrets: 0,
     });
   });
 

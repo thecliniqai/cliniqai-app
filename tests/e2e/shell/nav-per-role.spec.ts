@@ -31,6 +31,7 @@ const NOT_IN_NAV: Record<string, string> = {
   "/billing/register": "a v1 redirect, to /billing/collections since V2-10 10-05 (IA §1 row 12)",
   "/billing/collections": "V2-10 10-05: the Collections register link on Billing & Reports (a nav entry is an IA change, E-48)",
   "/diag/client-error": "an e2e/staging diagnostic page, off in production",
+  "/settings/ai": "V2-12B (12B-NOTES E-17): the owner reaches it from the consult's scribe panel while the clinic holds ai.scribe (an entitlement-dependent nav entry would need an entitlement read in the layout)",
   "/": "a redirect to /today (V2-08 R-14); the PWA start URL and old bookmarks land on it",
 };
 

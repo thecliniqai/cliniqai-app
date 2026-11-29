@@ -169,7 +169,7 @@ export async function recordVisitVitals(
     if (!parseResult.success) {
       return {
         success: false,
-        error: parseResult.error.errors[0]?.message || "Invalid vitals data.",
+        error: parseResult.error.issues[0]?.message || "Invalid vitals data.",
       };
     }
 

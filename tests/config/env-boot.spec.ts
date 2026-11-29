@@ -61,6 +61,7 @@ const COMPLETE_PRODUCTION = {
   AI_PROVIDER: undefined,
   ERROR_INGEST_KEY: "MARKER-boot-error-ingest-0123456789abcdef",
   SESSION_CONTEXT_SECRET: "MARKER-boot-session-context-0123456789abcdef",
+  RATE_LIMIT_KEY_SECRET: "MARKER-boot-rate-limit-key-0123456789abcdef",
   EMAIL_PROVIDER: "ses",
   EMAIL_FROM: "no-reply@auth.synthetic-clinic.example.org",
   SES_ACCESS_KEY_ID: ["AKIA", "MARKERBOOT000000"].join(""),

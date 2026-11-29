@@ -8,6 +8,9 @@ import { Membership, ScheduleBlock } from "@/lib/db/types";
 import { ClinicSettingsInput, StatutorySettingsInput, RxPrintSettingsInput, UserProfileInput, StaffEditInput } from "./schema";
 import * as settingsService from "./service";
 import * as schedulingService from "@/features/visits/scheduling-service";
+import * as remindersService from "./reminders-service";
+import type { ReminderSettingsInput } from "./schema";
+import type { ReminderSettings, UpdateReminderSettingsResult } from "./reminders-service";
 import type {
   UpdateClinicSettingsResult,
   UpdateStatutorySettingsResult,
@@ -22,6 +25,7 @@ import type {
 import { markAction } from "@/lib/observability/db-timing";
 import { requireRecentAuth } from "@/lib/auth/recent-auth";
 
+export type { ReminderSettings, UpdateReminderSettingsResult } from "./reminders-service";
 export type {
   UpdateClinicSettingsResult,
   UpdateStatutorySettingsResult,
@@ -77,6 +81,24 @@ export async function updateRxPrintSettings(input: RxPrintSettingsInput): Promis
   if (!resolved.ok) return { success: false, error: resolved.error };
   const result = await settingsService.updateRxPrintSettings(resolved.ctx, input);
   return result;
+}
+
+/**
+ * "Appointment reminders" (V2-12A 12A-04, D-7, D-8): the clinic's switch, its reminder windows and this month's message count against the
+ * fair-use quota. `clinic:manage` (owner, admin); the tenant is the session's. A caller without the permission reads null (no card).
+ */
+export async function getReminderSettings(): Promise<ReminderSettings | null> {
+  await markAction("settings.get_reminder_settings");
+  const resolved = await resolveServiceContext("clinic:manage");
+  if (!resolved.ok) return null;
+  return remindersService.getReminderSettings(resolved.ctx);
+}
+
+export async function updateReminderSettings(input: ReminderSettingsInput): Promise<UpdateReminderSettingsResult> {
+  await markAction("settings.update_reminder_settings");
+  const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "clinic_settings.reminders" });
+  if (!resolved.ok) return { success: false, error: resolved.error };
+  return remindersService.updateReminderSettings(resolved.ctx, input);
 }
 
 export async function updateUserProfile(input: UserProfileInput): Promise<UpdateUserProfileResult> {

@@ -63,6 +63,10 @@ jobs:
         run: npm run ci:ai-l1
       - name: UI policy (DESIGN_SYSTEM §10; report mode, enforced rules fail)
         run: npm run ci:ui-policy -- --summary "$GITHUB_STEP_SUMMARY"
+      # V2-12A 12A-05 (C-2): the API v1 spec is generated from the zod contracts (committed file must match), and it has no
+      # breaking change against the baseline frozen at 12A (removed path/operation, new required field, removed/retyped answer field).
+      - name: API v1 OpenAPI generated and backward compatible
+        run: node --import tsx scripts/api/gen-openapi.mjs --check && node scripts/api/openapi-breaking.mjs
       # V2-03 03-01 (I-07, R-15): .env.example is generated from lib/env.ts; this compares without printing it.
       - name: .env.example matches the env schema
         run: node scripts/ci/env-example.mjs --check

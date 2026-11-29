@@ -136,7 +136,7 @@ describe("dashboard pages and a missing or revoked session (05-11c, V2-09d)", ()
 
   it("revoked session: a sensitive action (ruling R-S) is refused as signed out and writes nothing", async () => {
     mockState.client = owner.client;
-    expect(await createApiKey("Synthetic revoked key")).toEqual({ success: false, error: "Unauthenticated" });
+    expect(await createApiKey("Synthetic revoked key", ["slots:read"])).toEqual({ success: false, error: "Unauthenticated" });
     const { data } = await getAdminClient().from("api_keys").select("id").eq("tenant_id", owner.tenantId);
     expect(data).toEqual([]);
   });

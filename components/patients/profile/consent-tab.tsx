@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { notify } from "@/components/ui/toast";
 import { DpdpExportActions } from "@/components/patients/dpdp-export-actions";
+import { ReminderConsentControl } from "@/components/patients/reminder-consent";
 import { grantConsent, toggleGlobalConsent, withdrawConsent } from "@/features/patients/consent";
 import type { ConsentState } from "@/features/patients/profile-schema";
 import { clinicDateText } from "@/lib/datetime";
@@ -142,6 +143,16 @@ export function ConsentTab() {
               );
             })}
           </ul>
+        </CardContent>
+      </Card>
+
+      {/* V2-12A 12A-03 (D-5): the WhatsApp reminder opt-in (standalone control; ticking or unticking records through record_consent). */}
+      <Card data-patient-reminder-consent="">
+        <CardHeader>
+          <CardTitle>Appointment reminders</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ReminderConsentControl patientId={patientId} />
         </CardContent>
       </Card>
 

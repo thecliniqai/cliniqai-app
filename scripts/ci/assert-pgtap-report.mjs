@@ -186,6 +186,36 @@
  *  10465 — V2-11 11-03 (000153 staff_lifecycle): 10402 + staff_lifecycle 63 (new file, every one required) = 10465 (91 files).
  *  10619 — V2-11 11-04 (000154 session_policy_auth_events): 10465 + session_policy 24 + auth_events 34 (new files, every one required)
  *           + authz_matrix 96 (the ops.auth_events matrix row: 6720 -> 6816) = 10619 (93 files).
+ *  10310 — V2-12A 12A-02 (000160 rate_limits_idempotency): 10258 + rate_limits 33 + idempotency 19 (new files, every one required;
+ *           definer_functions keeps its 106: its lists gained the five new definer functions) = 10310 (89 files).
+ *  10398 — V2-12A 12A-03 (000161 messaging_governance_consent): 10310 + message_governance 56 + consent_v2 32 (new files, every one required;
+ *           actor_bindings_audit keeps its 34 (the forged-recorder case now asserts the forced value), definer_functions keeps its 106 (its
+ *           lists gained record_consent and record_patient_reply_opt_out)) = 10398 (91 files).
+ *  10546 — V2-12A 12A-04 (000162 appointment_reminders): 10398 + appointment_reminders 50 (new file, required) + authz_matrix 96 (6720 -> 6816: the
+ *           appointment_reminders row, generated) + composite_fks 2 (117 -> 119: the reminder's tenant visit FK, refused + control) = 10546 (92 files);
+ *           access_lock_rls, authz_completeness and definer_functions keep their counts
+ *           (their lists gained the table and reminder_scan_system, produce_appointment_reminders, appointment_reminders_follow_queue).
+ *  10479 — V2-12A 12A-05 (000163 api_v1_principal), built in parallel from 10310: 10310 + api_v1 73 (new file, every one required) +
+ *           authz_matrix 96 (6720 -> 6816: the generated rows of the new table tenant_api_settings) = 10479 (90 files on its branch;
+ *           definer_functions 106, access_lock_rls 26, authz_completeness 6, referrals_rules 48, api_keys_notices_columns 26 and
+ *           rate_limits 33 unchanged in count, updated for the D-11 scopes / the new table).
+ *  10715 — V2-12A integration (12A-05 merged onto 12A-03/04): 10546 + api_v1 73 + authz_matrix 96 (6816 -> 6912: appointment_reminders and
+ *           tenant_api_settings both generated) = 10715 (93 files; measured). access_lock_rls, authz_completeness and definer_functions keep
+ *           their counts (regenerated / both sides' lists united).
+ *  10722 — V2-12A integration fix: 10715 + api_v1 7 (73 -> 80: an API booking's reminder, API reschedule -> old reminder cancelled
+ *           VISIT_CHANGED at claim and the new time's reminder on the next scan, API cancel -> VISIT_CHANGED) = 10722 (93 files; measured).
+ *  10765 — V2-12A 12A-06a (000164 review_fixes_12a): 10722 + review_fixes_12a 43 (new file, required); rate_limits 33 -> 33, consent_v2
+ *           32 -> 32, actor_bindings_audit 34 -> 34, review_fixes_05b 42 -> 42, api_v1 80 -> 80 and authz_matrix (consent INSERT now
+ *           rpc_only: same case count) rewritten in place = 10765 (94 files; measured).
+ *  10544 — V2-12B 12B-01/12B-03/12B-05a (on its branch, built in parallel from 10398) (000165 ai_gateway, 000166 scribe_provenance, 000169 review_fixes_12b): 10398 + ai_calls 26 + scribe_provenance 24 (new files, both
+ *           required; consult_draft_save keeps its count (the catalogue checks name the new six-argument signature), definer_functions keeps its
+ *           106 (its lists gained ai_record_call, save_consultation_draft_core and ai_feature_on)) = 10448
+ *           + authz_matrix 96 (6720 -> 6816: ai_calls x 4 ops x 24 principal legs, 000169's owner-or-admin read) = 10544 (93 files).
+ *  10911 — V2-12B merged with V2-12A: 10765 + ai_calls 26 + scribe_provenance 24 + authz_matrix 96 (6912 -> 7008: the ai_calls row, generated)
+ *           = 10911 (96 files; measured). definer_functions, access_lock_rls and authz_completeness keep their counts (lists united, regenerated).
+ *  11272 — V2-11 merged with V2-12A/12B (feature/v2 at 64878e98): 10911 + V2-11's 361 (10619 - 10258: today_board_balance 9 + registers 68
+ *           + patient_profile 67 + staff_lifecycle 63 + session_policy 24 + auth_events 34 + authz_matrix 96 (the ops.auth_events row:
+ *           7008 -> 7104, regenerated)) = 11272 (102 files; measured).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -197,7 +227,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10619;
+export const FLOOR = 11272;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -356,6 +386,21 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/staff_lifecycle.test.sql",
   "supabase/tests/database/session_policy.test.sql",
   "supabase/tests/database/auth_events.test.sql",
+  // V2-12A 12A-02 (000160)
+  "supabase/tests/database/rate_limits.test.sql",
+  "supabase/tests/database/idempotency.test.sql",
+  // V2-12A 12A-03 (000161)
+  "supabase/tests/database/message_governance.test.sql",
+  "supabase/tests/database/consent_v2.test.sql",
+  // V2-12A 12A-04 (000162)
+  "supabase/tests/database/appointment_reminders.test.sql",
+  // V2-12A 12A-05 (000163)
+  "supabase/tests/database/api_v1.test.sql",
+  // V2-12A 12A-06a (000164)
+  "supabase/tests/database/review_fixes_12a.test.sql",
+  // V2-12B 12B-01 (000165), 12B-03 (000166)
+  "supabase/tests/database/ai_calls.test.sql",
+  "supabase/tests/database/scribe_provenance.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

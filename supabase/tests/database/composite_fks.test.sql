@@ -18,7 +18,7 @@ begin;
 -- grants are widened for this transaction only; the narrowing is proven in consult_draft_save.test.sql.
 grant update on table public.clinical_notes to authenticated;
 grant insert, update, delete on table public.follow_ups to authenticated;
-select plan(117);
+select plan(119);
 
 -- Fixtures (synthetic) -------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values ('cf000000-0000-4000-8000-000000000101', 'cfk-doctor-a@example.test'), ('cf000000-0000-4000-8000-000000000201', 'cfk-owner-b@example.test');
@@ -59,6 +59,8 @@ insert into public.consent_records (id, tenant_id, patient_id, consent_type, sta
 insert into public.follow_ups (id, tenant_id, patient_id, visit_id, doctor_id, follow_up_date) values ('cf000000-0000-4000-8000-000000002007', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001001', 'cf000000-0000-4000-8000-000000001003', 'cf000000-0000-4000-8000-000000000101', '2030-01-01');
 insert into public.document_share_tokens (id, tenant_id, document_id, resource_type, resource_id, token_hash) values ('cf000000-0000-4000-8000-000000002008', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-00000000100a', 'patient_document', 'cf000000-0000-4000-8000-00000000100a', repeat('a', 64));
 insert into public.communication_queue (id, tenant_id, patient_id, appointment_id, channel, message_type, template_id, status) values ('cf000000-0000-4000-8000-000000002009', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001001', 'cf000000-0000-4000-8000-000000001003', 'in_app', 'synthetic', 'synthetic', 'cancelled');
+-- 000162 (12A-04): a reminder of a tenant-A visit.
+insert into public.appointment_reminders (id, tenant_id, visit_id, window_h, scheduled_at, due_at, status) values ('cf000000-0000-4000-8000-000000002031', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 24, now() + interval '1 day', now(), 'skipped');
 insert into public.queue_tokens (id, tenant_id, visit_id, token_number) values ('cf000000-0000-4000-8000-00000000200a', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 1);
 insert into public.visit_revisions (id, tenant_id, visit_id, revision_number, amended_by, amendment_reason, snapshot) values ('cf000000-0000-4000-8000-00000000200b', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 1, 'cf000000-0000-4000-8000-000000000101', 'Synthetic amendment', '{}'::jsonb);
 insert into public.waitlist_entries (id, tenant_id, patient_id, promoted_visit_id, doctor_id, target_date, created_by) values ('cf000000-0000-4000-8000-00000000200c', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001001', 'cf000000-0000-4000-8000-000000001003', 'cf000000-0000-4000-8000-000000000101', '2030-01-01', 'cf000000-0000-4000-8000-000000000101');
@@ -134,6 +136,8 @@ insert into cfk_case values
   ('document_share_tokens_tenant_document_fkey', 'document_share_tokens', $w$id = 'cf000000-0000-4000-8000-000000002008'$w$, jsonb_build_object('id', gen_random_uuid(), 'token_hash', repeat('c', 64)), jsonb_build_object('document_id', 'cf000000-0000-4000-8000-00000000100b'), 'FOREIGN KEY (tenant_id, document_id) REFERENCES patient_documents(tenant_id, id) ON DELETE CASCADE', true),
   ('communication_queue_tenant_patient_fkey', 'communication_queue', $w$id = 'cf000000-0000-4000-8000-000000002009'$w$, jsonb_build_object('id', gen_random_uuid()), jsonb_build_object('patient_id', 'cf000000-0000-4000-8000-000000001002'), 'FOREIGN KEY (tenant_id, patient_id) REFERENCES patients(tenant_id, id) ON DELETE RESTRICT', true),
   ('communication_queue_tenant_appointment_fkey', 'communication_queue', $w$id = 'cf000000-0000-4000-8000-000000002009'$w$, jsonb_build_object('id', gen_random_uuid()), jsonb_build_object('appointment_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, appointment_id) REFERENCES visits(tenant_id, id) ON DELETE SET NULL (appointment_id)', true),
+  -- 12A-04 (000162): a reminder names a visit of its own clinic.
+  ('appointment_reminders_tenant_visit_fkey', 'appointment_reminders', $w$id = 'cf000000-0000-4000-8000-000000002031'$w$, jsonb_build_object('id', gen_random_uuid(), 'window_h', 2), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
   ('queue_tokens_tenant_visit_fkey', 'queue_tokens', $w$id = 'cf000000-0000-4000-8000-00000000200a'$w$, jsonb_build_object('id', gen_random_uuid(), 'visit_id', 'cf000000-0000-4000-8000-000000001004', 'token_number', 2), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
   ('clinical_notes_tenant_visit_fkey', 'clinical_notes', $w$visit_id = 'cf000000-0000-4000-8000-000000001003'$w$, jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001004'), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
   ('visit_revisions_tenant_visit_fkey', 'visit_revisions', $w$id = 'cf000000-0000-4000-8000-00000000200b'$w$, jsonb_build_object('id', gen_random_uuid(), 'revision_number', 2), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
@@ -160,7 +164,7 @@ select set_eq(
       from pg_constraint c
      where c.contype = 'f' and c.connamespace = 'public'::regnamespace and cardinality(c.conkey) > 1$$,
   $$select tbl || ' ' || fk || ' ' || defn from cfk_case$$,
-  'the composite tenant FKs are exactly the 38 of 05-03 plus clinical_notes (05-02a), the visit signer (05-11a) the three location FKs (07-00) doctor_text_macros (000115) and the two invoice_refunds FKs (000143) (columns, parent, delete action)');
+  'the composite tenant FKs are exactly the 38 of 05-03 plus clinical_notes (05-02a), the visit signer (05-11a) the three location FKs (07-00) doctor_text_macros (000115) and the two invoice_refunds FKs (000143) and appointment_reminders (000162) (columns, parent, delete action)');
 select is((select count(*)::int from pg_constraint c join pg_namespace n on n.oid = c.connamespace
             where c.contype = 'f' and not c.convalidated and n.nspname in ('public', 'ops', 'private')), 0,
   'no foreign key in public/ops/private is left NOT VALID');

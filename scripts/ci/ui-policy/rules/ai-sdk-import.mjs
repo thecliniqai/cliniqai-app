@@ -1,5 +1,5 @@
 /**
- * AI_STRATEGY §5.3 (AI-06): the AI SDK (`ai`, `@ai-sdk/*`) is imported only by the server-side AI layer in lib/ai/**.
+ * AI_STRATEGY §5.3 (AI-06): the AI SDK (`ai`, `@ai-sdk/*`) is imported only by the AI gateway in lib/integrations/ai/** (12B-01; the ESLint aiSdk boundary gate blocks it).
  * Report mode in V2-06; the AI-06 L1 checks in scripts/ci/ai-l1-greps.mjs stay the blocking gate.
  */
 import { lineAt, ts } from "../source.mjs";
@@ -9,9 +9,9 @@ const AI_SDK = /^(ai|ai\/.+|@ai-sdk\/.+)$/;
 export default {
   id: "ai-sdk-import",
   mode: "report",
-  reason: "AI SDK import outside lib/ai/** (AI_STRATEGY §5.3).",
+  reason: "AI SDK import outside lib/integrations/ai/** (AI_STRATEGY §5.3, 12B-01).",
   check(file, sourceFile) {
-    if (file.startsWith("lib/ai/")) return [];
+    if (file.startsWith("lib/integrations/ai/")) return [];
     const out = [];
     const visit = (node) => {
       const spec =

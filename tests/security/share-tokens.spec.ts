@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env";
 import { seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -15,6 +14,7 @@ import { jsonObject } from "../helpers/db";
 import { plantLegacyRow } from "../helpers/sql";
 import { seedSlotIso } from "../helpers/seed-slots";
 import { addDaysYmd, todayInTz, weekdayOfYmd } from "@/lib/datetime";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 // V2-01 plan 01-04 (P0-04; SEC-05, ARC-05, F7(a)); SECURITY_VERIFICATION_PLAN TC-TOK-01..06. Local stack, real
 // clients; the admin client only seeds rows (including deliberately mis-bound tokens) and reads results.
@@ -128,21 +128,21 @@ async function tokenRow(token: string) {
 }
 
 function docGet(token: string, query = "") {
-  return getDocumentRoute(new NextRequest(`http://localhost:3000/api/r/${token}${query}`), {
+  return getDocumentRoute(publicTokenRequest(`http://localhost:3000/api/r/${token}${query}`), {
     params: Promise.resolve({ token }),
   });
 }
 function reportGet(token: string, query = "") {
-  return getReportRoute(new NextRequest(`http://localhost:3000/api/reports/view?token=${token}${query}`));
+  return getReportRoute(publicTokenRequest(`http://localhost:3000/api/reports/view?token=${token}${query}`));
 }
 function rescheduleGet(token: string) {
-  return getRescheduleRoute(new NextRequest(`http://localhost:3000/api/reschedule/${token}`), {
+  return getRescheduleRoute(publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`), {
     params: Promise.resolve({ token }),
   });
 }
 function reschedulePost(token: string, newScheduledAt: string) {
   return postRescheduleRoute(
-    new NextRequest(`http://localhost:3000/api/reschedule/${token}`, {
+    publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`, {
       method: "POST",
       body: JSON.stringify({ newScheduledAt }),
       headers: { "content-type": "application/json" },

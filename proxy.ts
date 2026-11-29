@@ -9,6 +9,7 @@ import { sessionPastTimeBox } from "@/lib/auth/session-policy";
 import { isDefinitiveAuthRejection } from "@/lib/auth/auth-failure";
 import { log } from "@/lib/log";
 import { routePatternOfPath } from "@/lib/observability/route-patterns";
+import { isPublicTokenPagePath, limitPublicTokenPage } from "@/lib/rate-limit/page";
 import { ROUTE_HEADER, START_HEADER } from "@/lib/observability/timing-headers";
 import {
   AUTH_STATE_HEADER,
@@ -176,6 +177,17 @@ export async function proxy(request: NextRequest) {
   }
   if (isApiV1Path(normaliseRequestPath(pathname) ?? pathname)) {
     return continueWithRequestId(request, requestId);
+  }
+
+  // V2-12A 12A-02 (D-14): a public token page is counted per client address before any session work; over 30 a minute (or when the
+  // limiter cannot answer: fail closed) it is the fixed 429 page with `Retry-After`. Their API routes count in the same bucket themselves.
+  if (isPublicTokenPagePath(pathname)) {
+    // A cookieless anon client: the limiter call carries no session (the page's own session work comes after).
+    const anon = createServerClient(publicEnv.NEXT_PUBLIC_SUPABASE_URL, publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
+      cookies: { getAll: () => [], setAll: () => {} },
+    });
+    const limited = await limitPublicTokenPage(anon, request.headers, requestId, REQUEST_ID_HEADER);
+    if (limited) return limited;
   }
 
   // Probes and the job runner (04-02: pg_cron calls it every minute with a bearer, never a session) skip the session

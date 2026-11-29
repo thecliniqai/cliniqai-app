@@ -216,7 +216,7 @@ async function readPatient(
   withVersions: boolean
 ): Promise<{ patient: Patient; versions: Versions | null } | null> {
   assertPerm(ctx.role, "patients:view");
-  if (withVersions && !includeErased && ctx.actorType !== "api_key") {
+  if (withVersions && !includeErased) {
     // The record page (09E-14a, B): the read and the `patient.view` audit row are ONE call (`view_patient_record`), so the record is never returned without its row
     // (the function raises when the row cannot be written: fail-closed) and the page's first paint does not wait for a second round trip.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

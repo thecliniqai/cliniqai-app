@@ -4,20 +4,21 @@ import {
   AuthUnavailableError,
   contextCookieFor,
   getActiveMembership,
-  getTenantAccessLevel,
   isClinicId,
   MultipleClinicsSelectionRequiredError,
   NoClinicMembershipError,
   readActiveClinicCookie,
   UnauthenticatedError,
+  type TenantAccessLevel,
 } from "@/lib/auth/tenant";
 import { accessRedirect } from "@/lib/auth/access-redirect";
-import { ACTIVE_TENANT_COOKIE, ACTIVE_TENANT_COOKIE_MAX_AGE_SECONDS } from "@/lib/supabase/server";
+import { ACTIVE_TENANT_COOKIE, ACTIVE_TENANT_COOKIE_MAX_AGE_SECONDS, createClient } from "@/lib/supabase/server";
 import { SHELL_CLINIC_HEADER } from "@/lib/pwa/session-status";
 import { deploymentInfo } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { rateLimitedResponse } from "@/lib/rate-limit/limit";
 
 /**
  * `GET /api/session-status` (V2-06 06-06; PWA_STRATEGY §3.7 step 2, §6.6; R-16, R-21). The installed app's version and
@@ -48,12 +49,22 @@ import { timedRoute } from "@/lib/observability/server-timing";
  * - Otherwise 200 with exactly `deploymentId` (this build's, `deploymentInfo()`), `accessLevel` (05-10a's level of the
  *   session's active clinic) and `redirect` (`accessRedirect`, 05-10b: `null` for `full`).
  *
+ * - V2-12A 12A-02 (D-14): 60 answers per user per minute (`session.status`, counted once the session and membership are known, in the
+ *   same round trip as the access level: `public.session_status_check`); then 429 with `Retry-After` and the fixed body, which the client
+ *   treats as "unknown" (checks again later; never a sign-out).
  * The tenant comes from the session (a `?tenant=` is ignored), narrowed only by the device's pinned clinic. `Cache-Control: private,
  * no-store` on every answer. No PHI: no ids, names or addresses. One `log.info` per non-200 with its code only.
  */
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "private, no-store, max-age=0" } as const;
+
+const ACCESS_LEVELS: readonly TenantAccessLevel[] = ["full", "locked", "onboarding", "none"];
+
+type SessionStatusCheckRpc = (
+  fn: "session_status_check",
+  args: { p_tenant: string }
+) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
 
 async function refuse(status: 401 | 403 | 409 | 503, error: string, code: string) {
   log.info({ event: "pwa.session_status.refused", status, code, requestId: await getRequestId() });
@@ -80,9 +91,21 @@ async function handleGet(request?: NextRequest) {
     return refuse(503, "unavailable", errorTag(err));
   }
 
-  let accessLevel;
+  // V2-12A 12A-02: the session.status hit and the fresh access level in one round trip (`public.session_status_check`).
+  let accessLevel: TenantAccessLevel;
   try {
-    accessLevel = await getTenantAccessLevel(membership.tenantId, { fresh: true });
+    const supabase = await createClient();
+    const { data, error } = await (supabase.rpc as unknown as SessionStatusCheckRpc)("session_status_check", { p_tenant: membership.tenantId });
+    const answer = (data ?? {}) as { access?: unknown; allowed?: unknown; reset_at?: unknown };
+    if (error || typeof answer.allowed !== "boolean" || typeof answer.reset_at !== "string") {
+      return refuse(503, "unavailable", error ? errorTag(error) : "result_shape");
+    }
+    if (!answer.allowed) {
+      log.info({ event: "pwa.session_status.refused", status: 429, code: "rate_limited", requestId: await getRequestId() });
+      const seconds = Math.ceil((Date.parse(answer.reset_at) - Date.now()) / 1000);
+      return rateLimitedResponse(Math.min(Math.max(Number.isFinite(seconds) ? seconds : 60, 1), 60));
+    }
+    accessLevel = ACCESS_LEVELS.includes(answer.access as TenantAccessLevel) ? (answer.access as TenantAccessLevel) : "none";
   } catch (err) {
     return refuse(503, "unavailable", errorTag(err));
   }

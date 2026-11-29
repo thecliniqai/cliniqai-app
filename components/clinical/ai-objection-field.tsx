@@ -5,14 +5,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 /**
  * AiObjectionField (V2-08 08-02, R-12, AI-03; AI_STRATEGY §4.6): the registration checkbox that records a patient's
- * objection to AI-assisted processing of their records, with the interim notice under it. The notice text is interim
- * wording; AI-17 (V2-12) finalises it. Clearing the objection later is an owner or doctor action (migration 000094), so
+ * objection to AI-assisted processing of their records, with the patient notice under it (final wording, AI-17, V2-12B 12B-02:
+ * lib/integrations/ai/terms.ts, versioned with the AI terms). Clearing the objection later is an owner or doctor action (migration 000094), so
  * the field only ever sets it. The file is one of the AI-02 labelled files of `scripts/ci/ai-l1-greps.mjs`: it is the
  * only place in the registration form that may say "AI".
  */
-export const AI_OBJECTION_LABEL = "Patient objects to AI-assisted features";
+// The same words as lib/integrations/ai/terms.ts (AI_OBJECTION_LABEL, AI_PATIENT_NOTICE; asserted equal in tests/security/ai-containment.spec.ts),
+// kept as literals so this stays the AI-02 labelled file the L1 checks expect.
+export const AI_OBJECTION_LABEL = "Patient does not want AI used on their records";
 export const AI_OBJECTION_NOTICE =
-  "Tick this if the patient does not want AI-assisted features, such as note drafting, used with their records. They stay off for this patient. Interim wording.";
+  "An AI tool may help the doctor write notes. Names and phone numbers are removed first, and it runs in India. You can ask the clinic not to use AI for your records.";
 /**
  * The patient record's objection card (V2-11 11-02, Overview tab) takes its copy from here, so the AI label stays in
  * this AI-02 labelled file and the profile tab itself carries no "AI" copy (L1-R5).

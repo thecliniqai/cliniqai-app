@@ -33,9 +33,19 @@ export const DEFAULTED_TIERS: readonly AppEnv[] = ["development", "test"];
 /** V2-04 04-03a (R-9): `sink` runs the real queue and runner but sends nothing (staging, e2e); refused in production. */
 export const MESSAGING_PROVIDERS = ["dev", "disabled", "sink", "msg91", "twilio", "gupshup"] as const;
 export type MessagingProviderName = (typeof MESSAGING_PROVIDERS)[number];
-/** The AI providers `lib/ai/client.ts` can call. `mock` is accepted only as the offline marker of local lanes. */
-export const AI_PROVIDERS = ["openai", "gemini", "claude", "groq", "ollama", "deepseek"] as const;
+/**
+ * V2-12B 12B-01 (AI_STRATEGY §3.2, D-7 of AI §10): the one AI provider of v2.0, Vertex AI on the India regional endpoint only. The location is a
+ * literal: any other value is refused in every tier (data residency, AI §3.1).
+ */
+export const AI_PROVIDERS = ["vertex"] as const;
 export type AiProviderId = (typeof AI_PROVIDERS)[number];
+export const AI_VERTEX_LOCATION = "asia-south1";
+/** A GCP project id (6-30 characters, lower case, digits and hyphens, starting with a letter). */
+export const GCP_PROJECT_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+/** An exact model id (no alias such as "latest"): letters, digits, dots, hyphens, an optional @version. */
+export const AI_MODEL_ID_PATTERN = /^gemini-[a-z0-9.-]{1,48}(?:@[0-9]{3})?$/;
+/** Tiers whose AI_VERTEX_BASE_URL may point at a loopback Vertex stub (the e2e and test lanes; never staging or production). */
+export const AI_STUB_TIERS: readonly AppEnv[] = ["development", "test", "e2e", "ci"];
 /**
  * 03-11b (AUTH-03, PO-A3): who delivers auth email. `mailpit` is the local catcher; `disabled` sends nothing.
  * 04-00b (PO decision 2026-11-13): `resend` until go-live, SES after it.
@@ -123,6 +133,11 @@ export const MIN_ERROR_INGEST_KEY_LENGTH = 32;
  */
 export const MIN_SESSION_CONTEXT_SECRET_LENGTH = 32;
 /**
+ * V2-12A 12A-06a (M-2): the HMAC-SHA256 key that turns a client address into the opaque rate-limit key of the `ip` policies
+ * (`lib/rate-limit/limit.ts`), so no address reaches the database. At least 32 characters; required in staging/production.
+ */
+export const MIN_RATE_LIMIT_KEY_SECRET_LENGTH = 32;
+/**
  * 03-11b: the Send Email hook secret as Supabase shows it, `v1,whsec_<base64>`. The decoded key must be at least 24
  * bytes (the Standard Webhooks secret range is 24 to 64 bytes); the Supabase CLI itself refuses a shorter string.
  */
@@ -146,6 +161,10 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = {
   R2_ACCESS_KEY_ID: "removed with the R2 provider (P1-43)",
   R2_SECRET_ACCESS_KEY: "removed with the R2 provider (P1-43)",
   R2_BUCKET_NAME: "removed with the R2 provider (P1-43)",
+  AI_API_KEY: "removed with the multi-provider AI client: Vertex uses GOOGLE_VERTEX_CREDENTIALS (12B-01)",
+  AI_MODEL_NAME: "renamed to AI_MODEL_ID (12B-01)",
+  AI_BASE_URL: "removed: the Vertex host is fixed to asia-south1 (12B-01)",
+  GOOGLE_VERTEX_API_KEY: "refused: Vertex express mode (API key, global endpoint) is not used; the service account is GOOGLE_VERTEX_CREDENTIALS (12B-01)",
 };
 
 /**
@@ -214,11 +233,14 @@ const shapeSchema = z.object({
   GUPSHUP_SRC_PHONE: text.optional(),
   AI_ENABLED: flag.optional(),
   AI_PROVIDER: z.enum([...AI_PROVIDERS, "mock"]).optional(),
-  AI_API_KEY: text.optional(),
-  AI_MODEL_NAME: text.optional(),
-  AI_BASE_URL: text.url().optional(),
+  GOOGLE_VERTEX_PROJECT: text.regex(GCP_PROJECT_PATTERN).optional(),
+  GOOGLE_VERTEX_LOCATION: z.literal(AI_VERTEX_LOCATION).optional(),
+  AI_MODEL_ID: text.regex(AI_MODEL_ID_PATTERN).optional(),
+  GOOGLE_VERTEX_CREDENTIALS: text.optional(),
+  AI_VERTEX_BASE_URL: text.url().optional(),
   ERROR_INGEST_KEY: text.optional(),
   SESSION_CONTEXT_SECRET: text.optional(),
+  RATE_LIMIT_KEY_SECRET: text.optional(),
   DIAG_ERROR_ROUTE_ENABLED: flag.optional(),
   EMAIL_PROVIDER: z.enum(EMAIL_PROVIDERS).optional(),
   EMAIL_FROM: text.email().optional(),
@@ -259,7 +281,7 @@ export const ENV_SOURCE_NAMES: readonly string[] = [
  */
 export function isSecretEnvName(name: string): boolean {
   // 04-02: a rotation slot (`<NAME>_NEXT`, e.g. JOBS_RUNNER_SECRET_NEXT) is as secret as the name it rotates.
-  return !name.startsWith("NEXT_PUBLIC_") && /(?:_SECRET|_KEY|_TOKEN|_PASSWORD)(?:_NEXT)?$/.test(name);
+  return !name.startsWith("NEXT_PUBLIC_") && /(?:_SECRET|_KEY|_TOKEN|_PASSWORD|_CREDENTIALS)(?:_NEXT)?$/.test(name);
 }
 export const SECRET_ENV_NAMES: readonly EnvName[] = ENV_NAMES.filter(isSecretEnvName);
 
@@ -298,13 +320,20 @@ export interface Env {
   GUPSHUP_APP_NAME?: string;
   GUPSHUP_SRC_PHONE?: string;
   AI_ENABLED: boolean;
+  /** `mock` is only the offline marker of the Vitest lane (refused in staging and production; never a provider). */
   AI_PROVIDER?: AiProviderId | "mock";
-  AI_API_KEY?: string;
-  AI_MODEL_NAME?: string;
-  AI_BASE_URL?: string;
+  GOOGLE_VERTEX_PROJECT?: string;
+  GOOGLE_VERTEX_LOCATION?: typeof AI_VERTEX_LOCATION;
+  AI_MODEL_ID?: string;
+  /** Base64 of a service-account key JSON (roles/aiplatform.user only; Vercel Sensitive). Server only. */
+  GOOGLE_VERTEX_CREDENTIALS?: string;
+  /** A loopback Vertex stub for the e2e and test lanes only (refused in staging and production). */
+  AI_VERTEX_BASE_URL?: string;
   ERROR_INGEST_KEY?: string;
   /** V2-09d: key of the signed session-context cookie; unset = no cookie (context from the database every request). */
   SESSION_CONTEXT_SECRET?: string;
+  /** 12A-06a (M-2): HMAC key of the `ip` rate-limit keys; required in staging/production (a local fallback key elsewhere). */
+  RATE_LIMIT_KEY_SECRET?: string;
   DIAG_ERROR_ROUTE_ENABLED: boolean;
   /** Defaults to `disabled` outside staging and production; required there. */
   EMAIL_PROVIDER: EmailProviderName;
@@ -354,14 +383,14 @@ export class EnvConfigError extends Error {
 }
 
 /** Value-free messages for shape errors (zod's defaults can quote the received value). */
-const shapeErrorMap: z.ZodErrorMap = (issue) => {
+const shapeErrorMap: z.core.$ZodErrorMap = (issue) => {
   switch (issue.code) {
-    case z.ZodIssueCode.invalid_type:
-      return { message: issue.received === "undefined" ? "required" : "must be a string" };
-    case z.ZodIssueCode.invalid_enum_value:
-      return { message: `must be one of ${issue.options.join(" | ")}` };
-    case z.ZodIssueCode.invalid_string:
-      return { message: issue.validation === "email" ? "must be an email address" : "must be a valid URL" };
+    case "invalid_type":
+      return { message: issue.input === undefined ? "required" : "must be a string" };
+    case "invalid_value":
+      return { message: `must be one of ${issue.values.map(String).join(" | ")}` };
+    case "invalid_format":
+      return { message: issue.format === "email" ? "must be an email address" : "must be a valid URL" };
     default:
       return { message: "invalid" };
   }
@@ -408,6 +437,25 @@ export function isBareOrigin(url: string): boolean {
   try {
     const u = new URL(url);
     return u.username === "" && u.password === "" && u.href === `${u.origin}/`;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 12B-01 (D-2): the base64 of a Google service-account key JSON. Checks the shape only (never logs or returns any part of it): type
+ * `service_account`, a project id, a client e-mail and a PEM private key.
+ */
+export function isServiceAccountKey(value: string): boolean {
+  try {
+    const json = JSON.parse(atob(value.trim())) as Record<string, unknown>;
+    return (
+      json.type === "service_account" &&
+      typeof json.project_id === "string" &&
+      typeof json.client_email === "string" &&
+      typeof json.private_key === "string" &&
+      json.private_key.includes("PRIVATE KEY")
+    );
   } catch {
     return false;
   }
@@ -542,19 +590,26 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
     }
   }
 
-  // PO-16 / ADR-0005 §17.1: the public REST API is never on in a production build until P1-37.
-  if (raw.API_V1_ENABLED === "true" && (nodeProduction || deploy)) {
-    add("API_V1_ENABLED", "must not be true in production or staging (P1-37)");
-  }
+  // V2-12A 12A-05 (C-3): API_V1_ENABLED may be true in production and staging (P1-37 done: no service role, per-key scopes, and each
+  // clinic's own switch); it stays false by default.
 
-  // AI-06 L1 / AI_STRATEGY §4.6: an enabled AI kill switch needs a complete provider configuration to build.
+  // AI-06 L1 / AI_STRATEGY §4.6 failure mode (a), 12B-01: an enabled AI kill switch needs the complete Vertex configuration to build.
   if (raw.AI_ENABLED === "true" && (nodeProduction || deploy)) {
-    if (!present(raw.AI_PROVIDER) || raw.AI_PROVIDER === "mock") {
-      add("AI_PROVIDER", `required when AI_ENABLED=true (one of ${AI_PROVIDERS.join(" | ")})`);
-    }
-    for (const key of ["AI_API_KEY", "AI_MODEL_NAME", "AI_BASE_URL"]) {
+    if (raw.AI_PROVIDER !== "vertex") add("AI_PROVIDER", `required when AI_ENABLED=true (one of ${AI_PROVIDERS.join(" | ")})`);
+    for (const key of ["GOOGLE_VERTEX_PROJECT", "GOOGLE_VERTEX_LOCATION", "AI_MODEL_ID"]) {
       if (!present(raw[key])) add(key, "required when AI_ENABLED=true");
     }
+    // A loopback stub (test lanes only) needs no key; everything else authenticates with the service account.
+    if (!present(raw.AI_VERTEX_BASE_URL) && !present(raw.GOOGLE_VERTEX_CREDENTIALS)) {
+      add("GOOGLE_VERTEX_CREDENTIALS", "required when AI_ENABLED=true");
+    }
+  }
+  if (present(raw.GOOGLE_VERTEX_CREDENTIALS) && !isServiceAccountKey(raw.GOOGLE_VERTEX_CREDENTIALS)) {
+    add("GOOGLE_VERTEX_CREDENTIALS", "must be the base64 of a service-account key JSON (type, project_id, client_email, private_key)");
+  }
+  if (present(raw.AI_VERTEX_BASE_URL)) {
+    if (!AI_STUB_TIERS.includes(tier)) add("AI_VERTEX_BASE_URL", `must not be set in ${tier} (the Vertex host is fixed)`);
+    else if (!isLoopbackUrl(raw.AI_VERTEX_BASE_URL)) add("AI_VERTEX_BASE_URL", "must be a loopback URL (a Vertex stub)");
   }
 
   // 03-09b (R-7, R-18): the error-sink key is long enough to resist guessing; production must report its errors; the
@@ -581,6 +636,18 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
   if (present(raw.SESSION_CONTEXT_SECRET)) {
     const reused = SECRET_ENV_NAMES.filter((name) => name !== "SESSION_CONTEXT_SECRET" && raw[name] === raw.SESSION_CONTEXT_SECRET);
     for (const name of reused) add("SESSION_CONTEXT_SECRET", `must differ from ${name} (its own value)`);
+  }
+  // 12A-06a (M-2): the rate-limit address key: long enough, set in every deploy tier, never a placeholder, its own value.
+  if (present(raw.RATE_LIMIT_KEY_SECRET) && raw.RATE_LIMIT_KEY_SECRET.length < MIN_RATE_LIMIT_KEY_SECRET_LENGTH) {
+    add("RATE_LIMIT_KEY_SECRET", `at least ${MIN_RATE_LIMIT_KEY_SECRET_LENGTH} characters`);
+  }
+  if (deploy && !present(raw.RATE_LIMIT_KEY_SECRET)) add("RATE_LIMIT_KEY_SECRET", `required in ${tier}`);
+  if (deploy && present(raw.RATE_LIMIT_KEY_SECRET) && /not-real/i.test(raw.RATE_LIMIT_KEY_SECRET)) {
+    add("RATE_LIMIT_KEY_SECRET", `must not be a local placeholder in ${tier}`);
+  }
+  if (present(raw.RATE_LIMIT_KEY_SECRET)) {
+    const reused = SECRET_ENV_NAMES.filter((name) => name !== "RATE_LIMIT_KEY_SECRET" && raw[name] === raw.RATE_LIMIT_KEY_SECRET);
+    for (const name of reused) add("RATE_LIMIT_KEY_SECRET", `must differ from ${name} (its own value)`);
   }
   if (raw.DIAG_ERROR_ROUTE_ENABLED === "true" && tier === "production") {
     add("DIAG_ERROR_ROUTE_ENABLED", "must not be true in production (R-18)");
@@ -810,7 +877,7 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
 export function parseEnv(source: EnvSource): Env {
   const raw = normalise(source);
   const { tier, issue: tierIssue } = resolveTier(raw);
-  const shaped = shapeSchema.safeParse(raw, { errorMap: shapeErrorMap });
+  const shaped = shapeSchema.safeParse(raw, { error: shapeErrorMap });
 
   const issues: string[] = [];
   if (tierIssue) issues.push(tierIssue);
@@ -989,7 +1056,7 @@ export const ENV_DOCS: Record<
   },
   API_V1_ENABLED: {
     group: "App",
-    notes: ["true | false (default false). Public REST API switch; refused in production builds and staging (PO-16)."],
+    notes: ["true | false (default false). The voice-bot API v1 switch; allowed in every tier (12A-05, C-3); each clinic also has its own switch."],
     example: "false",
   },
   MESSAGING_PROVIDER: {
@@ -1067,30 +1134,42 @@ export const ENV_DOCS: Record<
   AI_ENABLED: {
     group: "AI",
     notes: [
-      "true | false (default false). Deploy-level AI kill switch (AI_STRATEGY §4.6).",
-      "When true in a production build: AI_PROVIDER, AI_API_KEY, AI_MODEL_NAME and AI_BASE_URL are required (AI-06 L1).",
+      "true | false (default false). Deploy-level AI kill switch (AI_STRATEGY §4.6); the platform flag platform_settings.ai_features is the other.",
+      "When true in a production build: AI_PROVIDER, GOOGLE_VERTEX_PROJECT, GOOGLE_VERTEX_LOCATION, AI_MODEL_ID and GOOGLE_VERTEX_CREDENTIALS are required (AI-06 L1).",
     ],
     example: "false",
   },
   AI_PROVIDER: {
     group: "AI",
-    notes: [`${AI_PROVIDERS.join(" | ")}; mock is the offline marker of local lanes and is refused in staging/production.`],
-    example: "mock",
+    notes: [`${AI_PROVIDERS.join(" | ")} (the only provider of v2.0, AI_STRATEGY §3.2); mock is the offline marker of the Vitest lane and is refused in staging/production.`],
+    example: "vertex",
   },
-  AI_API_KEY: {
+  GOOGLE_VERTEX_PROJECT: {
     group: "AI",
-    notes: ["Provider key. Server only."],
+    notes: ["The dedicated production AI project (AI §3.2, PO action 12B-P1). Never the eval project."],
     example: SET_IN_VERCEL,
   },
-  AI_MODEL_NAME: {
+  GOOGLE_VERTEX_LOCATION: {
     group: "AI",
-    notes: ["Model id for the provider."],
+    notes: [`${AI_VERTEX_LOCATION} only (in-India processing, AI §3.1); any other value is refused.`],
+    example: AI_VERTEX_LOCATION,
+  },
+  AI_MODEL_ID: {
+    group: "AI",
+    notes: ["Exact model id, e.g. gemini-3.5-flash-lite (12B D-3). A change needs an L3 eval report (AI §7)."],
+    example: "gemini-3.5-flash-lite",
+  },
+  GOOGLE_VERTEX_CREDENTIALS: {
+    group: "AI",
+    notes: [
+      "Base64 of the service-account key JSON (roles/aiplatform.user only). Vercel Sensitive. Server only. Never in a file in the repo (12B D-2).",
+    ],
     example: SET_IN_VERCEL,
   },
-  AI_BASE_URL: {
+  AI_VERTEX_BASE_URL: {
     group: "AI",
-    notes: ["OpenAI-compatible base URL of the provider."],
-    example: SET_IN_VERCEL,
+    notes: ["Test lanes only: a loopback Vertex stub (development, test, e2e, ci). Refused in staging and production."],
+    example: "",
   },
   ERROR_INGEST_KEY: {
     group: "Observability",
@@ -1107,6 +1186,15 @@ export const ENV_DOCS: Record<
       `HMAC-SHA256 key of the signed session-context cookie (V2-09d), at least ${MIN_SESSION_CONTEXT_SECRET_LENGTH} characters. Server only.`,
       "Generate with: openssl rand -hex 32. Rotating it only makes every open session look its clinic context up once more.",
       "Required in production; unset elsewhere means no context cookie (every request reads the context from the database).",
+    ],
+    example: SET_IN_VERCEL,
+  },
+  RATE_LIMIT_KEY_SECRET: {
+    group: "Supabase",
+    notes: [
+      `HMAC-SHA256 key of the per-address rate-limit keys (V2-12A 12A-06a), at least ${MIN_RATE_LIMIT_KEY_SECRET_LENGTH} characters. Server only.`,
+      "Generate with: openssl rand -hex 32; its own value. Rotating it only starts the per-address counts afresh.",
+      "Required in staging and production; unset locally means a fixed local key.",
     ],
     example: SET_IN_VERCEL,
   },

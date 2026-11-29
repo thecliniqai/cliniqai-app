@@ -99,7 +99,7 @@ const CASES: Record<string, Call> = {
   "features/settings/actions.ts#updateStaffMember": () =>
     updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", role: "admin", default_specialty: "general_physician" } as never),
   "features/staff/actions.ts#transferOwnershipAction": () => transferOwnershipAction({ membershipId: randomUUID(), stepDown: false }, randomUUID()),
-  "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic recent-auth key"),
+  "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic recent-auth key", ["slots:read"]),
   "features/api-keys/actions.ts#revokeApiKey": () => revokeApiKey(randomUUID()),
   "features/webhooks/actions.ts#createWebhookSubscription": () =>
     createWebhookSubscription({ endpointUrl: "https://hooks.example.com/synthetic-recent", eventTypes: ["patient.created"] }),
@@ -204,7 +204,7 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
     await age(client, 11 * 60);
     const oldSession = await sessionIdOf(client);
     request(client);
-    expect(recentAuthRefusal(await createApiKey("Synthetic before reauth"))).toBe("password");
+    expect(recentAuthRefusal(await createApiKey("Synthetic before reauth", ["slots:read"]))).toBe("password");
 
     request(client);
     expect(await reauthenticateAction({ method: "password", password: "not-the-password-1" })).toMatchObject({ ok: false, code: "invalid_credentials" });
@@ -214,7 +214,7 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
     expect(await sessionIdOf(client)).not.toBe(oldSession);
 
     request(client);
-    expect(await createApiKey("Synthetic after reauth")).toMatchObject({ success: true });
+    expect(await createApiKey("Synthetic after reauth", ["slots:read"])).toMatchObject({ success: true });
     expect(events(owner.userId)).toContain("auth.reauthenticated:password:aal1");
   }, 60_000);
 
@@ -277,7 +277,7 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
     it("a fresh password alone (aal1) is refused and asked for the code; the code (aal2) lets the same call through", async () => {
       const aal1 = await signIn(totpOwner.userEmail);
       request(aal1);
-      const refused = await createApiKey("Synthetic TOTP key");
+      const refused = await createApiKey("Synthetic TOTP key", ["slots:read"]);
       expect(recentAuthRefusal(refused)).toBe("totp");
       expect(refused).toMatchObject({ success: false, error: RECENT_AUTH_MESSAGES.totp });
       // A TOTP user cannot re-enter the password instead (it would lower the session).
@@ -287,14 +287,14 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
       request(aal1);
       expect(await reauthenticateAction({ method: "totp", code: totpCode(secret) })).toEqual({ ok: true });
       request(aal1);
-      expect(await createApiKey("Synthetic TOTP key")).toMatchObject({ success: true });
+      expect(await createApiKey("Synthetic TOTP key", ["slots:read"])).toMatchObject({ success: true });
       expect(events(totpOwner.userId)).toContain("auth.reauthenticated:totp:aal2");
     }, 60_000);
 
     it("an aal2 session whose code is 11 minutes old is refused again", async () => {
       await age(client, 11 * 60);
       request(client);
-      expect(recentAuthRefusal(await createApiKey("Synthetic stale TOTP key"))).toBe("totp");
+      expect(recentAuthRefusal(await createApiKey("Synthetic stale TOTP key", ["slots:read"]))).toBe("totp");
     }, 30_000);
 
     it("turning TOTP off needs the fresh code; then the factor is gone and the event written", async () => {

@@ -42,6 +42,7 @@ async function messageWithoutJob(): Promise<string> {
     { patientId: patient.patientId, channel: "whatsapp", messageType: "prescription_ready", templateId: "prescription_ready", dedupeKey: `backfill:${letters(10)}` },
     "system:jobs"
   );
+  if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
   psql(`delete from ops.jobs where dedupe_key = 'msg:${id(queued.id)}'`);
   expect(jobsFor(queued.id)).toEqual([]);
   return queued.id;

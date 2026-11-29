@@ -41,7 +41,7 @@ test("@golden journey 3: register with the AI objection; the same mobile and nam
   await expect(sheet.getByRole("textbox", { name: "Mobile number" })).toBeFocused();
 
   // The sheet holds the interim AI notice with its checkbox, and passes axe at this width.
-  await expect(sheet.getByText(/Interim wording/)).toBeVisible();
+  await expect(sheet.getByText(/You can ask the clinic not to use AI for your records/)).toBeVisible();
   await settleAnimations(page);
   const axe = await new AxeBuilder({ page }).include("[data-register-patient-sheet]").withTags(TAGS).analyze();
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
@@ -50,7 +50,7 @@ test("@golden journey 3: register with the AI objection; the same mobile and nam
   await ux.fill(sheet.getByRole("textbox", { name: "Full name" }), fullName, "Full name");
   await fillAgeAndSettle(page, () => ux.fill(sheet.getByRole("textbox", { name: "Age" }), "34", "Age"));
   await ux.click(sheet.getByRole("radio", { name: "Female" }), "Sex: Female");
-  await ux.check(sheet.getByRole("checkbox", { name: "Patient objects to AI-assisted features" }), "AI objection");
+  await ux.check(sheet.getByRole("checkbox", { name: "Patient does not want AI used on their records" }), "AI objection");
   await ux.click(sheet.getByRole("button", { name: "Register patient" }), "Register patient");
 
   // The new patient's profile opens.

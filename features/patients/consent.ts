@@ -1,14 +1,43 @@
 "use server";
 
 import { requireServiceContext, resolveServiceContext } from "@/lib/auth/context";
+import { contextFailureToAppError } from "@/lib/commands/context-error";
+import type { Result as CommandResult } from "@/lib/errors/app-error";
 import * as consentService from "./consent-service";
-import type { CurrentConsentState } from "./consent-service";
+import type { CurrentConsentState, RecordConsentValue } from "./consent-service";
 import { markAction } from "@/lib/observability/db-timing";
 
-export type { ConsentType, CurrentConsentState } from "./consent-service";
+export type { ConsentType, ConsentPurpose, CurrentConsentState, RecordConsentValue } from "./consent-service";
 
 // Each action authenticates and checks permission before it reads any input and derives the tenant and actor from
 // the session (ADR-0005 D1); the server-only service does the work. Failure shapes are unchanged.
+
+/**
+ * V2-12A 12A-03 (D-5): the "WhatsApp appointment reminders (patient agreed)" box on the booking sheet and the patient record. One
+ * staff-attested `appointment_communications` record through `record_consent`; `clientRequestId` is required (a retry replays).
+ */
+export async function recordReminderConsent(
+  patientId: string,
+  status: "granted" | "withdrawn",
+  clientRequestId: string
+): Promise<CommandResult<RecordConsentValue>> {
+  await markAction("patients_consent.record_reminder_consent");
+  const resolved = await resolveServiceContext("patients:edit");
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const result = await consentService.recordConsent(
+    resolved.ctx,
+    { patientId, purpose: "appointment_communications", status },
+    clientRequestId
+  );
+  return result;
+}
+
+/** The reminder opt-in's current state (`none` until something is recorded). `patients:view`; throws when not permitted, as the read above. */
+export async function getReminderConsent(patientId: string): Promise<CurrentConsentState["status"]> {
+  await markAction("patients_consent.get_reminder_consent");
+  const ctx = await requireServiceContext("patients:view");
+  return (await consentService.getCurrentConsent(ctx, patientId, "appointment_communications")).status;
+}
 
 /** Latest consent state for a purpose. Throws when unauthenticated or not permitted, as before. */
 export async function getCurrentConsent(patientId: string, consentType: string): Promise<CurrentConsentState> {

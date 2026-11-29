@@ -419,9 +419,9 @@ export const BOOKING_MESSAGE_CONFIG_MESSAGE =
   "The appointment could not be booked because the booking message is not set up. Contact support.";
 
 const registerAndBookRpcResultSchema = z.object({
-  patient_id: z.string().uuid(),
+  patient_id: z.string().guid(),
   patient_created: z.boolean(),
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   message_enqueued: z.boolean(),
   replayed: z.boolean(),
 });
@@ -712,7 +712,7 @@ export const SCHEDULING_COMMAND_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 const rescheduleResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   is_overbooked: z.boolean(),
   message_enqueued: z.boolean(),
   replayed: z.boolean(),
@@ -780,10 +780,10 @@ export async function rescheduleVisit(
 }
 
 const cancelResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   promoted: z.boolean(),
-  replacement_visit_id: z.string().uuid().nullable(),
-  promoted_patient_id: z.string().uuid().nullable(),
+  replacement_visit_id: z.string().guid().nullable(),
+  promoted_patient_id: z.string().guid().nullable(),
   message_enqueued: z.boolean(),
   replayed: z.boolean(),
   row_version: z.number().int().optional(),
@@ -851,7 +851,7 @@ export async function cancelVisit(
   };
 }
 
-const markNoShowResultSchema = z.object({ visit_id: z.string().uuid(), replayed: z.boolean(), row_version: z.number().int().optional() });
+const markNoShowResultSchema = z.object({ visit_id: z.string().guid(), replayed: z.boolean(), row_version: z.number().int().optional() });
 
 export interface MarkNoShowValue {
   visitId: string;
@@ -867,7 +867,7 @@ export async function markNoShow(
   clientRequestId: string,
   expectedVersion?: number | null
 ): Promise<Result<MarkNoShowValue>> {
-  const input = z.object({ visit: z.string().uuid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
+  const input = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!input.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: SCHEDULING_COMMAND_MESSAGES.VALIDATION_FAILED }) };
   if (!hasPerm(ctx.role, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SCHEDULING_COMMAND_MESSAGES.FORBIDDEN }) };
@@ -885,7 +885,7 @@ export async function markNoShow(
 }
 
 const confirmResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   already_confirmed: z.boolean(),
   replayed: z.boolean(),
   row_version: z.number().int().optional(),
@@ -907,7 +907,7 @@ export async function confirmAppointment(
   clientRequestId: string,
   expectedVersion?: number | null
 ): Promise<Result<ConfirmAppointmentValue>> {
-  const input = z.object({ visit: z.string().uuid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
+  const input = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!input.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: SCHEDULING_COMMAND_MESSAGES.VALIDATION_FAILED }) };
   if (!hasPerm(ctx.role, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SCHEDULING_COMMAND_MESSAGES.FORBIDDEN }) };

@@ -57,6 +57,17 @@ export async function deleteWebhookSubscription(
   return result;
 }
 
+export async function rotateWebhookSecret(
+  subscriptionId: string
+): Promise<Result<typeof webhooksService.rotateWebhookSecret>> {
+  await markAction("webhooks.rotate_webhook_secret");
+  const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "webhooks.rotate_secret" });
+  if (!resolved.ok) return { success: false, error: resolved.error };
+  const result = await webhooksService.rotateWebhookSecret(resolved.ctx, subscriptionId);
+  if (result.success) revalidate();
+  return result;
+}
+
 export async function testPingWebhook(subscriptionId: string): Promise<Result<typeof webhooksService.testPingWebhook>> {
   await markAction("webhooks.test_ping_webhook");
   const resolved = await resolveServiceContext("clinic:manage");

@@ -26,18 +26,18 @@ export const RECORD_ALLERGIES_MESSAGES = {
 } as const satisfies DbErrorMessages;
 
 export const allergiesInputSchema = z.object({
-  patient_id: z.string().uuid(),
+  patient_id: z.string().guid(),
   allergies: z.array(z.string().trim().min(1).max(200)).max(50),
   /**
    * The list the editor started from, exactly as read (`null` = not recorded). The database refuses the write with `ALLERGIES_CHANGED` when the stored list
    * differs (09C-06a, A-8), so a stale screen never removes an allergy recorded meanwhile.
    */
   expected_allergies: z.array(z.string().max(1000)).max(200).nullable(),
-  client_request_id: z.string().uuid(),
+  client_request_id: z.string().guid(),
 });
 export type RecordAllergiesInput = z.input<typeof allergiesInputSchema>;
 
-const resultSchema = z.object({ patient_id: z.string().uuid(), allergies_count: z.number().int(), replayed: z.boolean() });
+const resultSchema = z.object({ patient_id: z.string().guid(), allergies_count: z.number().int(), replayed: z.boolean() });
 
 export interface RecordAllergiesValue {
   patientId: string;

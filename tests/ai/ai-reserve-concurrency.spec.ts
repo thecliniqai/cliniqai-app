@@ -9,7 +9,7 @@
  * AI_OVER_QUOTA (RPC_REASON_CODES), and a locked clinic's AI_LOCKED to SUBSCRIPTION_LOCKED. The owner opts the clinic in
  * through `set_ai_opt_in` (the real path). Local stack only; synthetic data.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { mapDbError } from "@/lib/db/errors";
 import type { TestDb } from "../helpers/db";
@@ -23,6 +23,11 @@ const TRIAL_LIMIT = 1500;
 // Untyped RPC access: the generated types know the functions, but the spec passes them through one helper.
 type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
 const rpc = (client: TestDb): Rpc => client.rpc.bind(client) as unknown as Rpc;
+
+let flagBefore: string | undefined;
+afterAll(() => {
+  psql(`update public.platform_settings set ai_features = ai_features || jsonb_build_object('ai.scribe', ${flagBefore === "true" ? "true" : "false"}) where id`);
+});
 
 describe("ai_reserve under concurrency (05-10c)", () => {
   let owner: SeededTenant;
@@ -63,8 +68,9 @@ describe("ai_reserve under concurrency (05-10c)", () => {
       p_terms_version: "2026-11",
     });
     expect(optErr).toBeNull();
-    // The kill switch is open for ai.scribe in the seed (000084); assert rather than change shared settings.
-    expect(psql("select (ai_features -> 'ai.scribe')::text from public.platform_settings where id")).toEqual(["true"]);
+    // 000166 (12B, D-4) ships the scribe killed: switch it on for this file (files run one at a time) and restore it after.
+    flagBefore = psql("select (ai_features -> 'ai.scribe')::text from public.platform_settings where id")[0];
+    psql("update public.platform_settings set ai_features = ai_features || '{\"ai.scribe\": true}'::jsonb where id");
 
     // The trial period key, as the database derives it (trialing: trial:<clinic-local date of trial_start>).
     [period] = psql(

@@ -97,10 +97,10 @@ import { CONTEXT_COOKIE } from "@/lib/auth/context-cookie";
 import { GET as sessionStatus } from "@/app/api/session-status/route";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
 import { inviteStaff, reactivateStaffAction, removeStaff, resendInvite, revokeInvite, suspendStaffAction, transferOwnershipAction } from "@/features/staff/actions";
-import { updateClinicSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
+import { updateClinicSettings, updateReminderSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
 import { setReferralDirectoryListing } from "@/features/referrals/actions";
-import { createApiKey, listApiKeys, revokeApiKey } from "@/features/api-keys/actions";
-import { createWebhookSubscription, deleteWebhookSubscription } from "@/features/webhooks/actions";
+import { createApiKey, listApiKeys, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
+import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
 import { updateClinicProfile } from "@/features/clinics/profile";
 import { updateClinicProfileAction } from "@/app/(dashboard)/settings/clinic/actions";
 import {
@@ -117,7 +117,8 @@ import {
   voidInvoice,
 } from "@/features/billing/actions";
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
-import { generateSoapAction } from "@/features/ai/actions";
+import { generateScribeDraft } from "@/features/ai/scribe-action";
+import { setAiOptIn } from "@/features/ai/opt-in-action";
 import { requestEmailChangeAction, unenrolTotpAction } from "@/features/auth/security-actions";
 import { checkInVisit } from "@/features/queue/actions";
 import { publicEnv } from "@/lib/env";
@@ -151,11 +152,13 @@ const CASES: Record<string, Call> = {
   "features/staff/actions.ts#transferOwnershipAction": () => transferOwnershipAction({ membershipId: randomUUID(), stepDown: false }, randomUUID()),
   "features/settings/actions.ts#updateStaffMember": () =>
     updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", role: "doctor", default_specialty: "general_physician" } as never),
-  "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic sensitive key"),
+  "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic sensitive key", ["slots:read"]),
   "features/api-keys/actions.ts#revokeApiKey": () => revokeApiKey(randomUUID()),
+  "features/api-keys/actions.ts#setApiEnabled": () => setApiEnabled(true),
   "features/webhooks/actions.ts#createWebhookSubscription": () =>
     createWebhookSubscription({ endpointUrl: "https://hooks.example.com/synthetic", eventTypes: ["patient.created"] }),
   "features/webhooks/actions.ts#deleteWebhookSubscription": () => deleteWebhookSubscription(randomUUID()),
+  "features/webhooks/actions.ts#rotateWebhookSecret": () => rotateWebhookSecret(randomUUID()),
   "app/api/patients/[id]/export/route.ts#GET": () => {
     const id = randomUUID();
     return dpdpExport(new NextRequest(`http://127.0.0.1:3000/api/patients/${id}/export`), { params: Promise.resolve({ id }) });
@@ -165,6 +168,7 @@ const CASES: Record<string, Call> = {
   "features/settings/actions.ts#updateRxPrintSettings": () => updateRxPrintSettings({} as never),
   // V2-11 11-01 (R-35): a non-boolean input is refused by the body after the guard (nothing is written).
   "features/referrals/actions.ts#setReferralDirectoryListing": () => setReferralDirectoryListing("x" as never),
+  "features/settings/actions.ts#updateReminderSettings": () => updateReminderSettings({} as never),
   "features/clinics/profile.ts#updateClinicProfile": () =>
     updateClinicProfile({ name: "Synthetic Sensitive Clinic", address: null, specialties: ["general_physician"], timezone: "Asia/Kolkata", working_hours: {} }),
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": () =>
@@ -183,10 +187,13 @@ const CASES: Record<string, Call> = {
   "features/billing/actions.ts#voidInvoice": () => voidInvoice({} as never),
   "features/auth/actions.ts#changePasswordAction": () => changePasswordAction({ currentPassword: seededUserPassword(), newPassword: NEW_PASSWORD }),
   "features/auth/actions.ts#setNewPasswordAction": () => setNewPasswordAction({ newPassword: NEW_PASSWORD }),
-  "features/ai/actions.ts#generateSoapAction": () => generateSoapAction({ shorthand: "Synthetic shorthand" }),
   // V2-11 11-04 (D-11): membership guard with the three checks, then requireRecentAuth.
   "features/auth/security-actions.ts#requestEmailChangeAction": () => requestEmailChangeAction({ newEmail: `sensitive-${randomUUID().slice(0, 8)}@example.com` }),
   "features/auth/security-actions.ts#unenrolTotpAction": () => unenrolTotpAction({ factorId: randomUUID() }),
+  // 12B: the scribe (AI is off in this lane: a live call answers "killed") and the owner's opt-in (a live call turns it off).
+  "features/ai/scribe-action.ts#generateScribeDraft": () =>
+    generateScribeDraft({ visitId: "00000000-0000-4000-8000-0000000000b1", shorthand: "Synthetic shorthand" }),
+  "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
 };
 
 const ENTRIES = sensitiveEntryPoints();
@@ -207,8 +214,6 @@ async function outcome(call: Call): Promise<{ text: string; status: number | nul
 /** The entry point's "you are signed out" answer, in its own shape. */
 function refusedAsSignedOut(entry: string, o: { text: string; status: number | null }): boolean {
   if (o.status !== null) return o.status === 401;
-  // AI-01: the AI action answers every failure with one generic text; its live control answers AI_UNAVAILABLE instead.
-  if (entry.startsWith("features/ai/")) return o.text.includes('"code":"ERROR"');
   return /Unauthenticated|UNAUTHENTICATED|session_not_found/.test(o.text);
 }
 
@@ -322,7 +327,8 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
       expect(state.calls.filter((c) => c === "rpc:session_is_live")).toHaveLength(1);
       expect(state.calls.filter((c) => c === "rpc:my_tenant_access")).toHaveLength(1);
       expect(state.calls).toContain("from:memberships");
-      if (entry.startsWith("features/ai/")) expect(o.text).toContain("AI_UNAVAILABLE"); // reached the gateway (AI off here)
+      if (entry.includes("#generateScribeDraft")) expect(o.text).toContain('"code":"killed"'); // reached the gateway (AI off here)
+      if (entry.includes("#setAiOptIn")) expect(o.text).toContain('"ok":true'); // the owner turned it off
     },
     30_000,
   );
@@ -352,7 +358,7 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
     expect(error).toBeNull();
 
     request(admin.client, cookies);
-    const refused = await createApiKey("Synthetic demoted key");
+    const refused = await createApiKey("Synthetic demoted key", ["slots:read"]);
     expect(refused).toMatchObject({ success: false });
     expect(state.calls).toEqual(["from:memberships"]); // the fresh role is refused before anything else
     const { data: keys } = await getAdminClient().from("api_keys").select("id").eq("tenant_id", owner.tenantId).eq("name", "Synthetic demoted key");
@@ -368,7 +374,7 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
 
   it("an action that is not on the list keeps the fast path: no liveness, membership or access-level call with the cookie", async () => {
     const patientId = await seedPatient(owner);
-    const visitId = await seedBookedVisit(owner, patientId, owner.userId, new Date(Date.now() + 3_600_000).toISOString());
+    const visitId = await seedBookedVisit(owner, patientId, owner.userId, new Date().toISOString()); // now: always the clinic's today (check-in refuses VISIT_NOT_TODAY)
     request(live, liveCookies);
     const result = await checkInVisit(visitId, "normal", randomUUID(), 0);
     expect(result.ok).toBe(true);

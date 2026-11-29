@@ -103,8 +103,8 @@ export async function readPatientProfile(ctx: ServiceContext, patientId: string,
 }
 
 async function loadProfile(ctx: ServiceContext, patientId: string, opening: boolean): Promise<ProfileRead> {
-  // A record view needs a person's session (the API-key path never opens the record page).
-  const read = await rpcRead(ctx, "patients:view", "patient_profile", { p_patient_id: patientId, p_record_view: opening && ctx.actorType !== "api_key" }, profileSchema);
+  // A record view needs a person's session: every ServiceContext is a member's session (12A-05 moved the API key path to its own RPCs).
+  const read = await rpcRead(ctx, "patients:view", "patient_profile", { p_patient_id: patientId, p_record_view: opening }, profileSchema);
   if (!read.ok) return read.error.code === "FORBIDDEN" ? { status: "missing" } : { status: "error" };
   if (!read.value) return { status: "missing" };
   const d = read.value;

@@ -24,6 +24,8 @@ export const WEBHOOK_TIMEOUT_MS = 5000;
 export interface DeliverWebhookInput {
   endpointUrl: string;
   signingSecret: string;
+  /** The rotated-out secret while it is still valid (24 h, D-16): the header then carries both signatures. */
+  previousSigningSecret?: string | null;
   /** The stored envelope text, sent and signed byte for byte. */
   rawBody: string;
   /** The runner's abort signal (the handler's `maxDurationMs`). */
@@ -84,7 +86,7 @@ export async function deliverWebhook(input: DeliverWebhookInput): Promise<Delive
     return { ok: false, status: 400, durationMs: 0, errorCode: "ssrf_blocked", retryable: false };
   }
 
-  const { header: signatureHeader } = generateWebhookSignature(input.rawBody, input.signingSecret);
+  const { header: signatureHeader } = generateWebhookSignature(input.rawBody, input.signingSecret, undefined, input.previousSigningSecret);
   const headers = {
     "Content-Type": "application/json",
     "X-ClinicQ-Signature": signatureHeader,

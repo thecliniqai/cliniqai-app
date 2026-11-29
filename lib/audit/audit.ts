@@ -236,41 +236,10 @@ function filterMetadata(metadata?: Record<string, unknown>): Record<string, unkn
   return Object.keys(filtered).length > 0 ? filtered : null;
 }
 
-type AuditMembership = { userId: string; tenantId: string; role?: string };
-
 async function failAudit(tenantId: string, error: unknown): Promise<never> {
   log.error({ event: "audit.record.failed", code: errorTag(error), requestId: await getRequestId(), tenantId });
   // Mandatory audit guarantee: fail the transaction/action if audit cannot be recorded
   throw new Error("Audit log recording failed. Action was aborted to preserve compliance trail.");
-}
-
-/**
- * API-key path (V2-03 03-04): `db` is the `getSystemDb("api_v1")` client, which keeps INSERT on `audit_logs`; the row
- * names the key and the key's acting member.
- */
-async function insertApiKeyAuditRow(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<Database, any, any>,
-  membership: AuditMembership,
-  apiKeyId: string | null,
-  params: RecordAuditParams
-): Promise<void> {
-  const { error } = await (
-    supabase.from("audit_logs") as unknown as {
-      insert: (row: Record<string, unknown>) => Promise<{ error: { message: string } | null }>;
-    }
-  ).insert({
-    tenant_id: membership.tenantId,
-    actor_id: membership.userId,
-    actor_role: membership.role || "owner",
-    actor_type: "api_key",
-    api_key_id: apiKeyId,
-    action: params.action,
-    entity_type: params.entityType,
-    entity_id: params.entityId || null,
-    metadata: filterMetadata(params.metadata),
-  });
-  if (error) await failAudit(membership.tenantId, error);
 }
 
 /**
@@ -302,12 +271,9 @@ async function logUserAudit(
  * guaranteeing audit integrity on sensitive paths.
  */
 export async function recordAudit(
-  ctx: Pick<ServiceContext, "userId" | "tenantId" | "role" | "actorType" | "apiKeyId" | "db">,
+  ctx: Pick<ServiceContext, "tenantId" | "db">,
   params: RecordAuditParams
 ): Promise<void> {
-  if (ctx.actorType === "api_key") {
-    await insertApiKeyAuditRow(ctx.db, { userId: ctx.userId, tenantId: ctx.tenantId, role: ctx.role }, ctx.apiKeyId ?? null, params);
-    return;
-  }
+  // API-key actions are audited inside the database since 12A-05 (actor_type 'api_key' + the key id, migration 000163).
   await logUserAudit(ctx.db, ctx.tenantId, params);
 }

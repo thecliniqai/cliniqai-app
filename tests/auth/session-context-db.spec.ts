@@ -343,7 +343,12 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     request(receptionist.client, device);
     const res = await sessionStatus();
     expect(res.status).toBe(200);
-    expect(contextLookups().sort()).toEqual(["auth:getUser", "from:memberships", "rpc:my_tenant_access"]);
+    // V2-12A 12A-02: the fresh access level comes with the poll's rate-limit hit in one call (public.session_status_check).
+    expect([...contextLookups(), ...state.calls.filter((c) => c === "rpc:session_status_check")].sort()).toEqual([
+      "auth:getUser",
+      "from:memberships",
+      "rpc:session_status_check",
+    ]);
     const set = res.headers.getSetCookie().find((c) => c.startsWith(`${CONTEXT_COOKIE}=`));
     expect(set).toMatch(/HttpOnly/i);
     const reissued = set!.slice(CONTEXT_COOKIE.length + 1).split(";")[0]!;
@@ -353,7 +358,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
   it("removed member: the cookie keeps the app's context for at most its TTL, but the database refuses reads and commands at once", async () => {
     const leaving = await addMemberToTenant(owner.tenantId, "receptionist");
     const patientId = await seedPatient(owner);
-    const visitId = await seedBookedVisit(owner, patientId, owner.userId, new Date(Date.now() + 3_600_000).toISOString());
+    const visitId = await seedBookedVisit(owner, patientId, owner.userId, new Date().toISOString()); // now: always the clinic's today (check-in refuses VISIT_NOT_TODAY)
     const device = await issueFor(leaving.client);
 
     // While a member, the same session reads the clinic's patients.

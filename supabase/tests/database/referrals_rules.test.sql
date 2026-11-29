@@ -8,8 +8,9 @@
 --   4. `referral_directory_search`: consultations:edit in the active clinic; listed clinics only, never the caller's
 --      own; `id` and `name` only; at most 20 rows; short queries return nothing; LIKE wildcards are literal;
 --   5. `tenants.referral_directory_listed` (default false) is set through the clinic:manage UPDATE policy;
---   6. `api_keys.scopes` is a closed set (exports:create), default empty; adding a scope needs its permission in the
---      key's active clinic (000067 `api_keys_scope_guard`: an admin cannot give a key exports:create, ruling 01-09).
+--   6. `api_keys.scopes` is a closed set (since 000163 the D-11 list: slots:read, appointments:read, appointments:write,
+--      patients:lookup, webhooks:manage), default empty; a new key needs one, each mapped to a permission of its creator
+--      (000163 `api_keys_scope_guard`); scopes are not member-updatable (000073).
 --      Since 000073 (05-11b, M-APIKEY) members update only a key's name and revocation: scopes are set at creation
 --      (guarded) or by a system writer.
 -- Every probe runs in a subtransaction that is always rolled back; the file rolls back. Synthetic data only.
@@ -76,7 +77,7 @@ insert into public.referrals (id, tenant_id, patient_id, referral_type, referrin
 -- Two API keys of A: one with the export scope, one without.
 insert into public.api_keys (id, tenant_id, name, key_prefix, key_hash, created_by, scopes) values
   ('e0600000-0000-4000-8000-000000003001', 'e0600000-0000-4000-8000-00000000000a', 'Synthetic scoped key',
-   'rr-prefix-05', repeat('e', 64), 'e0600000-0000-4000-8000-000000000101', array['exports:create']),
+   'rr-prefix-05', repeat('e', 64), 'e0600000-0000-4000-8000-000000000101', array['patients:lookup']),
   ('e0600000-0000-4000-8000-000000003002', 'e0600000-0000-4000-8000-00000000000a', 'Synthetic unscoped key',
    'rr-prefix-06', repeat('f', 64), 'e0600000-0000-4000-8000-000000000101', '{}');
 
@@ -265,22 +266,22 @@ select is(pg_temp.try($$insert into public.api_keys (tenant_id, name, key_prefix
    'e0600000-0000-4000-8000-000000000101', array['admin'])$$),
   '23514:new row for relation "api_keys" violates check constraint "api_keys_scopes_known"',
   'an unknown scope is refused (closed set)');
--- Granting a scope needs its permission in the key's (active) clinic: exports:create is the owner's (ruling 01-09).
+-- 12A-05: a member's new key holds scopes of the D-11 list only (exports:create is gone with the /api/v1 export), at least one.
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000101', null,
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes) values
+  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4) values
     ('e0600000-0000-4000-8000-00000000000a', 'Synthetic owner key', 'rr-prefix-02', repeat('b', 64),
-     'e0600000-0000-4000-8000-000000000101', array['exports:create'])$$),
-  '1', 'the owner (exports:create) creates a scoped key');
+     'e0600000-0000-4000-8000-000000000101', array['appointments:write'], 'bbbb')$$),
+  '1', 'the owner creates a scoped key');
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000102', null,
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes) values
+  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4) values
     ('e0600000-0000-4000-8000-00000000000a', 'Synthetic admin key', 'rr-prefix-03', repeat('c', 64),
-     'e0600000-0000-4000-8000-000000000102', array['exports:create'])$$),
-  'denied:API_KEY_SCOPE_FORBIDDEN', 'an admin (clinic:manage, no exports:create) cannot create a scoped key');
+     'e0600000-0000-4000-8000-000000000102', array['exports:create'], 'cccc')$$),
+  'denied:API_KEY_SCOPE_FORBIDDEN', 'an admin cannot create a key with a scope outside the D-11 list');
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000102', null,
   $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by) values
     ('e0600000-0000-4000-8000-00000000000a', 'Synthetic admin key', 'rr-prefix-04', repeat('d', 64),
      'e0600000-0000-4000-8000-000000000102')$$),
-  '1', 'an admin still creates an unscoped key');
+  'denied:API_KEY_SCOPE_FORBIDDEN', 'a key without a scope is refused (12A-05, D-11)');
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000102', null,
   $$update public.api_keys set scopes = array['exports:create'] where id = 'e0600000-0000-4000-8000-000000003002'$$),
   'denied:permission denied for table api_keys', 'an admin cannot add the scope to a key (no UPDATE on scopes since 000073)');
@@ -293,8 +294,8 @@ select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000102', null,
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000101', null,
   $$update public.api_keys set scopes = array['exports:create'] where id = 'e0600000-0000-4000-8000-000000003002'$$),
   'denied:permission denied for table api_keys', 'the owner creates scoped keys but does not add scopes to existing ones (000073)');
-select is(pg_temp.try($$update public.api_keys set scopes = array['exports:create'] where id = 'e0600000-0000-4000-8000-000000003002'$$),
-  'ok', 'a system writer (no JWT user: the runbook path) is not limited');
+select is(pg_temp.try($$update public.api_keys set scopes = array['slots:read'] where id = 'e0600000-0000-4000-8000-000000003002'$$),
+  'ok', 'a system writer (no JWT user: the runbook path) is not limited by the member rules');
 
 select * from finish();
 rollback;

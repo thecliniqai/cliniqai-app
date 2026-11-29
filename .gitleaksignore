@@ -36,5 +36,5 @@ aebe35d03d1f54210e4cec3b1e3f52fb0c2c0111:tests/ci/auth00-recheck-cli.spec.ts:gen
 1dd96408da3de23f9a03a9385b794a169341b052:supabase/tests/database/referrals_rules.test.sql:generic-api-key:236
 # 09E-ci: false positive, a synthetic new-password literal in the 09E-02 save-recheck unit spec (now built at runtime)
 07c827ba547dcf74c13d3cdcc5cc06c3c1250cb4:tests/auth/password-save-recheck.spec.ts:generic-api-key:16
-# V2-11 (orchestrator): false positive on the V2-12A branch (pushed to origin, scanned by every PR's full-history gitleaks): an RPC name list entry 'api_v1_patient_lookup' in a readiness spec, not a key
+# V2-12A 12A-05: false positive, the RPC name literal "api_v1_patient_lookup" in the readiness-probe anon allowlist (no key)
 243a865f5b52f637bea959d53c17fb9d51aa0903:tests/api/readiness-probe-db.spec.ts:generic-api-key:34

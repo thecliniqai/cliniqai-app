@@ -25,6 +25,25 @@ const PINNED: Record<string, string[]> = {
 };
 
 /**
+ * V2-12A forward-fix (parallel lanes): a second local stack on the same machine runs with every port shifted by
+ * `CLINICOS_LANE_PORT_OFFSET` (a multiple of 100, 0..9000; unset = 0 = the defaults below). The offset moves the local
+ * Supabase API (54321), Mailpit (54324) and the e2e server with its two loopback fakes (3100-3102); the stack itself
+ * gets the same offset in its own (uncommitted) `supabase/config.toml` (`project_id` and ports). Everything stays on
+ * loopback, and the guard below still checks every URL.
+ */
+export function lanePortOffset(env: EnvMap = process.env): number {
+  const raw = env.CLINICOS_LANE_PORT_OFFSET;
+  if (raw === undefined || raw === "") return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 9000 || n % 100 !== 0) {
+    throw new Error("CLINICOS_LANE_PORT_OFFSET must be a multiple of 100 between 0 and 9000");
+  }
+  return n;
+}
+const LANE_OFFSET = lanePortOffset();
+export const LOCAL_SUPABASE_API_URL = `http://127.0.0.1:${54321 + LANE_OFFSET}`;
+
+/**
  * V2-03 03-01 (R-11): the env-schema tier of each lane. Vitest (and the seed/Playwright runner processes that share
  * this loader) run as `test`; the e2e app server as `e2e`. `loadTestEnv` fills `APP_ENV=test` when unset.
  */
@@ -39,6 +58,11 @@ export const E2E_APP_ENV = "e2e";
 export const LOCAL_ERROR_INGEST_KEY = "not-real-ingest-key-".repeat(2);
 /** V2-09d: the synthetic session-context cookie key of the test lanes (e2e server; Vitest specs stub it explicitly). */
 export const LOCAL_SESSION_CONTEXT_SECRET = "not-real-session-context-key-".repeat(2);
+/**
+ * V2-12A 12A-06a (M-2): the synthetic HMAC key of the per-address rate-limit keys (built at run time). The e2e server runs
+ * with it; Vitest leaves the name unset and the app falls back to the same local key (lib/rate-limit/limit.ts).
+ */
+export const LOCAL_RATE_LIMIT_KEY_SECRET = "not-real-rate-limit-key-".repeat(2);
 
 /**
  * V2-03 03-11b: the synthetic Send Email hook secret of every local lane (`v1,whsec_<base64>` of a 32-byte placeholder,
@@ -66,13 +90,13 @@ export const LOCAL_JOBS_RUNNER_SECRET = ["not", "real", "jobs", "runner", "secre
  */
 export const LOCAL_OPS_ALERT_EMAIL = "ops-alerts@example.test";
 /** V2-03 03-11b: the local stack's Mailpit API (the CLI default port). */
-export const LOCAL_MAILPIT_API_URL = "http://127.0.0.1:54324";
+export const LOCAL_MAILPIT_API_URL = `http://127.0.0.1:${54324 + LANE_OFFSET}`;
 
 /**
  * V2-03 03-12a (FT-05): the e2e app server's breached-password check points at the loopback fake range API that
  * Playwright's global setup starts (tests/e2e/support/pwned-range-server.ts). Fixed port, next to the e2e server.
  */
-export const E2E_PWNED_RANGE_PORT = 3101;
+export const E2E_PWNED_RANGE_PORT = 3101 + LANE_OFFSET;
 export const E2E_PWNED_API_BASE_URL = `http://127.0.0.1:${E2E_PWNED_RANGE_PORT}`;
 
 /**
@@ -102,7 +126,16 @@ export const TURNSTILE_ALWAYS_FAIL_SITE_KEY = "2x00000000000000000000AB";
 export const TURNSTILE_TEST_SECRET_KEYS: readonly string[] = ["1", "2", "3"].map((d) => `${d}x${"0".repeat(31)}AA`);
 /** Always passes (the e2e server's secret; the fake siteverify decides the outcome by the widget token). */
 export const TURNSTILE_PASS_SECRET_KEY = TURNSTILE_TEST_SECRET_KEYS[0];
-export const E2E_TURNSTILE_VERIFY_PORT = 3102;
+export const E2E_TURNSTILE_VERIFY_PORT = 3102 + LANE_OFFSET;
+/**
+ * V2-12B 12B-03 (D-5): the loopback Vertex AI stub that Playwright's global setup starts (tests/e2e/support/vertex-stub-server.ts). The e2e app
+ * server's one Vertex adapter points at it through AI_VERTEX_BASE_URL (the env schema allows a loopback base URL in the test tiers only); no
+ * request of any lane reaches Google.
+ */
+export const E2E_VERTEX_STUB_PORT = 3103 + LANE_OFFSET;
+export const E2E_VERTEX_STUB_URL = `http://127.0.0.1:${E2E_VERTEX_STUB_PORT}`;
+/** The synthetic GCP project the e2e server names (never a real project). */
+export const E2E_VERTEX_PROJECT = "synthetic-e2e-project";
 export const E2E_TURNSTILE_VERIFY_URL = `http://127.0.0.1:${E2E_TURNSTILE_VERIFY_PORT}/turnstile/v0/siteverify`;
 
 /**
@@ -160,6 +193,10 @@ export const FORBIDDEN_VARS = [
   "R2_SECRET_ACCESS_KEY",
   "R2_BUCKET_NAME",
   "AI_BASE_URL",
+  // 12B-01: no Vertex credential of any kind in a test lane (the e2e server reaches only the loopback stub, with no key).
+  "GOOGLE_VERTEX_CREDENTIALS",
+  "GOOGLE_VERTEX_API_KEY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
   "GEMINI_API_KEY",
   "GOOGLE_GENERATIVE_AI_API_KEY",
   "OPENAI_API_KEY",
@@ -198,6 +235,8 @@ const URL_VARS = [
   "PWNED_API_BASE_URL",
   // 05-07b (R-46): so is the Turnstile siteverify of invite acceptance.
   "TURNSTILE_VERIFY_URL",
+  // 12B-03: and the Vertex AI stub of the e2e server.
+  "AI_VERTEX_BASE_URL",
 ];
 
 /**
@@ -266,6 +305,12 @@ export function loadTestEnv(rootDir: string, env: EnvMap = process.env): Record<
     throw new TestEnvGuardError([`${TEST_ENV_FILE} not found at ${file}`]);
   }
   const parsed = parseEnvFile(fs.readFileSync(file, "utf8"));
+  // A shifted lane (CLINICOS_LANE_PORT_OFFSET) points at its own stack unless the shell names one.
+  if (lanePortOffset(env) !== 0) {
+    const api = `http://127.0.0.1:${54321 + lanePortOffset(env)}`;
+    for (const key of ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL"]) if (!env[key]) env[key] = api;
+    if (!env.MAILPIT_API_URL) env.MAILPIT_API_URL = `http://127.0.0.1:${54324 + lanePortOffset(env)}`;
+  }
   for (const [key, value] of Object.entries(parsed)) {
     if (env[key] === undefined || env[key] === "") env[key] = value;
   }
@@ -352,6 +397,12 @@ export interface TestEnvRuleOptions {
    * `.planning/dev-messages.txt`); the Vitest lane stays on `dev` and specs inject a recording provider.
    */
   sinkMessaging?: boolean;
+  /**
+   * V2-12B 12B-03 (D-5): the e2e app server runs the AI gateway against the loopback Vertex stub: AI_PROVIDER `vertex`, AI_ENABLED may be true
+   * only with a loopback AI_VERTEX_BASE_URL and the synthetic project. The Vitest lane keeps AI off (`mock`, AI_ENABLED false; specs inject
+   * a provider).
+   */
+  vertexStub?: boolean;
 }
 
 /** Collect every reason the environment is not the local test stack. Empty array = safe. */
@@ -359,11 +410,13 @@ export function findTestEnvProblems(env: EnvMap, options: TestEnvRuleOptions = {
   const problems: string[] = [];
   const pinnedIfSet: Record<string, string[]> = {
     ...PINNED_IF_SET,
+    ...(options.vertexStub ? { AI_ENABLED: ["true", "false"], GOOGLE_VERTEX_PROJECT: [E2E_VERTEX_PROJECT] } : {}),
     NODE_ENV: [...PINNED_IF_SET.NODE_ENV, ...(options.allowNodeEnv ?? [])],
   };
   const pinned: Record<string, string[]> = {
     ...PINNED,
     ...(options.sinkMessaging ? { MESSAGING_PROVIDER: ["sink"] } : {}),
+    ...(options.vertexStub ? { AI_PROVIDER: ["vertex"] } : {}),
     APP_ENV: [options.appEnv ?? TEST_APP_ENV],
   };
 
@@ -397,6 +450,10 @@ export function findTestEnvProblems(env: EnvMap, options: TestEnvRuleOptions = {
   if (env.SESSION_CONTEXT_SECRET && env.SESSION_CONTEXT_SECRET !== LOCAL_SESSION_CONTEXT_SECRET) {
     problems.push("SESSION_CONTEXT_SECRET must be unset or the local synthetic key (LOCAL_SESSION_CONTEXT_SECRET) in the test lane");
   }
+  // 12A-06a: same rule for the rate-limit address key.
+  if (env.RATE_LIMIT_KEY_SECRET && env.RATE_LIMIT_KEY_SECRET !== LOCAL_RATE_LIMIT_KEY_SECRET) {
+    problems.push("RATE_LIMIT_KEY_SECRET must be unset or the local synthetic key (LOCAL_RATE_LIMIT_KEY_SECRET) in the test lane");
+  }
   // 05-07b (R-46): the Turnstile secret is unset or one of Cloudflare's test secrets; the value is never echoed.
   if (env.TURNSTILE_SECRET_KEY && !TURNSTILE_TEST_SECRET_KEYS.includes(env.TURNSTILE_SECRET_KEY)) {
     problems.push("TURNSTILE_SECRET_KEY must be unset or one of Cloudflare's test secrets (TURNSTILE_TEST_SECRET_KEYS) in the test lane");
@@ -419,6 +476,11 @@ export function findTestEnvProblems(env: EnvMap, options: TestEnvRuleOptions = {
   if (env.OPS_ALERT_EMAIL && env.OPS_ALERT_EMAIL !== LOCAL_OPS_ALERT_EMAIL) {
     problems.push("OPS_ALERT_EMAIL must be unset or the local synthetic inbox (LOCAL_OPS_ALERT_EMAIL) in the test lane");
   }
+  // 12B-03: AI on only against the loopback stub (the URL itself is checked with the other URLs above).
+  if (env.AI_ENABLED === "true" && !env.AI_VERTEX_BASE_URL) {
+    problems.push("AI_ENABLED=true needs AI_VERTEX_BASE_URL (the loopback Vertex stub) in this lane");
+  }
+  if (!options.vertexStub && env.AI_VERTEX_BASE_URL) problems.push("AI_VERTEX_BASE_URL must not be set in this lane");
   const drillAllowed = options.drillJobs ? ["true", "false"] : ["false"];
   if (env.JOBS_DRILL_ENABLED && !drillAllowed.includes(env.JOBS_DRILL_ENABLED)) {
     problems.push(`JOBS_DRILL_ENABLED must be unset or ${drillAllowed.join(" or ")} in this lane`);
@@ -501,6 +563,7 @@ export function findAppServerEnvProblems(env: EnvMap): string[] {
     pwnedCheck: true,
     drillJobs: true,
     sinkMessaging: true,
+    vertexStub: true,
   });
   if (env.__NEXT_PROCESSED_ENV !== "true") {
     problems.push("__NEXT_PROCESSED_ENV must be \"true\" so Next loads no .env file into the e2e server");

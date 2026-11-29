@@ -6,7 +6,7 @@ import { z } from "zod";
  * control characters; the RPC re-checks both).
  */
 export const removeStaffSchema = z.object({
-  membershipId: z.string().uuid("Select a staff member to remove."),
+  membershipId: z.string().guid("Select a staff member to remove."),
   reason: z
     .string()
     .trim()
@@ -48,7 +48,7 @@ export const teamPageSchema = z.object({
   me: z.object({ membership_id: z.string().uuid(), role: z.enum(["owner", "admin", "doctor", "receptionist", "nurse"]) }),
   members: z.array(teamMemberSchema),
   invitations: z.array(teamInvitationSchema),
-  versions: z.record(z.number()).nullable(),
+  versions: z.record(z.string(), z.number()).nullable(),
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 export type TeamInvitation = z.infer<typeof teamInvitationSchema>;

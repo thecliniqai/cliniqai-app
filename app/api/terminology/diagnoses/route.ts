@@ -5,6 +5,7 @@ import { cleanQuery } from "@/features/terminology/abbreviations";
 import { searchDiagnoses } from "@/features/terminology/service";
 import { DIAGNOSIS_SEARCH_LIMIT, DIAGNOSIS_SPECIALTIES, type DiagnosisSpecialty } from "@/features/terminology/search";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { enforce, rateLimitedResponse } from "@/lib/rate-limit/limit";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -21,7 +22,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
  *   refusal), 503 when Auth could not answer (never a sign-out), 500 when the database could not answer. Error bodies are fixed strings.
  * - 200 `{ results: [{ id, name, icd11, snomed, chronic, custom }] }`, at most 12, in rank order: the doctor's own custom diagnoses first, then the
  *   catalogue. `tests/terminology/diagnosis-search-route.spec.ts` pins the keys. `Cache-Control: private, no-store`.
- * Rate limiting is V2-12 (accepted until then, as T-08-02).
+ * - V2-12A 12A-02 (D-14): 120 searches per user per minute (`search.terminology`, shared with the substance search); then 429 with `Retry-After`.
  */
 async function handleGet(request: NextRequest) {
   const resolved = await resolveServiceContext("consultations:view");
@@ -44,6 +45,8 @@ async function handleGet(request: NextRequest) {
 
   const query = cleanQuery(request.nextUrl.searchParams.get("q") ?? "");
   if (query.length < 2) return NextResponse.json({ results: [] }, { status: 200, headers: NO_STORE });
+  const limit = await enforce(resolved.ctx.db, "search.terminology");
+  if (!limit.ok) return rateLimitedResponse(limit.retryAfterSeconds);
   const requested = request.nextUrl.searchParams.get("specialty");
   const specialty = (DIAGNOSIS_SPECIALTIES as readonly string[]).includes(requested ?? "") ? (requested as DiagnosisSpecialty) : undefined;
 

@@ -102,6 +102,11 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // is 42501 (→ FORBIDDEN by SQLSTATE).
   AI_RESERVATION_EXPIRED: "CONFLICT",
   AI_QUOTA_NOT_CONFIGURED: "PRECONDITION_FAILED",
+  // V2-12B 12B-01 (migration 000165, D-7): a reservation recorded for another visit or feature.
+  AI_RESERVATION_VISIT_MISMATCH: "CONFLICT",
+  // V2-12B 12B-03 (migration 000166): AI provenance on a consult save that does not match the call (another visit, user or clinic, not ok, or
+  // older than 2 h), or a call already accepted.
+  AI_PROVENANCE_INVALID: "VALIDATION_FAILED",
   // V2-07 07-00 (migration 000095, R-2): private.command_claim / command_complete. A write command needs its
   // client_request_id (PWA-06a; IDEMPOTENCY_MISMATCH above covers the same id used for another request); completing a
   // claim this transaction did not make is a programming fault.
