@@ -21,6 +21,11 @@ const REFUSAL = /You do not have permission|Access Denied|not allowed to/i;
 /** Dashboard pages reached from inside other screens, not from the navigation (with where they are reached from). */
 const NOT_IN_NAV: Record<string, string> = {
   "/patients/[id]": "a patient row on Patients, the palette's Patients group",
+  // V2-11 11-02 (D-3): the record's tabs are sub-routes reached from the record's own tab bar.
+  "/patients/[id]/visits": "the record's tab bar",
+  "/patients/[id]/documents": "the record's tab bar",
+  "/patients/[id]/billing": "the record's tab bar",
+  "/patients/[id]/consent": "the record's tab bar",
   "/consultation/[id]": "Open consult / Call in on a Today row",
   "/profile": "the account menu (My Profile)",
   "/billing/register": "a v1 redirect, to /billing/collections since V2-10 10-05 (IA §1 row 12)",

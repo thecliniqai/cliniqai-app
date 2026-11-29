@@ -27,7 +27,7 @@ const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const BLOCKING_IMPACTS = new Set(["serious", "critical"]);
 const BASELINE_DIR = path.join(ROOT, ".planning/phases/02-ci-e2e-foundations/evidence/m0-baseline/axe");
 const OUT_DIR = path.join(ROOT, "test-results/lab-reports");
-const NOTICE = "Lab reports are available to clinical staff only.";
+const NOTICE = "Documents are available to clinical staff only.";
 const WIDTHS = [
   { width: 360, height: 780 },
   { width: 820, height: 1180 },
@@ -51,8 +51,8 @@ function baselineRules(): Set<string> {
 async function openLabsTab(page: Page, tag: string): Promise<void> {
   const { tenantA } = run();
   const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, `E2E Synthetic Labs ${tag}`);
-  await page.goto(`/patients/${patient.id}`);
-  await page.getByRole("navigation", { name: "Patient Tabs" }).getByRole("button", { name: /Lab Reports/ }).click();
+  // V2-11 11-02: the record's Documents tab is a sub-route.
+  await page.goto(`/patients/${patient.id}/documents`);
 }
 
 async function check(page: Page, testInfo: TestInfo, name: string): Promise<void> {
@@ -76,7 +76,7 @@ async function check(page: Page, testInfo: TestInfo, name: string): Promise<void
 }
 
 for (const size of WIDTHS) {
-  test.describe(`Lab Reports tab at ${size.width}px`, () => {
+  test.describe(`Documents tab at ${size.width}px`, () => {
     test.describe("receptionist (no labs:view)", () => {
       test.use({ storageState: storageStatePath("receptionist") });
 
@@ -84,7 +84,7 @@ for (const size of WIDTHS) {
         await page.setViewportSize(size);
         await openLabsTab(page, testTag());
         await expect(page.getByText(NOTICE)).toBeVisible();
-        await expect(page.getByRole("button", { name: /Upload Lab Report|Upload First Report/ })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: /Upload document/ })).toHaveCount(0);
         await page.getByText(NOTICE).scrollIntoViewIfNeeded();
         await check(page, testInfo, `receptionist-${size.width}`);
       });
@@ -96,9 +96,9 @@ for (const size of WIDTHS) {
       test(`keeps the upload, no notice (${size.width}px)`, async ({ page }, testInfo) => {
         await page.setViewportSize(size);
         await openLabsTab(page, testTag());
-        await expect(page.getByRole("button", { name: "Upload Lab Report" })).toBeVisible();
+        await expect(page.getByRole("button", { name: /Upload document/ }).first()).toBeVisible();
         await expect(page.getByText(NOTICE)).toHaveCount(0);
-        await page.getByRole("button", { name: "Upload Lab Report" }).scrollIntoViewIfNeeded();
+        await page.getByRole("button", { name: /Upload document/ }).first().scrollIntoViewIfNeeded();
         await check(page, testInfo, `doctor-${size.width}`);
       });
 
@@ -120,15 +120,15 @@ for (const size of WIDTHS) {
           uploaded_by: tenantA.users.doctor.id,
         });
         expect(error).toBeNull();
-        await page.goto(`/patients/${patient.id}`);
-        await page.getByRole("navigation", { name: "Patient Tabs" }).getByRole("button", { name: /Lab Reports/ }).click();
-        await expect(page.getByText(title)).toBeVisible();
-        await expect(page.getByRole("button", { name: "View" })).toBeVisible();
-        await expect(page.getByRole("button", { name: "Share" })).toBeVisible();
-        await expect(page.getByTestId("lab-documents-record-note")).toContainText("cannot be removed");
+        await page.goto(`/patients/${patient.id}/documents`);
+        await expect(page.locator("[data-document-row] p").filter({ hasText: title }).first()).toBeVisible();
+        await expect(page.getByRole("button", { name: /^View/ })).toBeVisible();
+        await expect(page.getByRole("button", { name: /^Copy share link/ })).toBeVisible();
+        // V2-11 11-02 (D-5): a document is voided with a reason (kept, struck), never deleted.
+        await expect(page.getByRole("button", { name: /^Void/ })).toBeVisible();
         await expect(page.getByRole("button", { name: /Delete/i })).toHaveCount(0);
         await expect(page.getByRole("dialog")).toHaveCount(0);
-        await page.getByTestId("lab-documents-record-note").scrollIntoViewIfNeeded();
+        await page.locator("[data-document-row] p").filter({ hasText: title }).first().scrollIntoViewIfNeeded();
         await check(page, testInfo, `doctor-with-document-${size.width}`);
       });
     });

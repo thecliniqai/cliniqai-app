@@ -1600,6 +1600,9 @@ export type Database = {
           updated_at: string;
           uploaded_by: string;
           visit_id: string | null;
+          void_reason: string | null;
+          voided_at: string | null;
+          voided_by: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -1620,6 +1623,9 @@ export type Database = {
           updated_at?: string;
           uploaded_by: string;
           visit_id?: string | null;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
         };
         Update: {
           client_request_id?: string | null;
@@ -1639,6 +1645,9 @@ export type Database = {
           updated_at?: string;
           uploaded_by?: string;
           visit_id?: string | null;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
         };
         Relationships: [
           {
@@ -3863,6 +3872,33 @@ export type Database = {
         Args: { p_environment: string; p_release: string; p_samples: Json };
         Returns: undefined;
       };
+      patient_documents_page: {
+        Args: {
+          p_cursor?: Json;
+          p_limit?: number;
+          p_patient_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      patient_history_page: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_limit?: number;
+          p_patient_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      patient_profile: {
+        Args: {
+          p_patient_id: string;
+          p_record_view?: boolean;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       patient_snapshot: {
         Args: {
           p_exclude_visit_id?: string;
@@ -4260,6 +4296,15 @@ export type Database = {
           p_expected_version?: number;
           p_invoice_id: string;
           p_method: string;
+          p_reason: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      void_patient_document: {
+        Args: {
+          p_client_request_id: string;
+          p_document_id: string;
           p_reason: string;
           p_tenant_id: string;
         };

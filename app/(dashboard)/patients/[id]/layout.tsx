@@ -1,40 +1,49 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { requireServiceContext } from "@/lib/auth/context";
-import { readPatientRecord } from "@/features/patients/service";
 import { getActiveMembership } from "@/lib/auth/tenant";
 import { hasPerm } from "@/lib/permissions";
 import { RECORD_ID, RecordLookupError, redirectIfTenantLocked, redirectIfUnauthenticated, withPageAuth } from "@/lib/auth/page";
+import { readPatientProfile, type ProfileRead } from "@/features/patients/profile-service";
+import type { ServiceContext } from "@/lib/auth/context";
+import { ChangedElsewhere } from "@/components/shell/changed-elsewhere";
+import { ProfileProvider } from "@/components/patients/profile/profile-context";
+import { ProfileHeader } from "@/components/patients/profile/profile-header";
 
 /**
- * V2-06 06-04b: the patient record's not-found decision runs here, above the segment's `loading.tsx`, so a record
- * that is not the caller's (another clinic's, deleted, malformed id, or no `patients:view`) still answers 404 on a
- * full page load instead of a streamed 200 (06-04a deviation 1; `journey-09-clinic-isolation`: "never a page for B's
- * record"). Same conditions as the page's read (tenant from the session, RLS, not deleted); the record is read once for the layout and
- * the page together (`readPatientRecord`, shared inside the request) and no audit row is written here (the page's load records the view).
+ * The patient record (V2-11 11-02, D-3): ONE call (`public.patient_profile` with the view flag) answers the header, the tab counts and the Overview and
+ * Consent tabs, and writes the `patient.view` audit row in the same call (fail-closed), once per opening: moving between the tabs (sub-routes under this
+ * layout) re-renders only the tab's page. The not-found decision runs here, above the tabs' `loading.tsx`, so a record that is not the caller's
+ * (another clinic's, deleted, malformed id) answers 404 on a full page load, never a streamed 200 (06-04b; journey-09-clinic-isolation). A failed read is
+ * not "no such record": the route error boundary shows it (06-09c IND L-2). The record is never prefetched (its links say so).
  */
 async function PatientRecordLayout({ children, params }: { children: ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
-  // A malformed id is "not found" (it can name no record); checked first, so the database never sees it.
   if (!RECORD_ID.test(id)) notFound();
-  let visible = false;
+  let ctx: ServiceContext | null = null;
+  let read: ProfileRead = { status: "missing" };
   try {
     const membership = await getActiveMembership();
     if (hasPerm(membership.role, "patients:view")) {
-      // 09E-06 (R-9): the record is read once for the layout and the page together (a request-shared read, no audit row here: the page writes the view).
-      const read = await readPatientRecord(await requireServiceContext("patients:view"), id);
+      ctx = await requireServiceContext("patients:view");
+      read = await readPatientProfile(ctx, id, true);
       if (read.status === "error") throw new RecordLookupError();
-      visible = read.status === "ok";
     }
   } catch (err) {
     redirectIfUnauthenticated(err);
     await redirectIfTenantLocked(err);
-    // 06-09c (IND L-2): any other failure (a transient database or Auth error) is not "no such record": the route
-    // error boundary shows it (Retry) and reports it, instead of telling the user the record does not exist.
     throw err;
   }
-  if (!visible) notFound();
-  return <>{children}</>;
+  if (read.status !== "ok" || !ctx) notFound();
+  return (
+    <ProfileProvider key={`${read.profile.patient.id}:${read.profile.patient.updatedAt ?? ""}`} profile={read.profile} role={ctx.role} tenantId={ctx.tenantId}>
+      <ChangedElsewhere domains={["schedule", "billing"]} basis={read.versions ?? undefined} />
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4" data-patient-record={read.profile.patient.id}>
+        <ProfileHeader />
+        {children}
+      </div>
+    </ProfileProvider>
+  );
 }
 
 export default withPageAuth(PatientRecordLayout);

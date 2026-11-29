@@ -221,6 +221,8 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/patients/actions.ts#recordPatientAllergies": {
     args: (a) => [{ patient_id: a.patient, allergies: ["Synthetic allergy"], expected_allergies: storedAllergies(a.patient), client_request_id: randomUUID(), ...acting(a) }],
   },
+  // V2-11 11-02: the AI-objection switch takes the patient and the value (setting it: any patients:edit role) and the confirm-class request id.
+  "features/patients/profile-actions.ts#setPatientAiObjectionAction": { args: (a) => [{ patientId: a.patient, objected: true, ...acting(a) }, randomUUID()] },
   "features/patients/actions.ts#registerPatient": { args: (a) => [{ ...patientInput(), ...acting(a) }, randomUUID()] },
   "features/patients/actions.ts#updatePatient": { args: (a) => [a.patient, { ...patientInput(), ...acting(a) }] },
   // V2-09c 09C-04: the printing settings; the values are the defaults (A4, blank paper, margins of 110 and 60 points) so the shared world's later legs are unchanged.

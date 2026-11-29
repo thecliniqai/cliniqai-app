@@ -18,9 +18,9 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.consult-sealed"
     },
     "full.D.patient": {
-      "maxCalls": 15,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.patient"
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.D.patient"
     },
     "full.D.today": {
       "maxCalls": 7,
@@ -43,9 +43,9 @@
       "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.R.billing-reports"
     },
     "full.R.patient": {
-      "maxCalls": 14,
+      "maxCalls": 4,
       "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.patient"
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.R.patient"
     },
     "full.R.patients": {
       "maxCalls": 4,
@@ -83,9 +83,9 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.consult-sealed"
     },
     "in-app.D.patient": {
-      "maxCalls": 11,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.patient"
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.D.patient"
     },
     "in-app.D.today": {
       "maxCalls": 4,
@@ -108,9 +108,9 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.O.staff"
     },
     "in-app.R.patient": {
-      "maxCalls": 10,
-      "maxDepth": 2,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.patient"
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.R.patient"
     },
     "in-app.R.patients": {
       "maxCalls": 1,
@@ -301,6 +301,16 @@
       "maxCalls": 2,
       "maxDepth": 1,
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#search.R.patients"
+    },
+    "full.R.patient-visits": {
+      "maxCalls": 5,
+      "maxDepth": 3,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.R.patient-visits"
+    },
+    "in-app.R.patient-visits": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.R.patient-visits"
     }
   }
 }

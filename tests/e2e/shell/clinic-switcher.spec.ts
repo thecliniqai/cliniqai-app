@@ -92,7 +92,8 @@ test("@golden two clinics: choose a clinic, the cookie pins the device, the pati
 
   // 3. A's patient is on the list, B's is not.
   await page.goto("/patients");
-  await expect(page.getByText(nameA)).toBeVisible();
+  // V2-11 11-01: the directory is a DataView (table from 1024 px, list below): the visible row.
+  await expect(page.getByText(nameA).filter({ visible: true })).toBeVisible();
   await expect(page.getByText(nameB)).toHaveCount(0);
 
   // 4. Switch to B from the account menu: a hard navigation to Today; the list now shows B's patient only.
@@ -102,7 +103,7 @@ test("@golden two clinics: choose a clinic, the cookie pins the device, the pati
   await page.locator("[data-today-board]").filter({ visible: true }).waitFor();
   expect((await context.cookies()).find((c) => c.name === COOKIE)?.value).toBe(b.tenantId);
   await page.goto("/patients");
-  await expect(page.getByText(nameB)).toBeVisible();
+  await expect(page.getByText(nameB).filter({ visible: true })).toBeVisible();
   await expect(page.getByText(nameA)).toHaveCount(0);
 
   // 5. Realtime follows the switch: B's new visit appears on Today by itself; A's never does.

@@ -31,7 +31,8 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => {
 import DashboardLayout from "@/app/(dashboard)/layout";
 import TodayPage from "@/app/(dashboard)/today/page";
 import PatientsPage from "@/app/(dashboard)/patients/(list)/page";
-import PatientDetailPage from "@/app/(dashboard)/patients/[id]/page";
+// V2-11 11-02: the record is a layout plus tabs; the Visits tab is the record page with a loader of its own (the Overview draws from the layout).
+import PatientDetailPage from "@/app/(dashboard)/patients/[id]/visits/page";
 import SchedulePage from "@/app/(dashboard)/schedule/page";
 import VisitsPage from "@/app/(dashboard)/visits/page";
 import ReferralsPage from "@/app/(dashboard)/referrals/page";
@@ -202,7 +203,7 @@ describe("locked and onboarding clinics: layout redirects, page loaders, destina
       return [
         ["/today", () => TodayPage(none as never)],
         ["/patients", () => PatientsPage(none as never)],
-        ["/patients/[id]", () => PatientDetailPage(idProps(lockedPatientId) as never)],
+        ["/patients/[id]/visits", () => PatientDetailPage(idProps(lockedPatientId) as never)],
         ["/schedule", () => SchedulePage(none as never)],
         ["/visits", () => VisitsPage(none as never)],
         ["/referrals", () => ReferralsPage(none as never)],

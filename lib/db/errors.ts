@@ -173,6 +173,10 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   INVOICE_NOT_REFUNDABLE: "CONFLICT",
   // V2-10 10-06 (migration 000145, L-2): a refund by a method above what that method collected net on the bill (money goes back the way it came).
   REFUND_METHOD_EXCEEDS_COLLECTED: "CONFLICT",
+  // V2-11 11-02 (migration 000152, D-5): a document void needs a reason of 3-500 characters; a voided document is not voided again and takes no new
+  // share link. DOCUMENT_NOT_FOUND is P0002 (-> NOT_FOUND).
+  VOID_REASON_INVALID: "VALIDATION_FAILED",
+  DOCUMENT_VOIDED: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

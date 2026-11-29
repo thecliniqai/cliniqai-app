@@ -140,6 +140,15 @@ export const PAGE_ROWS: readonly PageRowDef[] = [
     click: (page, ctx) => inMain(`/patients/${ctx.patientId}`)(page),
     data: (ctx) => ({ selector: "#main h1", text: ctx.patientName }),
   },
+  {
+    // V2-11 11-02 (D-4): the record's Visits tab (a sub-route under the record's layout); the first data is the first visit of the history page.
+    id: "in-app.R.patient-visits",
+    role: "receptionist",
+    from: (ctx) => `/patients/${ctx.patientId}`,
+    to: (ctx) => `/patients/${ctx.patientId}/visits`,
+    click: (page) => page.getByRole("navigation", { name: "Patient record" }).getByRole("link", { name: /^Visits/ }),
+    data: () => ({ selector: "#main [data-history-visit]" }),
+  },
   { id: "in-app.R.visits", role: "receptionist", from: () => "/today", to: () => "/visits", click: nav("Visits"), data: () => TABLE_ROW },
   {
     // V2-11 11-01: Next on the patient directory (a link: the keyset cursor and the page number in the URL); the first data is the second page's range.

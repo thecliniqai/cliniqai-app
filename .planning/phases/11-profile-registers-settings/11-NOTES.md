@@ -27,6 +27,18 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-18 | (11-01) `/referrals` stays open to patients:view (IA Records group, nav unchanged); `referrals_page` needs consultations:view (the referrals RLS); receptionist/admin read a "Referrals are clinical records" notice with no call (before: an empty list). | No nav/IA change in 11-01; no dead link. |
 | E-19 | (11-01) R-35 directory toggle: new action `setReferralDirectoryListing` (clinic:manage, sensitive `clinic_settings.referral_directory`, audit `clinic.settings.update` with `fields_changed: [referral_directory_listed]`) through the existing `tenants_update` policy; a Switch (applies on the server's answer). Not a V2-07 command (no version/replay): a boolean opt-in, idempotent by value. | Smallest safe write; settings regroup (11-03) can move it. |
 | E-20 | (11-01) Removed the unused list actions `getClinicVisitsRegister`, `getOutboundReferrals`, `getInboundReferrals` (guard manifest updated); the referral service list functions stay (their Vitest specs use them). `Pagination` gained `totalCapped` ("of 1,000+"). | Less action surface. |
+| E-21 | (11-02) Migration is `000152_patient_profile.sql` (E-9 shift). | Orchestrator numbering. |
+| E-22 | (11-02) `patient_profile(p_tenant_id, p_patient_id, p_record_view)` is VOLATILE INVOKER: with `p_record_view` true it writes `patient.view` through `log_audit` in the same call (fail-closed, as `view_patient_record` since 09E-14a), not after the response (the older 09E R-12 wording in 11-PLAN step 1). | Keeps the fail-closed rule; one round trip either way. |
+| E-23 | (11-02) The record's layout makes the one profile call and hands the answer to a client provider (`components/patients/profile/profile-context.tsx`); Overview and Consent draw from it (0 calls on a tab switch); Visits, Documents, Billing make one read each. `revalidatePath` removed from `updatePatient`, the three consent actions and `uploadLabDocument`: it re-renders the layout (a second `patient.view` row); the tabs apply each answer locally. | "once per opening, not per tab" (D-3) without a request-order race; 09E R-11 (no revalidatePath on a hot path). |
+| E-24 | (11-02) Allergies and chronic conditions are answered only with consultations:view (receptionist/admin: null; the v1 page showed them to every role). | Narrowest output (shared rules); the clinical roles see the allergy strip. |
+| E-25 | (11-02) A document void moves no `clinic_versions` domain (no live screen shows documents); audit `patient_document.void` metadata `{new_status, removed = links revoked}`, never the free-text reason (kept on the row). | No domain fits; no PHI in audit metadata. |
+| E-26 | (11-02) A voided document takes no new share link: BEFORE INSERT trigger `private.share_token_document_live` (DEFINER, reads the document FOR SHARE so a link created during a void waits and is refused). | Revocation alone would leave a window for a new link (T-11-09). |
+| E-27 | (11-02) The AI-objection switch is a direct RLS update of `ai_processing_objected` (existing stamp, audit and clear-guard triggers), not a V2-07 command; the confirm-class request id is accepted and unused (idempotent by value). Clearing follows the database rule (doctor, receptionist, practising owner; 000092/000094), not "doctor or owner". | Smallest safe write; the database already enforces and audits. |
+| E-28 | (11-02) `updatePatient`: chronic conditions not sent are unchanged (before: cleared, so the front desk's edit was refused whenever the patient had any). | The edit sheet of a non-clinical role cannot read them (E-24). |
+| E-29 | (11-02) History rows: reason to every role (a front-desk field, as visits_page); clinical notes, vitals and diagnoses with consultations:view; Rx lines with prescriptions:view; the Rx PDF button only with prescriptions:edit (09C note); receipt PDF with billing:view. The v1 WhatsApp Rx/receipt buttons are not rebuilt here (FF-5). | Plan role matrix; scope. |
+| E-30 | (11-02) Billing tab = one PostgREST read (invoices with payments and invoice_refunds embedded, newest 50, RLS) opening the V2-10 invoice sheet; no new SQL function. | Plan lists no billing function; one call. |
+| E-31 | (11-02) `[id]/loading.tsx` and each tab's `loading.tsx` draw a body-only skeleton (`data-route-skeleton="patient-tab"`); the record's 404 decision stays in the layout above them. A `(record)` route group with a skeleton above the layout was tried and dropped: it would stream a 200 before the not-found decision (journey-09). `loading-states.spec.ts` now checks the tab skeleton. | 404 kept; the record itself has no gap under the layout to fill. |
+| E-32 | (11-02) v1 files deleted as planned; the old service functions (`getPatientWithVersions`, `readPatientRecord`, `getPatientVisitHistory`) and `view_patient_record` stay (their specs use them; FF-6); the unused action `getPatientVisitHistory` is removed (guard manifest -1, +3 new actions). | Keep the commit scoped. |
 
 ## Forward-fix items
 
@@ -205,3 +217,107 @@ then 211.5 between the two runs). Patients pages meet < 80 ms; visits_page over 
 + `tests/referrals/directory-listing.spec.ts`; guard manifest -3 actions (+1); sensitive actions +1; no command, grant change on existing objects or P0001
 reason added (`tests/helpers/command-catalog.ts`, `lib/db/errors.ts`, `grants.test.sql` untouched). New e2e files are under `tests/e2e/registers/`,
 picked up by the desktop-chrome, pixel-7 and iphone-15 projects (`npm run e2e:pr`).
+
+## 11-02 Patient profile
+
+Scope: D-3, D-4, D-5; M4.6; the 08 (AI objection, profile/history), 09A (document void) and 09C (allergy editor, Rx hidden without prescriptions:edit)
+hand-offs. Decisions E-21..E-32.
+
+### Changes
+- `supabase/migrations/000152_patient_profile.sql`: `patient_documents.voided_at/voided_by/void_reason` (+ CHECK all-or-none, reason 3-500; FK index);
+  trigger `private.share_token_document_live` (no new link for a voided document, FOR SHARE); `public.patient_profile(p_tenant_id, p_patient_id,
+  p_record_view)` (INVOKER, VOLATILE: the `patient.view` row in the same call when opening; identity, allergies and chronic conditions only with
+  consultations:view, AI objection, latest treatment / data_sharing consents, counts per tab per permission, versions); `public.patient_history_page`
+  (20 per page, keyset, filters type/doctor/from/to in clinic days, clinical parts per permission, doctors list, capped count; index visits
+  (tenant, patient, created_at, id)); `public.patient_documents_page` (labs:view, keyset, the void shown with when/who/why; index); command
+  `public.void_patient_document(p_tenant_id, p_document_id, p_reason, p_client_request_id)` (DEFINER, lock_timeout 2s, guard block, claim first, row
+  lock, DOCUMENT_VOIDED, revokes every unrevoked link, audit `patient_document.void`); `private.log_command_audit` closed list + `patient_document.void`
+  (000143 body, one line).
+- Service/actions: `features/patients/profile-{schema,service,actions}.ts` (reads; `voidPatientDocumentAction` labs:edit; `setPatientAiObjectionAction`
+  patients:edit; `reloadPatientProfile` patients:view). `features/patients/service.ts#updatePatient` (E-28). `revalidatePath` removed from
+  `updatePatient`, `grantConsent`, `withdrawConsent`, `toggleGlobalConsent`, `uploadLabDocument` (E-23).
+- Routes: `app/(dashboard)/patients/[id]/layout.tsx` (the one profile call, 404 decision, provider, header, `ChangedElsewhere`), `page.tsx` (Overview),
+  `visits/`, `documents/`, `billing/`, `consent/` each with `page.tsx` + `loading.tsx`; `[id]/loading.tsx` now the tab-body skeleton (E-31).
+- Components (new, V2-06 parts, 0 raw-palette): `components/patients/profile/{profile-context,profile-header,edit-patient-sheet,overview-tab,
+  history-tab,documents-tab,billing-tab,consent-tab,tab-skeleton}.tsx`. `components/ui/tabs.tsx` TabLinks `prefetch` option (record tabs never
+  prefetched).
+- Deleted: `components/patients/{patient-detail-view,patient-visit-history,patient-lab-documents,edit-patient-modal}.tsx`,
+  `app/(dashboard)/patients/[id]/consent-section.tsx`; action `getPatientVisitHistory`; the V2-11 React Compiler waiver of `patient-lab-documents.tsx`.
+- Relabel (step 4): `grep -rniE "lab report|labs\b|Lab Reports" components app lib` after: only code identifiers (`labs:` permissions, `features/labs`
+  imports, the storage category `"labs"`, a log event name); user-facing text changed: consult attachments "Upload document or radiograph", webhook
+  list "documents", the record's tab "Documents". Nav had no "Labs" entry (unchanged).
+- Rx hidden for roles without prescriptions:edit: the history's prescription PDF button (E-29).
+
+### Deviations
+- E-22 (view row in the same call, not `after()`), E-24 (allergies only for clinical roles), E-29 (WhatsApp share buttons not rebuilt in the history),
+  E-30 (billing tab without a SQL function), E-31 (tab skeletons; no skeleton above the layout).
+
+### Affected-test discovery (grep of the deleted/changed components, actions and routes in tests, scripts)
+`tests/auth/page-revoked-session.spec.ts`, `tests/subscriptions/locked-redirects.spec.ts` (imported the record page: now the Visits tab page),
+`tests/security/guard-manifest.ts` (+3, -1), `tests/security/guard/valid-inputs.ts` (+1), `scripts/ci/react-compiler-waivers.json`, `scripts/ci/
+assert-pgtap-report.mjs`, `scripts/ci/assert-vitest-report.mjs`, `supabase/tests/database/definer_functions.test.sql` (2 functions classified);
+e2e on the record: `a11y/lab-reports-screens`, `a11y/v2-01-screens` (DPDP export on the Consent tab), `consult/upload`, `pwa/06-update` (labels; the
+SW-update project, not run here), `schedule/schedule` ("Book visit"), `shell/loading-states` (the tab skeleton case), `shell/clinic-zone-hydration`,
+`shell/design-review-09e`, `shell/nav-per-role` (tab routes listed), `shell/clinic-switcher` (11-01 leftover: DataView renders the row twice; visible
+filter), `perf/latency-{budgets,pages}.ts`.
+
+### Tests
+- pgTAP `supabase/tests/database/patient_profile.test.sql` (new, 67): shape and grants; another clinic / forged tenant / B's patient / deleted / no
+  session NULL; role matrix (receptionist/admin no allergies, notes, diagnoses, documents; nurse diagnoses, no Rx; doctor Rx lines and only own visit's
+  bill; counts per permission); latest consent; patient.view once with the flag, none without; history filters, refusals, keyset, doctors; documents
+  per labs:view; void refusals (blank/NULL reason, another clinic, not the session's clinic, no labs:edit), links revoked (resolve answers "revoked",
+  another document's link still opens), replay (one audit row), second void DOCUMENT_VOIDED, row and file path kept, no new link, audit metadata without
+  the reason, the page shows reason and who. Runs: first `Failed 3/66` (least() ignoring NULL counts; a same-statement audit count), fixed, then
+  `patient_profile.test.sql .. ok` `Tests=67`. Full pgTAP after the migration: `Files=91, Tests=10403`, failures `definer_functions` 1-2 (the two new
+  definer functions unclassified) and `fk_indexes` 2 (voided_by FK index) plus the known `restore_drill_checks.sql` (outside CI scope); fixed, then
+  `definer_functions .. ok`, `fk_indexes .. ok`, `patient_profile .. ok` (`Tests=177`). FLOOR 10335 -> 10402.
+- Fails-without (High: share link of a voided document still opens): `void_patient_document` re-created inside the test transaction without the
+  token UPDATE (`v_revoked := 0`), file run: `Failed 3/67`, `Failed test 57: "after the void, every link of the document answers revoked (resource_id
+  and document_id forms)" have: ok,ok want: revoked,revoked` (also 56 `have: 0 want: 2`, 64 the audit count). Restored; file green.
+- Vitest `tests/patients/patient-profile-db.spec.ts` (new, 6): command catalog; void (validation, FORBIDDEN, replay, DOCUMENT_VOIDED, one audit row,
+  link revoked); one view row per opening, none per tab, clinical fields per role; another clinic missing/null; history row without clinical parts for
+  the receptionist; AI objection set by a nurse, nurse clear FORBIDDEN, receptionist clears. First run `1 failed | 5 passed` (my UI/test assumed
+  "doctor or owner" clears; the database rule is doctor, receptionist, practising owner: E-27), then `Tests 6 passed (6)`.
+- Affected Vitest (`tests/patients tests/labs tests/security tests/auth/page-revoked-session.spec.ts tests/subscriptions/locked-redirects.spec.ts
+  tests/audit tests/ci tests/consultation tests/dpdp tests/compliance tests/messaging/tokenized-sharing.spec.ts tests/authz
+  tests/api/readiness-probe-db.spec.ts tests/db`): `Test Files 1 failed | 125 passed (126)`, `Tests 2 failed | 3028 passed (3030)`: guard-actions leg 3 /
+  3b positive control for `setPatientAiObjectionAction` (generic inputs had no boolean); valid input added, `tests/security/guard-actions.spec.ts`:
+  `Tests 725 passed (725)`.
+- e2e new `tests/e2e/patients/profile.spec.ts` (`@golden` record journey + axe per tab at 360/820/1280 on desktop): desktop-chrome + pixel-7 `11 passed`
+  (`1 skipped`: axe on pixel-7), iphone-15 `9 passed` (incl. setup), all `--retries=0`.
+- Existing e2e on the changed routes (a11y/lab-reports, v2-01-screens, consult-screens, consult/upload, design/route-states-axe, journeys 03 and 09,
+  pwa/05, 06-tabs, 08, reference-routes, schedule, security/unauth-pages, tests/e2e/shell, subscriptions/locked, tests/e2e/registers; 3 projects,
+  `--retries=0`): `13 failed, 179 skipped, 515 passed (36.2m)` - all old selectors (listed above); fixed; rerun of the failing files `3 failed, 98 passed`
+  (a strict text match on the document title, which the buttons' sr-only names repeat), fixed, `lab-reports-screens` desktop `17 passed`.
+- `npm run typecheck` clean; `npx eslint .` `0 errors, 359 warnings` (375 before); `npm run inventory` `0 flagged`; `npm run ci:ui-policy` PASS
+  (raw-palette 1429 vs baseline 3334; window-dialog 6; px-font 87).
+
+### Lane rows (`npm run perf:latency -- --grep "R\.patient|D\.patient"`, 300 ms; evidence `evidence/11-02/lane-rows-300ms.{json,md}`; `20 passed (8.5m)`)
+| Row | Calls median/max | Depth median/max | ms median/max |
+|---|---|---|---|
+| in-app.R.patient (`@budget`, was ceiling 10/2) | 1 / 1 | 1 / 1 | 398 / 418 |
+| in-app.R.patient-visits (new) | 1 / 1 | 1 / 1 | 419 / 483 |
+| in-app.D.patient (was 11/3) | 1 / 1 | 1 / 1 | 393 / 445 |
+| full.R.patient (was 14/3) | 4 / 4 | 3 / 3 | 567 / 714 |
+| full.R.patient-visits (new) | 5 / 5 | 3 / 3 | 822 / 896 |
+| full.D.patient (was 15/4) | 4 / 4 | 3 / 3 | 569 / 641 |
+Ceilings merged for these six rows only (lowered or new); no row raised. `save.D.allergies` not touched (the consult's editor is unchanged).
+
+### Forward-fix items (11-02)
+- FF-5 (low): the history's v1 "WhatsApp Rx" / "WhatsApp receipt" buttons are not rebuilt (Rx and receipt PDFs are; sharing stays on Today and the
+  consult).
+- FF-6 (low): dead code kept for its specs: `getPatientWithVersions`, `readPatientRecord`, `getPatientVisitHistory` (service) and
+  `public.view_patient_record`; remove with their specs in 11-06.
+- FF-7 (low): the header's "Refer" still opens the v1 `CreateReferralModal` (raw palette; loaded on demand). 11-06.
+
+### Security-sensitive files
+`supabase/migrations/000152_patient_profile.sql`, `supabase/tests/database/patient_profile.test.sql`, `features/patients/profile-{service,actions}.ts`,
+`features/patients/service.ts` (updatePatient), `app/(dashboard)/patients/[id]/**` (the record's audit-once rule, 404 above the boundaries),
+`tests/security/guard-manifest.ts`, `tests/security/guard/valid-inputs.ts`.
+
+### Registries
+`expected-migration.ts` 000151 -> 000152; schema snapshot `--write` 3118 lines, `--check` PASS; `npm run db:types` (+45 lines); pgTAP FLOOR 10402 +
+REQUIRED_FILES; Vitest REQUIRED_FILES + `tests/patients/patient-profile-db.spec.ts`; `lib/db/errors.ts` + VOID_REASON_INVALID, DOCUMENT_VOIDED;
+`lib/audit/audit.ts` COMMAND_ONLY + `patient_document.void`; guard manifest +3 -1; command catalog asserted in the new Vitest spec; no grant change on
+existing objects (`grants.test.sql` untouched, green in the full run). New e2e under `tests/e2e/patients/` (desktop-chrome, pixel-7; iphone-15 for the
+`@golden` case).

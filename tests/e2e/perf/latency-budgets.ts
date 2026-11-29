@@ -75,7 +75,9 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "in-app.R.schedule-day", kind: "page-in-app", budget: "B-1", label: "Receptionist: Schedule, day (nav link)", ...ONE_SECOND, owner: "09E-12", pr: true },
   { id: "in-app.R.schedule-week", kind: "page-in-app", budget: "B-1", label: "Receptionist: Schedule, week (view switch)", ...ONE_SECOND, owner: "09E-12", zeroCalls: true },
   { id: "in-app.R.patients", kind: "page-in-app", budget: "B-1", label: "Receptionist: Patients (nav link)", ...ONE_SECOND, owner: "09E-06", pr: true },
-  { id: "in-app.R.patient", kind: "page-in-app", budget: "B-1", label: "Receptionist: a patient (row link)", ...ONE_SECOND, owner: "09E-06" },
+  // V2-11 11-02 (D-3, D-4): the record is one read (public.patient_profile, the view row in the same call); a tab with data of its own is one read more.
+  { id: "in-app.R.patient", kind: "page-in-app", budget: "B-1", label: "Receptionist: a patient (row link)", ...ONE_SECOND, owner: "11-02", pr: true },
+  { id: "in-app.R.patient-visits", kind: "page-in-app", budget: "B-1", label: "Receptionist: a patient's Visits tab (tab link)", ...ONE_SECOND, owner: "11-02" },
   { id: "in-app.R.visits", kind: "page-in-app", budget: "B-1", label: "Receptionist: Visits (nav link)", ...ONE_SECOND, owner: "09E-06" },
   // V2-11 11-01 (D-1): the registers, one read each (public.patients_page / visits_page / referrals_page); a next page is one read by its keyset cursor.
   { id: "in-app.R.patients-next", kind: "page-in-app", budget: "B-1", label: "Receptionist: Patients, the next page (keyset cursor in the URL)", ...ONE_SECOND, owner: "11-01" },
@@ -97,6 +99,7 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "full.R.schedule-week", kind: "page-full", budget: "B-3", label: "Receptionist: Schedule, week, full load", ...FULL_LOAD, owner: "09E-12" },
   { id: "full.R.patients", kind: "page-full", budget: "B-3", label: "Receptionist: Patients, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.R.patient", kind: "page-full", budget: "B-3", label: "Receptionist: a patient, full load", ...FULL_LOAD, owner: "09E-06" },
+  { id: "full.R.patient-visits", kind: "page-full", budget: "B-3", label: "Receptionist: a patient's Visits tab, full load", ...FULL_LOAD, owner: "11-02" },
   { id: "full.R.visits", kind: "page-full", budget: "B-3", label: "Receptionist: Visits, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.R.billing-reports", kind: "page-full", budget: "B-3", label: "Receptionist: Billing reports, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.O.collections", kind: "page-full", budget: "B-3", label: "Owner: Collections register, full load", ...FULL_LOAD, owner: "10-05" },

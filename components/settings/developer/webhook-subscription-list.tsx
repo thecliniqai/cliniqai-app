@@ -102,7 +102,7 @@ export function WebhookSubscriptionList({
         <EmptyState
           icon={<Webhook className="w-6 h-6 text-fg-subtle" />}
           title="No Webhook Subscriptions"
-          description="Subscribe an HTTPS endpoint to receive real-time notifications for appointment bookings, completed visits, and lab reports."
+          description="Subscribe an HTTPS endpoint to receive real-time notifications for appointment bookings, completed visits, and documents."
           action={
             <Button
               onClick={onAddEndpoint}

@@ -110,7 +110,7 @@ export function Attachments({ visitId, patientId, documents, readOnly, canUpload
       ) : (
         <>
           <FileDrop
-            label="Upload lab report or radiograph"
+            label="Upload document or radiograph"
             accept={LAB_ACCEPTED_MIME_TYPES}
             limitsText={`PDF, JPEG, PNG or WEBP. Photos are made smaller before they are sent; other files up to ${LAB_MAX_FILE_LABEL}.`}
             refuse={labClientFileRefusal}

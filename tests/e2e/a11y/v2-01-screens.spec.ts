@@ -193,7 +193,8 @@ test.describe("R8 report-only: V2-01-touched v1 components (owner)", () => {
   });
 
   test("DPDP export control on the patient page", async ({ page }, testInfo) => {
-    await page.goto(`/patients/${readRunData().tenantA.patientId}`);
+    // V2-11 11-02: the export sits on the record's Consent tab.
+    await page.goto(`/patients/${readRunData().tenantA.patientId}/consent`);
     await expect(page.getByRole("button", { name: /Download Medical Summary/ })).toBeVisible();
     await reportOnly(page, testInfo, "dpdp-export-control", "FMP M4 (patient detail)");
   });

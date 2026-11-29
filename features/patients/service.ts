@@ -91,16 +91,18 @@ export async function updatePatient(
     // changes allergies or chronic conditions is refused before the write; unchanged values are not sent, so the
     // patients_clinical_fields_guard trigger (000055, the control) never sees them.
     const allergies = data.allergies;
-    const chronicConditions = data.chronic_conditions || [];
+    // V2-11 11-02: chronic conditions not sent are unchanged (the record's edit sheet of a front-desk role cannot read them), never "cleared".
+    const chronicConditions = data.chronic_conditions;
+    const chronicChanged = chronicConditions !== undefined && !sameList(existing.chronic_conditions, chronicConditions);
     const allergiesAreChanged = allergiesChanged(existing.allergies, allergies);
-    const clinicalFieldsChanged = allergiesAreChanged || !sameList(existing.chronic_conditions, chronicConditions);
+    const clinicalFieldsChanged = allergiesAreChanged || chronicChanged;
     const mayEditClinicalFields = hasPerm(ctx.role, "consultations:view");
     if (clinicalFieldsChanged && !mayEditClinicalFields) {
       return { success: false, error: PATIENT_CLINICAL_FIELDS_FORBIDDEN_MESSAGE };
     }
     // 09C-06a (S-2): the audit row names the clinical fields that changed too (names only, never the values).
     if (allergiesAreChanged) changedFields.push("allergies");
-    if (!sameList(existing.chronic_conditions, chronicConditions)) changedFields.push("chronic_conditions");
+    if (chronicChanged) changedFields.push("chronic_conditions");
 
     // 09C-06a (ruling R-AL, A-8): an allergy change is the allergy command, never a column write here: the list is validated, the write is audited by
     // the command, and a list that changed since the form was opened (`allergies_expected`, else the row just read) is refused (ALLERGIES_CHANGED).
@@ -124,7 +126,7 @@ export async function updatePatient(
         age: data.age ?? null,
         sex: data.sex || null,
         address: data.address || null,
-        ...(mayEditClinicalFields ? { chronic_conditions: chronicConditions } : {}),
+        ...(mayEditClinicalFields && chronicConditions !== undefined ? { chronic_conditions: chronicConditions } : {}),
         emergency_contact: data.emergency_contact || null,
         abha_id: data.abha_id,
         updated_at: new Date().toISOString(),
