@@ -5,11 +5,13 @@
 --      clinic switch off, scope matrix, rate limit, usage counted;
 --   4. slots (08 R-9: a NULL schedule is no slots), list, book (idempotent replay, mismatch, SLOT_TAKEN, another clinic's patient,
 --      new patient fields), reschedule (ROW_CHANGED, another clinic's visit, A -> B -> A -> B emits three events), cancel, lookup DTO;
+--   4b. reminders (12A-04) across an API reschedule / cancel: the old reminder is cancelled at claim (VISIT_CHANGED), the new time
+--      gets its own window on the next scan; the booking message is the staff-initiated appointment_booked (12A-03);
 --   5. audit rows of API writes carry actor_type api_key and the key id; no PHI in their metadata;
 --   6. webhooks: signing_secret is not readable by a member; rotation returns a new secret once, keeps the old one 24 h; the clinic switch.
 -- Every API call runs as anon (the role the route's client has). The file rolls back. Synthetic data only.
 begin;
-select plan(73);
+select plan(80);
 
 insert into auth.users (id, email) values
   ('c1630000-0000-4000-8000-000000000101', 'c163-owner-a@example.test'),
@@ -231,8 +233,9 @@ select ok((select count(*) = 1 and bool_and(a.actor_type = 'api_key' and a.api_k
 select ok((select bool_and(a.metadata::text !~* 'asha|verma|9000016301')
              from public.audit_logs a where a.entity_id = (select (r -> 'data' ->> 'id')::uuid from booked)),
   'no patient name or number in the API audit metadata');
-select is((select count(*)::int from public.communication_queue q where q.appointment_id = (select (r -> 'data' ->> 'id')::uuid from booked)), 1,
-  'the booking message is enqueued through the staff command''s own step');
+select is((select string_agg(q.message_type || '|' || q.status, ',') from public.communication_queue q
+             where q.appointment_id = (select (r -> 'data' ->> 'id')::uuid from booked)), 'appointment_booked|pending',
+  'the booking message is enqueued through the staff command''s own step (12A-03 governance: staff-initiated, not consent-gated)');
 select is(
   (select r2 -> 'data' ->> 'id' || ':' || (r2 ->> 'replayed') from pg_temp.api($$select public.api_v1_book(pg_temp.h('voice-a'), 'book-1', 'c1630000-0000-4000-8000-000000000102', pg_temp.at('10:00'), 15, 'c1630000-0000-4000-8000-000000001001')$$) r2),
   (select r -> 'data' ->> 'id' from booked) || ':true', 'the same Idempotency-Key and body replay the stored answer');
@@ -295,6 +298,47 @@ select is((select r -> 'data' ->> 'status' from pg_temp.api($$select public.api_
 select is(pg_temp.code(pg_temp.api($$select public.api_v1_cancel(pg_temp.h('voice-a'), 'cx-2', (select (r -> 'data' ->> 'id')::uuid from booked), 4)$$)), 'INVALID_STATE', 'a cancelled appointment cannot be cancelled again');
 select is(pg_temp.code(pg_temp.api($$select public.api_v1_cancel(pg_temp.h('voice-a'), 'cx-3', 'c1630000-0000-4000-8000-000000002002', 0)$$)), 'NOT_FOUND', 'cancelling another clinic''s visit: NOT_FOUND');
 select is((select status from public.visits where id = 'c1630000-0000-4000-8000-000000002002'), 'booked', 'clinic B''s visit is untouched');
+
+-- ---------------------------------------------------------------------------------------------------------------------------------------------
+-- 7b. Reminders (12A-04) across an API reschedule and cancel: the API runs the staff commands, so the old reminder is cancelled at claim
+-- (VISIT_CHANGED) and the new time gets its own window on the next scan. The patient agreed to reminders (D-5).
+insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by, evidence) values
+  ('c1630000-0000-4000-8000-00000000000a', 'c1630000-0000-4000-8000-000000001001', 'appointment_communications', 'granted',
+   'c1630000-0000-4000-8000-000000000101', 'staff_attestation');
+create function pg_temp.rem_rows(p_visit uuid) returns text[] language sql stable as $f$
+  select coalesce(array_agg(r.window_h || '|' || r.status || '|' || coalesce(r.reason, '-') order by r.scheduled_at, r.window_h desc), '{}')
+    from public.appointment_reminders r where r.visit_id = p_visit
+$f$;
+create function pg_temp.rem_queue(p_visit uuid) returns uuid language sql stable as $f$
+  select r.queue_id from public.appointment_reminders r where r.visit_id = p_visit order by r.created_at desc, r.scheduled_at desc limit 1
+$f$;
+create function pg_temp.rem_claim(p_queue uuid) returns text language plpgsql as $f$
+declare v_claimed text; v_row text;
+begin
+  update public.communication_queue set next_retry_at = now() - interval '1 minute' where id = p_queue;
+  select c.status into v_claimed from public.communication_queue_claim(p_queue) c;
+  select q.status || ':' || coalesce(q.error_message, '-') into v_row from public.communication_queue q where q.id = p_queue;
+  return coalesce(v_claimed, 'none') || '|' || v_row;
+end $f$;
+create temp table rbooked as
+select (pg_temp.api($$select public.api_v1_book(pg_temp.h('voice-a'), 'rem-1', 'c1630000-0000-4000-8000-000000000102', pg_temp.at('14:00'), 15, 'c1630000-0000-4000-8000-000000001001')$$) -> 'data' ->> 'id')::uuid id,
+       (pg_temp.api($$select public.api_v1_book(pg_temp.h('voice-a'), 'rem-2', 'c1630000-0000-4000-8000-000000000102', pg_temp.at('15:00'), 15, 'c1630000-0000-4000-8000-000000001001')$$) -> 'data' ->> 'id')::uuid id2;
+grant select on rbooked to anon, authenticated;
+select private.produce_appointment_reminders(pg_temp.at('14:00', 6), 200);
+select is(pg_temp.rem_rows((select id from rbooked)), array['24|queued|-'], 'the API booking gets its 24 h reminder on the scan');
+select is(pg_temp.code(pg_temp.api($$select public.api_v1_reschedule(pg_temp.h('voice-a'), 'rem-3', (select id from rbooked), pg_temp.at('14:00', 8), 0)$$)),
+  'ok', 'the voice-bot key moves the appointment a day later');
+select is(pg_temp.rem_claim(pg_temp.rem_queue((select id from rbooked))), 'none|cancelled:governance:VISIT_CHANGED',
+  'API reschedule: the old reminder''s queue row is cancelled at claim (VISIT_CHANGED)');
+select private.produce_appointment_reminders(pg_temp.at('14:00', 7), 200);
+select is(pg_temp.rem_rows((select id from rbooked)), array['24|cancelled|VISIT_CHANGED', '24|queued|-'],
+  'API reschedule: the new time gets its own 24 h reminder on the next scan');
+select is(pg_temp.rem_claim(pg_temp.rem_queue((select id from rbooked))), 'processing|processing:-', '... and it passes the send-time re-check');
+select private.produce_appointment_reminders(pg_temp.at('15:00', 6), 200);
+select is(pg_temp.code(pg_temp.api($$select public.api_v1_cancel(pg_temp.h('voice-a'), 'rem-4', (select id2 from rbooked), 0)$$)), 'ok',
+  'the voice-bot key cancels the second appointment after its reminder was queued');
+select is(pg_temp.rem_claim(pg_temp.rem_queue((select id2 from rbooked))), 'none|cancelled:governance:VISIT_CHANGED',
+  'API cancel: the queued reminder is cancelled at claim (VISIT_CHANGED)');
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------------
 -- 8. Webhook secrets and the clinic switch

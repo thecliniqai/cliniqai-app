@@ -196,6 +196,8 @@
  *  10715 — V2-12A integration (12A-05 merged onto 12A-03/04): 10546 + api_v1 73 + authz_matrix 96 (6816 -> 6912: appointment_reminders and
  *           tenant_api_settings both generated) = 10715 (93 files; measured). access_lock_rls, authz_completeness and definer_functions keep
  *           their counts (regenerated / both sides' lists united).
+ *  10722 — V2-12A integration fix: 10715 + api_v1 7 (73 -> 80: an API booking's reminder, API reschedule -> old reminder cancelled
+ *           VISIT_CHANGED at claim and the new time's reminder on the next scan, API cancel -> VISIT_CHANGED) = 10722 (93 files; measured).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -207,7 +209,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10715;
+export const FLOOR = 10722;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
