@@ -3,13 +3,13 @@ phase: "13"
 roadmap_id: V2-13
 name: DPDP lifecycle
 revision: "2026-11-28, first revision (CTO delegate; PO delegated approval of the retention schedule; deadline 6 Dec 2026)"
-gate: "G4 (light, per PR) with an adversarial security review (roadmap §16: V2-13 is security-sensitive). One isolated reviewer (Sonnet) over the whole diff. One adversarial reviewer (Opus) over migrations 000171-000179, every retention, erasure and purge function, the RLS changes, storage deletion, the audit triggers and seals, and the staff UI, with the brief: can anything irreversible run without a reviewed dry run and an approval; can a restricted patient be seen or messaged by a non-owner; can an audit row be changed or removed outside the retention path; can a job run twice and do harm. One fix round (13-05a). Then the isolated reviewer checks the dry-run report before the approval record is written (roadmap acceptance 2)."
+gate: "G4 (light, per PR) with an adversarial security review (roadmap §16: V2-13 is security-sensitive). One isolated reviewer (Sonnet) over the whole diff. One adversarial reviewer (Opus) over migrations 000170-000179, every retention, erasure and purge function, the RLS changes, storage deletion, the audit triggers and seals, and the staff UI, with the brief: can anything irreversible run without a reviewed dry run and an approval; can a restricted patient be seen or messaged by a non-owner; can an audit row be changed or removed outside the retention path; can a job run twice and do harm. One fix round (13-05a). Then the isolated reviewer checks the dry-run report before the approval record is written (roadmap acceptance 2)."
 requirements: ["P1-17 retention policy + purge/anonymise jobs (dry run, approval) + restrict-vs-erase workflow + staff UI + storage deletion + erased rows hidden by RLS; machinery reused by SUB-07 (V2-13c)", "P1-12 consent v2 remainder (withdrawal from the patient record, guardian consent for minors, rights requests); data model shipped in 12A-03", "P1-11 staff UI for rights requests (access, correction, erasure, grievance) with SLA tracking; exports restricted to exports:create", "P2-11 tamper-evident audit", "ADR-018", "Hand-offs: 07 command_results 30-day purge and erasure; 05b N-4 PHI on terminal delivery rows; 12A/12B retention rows; 04 ops.error_events erasure if ids are ever filled"]
 plans: ["13-01", "13-02", "13-03", "13-04", "13-05a", "close"]
 order: "13-04 (audit triggers first, so every later step is audited under the new rules) -> 13-01 -> 13-02 -> 13-03 -> reviews -> 13-05a -> dry-run review and approval -> close"
 preconditions: "12A merged (governance hook private.patient_is_restricted, consent v2 model). 12B merged or not: 13 does not depend on 12B code, only adds its retention rows (if 12B is not merged, the ai_calls rules are added by 12B's close instead)."
-migrations: {"13-04": "000171_audit_tamper_evidence", "13-01": "000172_retention_registry", "13-02": "000173_privacy_requests_restriction", "13-03": "000174_purge_execution", "13-05a": "000179_review_fixes_13 (only if needed)"}
-migrations_note: "Reserved range 000171-000179 (shifted by one, 2026-11-29: 000170 is V2-11's reconcile migration 000170_reconcile_11_after_12, taken when V2-11 merged feature/v2 with 12A/12B; 11-NOTES E-64). Same registry rules as 12A (expected-migration, snapshot, db:types, pgTAP and Vitest REQUIRED_FILES/FLOOR)."
+migrations: {"13-04": "000170_audit_tamper_evidence", "13-01": "000171_retention_registry", "13-02": "000172_privacy_requests_restriction", "13-03": "000173_purge_execution", "13-05a": "000179_review_fixes_13 (only if needed)"}
+migrations_note: "Reserved range 000170-000179. Same registry rules as 12A (expected-migration, snapshot, db:types, pgTAP and Vitest REQUIRED_FILES/FLOOR)."
 new_dependencies: {}
 branch: "v2/phase-13-dpdp-lifecycle -> PR into feature/v2"
 source: "docs/v2/DATA_HANDLING.md §1, §5, §6, §10, §11; roadmap §6 C28/C29, §10 P1-17, P2-11, §12 V2-13, R22; SECURITY_REMEDIATION_PLAN P1-11, P1-12; ARCHITECTURE_DECISIONS ADR-009, ADR-018; SUBSCRIPTIONS_AND_PLANS §6.4-§6.6; AI_STRATEGY §4.7; TARGET_ARCHITECTURE §8; 04/05b/07/09A/09C summaries; 09E shared rules"
@@ -21,7 +21,7 @@ must_haves:
     - "A restricted or erased patient and their clinical rows are invisible to every non-owner role (RLS), are never messaged, never returned by search, Today, the schedule, the API or webhooks, and their record is read-only for the owner."
     - "No role, including service_role, can UPDATE, DELETE or TRUNCATE audit_logs or platform_audit_log; only the retention function deletes whole sealed days past their horizon; a daily seal chain detects any change made by a superuser."
   artifacts:
-    - "supabase/migrations/000171..000174; supabase/tests/database/{audit_tamper,retention_registry,privacy_requests,patient_restriction_rls,purge_execution}.test.sql"
+    - "supabase/migrations/000170..000173; supabase/tests/database/{audit_tamper,retention_registry,privacy_requests,patient_restriction_rls,purge_execution}.test.sql"
     - "lib/jobs/internal/handlers/{retention-sweep,storage-delete,audit-seal}.ts; features/privacy/{service,actions,schema}.ts; app/(dashboard)/settings/privacy/** (register) and the patient-record privacy section; scripts/dpdp/retention-report.mjs"
     - "tests/e2e/privacy/{erasure,restriction}.spec.ts; .planning/phases/13-dpdp-lifecycle/evidence/retention-dry-run.json (tool output) and 13-APPROVAL.md (approval record generated from the DB row)"
   key_links:
@@ -124,17 +124,17 @@ LOCKED` and records progress so a crash resumes; jobs are enqueued with a dedupe
 
 ## Security-sensitive files
 
-`supabase/migrations/000171..000179`; `lib/jobs/internal/handlers/{retention-sweep,storage-delete,audit-seal}.ts`; `features/privacy/**`;
-`app/(dashboard)/settings/privacy/**`; the patient-record privacy section; every RLS policy changed in 000173; `docs/adr/0005*` register;
+`supabase/migrations/000170..000179`; `lib/jobs/internal/handlers/{retention-sweep,storage-delete,audit-seal}.ts`; `features/privacy/**`;
+`app/(dashboard)/settings/privacy/**`; the patient-record privacy section; every RLS policy changed in 000172; `docs/adr/0005*` register;
 `scripts/dpdp/retention-report.mjs`.
 
 ## Plans
 
-### 13-04 Audit tamper evidence · M · migration 000171_audit_tamper_evidence
+### 13-04 Audit tamper evidence · M · migration 000170_audit_tamper_evidence
 
 Goal: P2-11. Audit rows cannot be changed or removed, and a change by a superuser is detectable.
 
-Files: `000171_audit_tamper_evidence.sql`: BEFORE UPDATE/DELETE and BEFORE TRUNCATE (statement) triggers on `audit_logs` and
+Files: `000170_audit_tamper_evidence.sql`: BEFORE UPDATE/DELETE and BEFORE TRUNCATE (statement) triggers on `audit_logs` and
 `platform_audit_log` raising `AUDIT_IMMUTABLE` unless `current_user` is the function owner role and `current_setting('clinicos.retention',
 true) = 'on'` (set only by `private.retention_execute`, created here as the single entry point, EXECUTE for nobody but `postgres`/cron);
 `row_hash` column filled BEFORE INSERT (sha256 of a canonical jsonb of the row); `ops.audit_seals`; `ops.seal_audit_day(scope, day)` and
@@ -151,11 +151,11 @@ restored. Vitest DB: the seal job is idempotent (two runs, one seal row).
 Run: pgTAP file + `grants`, Vitest `tests/jobs`.
 Done: P2-11 met.
 
-### 13-01 Retention registry and dry-run reports · M · migration 000172_retention_registry
+### 13-01 Retention registry and dry-run reports · M · migration 000171_retention_registry
 
 Goal: one registry, dry runs for every rule, a report the reviewer reads.
 
-Files: `000172_retention_registry.sql`: `private.retention_rules(key, category, description, horizon interval, basis, executor regproc,
+Files: `000171_retention_registry.sql`: `private.retention_rules(key, category, description, horizon interval, basis, executor regproc,
 mode dry_run|live, proposed_by, approved_run_id, approved_by, approved_at)` seeded from the schedule (all `dry_run`);
 `public.tenant_retention_settings(tenant_id, clinical_years int CHECK 3..10 DEFAULT 7)` with an owner command; `ops.retention_runs(id,
 rule_key, mode, started_at, finished_at, tenant_count, row_count, object_count, status)` (counts only, no ids of patients);
@@ -174,11 +174,11 @@ running live inside a rolled-back transaction; clinic setting bounds; grants: no
 Run: pgTAP file, `node scripts/dpdp/retention-report.mjs`.
 Done: every category has a rule and a dry-run count.
 
-### 13-02 Privacy requests, restriction and the staff UI · L · migration 000173_privacy_requests_restriction · split point after step 3
+### 13-02 Privacy requests, restriction and the staff UI · L · migration 000172_privacy_requests_restriction · split point after step 3
 
 Goal: P1-11 UI, P1-17 restrict-vs-erase, P1-12 remainder.
 
-Files: `000173_privacy_requests_restriction.sql`: permissions `privacy:request` (owner, admin, doctor, receptionist) and `privacy:decide`
+Files: `000172_privacy_requests_restriction.sql`: permissions `privacy:request` (owner, admin, doctor, receptionist) and `privacy:decide`
 (owner) in the matrix (000046 pattern); `public.privacy_requests(id, tenant_id, patient_id, kind access|correction|erasure|grievance|
 consent_withdrawal, status received|decided|scheduled|executed|withdrawn|rejected, decision restrict|erase|reject, reason, requested_by,
 decided_by, received_at, due_at, cooloff_until, executed_at)` with RLS; commands `privacy_request_create`, `privacy_request_decide`,
@@ -206,11 +206,11 @@ consult rows keep calls and depth (`npm run perf:latency`).
 Run: Vitest `tests/privacy tests/patients`, pgTAP files + RLS matrix, e2e `tests/e2e/privacy tests/e2e/today tests/e2e/schedule`.
 Done: requests tracked with SLA; restriction effective everywhere.
 
-### 13-03 Purge and anonymise execution with approval · L · migration 000174_purge_execution
+### 13-03 Purge and anonymise execution with approval · L · migration 000173_purge_execution
 
 Goal: P1-17 irreversible part. Live executors, approval, storage deletion, erasure execution.
 
-Files: `000174_purge_execution.sql`: live branches of every executor; `platform.approve_retention_rule(p_rule, p_run_id, p_note)`
+Files: `000173_purge_execution.sql`: live branches of every executor; `platform.approve_retention_rule(p_rule, p_run_id, p_note)`
 (platform admin; run must be a dry run of that rule, finished, < 7 days old, approver <> proposer; writes `platform_audit_log`; flips
 `mode` to live); `platform.suspend_retention_rule` (back to dry run, instant); `private.execute_privacy_request(p_request)` called by job
 `privacy.execute` once `cooloff_until` has passed (dedupe per request): deletes the patient's communication rows, reminders, share tokens,
