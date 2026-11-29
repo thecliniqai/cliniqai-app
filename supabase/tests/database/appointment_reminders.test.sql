@@ -88,15 +88,28 @@ create function pg_temp.queue_of(p_visit text, p_window int) returns uuid langua
   select r.queue_id from public.appointment_reminders r where r.visit_id = p_visit::uuid and r.window_h = p_window
    order by r.created_at desc, r.scheduled_at desc limit 1
 $f$;
--- Makes a queue row due and claims it: '<claimed status or none>|<row status>:<error>'.
+-- Makes a queue row due and claims it: '<claimed status or none>|<row status>:<error>'. The claim re-checks governance at the wall
+-- clock, so quiet hours are lifted for the row's clinic during the claim only (a run between 21:00 and 08:00 IST would otherwise
+-- defer; found at 21:34 IST after CI 46281210350). The producer's quiet-hours rules are tested with fixed times above.
 create function pg_temp.claim(p_queue uuid) returns text language plpgsql as $f$
 declare
   v_claimed text;
   v_row text;
+  v_tenant uuid;
+  v_qh boolean;
 begin
+  select q.tenant_id into v_tenant from public.communication_queue q where q.id = p_queue;
+  select c.quiet_hours_enabled into v_qh from public.tenant_messaging_config c where c.tenant_id = v_tenant;
+  insert into public.tenant_messaging_config (tenant_id, quiet_hours_enabled) values (v_tenant, false)
+  on conflict (tenant_id) do update set quiet_hours_enabled = false;
   update public.communication_queue set next_retry_at = now() - interval '1 minute' where id = p_queue;
   select c.status into v_claimed from public.communication_queue_claim(p_queue) c;
   select q.status || ':' || coalesce(q.error_message, '-') into v_row from public.communication_queue q where q.id = p_queue;
+  if v_qh is null then
+    delete from public.tenant_messaging_config c where c.tenant_id = v_tenant;
+  else
+    update public.tenant_messaging_config c set quiet_hours_enabled = v_qh where c.tenant_id = v_tenant;
+  end if;
   return coalesce(v_claimed, 'none') || '|' || v_row;
 end;
 $f$;

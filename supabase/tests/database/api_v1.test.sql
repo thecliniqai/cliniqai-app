@@ -309,6 +309,11 @@ select is((select status from public.visits where id = 'c1630000-0000-4000-8000-
 insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by, evidence) values
   ('c1630000-0000-4000-8000-00000000000a', 'c1630000-0000-4000-8000-000000001001', 'appointment_communications', 'granted',
    'c1630000-0000-4000-8000-000000000101', 'staff_attestation');
+-- The claims below run at the wall clock (communication_queue_claim re-checks governance at now()): with quiet hours on, a run
+-- between 21:00 and 08:00 IST defers instead of claiming (CI 46281210350 ran at 21:30 IST). Quiet hours are not under test here
+-- (message_governance.test.sql and appointment_reminders.test.sql pin them with fixed times), so this clinic has none.
+insert into public.tenant_messaging_config (tenant_id, quiet_hours_enabled) values ('c1630000-0000-4000-8000-00000000000a', false)
+on conflict (tenant_id) do update set quiet_hours_enabled = false;
 create function pg_temp.rem_rows(p_visit uuid) returns text[] language sql stable as $f$
   select coalesce(array_agg(r.window_h || '|' || r.status || '|' || coalesce(r.reason, '-') order by r.scheduled_at, r.window_h desc), '{}')
     from public.appointment_reminders r where r.visit_id = p_visit

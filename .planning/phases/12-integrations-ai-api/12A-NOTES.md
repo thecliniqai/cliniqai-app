@@ -503,3 +503,8 @@ Runs (stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0
   two" and test 40 checks our patients by id).
 - Stacks: the 12A-05 lane's third stack (clinicos12a5) was stopped by its executor; this lane's stack (clinicos12a) is stopped
   at the close.
+- Close CI run 46281210350 (PR #29) failed api_v1.test.sql 67-71: the claim re-checks governance at the wall clock, and the run
+  started at 21:30 IST, inside the default quiet hours, so the claims deferred. Root cause = time-of-day dependence in the
+  12A-04/05 pgTAP claim helpers (appointment_reminders.test.sql had the same latent defect, reproduced locally at 21:34 IST:
+  8 failures). Fixed in the tests (quiet hours lifted for the claim only; producer quiet-hours rules stay pinned with fixed
+  times); the full pgTAP lane passes at 21:3x and 02:44 IST (94 files, 10765). Not retried.
