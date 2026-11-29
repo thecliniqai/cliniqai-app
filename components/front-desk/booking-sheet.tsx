@@ -14,6 +14,7 @@ import {
 import { notify } from "@/components/ui/toast";
 import { maskPhone } from "@/components/clinical/patient-identity-header";
 import { QuickRegisterForm, type QuickRegisterValues } from "@/components/clinical/quick-register-form";
+import { ReminderConsentControl } from "@/components/patients/reminder-consent";
 import { SaveStatus } from "@/components/clinical/save-status";
 import { getPatient } from "@/features/patients/actions";
 import type { PatientHit } from "@/features/patients/search";
@@ -261,6 +262,7 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
           </div>
           {slots}
           {reasonField}
+          <ReminderConsentControl patientId={stage.patient.id} onlyWhenUnrecorded />
           {command.error && (
             <Alert tone="danger">
               {command.error.message}

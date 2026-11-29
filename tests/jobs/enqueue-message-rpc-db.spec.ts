@@ -257,7 +257,7 @@ describe("public.enqueue_message (request path)", () => {
       messageType: "receipt_issued",
       templateId: "receipt_issued",
     });
-    expect(ok).toEqual({ id: expect.any(String), status: "pending", deduped: false });
+    expect(ok).toEqual({ blocked: false, id: expect.any(String), status: "pending", deduped: false });
 
     // 04-07a M-ROLE: a role without the call site's permission → FORBIDDEN with the fixed message.
     const forbidden = await enqueueMessage(ctx, {
@@ -487,6 +487,9 @@ describe("04-07a: public.enqueue_message permission per template and bounded inp
       { p_template_params: { patient_name: { nested: true } } },
       { p_template_params: { patient_name: ["a"] } },
       { p_template_params: { patient_name: "x".repeat(257) } },
+      // 12A-03 (04 L-B): the template's own rules: a name over its max (200) and a link inside a name are refused.
+      { p_template_params: { patient_name: "x".repeat(201) } },
+      { p_template_params: { patient_name: "see https://evil.example.test" } },
       { p_message_type: "appointment_reminder" },
     ]) {
       const { error } = await enqueue(nurseA.client, ownerA.tenantId, { ...lab, ...over });
@@ -495,7 +498,7 @@ describe("04-07a: public.enqueue_message permission per template and bounded inp
     expect(rowsFor(patientA.patientId)).toHaveLength(before);
     const ok = await enqueue(nurseA.client, ownerA.tenantId, {
       ...lab,
-      p_template_params: { patient_name: "x".repeat(256), clinic_name: "C", document_url: "https://app.example.test/r/x", test_name: 7 },
+      p_template_params: { patient_name: "x".repeat(200), clinic_name: "C", document_url: "https://app.example.test/r/x", test_name: 7 },
     });
     expect(ok.error).toBeNull();
   });

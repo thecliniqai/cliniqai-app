@@ -16,5 +16,7 @@ export function quickRegisterToPatientInput(values: QuickRegisterValues): NewPat
     date_of_birth: values.dob,
     sex: SEX[values.sex],
     ai_processing_objected: values.aiObjected,
+    // 12A-03 (D-5): recorded by the registration command as a staff-attested appointment_communications consent.
+    appointment_reminders_consent: values.remindersConsent === true,
   };
 }

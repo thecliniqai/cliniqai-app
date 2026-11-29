@@ -119,3 +119,131 @@ Runs (local stack clinicos12a, --retry=0): full pgTAP lane 89 files / 10310 test
 observability, messaging, jobs + touched files) 4462 tests: all pass after the fixes except 7 tests in
 tests/integration/auth/{password-auth,auth-config-applied}.spec.ts, which fail identically in the orchestrator's baseline run
 before this change (Mailpit/GoTrue in this lane).
+
+## 12A-03 Messaging governance and consent v2 (000161_messaging_governance_consent)
+
+Affected-test grep (`enqueue_message|communication_queue|consent_records|whatsapp_opt_out|governance|message_params_ok|message_templates|
+register_and_book|step_enqueue|cancel_visit|reschedule_visit` over tests, supabase/tests, scripts): 78 files; the ones that needed edits are
+listed under "Tests changed".
+
+Signatures:
+- `private.message_governance(p_tenant uuid, p_patient uuid, p_purpose text, p_message_type text, p_channel text, p_at timestamptz)
+  RETURNS TABLE (decision text, reason text, send_at timestamptz)`; decision `allow | defer | block`; `p_purpose NULL` = the type's purpose.
+- `private.consent_state(p_tenant uuid, p_patient uuid, p_purpose text) RETURNS text` (`granted | withdrawn | none`, latest wins).
+- `public.record_consent(p_tenant_id uuid, p_patient_id uuid, p_purpose text, p_status text, p_notice_version text, p_evidence text,
+  p_client_request_id uuid, p_language text DEFAULT 'en', p_channel text DEFAULT NULL) RETURNS jsonb`
+  `{consent_id, purpose, status, recorded_at, replayed, versions}`.
+- Also: `public.consent_snapshot(p_tenant_id, p_patient_id)` (INVOKER read, per purpose), `public.record_patient_reply_opt_out(p_system_actor,
+  p_queue_id)` (service role), `private.message_claim_check(communication_queue)`, `private.patient_is_restricted(tenant, patient)`,
+  `private.messages_sent_this_month(tenant, at, tz)`, `private.message_params_ok(params jsonb, rules jsonb)`, `ops.message_type_policies`.
+
+Reason codes (fixed; `lib/messaging/block-reasons.ts`): block `TYPE_UNKNOWN`, `CLINIC_LOCKED`, `PATIENT_RESTRICTED`, `OPTED_OUT`,
+`CONSENT_WITHDRAWN`, `CONSENT_MISSING`, `QUOTA_EXCEEDED`; defer `QUIET_HOURS`. Check order is the list order (in_app first: always allow).
+Enqueue: block -> no row, `{id: null, status: 'blocked', reason, deduped: false}`; defer -> row with `next_retry_at = send_at` (the job's
+run_at follows). Claim: block -> row `cancelled`, `error_message = 'governance:<REASON>'`, nothing returned; defer -> `next_retry_at = send_at`,
+nothing returned (the message.send handler is unchanged: it reads the row state and finishes or defers the job).
+
+Fixed staff copy per reason (send results of Rx, lab report, referral letter, receipt, consultation documents):
+- OPTED_OUT: "The patient asked not to receive WhatsApp messages. Nothing was sent." (the 09C-06a text, now one constant)
+- CONSENT_WITHDRAWN: "The patient withdrew consent for these messages. Nothing was sent."
+- CONSENT_MISSING: "The patient has not agreed to these messages. Nothing was sent."
+- PATIENT_RESTRICTED: "Messages to this patient are restricted. Nothing was sent."
+- CLINIC_LOCKED: "Messaging is paused while the clinic's subscription is inactive. Nothing was sent."
+- QUOTA_EXCEEDED: "This month's message limit is reached, so automated messages are paused."
+- TYPE_UNKNOWN: "This message cannot be sent. Nothing was sent."
+- QUIET_HOURS (deferred, not blocked): "Queued for the end of the clinic's quiet hours." (exported; no staff surface sends an automated type yet)
+- DLR urgent note (no phone): "A WhatsApp appointment message could not be delivered to a patient. Check the patient's number in the schedule.
+  Reason: <code>".
+
+12A-04 hand-off:
+- `ops.message_type_policies` already has `appointment_reminder` (purpose appointment_communications, automated, consent_required): consent is
+  required, quiet hours defer it, the quota blocks it at the limit (D-8). 12A-04 adds only the `ops.message_templates` row (its param_rules must
+  cover every param; the reminder template has request_roles `{}` so it could even use fixed_text) — message_governance.test.sql inserts a
+  stand-in row `ON CONFLICT DO NOTHING`, so 12A-04's real row wins.
+- Claim re-check extension point: `private.message_claim_check(p_row public.communication_queue)` — step 1 governance, step 2 "per-type checks"
+  (comment marks the spot). 12A-04 `CREATE OR REPLACE`s this function only (same signature) and adds: `IF p_row.message_type =
+  'appointment_reminder' AND NOT (visit p_row.appointment_id still booked/confirmed AND scheduled_at = the reminder's) THEN RETURN block
+  'VISIT_CHANGED'` (add the code to block-reasons.ts). The claim itself needs no change.
+- `tenant_messaging_config.reminder_windows_h int[] NOT NULL DEFAULT '{24,2}'` (CHECK: 1..2 distinct values, each 1..48, inline so members
+  can write the table) and `reminders_enabled boolean NOT NULL DEFAULT true`. Time zone: `public.tenants.timezone`.
+- D-8 owner banner (quota reached) not built here: it belongs with the reminders UI (12A-04 settings) — `private.messages_sent_this_month`
+  is the count to show.
+
+Template parameter rules (04 L-B): `ops.message_templates.param_rules jsonb` = `{"<param>": {"source": "<source>", "max": <1..1024>}}`, exactly
+the names in `params` (CHECK `private.message_param_rules_valid(params, param_rules, request_roles)`). Sources: `patient_name`, `doctor_name`,
+`clinic_name`, `record_label` (a record's own title/name column), `datetime`, `amount`, `invoice_number`, `link`, `fixed_text` (system copy;
+refused on a member-callable template). Shapes: names/labels/datetime one line, no `http(s):`/`www.`; datetime has a digit; amount
+`^[0-9][0-9,]*(\.[0-9]{1,2})?$`; invoice_number `^[A-Za-z0-9/_-]+$`; link `^https?://\S+$`; empty/null pass. Enforced in
+`enqueue_message_internal` (every path); the request path keeps its 256-char generic bound too. Names max 200 (the command steps already
+`left(...,200)`, so a long name can never fail a booking), labels 100, datetime 40, amount 20, invoice 40, link 512, fixed_text 100/1024.
+
+Decisions (one line each):
+- `record_consent` takes `p_tenant_id` first (the 09E shared rule; the plan's signature omitted it) and `p_client_request_id` (V2-07 replay).
+- Purpose CHECK added `NOT VALID` with the legacy values (global, data_sharing, teleconsultation) so no stored row (hosted test DB) can block the
+  migration; record_consent accepts only the five v2 purposes and staff_attestation.
+- `recorded_by` became nullable with CHECK `recorded_by IS NOT NULL OR evidence = 'patient_reply'`; the trigger forces auth.uid() for a session
+  (and refuses any evidence but staff_attestation from a session), sets NULL for patient_reply; a session-less writer (service role, fixtures)
+  keeps its value. The 05-11b test now asserts the forced value instead of ACTOR_INVALID.
+- Direct INSERT on consent_records (RLS patients:edit) kept, not revoked: the referral flow and fixtures still write it; it is safe now that
+  recorded_by is forced. Revoking it (record_consent only) is a V2-13 hand-off with the rights UI.
+- Legacy reads: `global` reads as treatment, `data_sharing` as referral_history_sharing (consent_state, consent_snapshot, getCurrentConsent).
+  The current consent card keeps working: its switch grants treatment + referral_history_sharing and, on withdrawal, also withdraws
+  appointment_communications + document_sharing_via_link (the card says outbound messages stop). The reminder opt-in is never granted by it.
+  The card's free-text notes are no longer stored (fixed fields only).
+- Consent required only for opt-in purposes of automated types (appointment_reminder); an explicit withdrawal of a purpose blocks every message
+  of that purpose, staff-initiated included (Rx link after "document sharing" withdrawn).
+- Automated today: `appointment_reminder` only; booking/reschedule/cancel confirmations, SMS fallbacks, bot replies and every document link
+  are staff/patient-initiated (D-6: no quiet hours, not stopped by the quota).
+- OPTED_OUT applies to WhatsApp only (the column's meaning); the STOP reply also withdraws appointment_communications, which blocks SMS too.
+- Quota: counted from `communication_queue` (WhatsApp/SMS sent|delivered|read this calendar month in the clinic zone) instead of the never-
+  maintained `messages_sent_this_month` column; concurrent claims at the boundary may overshoot by the claims in flight (fair-use, accepted).
+- `CLINIC_LOCKED` = `billing_internal.tenant_access_level(tenant, now()) <> 'full'` (onboarding clinics too). A patient of another clinic, or
+  missing, reads as PATIENT_RESTRICTED. `patient_is_restricted` also treats `erased_at IS NOT NULL` as restricted.
+- The claim locks the row (`SELECT ... FOR UPDATE`) before the re-check so two claimers cannot both pass; it still claims only due
+  pending/failed rows with the unchanged actor rule.
+- Command steps return `enqueued = (id IS NOT NULL)` plus the reason, so register_and_book / reschedule_visit / cancel_visit keep their result
+  shape and a blocked message never rolls the command back (pgTAP case 4). System callers (bot replies, patient self-service, SMS fallback)
+  get a non-throwing blocked result; staff callers turn it into the fixed copy.
+- Registration checkbox atomic with the patient: `appointment_reminders_consent` in the patient payload; `patient_input_normalize` was
+  renamed `patient_input_normalize_base` and wrapped (no copy of the 000098/000118 body), `step_create_patient` records the grant (covers
+  register_patient, register_and_book, enqueue_walk_in). Booking sheet (existing patient, only while nothing is recorded) and the patient
+  record use `ReminderConsentControl`, which records immediately through `recordReminderConsent` (one request id per click via useCommand).
+- The Rx share keeps its 09C-06a early opt-out read (it avoids minting a share link that would never be sent); the decision is SQL's.
+- STOP: exact words only ("stop", "stop reminder(s)", trailing ./! allowed); routed via replyMsgId + same-number check (AR-L1); honoured
+  even when the clinic is not full; no bot reply is queued; a repeat adds no record.
+- Unmatched bot replies (`enqueue_unmatched_reply_system`, no patient, no queue row) are not governed (nothing to decide; unchanged).
+- grants.test.sql unchanged (no new public table); the new ops table has RLS on and no API grant (asserted in consent_v2.test.sql).
+
+Fails-without (High: message to an opted-out patient), local DB only: `public.communication_queue_claim` replaced (psql `CREATE OR REPLACE`)
+by the 000035 body without the re-check -> `tests/messaging/governance-db.spec.ts`:
+`× tracer: ... cancelled at claim, never sent — expected [ { channel: 'whatsapp', …(4) } ] to have a length of +0 but got 1` and
+`× MSW contract ... — expected { Object (status, retryCount, ...) } to match object { status: 'cancelled', …(1) }` (2 failed). Restored by
+re-applying the 000161 function body; the spec passes again (2/2 at that point).
+
+More decisions found while running:
+- `consent_records.recorded_at` default is now `clock_timestamp()`: two records in one transaction (the card's switch, pgTAP) ordered by the
+  random id tie-break otherwise (consent_v2 "latest wins" failed intermittently with `now()`).
+- record_consent refuses a soft-deleted or erased patient like a foreign one (P0-13 AR-L6, tests/security/cross-tenant-refs.spec.ts).
+- definer_functions access classes: record_consent `refuses` (needs the full clinic), record_patient_reply_opt_out `neutral` (a STOP is
+  honoured at any access level).
+- ReminderConsentControl shows the new state at once and puts it back if the write fails (a box that changes only after the round trip reads
+  as broken; Playwright's uncheck caught it).
+- Note for the orchestrator: the deletion of lib/messaging/governance.ts was staged in the shared index when f89f97da was committed, so it
+  landed in that commit; the 12A-03 commit has the rest.
+
+Runs (local stack clinicos12a, --retry=0 / --retries=0):
+- pgTAP lane: 91 files, 10398 tests PASS; `assert-pgtap-report.mjs` PASS (floor 10398, required 91). message_governance 56/56, consent_v2 32/32.
+- Vitest tests/messaging tests/jobs tests/patients: 50 files, 683 tests; 2 failures (enqueue-message-rpc-db: the result shape and the 256-char
+  ok case over the new 200 name rule) fixed, file rerun 24/24 + governance-db 2/2.
+- Vitest grep hits (tests/api/readiness-probe-db, authz, compliance, consultation parity, dpdp, integration/calendar, ops, referrals,
+  scheduling, security, subscriptions/lock-enforcement, visits, components, front-desk): 91 files, 2314 tests; 2 failures fixed
+  (dpdp-rights global toggle -> v2 purposes; cross-tenant-refs erased patient -> record_consent refuses), rerun with governance-db (3 tests,
+  STOP included), two-way-bot, msg91-webhook, compliance/consent: 6 files 66/66. tests/ops/{backup-roundtrip-db,restore-guards}.spec.ts fail
+  to load: `age is not installed` (environment, unrelated).
+- typecheck clean; `npx eslint .` 0 errors; `npm run inventory` 0 flagged; ci:ui-policy and ci:ai-l1 PASS; schema snapshot --check PASS.
+- e2e (`npm run e2e:build` then desktop-chrome + pixel-7): reminder-consent.spec.ts (new, both cases, axe 360/820/1280 on the register sheet
+  and the record's reminder card), journeys 03/04/05, tests/e2e/today: 71 passed, 11 skipped (project skips), 0 failed.
+
+Tests changed: actor_bindings_audit.test.sql (forced recorder), definer_functions.test.sql (registry), outbox-queue.spec.ts (governance.ts
+cases removed), enqueue-message-rpc-db.spec.ts (result shape, rule cases), backfill/replay-job/review3-fixes DB specs (narrow the result
+union), msg91-webhook.spec.ts (note without phone), two-way-bot.spec.ts (STOP parsing), dpdp-rights.spec.ts (v2 purposes).

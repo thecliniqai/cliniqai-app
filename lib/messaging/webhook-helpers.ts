@@ -20,7 +20,7 @@ export type Msg91WebhookEvent =
       replyMsgId?: string;
       /** The inbound message's own provider id, when the payload carries a usable one (04-03c dedupe key). */
       messageId?: string;
-      action: "confirm" | "cancel" | "reschedule" | "unhandled";
+      action: "confirm" | "cancel" | "reschedule" | "opt_out" | "unhandled";
       rawPayload: unknown;
     };
 
@@ -98,8 +98,15 @@ function sha256Hex(value: string): string {
 export function parseInboundAction(
   body: string,
   isButtonClicked = false
-): "confirm" | "cancel" | "reschedule" | "unhandled" {
+): "confirm" | "cancel" | "reschedule" | "opt_out" | "unhandled" {
   const normalized = body.trim().toLowerCase();
+
+  // V2-12A 12A-03: "STOP" / "stop reminders" withdraws the reminder consent and opts the patient out of WhatsApp. Only the
+  // exact words (spaces collapsed, a trailing full stop or exclamation mark allowed), never a sentence that contains "stop".
+  const words = normalized.replace(/[.!]+$/, "").replace(/\s+/g, " ");
+  if (words === "stop" || words === "stop reminders" || words === "stop reminder") {
+    return "opt_out";
+  }
 
   // Confirmation: button click btn_confirm or affirmative words
   if (

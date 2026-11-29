@@ -621,33 +621,45 @@ export type Database = {
       };
       consent_records: {
         Row: {
+          channel: string | null;
           consent_type: string;
+          evidence: string;
           id: string;
+          language: string | null;
           note: string | null;
+          notice_version: string | null;
           patient_id: string;
           recorded_at: string;
-          recorded_by: string;
+          recorded_by: string | null;
           status: string;
           tenant_id: string;
         };
         ComputedFields: never;
         Insert: {
+          channel?: string | null;
           consent_type: string;
+          evidence?: string;
           id?: string;
+          language?: string | null;
           note?: string | null;
+          notice_version?: string | null;
           patient_id: string;
           recorded_at?: string;
-          recorded_by: string;
+          recorded_by?: string | null;
           status: string;
           tenant_id: string;
         };
         Update: {
+          channel?: string | null;
           consent_type?: string;
+          evidence?: string;
           id?: string;
+          language?: string | null;
           note?: string | null;
+          notice_version?: string | null;
           patient_id?: string;
           recorded_at?: string;
-          recorded_by?: string;
+          recorded_by?: string | null;
           status?: string;
           tenant_id?: string;
         };
@@ -2711,6 +2723,8 @@ export type Database = {
           quiet_hours_start: string;
           quota_warning_sent_at: string | null;
           quota_warning_threshold: number;
+          reminder_windows_h: number[];
+          reminders_enabled: boolean;
           sms_enabled: boolean;
           tenant_id: string;
           updated_at: string;
@@ -2731,6 +2745,8 @@ export type Database = {
           quiet_hours_start?: string;
           quota_warning_sent_at?: string | null;
           quota_warning_threshold?: number;
+          reminder_windows_h?: number[];
+          reminders_enabled?: boolean;
           sms_enabled?: boolean;
           tenant_id: string;
           updated_at?: string;
@@ -2750,6 +2766,8 @@ export type Database = {
           quiet_hours_start?: string;
           quota_warning_sent_at?: string | null;
           quota_warning_threshold?: number;
+          reminder_windows_h?: number[];
+          reminders_enabled?: boolean;
           sms_enabled?: boolean;
           tenant_id?: string;
           updated_at?: string;
@@ -3580,6 +3598,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      consent_snapshot: {
+        Args: { p_patient_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
       consult_assist_context: { Args: { p_tenant_id: string }; Returns: Json };
       consult_screen: {
         Args: { p_tenant_id: string; p_visit_id: string };
@@ -3903,6 +3925,20 @@ export type Database = {
         Args: { p_expected_migration?: string };
         Returns: Json;
       };
+      record_consent: {
+        Args: {
+          p_channel?: string;
+          p_client_request_id: string;
+          p_evidence: string;
+          p_language?: string;
+          p_notice_version: string;
+          p_patient_id: string;
+          p_purpose: string;
+          p_status: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       record_patient_allergies: {
         Args: {
           p_allergies: Json;
@@ -3911,6 +3947,10 @@ export type Database = {
           p_patient_id: string;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      record_patient_reply_opt_out: {
+        Args: { p_queue_id: string; p_system_actor: string };
         Returns: Json;
       };
       record_payment: {

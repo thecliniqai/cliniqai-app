@@ -48,6 +48,7 @@ describe("ops.replay_job (R-35)", () => {
       { patientId: patient.patientId, channel: "whatsapp", messageType: "prescription_ready", templateId: "prescription_ready", dedupeKey: `replay:${randomUUID()}` },
       "system:jobs"
     );
+    if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
     const [msgJob] = jobsFor(queued.id);
     kill(msgJob.id);
     expect(queueState(queued.id)).toMatchObject({ status: "dead_letter", error: "job_dead:lease_expired" });
@@ -83,6 +84,7 @@ describe("ops.replay_job (R-35)", () => {
       { patientId: patient.patientId, channel: "whatsapp", messageType: "lab_report_uploaded", templateId: "lab_report_uploaded", dedupeKey: `replay:${randomUUID()}` },
       "system:jobs"
     );
+    if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
     const [pending] = jobsFor(queued.id);
     expect(() => replay(pending.id)).toThrow(/JOB_NOT_REPLAYABLE/);
     expect(() => replay(randomUUID())).toThrow(/JOB_NOT_REPLAYABLE/);
@@ -120,6 +122,7 @@ describe("ops.replay_job (R-35)", () => {
       },
       "system:jobs"
     );
+    if (share.blocked) throw new Error(`blocked: ${share.reason}`);
     const [shareJob] = jobsFor(share.id);
     kill(shareJob.id);
     expect(psql(`select template_params ->> 'document_url' from public.communication_queue where id = '${share.id}'`)).toEqual([
@@ -141,6 +144,7 @@ describe("ops.replay_job (R-35)", () => {
       },
       "system:jobs"
     );
+    if (plain.blocked) throw new Error(`blocked: ${plain.reason}`);
     const [plainJob] = jobsFor(plain.id);
     kill(plainJob.id);
     replay(plainJob.id);

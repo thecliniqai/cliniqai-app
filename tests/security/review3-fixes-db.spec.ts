@@ -295,6 +295,7 @@ describe("01-10 review round 3 fixes (000024)", () => {
         },
         "system:jobs"
       );
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       expect(queued.status).toBe("pending");
       const row = await queueRow(queued.id);
       expect(row.metadata).toEqual({ document_id: "doc-1", share_url: LINK, system_actor: "system:jobs" });
@@ -312,6 +313,7 @@ describe("01-10 review round 3 fixes (000024)", () => {
         templateParams: { document_url: LINK, patient_name: "scrub" },
         metadata: { buttons: [{ id: "b", text: "View", url: LINK }] },
       });
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       expect((await queueRow(queued.id)).status).toBe("pending");
       const refusing: MessagingProvider = {
         name: "dev",
@@ -333,6 +335,7 @@ describe("01-10 review round 3 fixes (000024)", () => {
         templateId: "receipt_issued",
         templateParams: { document_url: LINK },
       });
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       const refusing: MessagingProvider = {
         name: "dev",
         sendSms: async () => ({ success: false, channelUsed: "sms", code: "synthetic_refusal", retryable: false }),
@@ -360,6 +363,7 @@ describe("01-10 review round 3 fixes (000024)", () => {
         templateId: "receipt_issued",
         templateParams: { document_url: LINK },
       });
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       await runMessages(recordingProvider(), `${WORKER}-audit`);
       const row = await queueRow(queued.id);
       expect(row.status).toBe("sent");

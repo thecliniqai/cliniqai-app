@@ -14,6 +14,7 @@ import { createShareToken } from "@/features/sharing/tokens";
 import { referralLetterPath } from "@/lib/storage/tenant-path";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
+import { messageBlockCopy } from "@/lib/messaging/block-reasons";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { resolveTimeZone, ymdOf } from "@/lib/datetime";
@@ -642,7 +643,7 @@ export async function shareReferralLetterViaWhatsApp(
 
     // 3. Enqueue Event #8 (referral_letter_issued)
     // V2-04 04-03a: queued through the enqueue RPC; the job runner sends it (per-row key, R-24).
-    await enqueueMessage(
+    const queued = await enqueueMessage(
       ctx,
       {
         patientId: ref.patient_id,
@@ -662,6 +663,10 @@ export async function shareReferralLetterViaWhatsApp(
         },
       }
     );
+    // 12A-03 (D-3): the governance rule in SQL blocked the message (opted out, consent withdrawn, clinic locked, …).
+    if (queued.blocked) {
+      return { success: false, error: messageBlockCopy(queued.reason) };
+    }
 
     // 4. Record audit log
     await recordAudit(ctx, {

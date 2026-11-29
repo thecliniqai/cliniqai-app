@@ -31,6 +31,7 @@ import type { ServiceContext } from "@/lib/auth/context";
 import type { CommunicationChannel } from "@/lib/db/types";
 import { mapDbError, type DbErrorLike } from "@/lib/db/errors";
 import type { AppError } from "@/lib/errors/app-error";
+import { isMessageBlockReason, type MessageBlockReason } from "@/lib/messaging/block-reasons";
 
 export interface EnqueueMessageInput {
   patientId?: string | null;
@@ -55,12 +56,30 @@ export interface EnqueueMessageInput {
   dedupeKey?: string | null;
 }
 
-/** What an enqueue returns: ids and status only (members cannot read payload columns, AR3-N1). */
-export interface EnqueuedMessage {
+/** A queued message: ids and status only (members cannot read payload columns, AR3-N1). */
+export interface QueuedMessage {
+  blocked: false;
   id: string;
   status: string;
   deduped: boolean;
+  /** Set when governance deferred an automated message to the end of quiet hours. */
+  deferredReason?: "QUIET_HOURS";
 }
+
+/**
+ * A message the governance rule blocked (V2-12A 12A-03, migration 000161): no queue row was written. The caller's own work stands; a
+ * staff-facing caller shows `messageBlockCopy(reason)`.
+ */
+export interface BlockedMessage {
+  blocked: true;
+  id: null;
+  status: "blocked";
+  reason: MessageBlockReason;
+  deduped: false;
+}
+
+/** What an enqueue returns. */
+export type EnqueuedMessage = QueuedMessage | BlockedMessage;
 
 /** The closed set of system actors `enqueue_message_system` / `enqueue_webhook_event_system` accept (same list in SQL). */
 export type MessageSystemActor =
@@ -113,11 +132,20 @@ function subjectArgs(input: EnqueueMessageInput) {
 }
 
 function parseResult(data: unknown): EnqueuedMessage {
-  const row = (data ?? {}) as { id?: unknown; status?: unknown; deduped?: unknown };
+  const row = (data ?? {}) as { id?: unknown; status?: unknown; deduped?: unknown; reason?: unknown };
+  if (row.id === null && row.status === "blocked" && isMessageBlockReason(row.reason)) {
+    return { blocked: true, id: null, status: "blocked", reason: row.reason, deduped: false };
+  }
   if (typeof row.id !== "string" || typeof row.status !== "string") {
     throw new EnqueueError(mapDbError(null, MESSAGES));
   }
-  return { id: row.id, status: row.status, deduped: row.deduped === true };
+  return {
+    blocked: false,
+    id: row.id,
+    status: row.status,
+    deduped: row.deduped === true,
+    ...(row.reason === "QUIET_HOURS" ? { deferredReason: "QUIET_HOURS" as const } : {}),
+  };
 }
 
 async function call(db: AnyDb, fn: string, args: Record<string, unknown>): Promise<EnqueuedMessage> {

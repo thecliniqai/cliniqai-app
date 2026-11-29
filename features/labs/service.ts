@@ -22,6 +22,7 @@ import {
 } from "./utils";
 import { recordState } from "@/features/consultation/record-state";
 import { enqueueMessage, enqueueWebhookEvent } from "@/lib/jobs/enqueue";
+import { messageBlockCopy } from "@/lib/messaging/block-reasons";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { getTenantToday } from "@/lib/datetime/server";
@@ -463,7 +464,7 @@ export async function shareLabReportViaWhatsApp(
     // 3. Enqueue Event #7 (lab_report_uploaded)
     // V2-04 04-03a: queued through the enqueue RPC (tenant from the patient row, constrained to ctx.tenantId); the job
     // runner sends it. A user-initiated share keeps a per-row key (R-24) until V2-07 command ids.
-    await enqueueMessage(
+    const queued = await enqueueMessage(
       ctx,
       {
         patientId: doc.patient_id,
@@ -483,6 +484,10 @@ export async function shareLabReportViaWhatsApp(
         },
       }
     );
+    // 12A-03 (D-3): the governance rule in SQL blocked the message (opted out, consent withdrawn, clinic locked, …).
+    if (queued.blocked) {
+      return { success: false, error: messageBlockCopy(queued.reason) };
+    }
 
     // 4. Record audit log
     await recordAudit(ctx, {
