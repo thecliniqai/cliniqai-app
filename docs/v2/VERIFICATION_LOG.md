@@ -944,7 +944,7 @@ Closes finding D14 above (paid invoices mutable, overpayment allowed, no cancel 
 
 ### V2-12A messaging, reminders, rate limiting and API v1 (2026-11-29)
 
-Part A of V2-12 (plans 12A-01 to 12A-05 and review fixes 12A-06a; AI is part B). PR #26 into `feature/v2`; merge SHA `<pending>`; CI run `<pending>`; evidence in `.planning/phases/12-integrations-ai-api/12A-VERIFICATION.md`. Gate approver: Claude, by PO delegation (the PO deadline is 6 Dec 2026); the CI run is recorded here once green. Migrations 000160 to 000164.
+Part A of V2-12 (plans 12A-01 to 12A-05 and review fixes 12A-06a; AI is part B). PR #26 into `feature/v2`; merge SHA `2ba38e95`; CI run https://github.com/thecliniqai/cliniqai-app/actions/runs/46272950777 (head `9e1d0b50`, all jobs green, 0 retried); evidence in `.planning/phases/12-integrations-ai-api/12A-VERIFICATION.md`. Gate approver: Claude, by PO delegation (the PO deadline is 6 Dec 2026); the CI run is recorded here once green. Migrations 000160 to 000164.
 
 | Item | Ruling / outcome |
 |---|---|
