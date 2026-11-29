@@ -26,60 +26,57 @@ describe("Immutable Append-Only Consent Records (REQ-compliance-data-layer)", ()
     patientId = p.id;
   });
 
-  it("appends a consent grant record and ensures it cannot be updated in-place", async () => {
-    // 1. Grant consent
-    const { data: grantRow, error: gError } = await (tenantA.client.from("consent_records") as any)
-      .insert({
-        tenant_id: tenantA.tenantId,
-        patient_id: patientId,
-        consent_type: "treatment",
-        status: "granted",
-        recorded_by: tenantA.userId,
-        note: "Initial treatment consent",
-      })
-      .select("*")
-      .single();
+  // V2-12A 12A-06a (L-6): `public.record_consent` is the only member writer (record + audit in one transaction); a direct INSERT is refused.
+  const recordConsent = (status: "granted" | "withdrawn") =>
+    tenantA.client.rpc("record_consent", {
+      p_tenant_id: tenantA.tenantId,
+      p_patient_id: patientId,
+      p_purpose: "treatment",
+      p_status: status,
+      p_notice_version: null as unknown as string,
+      p_evidence: "staff_attestation",
+      p_client_request_id: crypto.randomUUID(),
+    });
 
+  it("appends a consent grant record and ensures it cannot be updated in-place", async () => {
+    // 1. Grant consent through the command; a direct insert is refused.
+    const { data: granted, error: gError } = await recordConsent("granted");
     expect(gError).toBeNull();
-    expect(grantRow.status).toBe("granted");
+    const grantId = (granted as { consent_id: string }).consent_id;
+    const { error: directError } = await (tenantA.client.from("consent_records") as any).insert({
+      tenant_id: tenantA.tenantId,
+      patient_id: patientId,
+      consent_type: "treatment",
+      status: "granted",
+      recorded_by: tenantA.userId,
+    });
+    expect(directError?.code).toBe("42501");
 
     // 2. Attempt in-place UPDATE on the granted row
     const { data: updatedData, error: updateError } = await (tenantA.client.from("consent_records") as any)
       .update({ status: "withdrawn" })
-      .eq("id", grantRow.id)
+      .eq("id", grantId)
       .select();
 
     // Blocked by RLS (no UPDATE policy on consent_records)
     const updateFailed = updateError !== null || (updatedData && updatedData.length === 0);
     expect(updateFailed).toBe(true);
 
-    // 3. Verify original row is byte-identical
+    // 3. Verify the original row is unchanged and attributed to the session's user
     const { data: refetched } = await (tenantA.client.from("consent_records") as any)
       .select("*")
-      .eq("id", grantRow.id)
+      .eq("id", grantId)
       .single();
 
     expect(refetched.status).toBe("granted");
-    expect(refetched.note).toBe("Initial treatment consent");
-    expect(refetched.note).toBe("Initial treatment consent");
+    expect(refetched.recorded_by).toBe(tenantA.userId);
+    expect(refetched.evidence).toBe("staff_attestation");
   });
 
   it("records withdrawal as an immutable append leaving original grant intact", async () => {
-    // Append withdrawal row
-    const { data: withdrawRow, error: wError } = await (tenantA.client.from("consent_records") as any)
-      .insert({
-        tenant_id: tenantA.tenantId,
-        patient_id: patientId,
-        consent_type: "treatment",
-        status: "withdrawn",
-        recorded_by: tenantA.userId,
-        note: "Patient revoked treatment consent",
-      })
-      .select("*")
-      .single();
-
+    const { data: withdrawn, error: wError } = await recordConsent("withdrawn");
     expect(wError).toBeNull();
-    expect(withdrawRow.status).toBe("withdrawn");
+    expect((withdrawn as { status: string }).status).toBe("withdrawn");
 
     // Assert there are now exactly two rows in the consent history
     const { data: history } = await (tenantA.client.from("consent_records") as any)
