@@ -68,7 +68,7 @@ const TYPEAHEAD = { targetMs: 100, maxMs: 150 };
 const SAVE_CONFIRMED = { targetMs: 500, maxMs: 700 };
 const SAVE_REVERSIBLE = { targetMs: 100, maxMs: 150 };
 
-/** Every measure of the latency lane. The role letter in an id: R receptionist, D doctor, O owner. */
+/** Every measure of the latency lane. The role letter in an id: R receptionist, D doctor, O owner, P the public (signed out). */
 export const BUDGET_ROWS: readonly BudgetRow[] = [
   // B-1, B-2: in-app, link click to the first data element
   { id: "in-app.R.today", kind: "page-in-app", budget: "B-1", label: "Receptionist: Today (nav link)", ...ONE_SECOND, owner: "09E-06", pr: true },
@@ -112,6 +112,8 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "full.O.settings-clinic", kind: "page-full", budget: "B-3", label: "Owner: Settings, clinic, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.O.team", kind: "page-full", budget: "B-3", label: "Owner: Settings, team, full load", ...FULL_LOAD, owner: "11-03" },
   { id: "full.O.profile-security", kind: "page-full", budget: "B-3", label: "Owner: Profile, sign-in and security, full load", ...FULL_LOAD, owner: "11-04" },
+  // V2-11 11-05 (M4.7): a public shared-document link (`/r/<token>`, signed out; P = the public): the token resolution and the object's signing.
+  { id: "full.P.share-link", kind: "page-full", budget: "B-3", label: "Public: a shared document link (/r/<token>), full load", ...FULL_LOAD, owner: "11-05" },
 
   // B-4, B-5: typeahead (the last keystroke to the first option)
   { id: "type.D.medicine", kind: "typeahead", budget: "B-4", label: "Doctor: medicine search (Rx field, on the device, full-size synthetic catalogue)", ...TYPEAHEAD, owner: "09E-11", pr: true },

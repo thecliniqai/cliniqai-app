@@ -95,6 +95,15 @@ describe("assertLocalAppServerEnv", () => {
       'NEXT_TELEMETRY_DISABLED must be "1" for the e2e server',
     );
   });
+
+  it("V2-11 11-05: carries the local webhook placeholder (journey 10) and refuses any other webhook secret", () => {
+    expect(good().MSG91_WEBHOOK_SECRET).toBe("msg91-webhook-e2e-not-real");
+    expect(good().MESSAGING_PROVIDER).toBe("sink");
+    expect(findAppServerEnvProblems({ ...good(), MSG91_WEBHOOK_SECRET: "some-other-secret" })).toContain(
+      "MSG91_WEBHOOK_SECRET must be unset or the local placeholder (LOCAL_MSG91_WEBHOOK_SECRET) for the e2e server",
+    );
+    expect(findAppServerEnvProblems({ ...good(), MSG91_WEBHOOK_SECRET: undefined })).toEqual([]);
+  });
 });
 
 describe("build stamp", () => {

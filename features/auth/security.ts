@@ -14,6 +14,7 @@ import { getRequestId } from "@/lib/log/request-id";
 import { getEmailSender } from "@/lib/email";
 import { renderAccountNotice, type AccountNoticeKind } from "@/lib/email/templates/account-notice";
 import { authErrorCodeOf, isRateLimitCode } from "./errors";
+import { endSessionByToken } from "./service";
 
 /**
  * V2-11 11-04: the signed-in user's own account security (AUTH-08 clinic side, AUTH-09; D-10, D-11, D-16; AUTH_REDESIGN
@@ -98,23 +99,6 @@ async function sendNotice(to: string | null, kind: AccountNoticeKind): Promise<v
     await getEmailSender().send({ to, ...renderAccountNotice(kind) });
   } catch (err) {
     log.warn({ event: "auth.notice.send_failed", reason: kind, code: errorTag(err), requestId: await getRequestId() });
-  }
-}
-
-/**
- * Ends one session at GoTrue by its access token (`POST /auth/v1/logout?scope=local`; the token is its own credential, no
- * service role). Used for the session a password re-entry or an email-change verification replaces or creates, so no
- * orphan session stays live. Best effort.
- */
-async function endSessionByToken(accessToken: string | undefined): Promise<void> {
-  if (!accessToken) return;
-  try {
-    await fetch(`${publicEnv.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/auth/v1/logout?scope=local`, {
-      method: "POST",
-      headers: { apikey: publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${accessToken}` },
-    });
-  } catch (err) {
-    log.warn({ event: "auth.session_end.failed", code: errorTag(err), requestId: await getRequestId() });
   }
 }
 

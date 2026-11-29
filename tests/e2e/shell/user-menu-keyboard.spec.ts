@@ -71,8 +71,8 @@ test("account menu: Enter opens it, arrows move through the items, Escape return
   await expect(button).toHaveAttribute("aria-expanded", "true");
   await expect(button).toHaveAttribute("aria-controls", (await menu.getAttribute("id"))!);
 
-  // A nurse sees no "Clinic Profile"; the items in order, then ArrowDown wraps to the first.
-  const order = ["My Profile", "Switch user", "Sign out", "Sign out of all devices"];
+  // A nurse sees no "Clinic Profile"; the items in order (V2-11 11-05: "Check for updates"), then ArrowDown wraps to the first.
+  const order = ["My Profile", "Check for updates", "Switch user", "Sign out", "Sign out of all devices"];
   await expect(menu.getByRole("menuitem")).toHaveText(order);
   for (const [i, name] of [...order, order[0]].entries()) {
     if (i > 0) await page.keyboard.press("ArrowDown", { delay: 50 });
@@ -92,6 +92,7 @@ test("account menu: Enter opens it, arrows move through the items, Escape return
   const offset = logOffset(SERVER_STDOUT_LOG);
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "My Profile" })).toBeFocused();
+  await page.keyboard.press("ArrowDown", { delay: 50 });
   await page.keyboard.press("ArrowDown", { delay: 50 });
   await page.keyboard.press("ArrowDown", { delay: 50 });
   await expect(menu.getByRole("menuitem", { name: "Sign out", exact: true })).toBeFocused();

@@ -64,6 +64,11 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-55 | (11-04) Proxy: a token WITHOUT `sess_iat` is not ended (minted before 000154; the hook refuses its next refresh, at most one 15-min token later). Hook: a session row it cannot find keeps the 000030 behaviour (no claim). | No mass sign-out at deploy. |
 | E-56 | (11-04) PHI cover on `visibilitychange` = `document.documentElement.style.visibility = hidden` set synchronously (restored on return), not a React overlay (a state update may paint after the OS snapshot). Idle screens: `/consultation/*` (the Rx editor is inside it) and `/patients/<uuid>*`. | PWA R14. |
 | E-57 | (11-04) `components/patients/dpdp-export-actions.tsx` touched for the re-auth dialog, so its v1 bits went too (raw palette, `alert()` -> toast). | Touched-file rule. |
+| E-58 | (11-05) Journey 10 (D-14): the "fake" provider is the existing `sink` (`MESSAGING_PROVIDER=sink` on the e2e server: records a send as one log line, no network); the delivery report goes to `/api/webhooks/messaging/msg91` (the only provider the route accepts) with a synthetic placeholder secret `LOCAL_MSG91_WEBHOOK_SECRET` added to the e2e server env (the app-server guard refuses any other value). No staff screen shows a message's delivery status today, so the journey reads `communication_queue` (status, provider id, `metadata.delivered_at`) and the DLR audit row. | D-14 without a new screen (a status column in the Schedule needs `schedule_range`, i.e. SQL); V2-12 messaging governance owns that screen (FF-14). |
+| E-59 | (11-05) Public pages share server-safe parts (`components/public/public-page.tsx`: frame, card, state card, ClinicHeader, Call clinic `tel:` link, detail list; V2-06 tokens, no client module). `/r` and `/reports/view` are `force-dynamic` explicitly; `/reschedule/[token]` is now a server page (dynamic; a malformed token refused with no call) over a client view (`components/public/reschedule-view.tsx`) on the unchanged route. Every state card carries `data-public-state`. | One look for every public state; 320 px first; no-store kept by construction. |
+| E-60 | (11-05) Fields per state unchanged except: `/reports/view` ok shows the clinic's phone as "Call clinic" (clinic contact already in the resolve answer, not PHI) and revoked/expired show it as a link instead of text; `/r` "not found" (an unknown token) is titled "Link not found" (before: "Link Expired"). Reschedule refusals carry no Call clinic: the route's refusals return no clinic data and are not widened. | Plan: "Call clinic" link; no PHI added (field list in the 11-05 section). |
+| E-61 | (11-05) "Check for updates" is one hook (`components/shell/use-update-check.ts`) used by the More sheet, the user menu and Profile > App; copy unchanged ("You're on the latest version"). The user-menu item shows at every width (a width-hidden item would stay in the menu's arrow-key order); `user-menu-keyboard.spec.ts` order updated. | One behaviour, three entries. |
+| E-62 | (11-05) HEAD had two ENFORCED ui-policy findings from 11-04 (CI static red): `mono-font` (the TOTP key in `security-view.tsx`) -> `tabular-nums tracking-wide`; `signout-guard` (`features/auth/security.ts` fetch of `/auth/v1/logout`) -> `endSessionByToken` moved to `features/auth/service.ts` (server-only, exempt by name; same body). No rule changed. | Static lane green; smallest change. |
 
 ## Forward-fix items
 
@@ -71,6 +76,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 - 11-03 FF-8 (low), FF-9 (low): see "## 11-03". FF-10 fixed in 11-CI fix pass 1.
 - 11-01 FF-2 (medium): `visits_page` p95 over 80 ms on a 47-day range of 50,000 visits; FF-3, FF-4 (low): see "## 11-01".
 - 11-04 FF-11 (low), FF-12 (low), FF-13 (low): see "## 11-04".
+- 11-05 FF-14 (low): see "## 11-05".
 
 ## 11-00 V2-10 carry-overs
 
@@ -592,3 +598,83 @@ Ceilings added for the two new rows only; none raised. The proxy check reads cla
 REQUIRED_FILES (2); Vitest REQUIRED_FILES + `tests/auth/recent-auth{,-db}.spec.ts`; guard manifest +8; `lib/observability/{client,server}-routes.ts`
 regenerated (+ /profile/security); authz matrix + AUTHZ-MATRIX.md regenerated; no new P0001 reason in `lib/db/errors.ts` (the function's
 UNAUTHENTICATED/FORBIDDEN/INPUT_INVALID exist); no command (no catalog entry); no grant change on existing objects.
+
+## 11-05 Public pages, PWA entries, journey 10
+
+Scope: M4.7 public token pages, the Profile PWA entries (PWA_STRATEGY :473, 06 hand-off), journey 10 (D-14). No migration. Decisions E-58..E-62.
+
+### Changes
+- Public parts (E-59): `components/public/public-page.tsx` (new, server-safe: `PublicPage`, `PublicCard`, `PublicStateCard` with `data-public-state`,
+  `ClinicHeader`, `CallClinicLink` (`tel:`), `DetailList`, `linkButtonClassName` from `lib/ui/variants`). 0 raw palette, 0 px-font in every touched file.
+- `app/r/[token]/page.tsx`, `app/reports/view/page.tsx` rebuilt on them (`force-dynamic`); token checks unchanged (`resolveShareToken`,
+  `resolveSharedObject` / `signSharedObject`).
+- `app/reschedule/[token]/page.tsx` -> server page (malformed token refused with no call) + `components/public/reschedule-view.tsx` (client; the route
+  `/api/reschedule/[token]` unchanged; the state named by the HTTP status: 404 not found, 410 used/expired, 400 closed, 409 not online or
+  clinic unavailable, else error with Try again).
+- PWA (E-61): `components/shell/use-update-check.ts` (one check: `checkForUpdatesNow` = `checkForWorkerUpdate` + the session-status check; toasts
+  unchanged); `components/shell/more-sheet.tsx` uses it; `components/shell/user-menu.tsx` + "Check for updates"; `components/profile/app-entries.tsx`
+  (Install app / Open in Chrome / Open in Safari when an install path exists, Check for updates, version) on `app/(dashboard)/profile/page.tsx`
+  (its header moved to tokens: touched-file rule).
+- Journey 10 (E-58): `tests/e2e/support/app-env.ts` `MSG91_WEBHOOK_SECRET` = `LOCAL_MSG91_WEBHOOK_SECRET` (placeholder, `tests/setup/test-env.ts`;
+  `findAppServerEnvProblems` refuses any other value; `tests/setup/e2e-app-env.spec.ts` +1 case). `MESSAGING_PROVIDER` stays `sink`.
+- Static fix (E-62): `components/profile/security/security-view.tsx` (no `font-mono`), `endSessionByToken` moved from `features/auth/security.ts`
+  to `features/auth/service.ts`.
+- Lane: `tests/e2e/perf/latency-budgets.ts` + `full.P.share-link`; `tests/e2e/perf/page-latency.spec.ts` "public page rows" (signed out,
+  `sessionContext: false`); `tests/e2e/perf/latency-ceilings.json` + that row only.
+
+### Fields shown per public page and state (before -> after; the reviewer's checklist, T-11-09)
+| Page / state | Before 11-05 | After 11-05 |
+|---|---|---|
+| `/r` ok | clinic name, address, phone (Call); kind badge; report date; title; patient name; preview (signed URL); Download; footer | same fields (badge in title case) |
+| `/r` restricted (expired clinic's Rx) | clinic name; valid or not; doctor; registration no.; issued on; notice | same |
+| `/r` revoked / expired | clinic phone (Call clinic) | same (title "Link revoked" / "Link expired") |
+| `/r` unknown token | "Link Expired", no clinic data | "Link not found", no clinic data (E-60) |
+| `/r` invalid shape, clinic unavailable | fixed texts | same |
+| `/reports/view` ok | clinic name, address; "Verified record"; title; abnormal flag; file name; patient; report date; type; size; clinic note; preview; Download; expiry | same + clinic phone as Call clinic (E-60; clinic contact, not PHI) |
+| `/reports/view` revoked / expired | clinic phone as plain text | clinic phone as Call clinic |
+| `/reports/view` unknown / other kind / invalid / clinic unavailable | fixed texts, no clinic | same |
+| `/reschedule` choose | clinic name, phone; doctor name, specialty; current time; free slots | same (address never shown, as before) |
+| `/reschedule` done | doctor, new time, clinic name, phone | same |
+| `/reschedule` refusals | the route's fixed text | same text; title by status; no Call clinic (route returns no clinic data) |
+No patient field appears in any state where it was not shown before; `/join` unchanged (re-checked at 320).
+
+### Deviations
+- E-58: journey 10 reads the delivery status from the database (no staff screen shows it); E-61 the menu item at every width;
+  E-62 static fixes of 11-04 files.
+- Fails-without: 11-05 names no High control of its own (T-11-09 is covered by the unchanged token RPCs and 11-02's revocation proof); the new
+  specs assert the refusals (wrong webhook secret 401 and no change; repeated DLR no second audit row; other clinic never shown).
+
+### Affected-test discovery
+`grep -rln "/r/\|/reschedule/\|reports/view\|check-updates\|Check for updates\|Account menu\|Download Official PDF" tests`: `subscriptions/share-verification`,
+`security/unauth-pages`, `patients/profile` (revoked text kept), `schedule/schedule` (reschedule page in clinic time), `design/keyboard/clinical-a`,
+`shell/user-menu-keyboard` (order updated), `shell/toasts`, `pwa/ui-checks`, `pwa/ui-checks-06-06`, `pwa/05-cache-audit`, `pwa/10-ipados` (own project,
+regex unaffected), `auth/{j-a2-invite,security-page,j-a11-owner-totp,signout}`, `journeys/journey-04`, `jobs/run-route`.
+
+### Tests (counts from tool output)
+- Vitest (`tests/setup tests/config tests/messaging tests/jobs tests/pwa tests/labs tests/security tests/auth tests/ci
+  tests/subscriptions/lock-enforcement.spec.ts tests/api/readiness-probe-db.spec.ts tests/observability`): first attempt refused at config load
+  (`MSG91_WEBHOOK_SECRET must be unset, "x" or end in "-not-real"`: the Vitest lane's own value; the rule moved to the app-server guard), then
+  `Test Files 184 passed (184)`, `Tests 4566 passed (4566)`.
+- e2e new (`tests/e2e/public/{share-link,report-view,reschedule,join-320}.spec.ts` + `support.ts`, `tests/e2e/journeys/journey-10-patient-messaging.spec.ts`,
+  `tests/e2e/pwa/profile-entries.spec.ts`): first desktop run `2 failed, 14 passed` (a multi-row seed insert sent NULL `expires_at`; one insert per
+  link), then desktop `14 passed`; three projects `--retries=0`: `31 passed (2.6m)`, `2 skipped` (desktop-only cases on pixel-7). Every public state
+  at 320/360/820/1280 with axe 0 serious/critical and no horizontal scroll (desktop; phones at their width); `no-store` and no `Set-Cookie` asserted.
+- Existing e2e on the changed routes (16 files listed above, three projects, `--retries=0`): `192 passed (13.2m)`, `44 skipped`, 0 failed.
+- `npm run typecheck` clean; `npm run lint` `0 errors, 349 warnings`; `npm run inventory` `0 flagged, 9 noted`; `npm run ci:ai-l1` PASS;
+  `npm run ci:ui-policy` PASS (was FAIL at HEAD, E-62; raw-palette 1253, px-font 74, window-dialog 6; 0 findings in touched files);
+  doc-grep PASS; env-example matches; client/server route registries match (no route added or removed).
+
+### Lane rows (`npm run perf:latency -- --grep "full.P.share-link|in-app.R.patients "`, 300 ms; evidence `evidence/11-05/lane-rows-300ms.{json,md}`; `10 passed (1.5m)`)
+| Row | Calls (5 samples) | Depth | ms median/max |
+|---|---|---|---|
+| full.P.share-link (new) | 5,5,5,5,5 | 5,5,5,5,5 | 1410 / 1450 |
+| in-app.R.patients (`@budget`, unchanged) | 1 | 1 | 381.5 / 407.4 |
+Ceiling added for `full.P.share-link` only (5/5, the baseline); re-run `9 passed (50.6s)`. No row raised.
+
+### Forward-fix items (11-05)
+- FF-14 (low): no staff screen shows a message's delivery status (journey 10 reads the row); the `/r` ok path is 5 sequential calls
+  (token resolve, share_token_object, access check, sign); both for V2-12 (messaging governance) / V2-14 (perf).
+
+### Security-sensitive files
+`app/r/**`, `app/reports/view/**`, `app/reschedule/**`, `components/public/*`, `features/auth/{security,service}.ts` (helper moved, same body),
+`tests/setup/test-env.ts` and `tests/e2e/support/app-env.ts` (webhook placeholder and its guard).

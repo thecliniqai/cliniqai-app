@@ -2,11 +2,12 @@
 
 import React, { useState } from "react";
 import { Dropdown, DropdownItem, DropdownLink, DropdownSeparator } from "@/components/ui/dropdown";
-import { LogOut, Building, Shield, User, MonitorSmartphone, Users } from "lucide-react";
+import { LogOut, Building, Shield, User, MonitorSmartphone, RefreshCw, Users } from "lucide-react";
 import { hardSignOut } from "@/lib/auth/hard-sign-out";
 import { cn } from "@/lib/utils";
 import { FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
 import { InstallMenuItem } from "@/components/shell/install-entry";
+import { useUpdateCheck } from "@/components/shell/use-update-check";
 import { initialsOf } from "@/components/shell/shell-user";
 import { ClinicSwitchItems, type ClinicOption } from "@/components/shell/clinic-switcher";
 
@@ -66,6 +67,8 @@ function SignOutForm({
 
 export function UserMenu({ userEmail, role, tenantName, clinics = [], activeClinicId = "" }: UserMenuProps) {
   const [signingOut, setSigningOut] = useState<"local" | "global" | "switch" | null>(null);
+  // V2-11 11-05 (PWA_STRATEGY :473): "Check for updates" on every width (the More sheet has it on a phone too); the menu closes, the toast answers.
+  const updates = useUpdateCheck();
 
   const signOut = (event: React.FormEvent<HTMLFormElement> | null, kind: "local" | "global" | "switch") => {
     event?.preventDefault();
@@ -118,6 +121,16 @@ export function UserMenu({ userEmail, role, tenantName, clinics = [], activeClin
 
       {/* V2-06 06-06 (PWA §6.1-§6.3): "Install app" / "Open in Chrome" / "Open in Safari" when an install path exists. */}
       <InstallMenuItem />
+
+      <DropdownItem
+        type="button"
+        icon={<RefreshCw aria-hidden="true" />}
+        aria-disabled={updates.checking || undefined}
+        data-check-updates=""
+        onClick={() => void updates.check()}
+      >
+        {updates.checking ? "Checking for updates…" : "Check for updates"}
+      </DropdownItem>
 
       {clinics.length > 1 && <ClinicSwitchItems clinics={clinics} activeId={activeClinicId} />}
 

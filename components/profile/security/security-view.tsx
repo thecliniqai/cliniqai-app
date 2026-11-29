@@ -163,7 +163,7 @@ function TotpSection({
           {/* eslint-disable-next-line @next/next/no-img-element -- an SVG data URL from Supabase Auth, shown once */}
           <img src={setup.qrCode} alt="QR code for your authenticator app" className="size-44 rounded-md border border-border bg-surface p-2" />
           <p className="text-body-sm text-fg-muted">
-            Can&apos;t scan? Enter this key: <code className="break-all font-mono text-body-sm text-fg" data-totp-secret="">{setup.secret}</code>
+            Can&apos;t scan? Enter this key: <code className="break-all text-body-sm tracking-wide tabular-nums text-fg" data-totp-secret="">{setup.secret}</code>
           </p>
           <Field label="Code from the app" htmlFor="totp-enrol-code" required>
             <Input
