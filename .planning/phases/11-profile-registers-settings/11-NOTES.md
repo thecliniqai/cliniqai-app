@@ -7,6 +7,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 
 | # | Decision | Rationale |
 |---|---|---|
+| MAP | Migration numbers (E-69, 2026-11-29): 000150 -> 000170_today_board_balance, 000151 -> 000171_registers, 000152 -> 000172_patient_profile, 000153 -> 000173_staff_lifecycle, 000154 -> 000174_session_policy_auth_events; 000175 reserved for review fixes. Sections below keep the numbers as built. | migration-immutability gate (CI static). |
 | E-1 | Branch `v2/phase-11-profile-registers-settings` off `origin/feature/v2` at 29551811 (V2-10 close merged). | The plan's branch name; the plan was already on feature/v2. |
 | E-2 | Planner recommendations X-1..X-4 accepted as written. | Accepted by the PO's delegation brief. |
 | E-3 | Plans are built one at a time by fresh Opus executor agents on the one local stack (brief: `EXECUTOR-BRIEF.md`), `npm run stack:recycle` between them; both reviews by fresh Opus agents. | Keeps each executor's context on one plan; the stack is single-user; the delegation brief asks for Opus reviews. |
@@ -69,6 +70,13 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-60 | (11-05) Fields per state unchanged except: `/reports/view` ok shows the clinic's phone as "Call clinic" (clinic contact already in the resolve answer, not PHI) and revoked/expired show it as a link instead of text; `/r` "not found" (an unknown token) is titled "Link not found" (before: "Link Expired"). Reschedule refusals carry no Call clinic: the route's refusals return no clinic data and are not widened. | Plan: "Call clinic" link; no PHI added (field list in the 11-05 section). |
 | E-61 | (11-05) "Check for updates" is one hook (`components/shell/use-update-check.ts`) used by the More sheet, the user menu and Profile > App; copy unchanged ("You're on the latest version"). The user-menu item shows at every width (a width-hidden item would stay in the menu's arrow-key order); `user-menu-keyboard.spec.ts` order updated. | One behaviour, three entries. |
 | E-62 | (11-05) HEAD had two ENFORCED ui-policy findings from 11-04 (CI static red): `mono-font` (the TOTP key in `security-view.tsx`) -> `tabular-nums tracking-wide`; `signout-guard` (`features/auth/security.ts` fetch of `/auth/v1/logout`) -> `endSessionByToken` moved to `features/auth/service.ts` (server-only, exempt by name; same body). No rule changed. | Static lane green; smallest change. |
+| E-63 | (11-merge) Migration overlap check after merging feature/v2 (12A 000160-000164, 12B 000165-000169): every function, view, trigger, policy, altered table, grant and closed list a V2-11 migration and a 00016x migration both create or replace. One overlap: `ops.cleanup()` (V2-11 11-04 vs 000160/000164). First resolved as a separate `000170_reconcile_11_after_12.sql` (merge commit 02af0db6); superseded by E-69: after the renumbering 000174 itself replaces `ops.cleanup()` from the 000164 body plus the auth-events block, and the reconcile file is gone. Reverse check (V2-11's CREATE OR REPLACE bodies against the latest definitions after 000169): `public.today_board` (000170), `private.log_command_audit` (000172), `private.session_age_token_hook` and `ops.cleanup` (000174); no 16x migration replaces the first three, so only `ops.cleanup` needed the 16x body. | Final state equal to feature/v2 + V2-11 changes. |
+| E-64 | (11-merge) The merge commit first shifted V2-13's numbers in `13-PLAN.md` by one (for the reconcile 000170); per the orchestrator that edit is reverted (315926f5, 13-PLAN equals feature/v2) and the coordinator told V2-13 to shift on its own branch; after E-69 V2-11 uses 000170-000175. | Avoids a conflict with the V2-13 branch. |
+| E-65 | (11-merge) 12A-03's reminder opt-in card (`ReminderConsentControl`, `data-patient-reminder-consent`) was added to the deleted v1 `patient-detail-view.tsx`; ported to the 11-02 Consent tab (`consent-tab.tsx`), v1 view stays deleted; `reminder-consent.spec.ts` opens the tab by the record's tab link (was the v1 "Consent & Privacy" button). | Keep both sides' behaviour; 11-02 owns the record. |
+| E-66 | (11-merge) 12A/12B actions merged without `revalidatePath` (E-23 holds): `recordReminderConsent` (the control applies its own answer) and 12B's consult `setPatientAiObjection` (its toggle already calls `router.refresh()`). 11's `getPatientVisitHistory` removal kept. `profile-service` drops the `actorType !== "api_key"` test (12A-05 removed the API-key ServiceContext). `features/staff/schema.ts` `z.record(z.string(), z.number())` (zod 4 from 12A-01). | Smallest change that typechecks and keeps both intents. |
+| E-67 | (11-fix-2) D-11 "API keys and webhooks" also covers 12A's two new entry points, so `setApiEnabled` (`api_keys.switch`) and `rotateWebhookSecret` (`webhooks.rotate_secret`) join `RECENT_AUTH_ACTIONS` (level sensitive) with `requireRecentAuth` and the dialog (`guarded`) on the developer page; 12B FF-1: `setAiOptIn` (`ai.opt_in`, sensitive) likewise, refusal `{ ok: false, message, code: "recent_auth_required" }` (the shape `recentAuthRefusal` reads), dialog on `/settings/ai`. A case each in `recent-auth-db.spec.ts`. | One list, one gate; the D-11 wording names the class, not the old entry points. |
+| E-68 | (11-merge) `migration-immutability.mjs --against origin/feature/v2` (CI static) failed on 000150-000154 ("not above the highest on origin/feature/v2 (169)"); raised to the orchestrator; resolved by E-69. | A hosted `db push` would also refuse out-of-order files. |
+| E-69 | (11-merge, CTO decision via the orchestrator) V2-11's migrations renumbered with `git mv` above feature/v2's highest: 000150 -> 000170, 000151 -> 000171, 000152 -> 000172, 000153 -> 000173, 000154 -> 000174 (never applied to a hosted database); in-file and code/test comment numbers updated; the reconcile folded into 000174 (E-63); 000175 reserved for V2-11 review fixes; 13-PLAN untouched (V2-13 shifts on its own branch). | Passes the migration-immutability gate; staging applies them in order after 000169. |
 
 ## Forward-fix items
 
@@ -77,6 +85,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 - 11-01 FF-2 (medium): `visits_page` p95 over 80 ms on a 47-day range of 50,000 visits; FF-3, FF-4 (low): see "## 11-01".
 - 11-04 FF-11 (low), FF-12 (low), FF-13 (low): see "## 11-04".
 - 11-05 FF-14 (low): see "## 11-05".
+- 11-merge FF-15 (low): two AI-objection server actions now exist (11-02 `setPatientAiObjectionAction` on the record, 12B `setPatientAiObjection` in the consult); fold the consult toggle onto the 11-02 command in 11-07.
 
 ## 11-00 V2-10 carry-overs
 
@@ -678,3 +687,65 @@ Ceiling added for `full.P.share-link` only (5/5, the baseline); re-run `9 passed
 ### Security-sensitive files
 `app/r/**`, `app/reports/view/**`, `app/reschedule/**`, `components/public/*`, `features/auth/{security,service}.ts` (helper moved, same body),
 `tests/setup/test-env.ts` and `tests/e2e/support/app-env.ts` (webhook placeholder and its guard).
+
+## 11-merge feature/v2 and CI fix pass 2
+
+Input: branch at b862b3a9 (11-00..11-05), `git merge --no-ff origin/feature/v2` (64878e98: V2-12A PR #26, V2-12B PR #28, migrations 000160-000169), and the CI run
+46279704268 fix list. Decisions E-63..E-69 (migration map at the top of the decisions table).
+
+### Conflicts and how they were resolved (merge commit 02af0db6)
+| File | Resolution |
+|---|---|
+| `.gitleaksignore`, `.planning/PO-ACTIONS.md` | union (one comment for the shared 243a865f fingerprint; 12A/12B PO sections kept after 11's line) |
+| `app/api/ready/expected-migration.ts` | the newest migration: 000170 in the merge, 000174 after E-69 |
+| `lib/observability/{client,server}-routes.ts` | regenerated (`--write`): 12B `/settings/ai` + 11's routes; `/settings/billing`, `/settings/developer`, `/staff` gone (11-03) |
+| `tests/e2e/support/app-env.ts` | 11's `MSG91_WEBHOOK_SECRET` + 12B's Vertex stub env (AI on against the loopback stub) |
+| `components/clinical/ai-objection-field.tsx` | 12B's final notice (asserted equal to `terms.ts`) + 11's card constants |
+| `components/patients/patient-detail-view.tsx` | stays deleted; 12A's reminder opt-in card ported to the Consent tab (E-65) |
+| `components/settings/developer/developer-settings-view.tsx`, `features/api-keys/actions.ts` | 12A's scopes argument inside 11's `guarded(...)` / after `requireRecentAuth` |
+| `features/patients/{actions,consent}.ts` | 12A/12B actions kept without `revalidatePath` (E-66); 11's removal of `getPatientVisitHistory` kept |
+| `features/staff/actions.ts`, `lib/auth/sensitive-actions.ts`, `tests/security/guard-manifest.ts`, `tests/auth/sensitive-actions-db.spec.ts`, `tests/ops/ops-cleanup-db.spec.ts`, `definer_functions.test.sql` | union of entries (`generateSoapAction` dropped: 12B deleted `features/ai/actions.ts`) |
+| `authz_matrix.test.sql` | regenerated (`npm run authz:gen`): 7104 cells, 74 targets |
+| `scripts/ci/assert-pgtap-report.mjs` | union of REQUIRED_FILES; FLOOR 11272 = 10911 + V2-11's 361 (arithmetic in the comment), measured equal |
+| `scripts/drift/schema-snapshot.txt`, `types/database.ts` | regenerated from the local DB after `db reset` |
+| non-conflicting fallout | `npm ci` (zod 4, ai 7); `features/staff/schema.ts` `z.record(z.string(), ...)`; `profile-service` `actorType` test removed (E-66); `recent-auth-db.spec.ts` `createApiKey(name, scopes)` |
+
+### Migration overlap check (E-63, E-68, E-69)
+Objects both a V2-11 migration and a 00016x migration create or replace (grep of CREATE [OR REPLACE] FUNCTION/VIEW, CREATE TRIGGER, CREATE POLICY, ALTER TABLE,
+GRANT/REVOKE, plus the closed lists `private.log_command_audit` actions and `private.audit_metadata_keys`, the token hook, `ops.ensure_schedules`): only `ops.cleanup()`.
+`private.log_command_audit` (V2-11 only), `public.today_board` (V2-11 only), `private.session_age_token_hook` (V2-11 only): untouched by 16x. Semantics checked:
+000163 `memberships_revoke_api_keys` on status change works with 11-03 suspend; 000164 `member_share_link_ok` needs an unrevoked token, and a 11-02 void revokes them.
+First fix: `000170_reconcile_11_after_12.sql`. Then the CI gate `migration-immutability --against origin/feature/v2` failed (E-68), and the CTO decision E-69 renumbered
+V2-11 to 000170-000174 (a7417b1a), folding the reconcile into 000174 (`ops.cleanup` = 000164 body + auth-events block). Fails-without (before the renumber, 000164's
+body applied inside a rolled-back transaction): `select ops.cleanup() ? 'auth_events'` -> `f`; with the fix -> `t` (auth_events.test.sql case 4 needs the key).
+After E-69: `migration-immutability: PASS (... 147 applied unchanged; 5 new above 169; no collision with origin/feature/v2 (highest 169))`.
+13-PLAN: edited in the merge, reverted (315926f5) per the orchestrator (E-64).
+
+### Fix pass 2: items, root cause, fix
+| Item | Root cause | Fix |
+|---|---|---|
+| static/test `ui-policy` mono-font, signout-guard | 11-04 | already fixed in 11-05 (E-62): `npm run ci:ui-policy` PASS; `tests/ci/ui-policy-signout-guard.spec.ts` passes |
+| test `guard-actions` canary failures | not a defect: they are the P0-13 canary's EXPECTED failures (`scripts/ci/guard-canary.mjs` copies an unguarded action and requires the spec to fail); the CI log has `guard-canary: PASS (... exited 1 and named ...listCanaryPatients)`. The lane's only real failure was the ui-policy spec (`Tests 1 failed / 9077`). | none |
+| e2e `shell/nav-per-role.spec.ts:90` | 11-04 added `/profile/security`, reached from My Profile and the TOTP prompt, not from the nav and not listed | listed in `NOT_IN_NAV` with where it is reached from |
+| Vitest `observability/action-names.spec.ts` (merge) | 11-02 and 12B both named their objection action `patients.set_patient_ai_objection` | 12B's consult action is `patients.consult_ai_objection` (FF-15) |
+| 12B FF-1 + D-11 for 12A's new entry points | `setAiOptIn`, `setApiEnabled`, `rotateWebhookSecret` were sensitive but had no recent-auth gate | E-67; fails-without: gate stubbed in `setAiOptIn` -> `× password 11 minutes old: 'features/ai/opt-in-action.ts#setAiOpt…' ... AssertionError: {"ok":true,"enabled":false}: expected null to be 'password'`; restored -> passes |
+| e2e journey 6 iphone-15 one-off (CI 46279704268, passed on retry) | Error (from the run's trace, `gh run download 46279704268 -n playwright-pr`): `fill reported "E2E Synthetic J6 Med A …" typed, but the field holds "" ({"value":"","readOnly":false,"focused":true,"activeElement":"INPUT","selection":"in the field"})`, the FIRST medicine, field at y=935 in a 393x659 viewport, the diagnosis tap's Server Action POST answered inside the fill window. Same signature as the 09D debug (a22c0637): WebKit `fill` = select/focus evaluate + `Page.insertText`; the text never reached the page. App ruled out: (1) the input is not remounted (the locator stayed attached and focused, same element id), not readOnly, and only `setQuery` writes its value; (2) new spec `tests/e2e/consult/rx-type-after-diagnosis.spec.ts` (@golden) HOLDS the diagnosis command's POST (route interception) and releases it while the name is typed, real keys (half before, half after the release) and `fill` started at the release, field below the fold on phones: 6/6 on desktop-chrome, pixel-7, iphone-15 and 30/30 on iphone-15 (`--repeat-each=15`), the field keeps the whole name, stays focused and offers the "Add" row. Not reproduced: journey 6 iphone-15 `--repeat-each=20` idle `28 passed` (20 runs) and under 7 CPU burners `28 passed (23.4m)`. Verdict: no app defect; a Playwright WebKit insertText loss under CI load. | Test only: the Rx helper scrolls the field on screen before the fill (what a user's thumb does; not a counted action) and records the field's focus/blur/beforeinput/input events (value length only) into the failure message, so a recurrence says whether the text was never inserted or inserted and reset. The server poll added in ae10ebfa is removed again (no app race to wait for). |
+
+### Commands and counts (tool output)
+- Merge (before E-69): `npx supabase db reset --local` through `000170_reconcile_11_after_12.sql`; `schema-snapshot: PASS (local: 3499 lines ...)`; `npm run typecheck` clean; `npx eslint .`
+  `0 errors, 251 warnings`; `npm run inventory` `0 flagged, 5 noted`; `ci:ai-l1` PASS; `ci:ui-policy` PASS; `assert-no-doc-grep-tests` PASS (737); openapi `--check` and
+  `openapi-breaking` PASS; `env-example --check` PASS; `check-auth-config` PASS (41); `workflow-policy` PASS (8). `assert-no-env-files` fails locally only on git-ignored
+  `.claude/worktrees/*/.env.*`. pgTAP (`npm run test:pgtap` + `assert-pgtap-report.mjs`): `files=102 tests=11272 passed=11272 failed=0 ... floor=11272 required=102`, `PASS`.
+- After E-69 (fresh reset through 000174): `migration-immutability: PASS (... 5 new above 169 ...)`; `schema-snapshot: PASS`; pgTAP `files=102 tests=11272 passed=11272 failed=0`, `PASS`.
+- Vitest full (`npx vitest run`, fresh reset, at the merge + fix-pass edits; E-69 edits landed mid-run): `Test Files 4 failed | 454 passed (458)`, `Tests 5 failed | 9080 passed (9085)`,
+  1 vitest RPC timeout error. Failures: `action-names` (real, fixed above); `health-probes` + `readiness-probe-db` (expected-migration edited to 000174 mid-run while the DB was
+  at 000170) and `hosted-dump-diff` (migration files renamed mid-run): run-time artefacts. Re-run after the E-69 reset of the four plus the affected set (`tests/observability`,
+  `tests/auth/{recent-auth-db,recent-auth,sensitive-actions-db}`, `tests/security/{guard-actions,ai-containment}`, `tests/ops/ops-cleanup-db`, `tests/ci/{ui-policy-signout-guard,migration-immutability}`,
+  `tests/api/{health-probes,readiness-probe-db}`, `tests/ci/hosted-dump-diff`): `Test Files 30 passed (30)`, `Tests 1466 passed (1466)`.
+- e2e (`npm run e2e:build` after E-69), `--retries=0`, desktop-chrome + pixel-7 + iphone-15: journey 06, reminder-consent, journey 10, `shell/nav-per-role`, `patients/profile`,
+  `settings/*` (developer secrets with rotate, test ping, reminder settings, team), `consult/scribe` (opt-in/out on /settings/ai): `72 passed (6.8m)`, `22 skipped`, 0 failed.
+  `consult/rx-type-after-diagnosis`: `14 passed` (3 projects) and `38 passed` (iphone-15 x15). Journey 6 final (poll removed), three projects: `12 passed (1.9m)`, `2 skipped` (setup included), 0 failed.
+
+### Security-sensitive files
+`supabase/migrations/000170..000174` (renamed; 000174's `ops.cleanup`), `lib/auth/sensitive-actions.ts`, `features/ai/opt-in-action.ts`, `features/api-keys/actions.ts`,
+`features/webhooks/actions.ts`, `features/patients/{actions,consent}.ts`, `tests/security/guard-manifest.ts`.

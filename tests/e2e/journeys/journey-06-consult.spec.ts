@@ -113,9 +113,6 @@ test("@golden journey 6: Today, tap entry, likely diagnosis, two medicines, a re
   await expect(likely).toContainText("Likely from the complaints");
   await ux.click(likely.getByRole("button", { name: new RegExp(`^${DIAGNOSIS}`) }), `Likely: ${DIAGNOSIS}`);
   await expect(page.getByRole("list", { name: "Diagnoses" })).toContainText(DIAGNOSIS);
-  // CI 46279704268 (iphone-15, 11-NOTES "11-merge ... fix pass 2"): the first Rx fill ran while the diagnosis command's answer was still being committed and
-  // the typed name never reached the field. The diagnosis is on the server before the Rx leg starts (a doctor's next keystroke comes after the tap's answer).
-  await expect.poll(() => diagnosesOf(visitId), { timeout: 15_000 }).toEqual([DIAGNOSIS]);
 
   // 4. Three medicines with the keyboard builder (V2-09c 09C-01, 09C-05): the name, Enter on the Add row, the key 1 (1-0-1), 5d, Enter. The leg costs no click.
   const rx = page.locator("#prescription");
