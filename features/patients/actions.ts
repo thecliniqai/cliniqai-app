@@ -75,7 +75,7 @@ const aiObjectionSchema = z.object({ patientId: z.guid(), objected: z.boolean() 
  * receptionist or an owner clear it, 42501 AI_OBJECTION_CLEAR_FORBIDDEN). The tenant is the session's; the input is the patient id and the flag only.
  */
 export async function setPatientAiObjection(input: unknown): Promise<{ ok: true; objected: boolean } | { ok: false; message: string }> {
-  await markAction("patients.set_patient_ai_objection");
+  await markAction("patients.consult_ai_objection");
   const resolved = await resolveServiceContext("patients:edit");
   if (!resolved.ok) return { ok: false, message: resolved.error };
   const parsed = aiObjectionSchema.safeParse(input);

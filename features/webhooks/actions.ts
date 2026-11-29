@@ -63,6 +63,8 @@ export async function rotateWebhookSecret(
   await markAction("webhooks.rotate_webhook_secret");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "webhooks.rotate_secret" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  const recent = await requireRecentAuth("webhooks.rotate_secret", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await webhooksService.rotateWebhookSecret(resolved.ctx, subscriptionId);
   if (result.success) revalidate();
   return result;

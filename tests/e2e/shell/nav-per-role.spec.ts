@@ -28,6 +28,8 @@ const NOT_IN_NAV: Record<string, string> = {
   "/patients/[id]/consent": "the record's tab bar",
   "/consultation/[id]": "Open consult / Call in on a Today row",
   "/profile": "the account menu (My Profile)",
+  // V2-11 11-04: the account's Security page (TOTP, sign-in email, recent sign-in) is opened from My Profile and from the owner TOTP prompt.
+  "/profile/security": "the Security link on My Profile, the owner TOTP prompt",
   "/billing/register": "a v1 redirect, to /billing/collections since V2-10 10-05 (IA §1 row 12)",
   "/billing/collections": "V2-10 10-05: the Collections register link on Billing & Reports (a nav entry is an IA change, E-48)",
   "/diag/client-error": "an e2e/staging diagnostic page, off in production",

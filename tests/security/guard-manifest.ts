@@ -219,7 +219,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   // AI opt-in (membership guard, then owner only in the body and in set_ai_opt_in, 42501 AI_OPT_IN_OWNER_ONLY).
   "features/ai/scribe-action.ts#generateScribeDraft": "consultations:edit",
   "features/ai/opt-in-action.ts#setAiOptIn":
-    { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited)." },
+    { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited). V2-11 merge (12B FF-1, D-11): sensitive, then requireRecentAuth (level sensitive) before the write." },
   "features/api-keys/actions.ts#createApiKey": "clinic:manage",
   "features/api-keys/actions.ts#getApiAccess": "clinic:manage",
   "features/api-keys/actions.ts#listApiKeys": "clinic:manage",
@@ -375,7 +375,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   // it to the active clinic; owner/admin invitations need an owner.
   "features/staff/actions.ts#resendInvite": "staff:invite",
   "features/staff/actions.ts#revokeInvite": "staff:invite",
-  // V2-11 11-03 (D-6, D-7; migration 000153): the commands bind p_tenant_id to the active full clinic and lock the membership there; transfer is
+  // V2-11 11-03 (D-6, D-7; migration 000173): the commands bind p_tenant_id to the active full clinic and lock the membership there; transfer is
   // owner-only in the service and the database (the static guard is staff:invite, the role check follows).
   "features/staff/actions.ts#suspendStaffAction": "staff:invite",
   "features/staff/actions.ts#reactivateStaffAction": "staff:invite",

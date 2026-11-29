@@ -76,8 +76,9 @@ import { RECENT_AUTH_MESSAGES, recentAuthRefusal } from "@/lib/auth/recent-auth-
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
 import { transferOwnershipAction } from "@/features/staff/actions";
 import { updateStaffMember } from "@/features/settings/actions";
-import { createApiKey, revokeApiKey } from "@/features/api-keys/actions";
-import { createWebhookSubscription, deleteWebhookSubscription } from "@/features/webhooks/actions";
+import { createApiKey, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
+import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
+import { setAiOptIn } from "@/features/ai/opt-in-action";
 import {
   reauthenticateAction,
   recordSignInAction,
@@ -101,9 +102,13 @@ const CASES: Record<string, Call> = {
   "features/staff/actions.ts#transferOwnershipAction": () => transferOwnershipAction({ membershipId: randomUUID(), stepDown: false }, randomUUID()),
   "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic recent-auth key", ["slots:read"]),
   "features/api-keys/actions.ts#revokeApiKey": () => revokeApiKey(randomUUID()),
+  "features/api-keys/actions.ts#setApiEnabled": () => setApiEnabled(false),
   "features/webhooks/actions.ts#createWebhookSubscription": () =>
     createWebhookSubscription({ endpointUrl: "https://hooks.example.com/synthetic-recent", eventTypes: ["patient.created"] }),
   "features/webhooks/actions.ts#deleteWebhookSubscription": () => deleteWebhookSubscription(randomUUID()),
+  "features/webhooks/actions.ts#rotateWebhookSecret": () => rotateWebhookSecret(randomUUID()),
+  // V2-11 merge (12B FF-1): the owner's AI opt-out (a passing control turns AI off for the synthetic clinic: no other case reads it).
+  "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
   "app/api/patients/[id]/export/route.ts#GET": () => {
     const id = randomUUID();
     return dpdpExport(new NextRequest(`http://127.0.0.1:3000/api/patients/${id}/export`), { params: Promise.resolve({ id }) });

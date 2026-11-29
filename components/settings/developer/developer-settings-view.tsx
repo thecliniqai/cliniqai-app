@@ -153,7 +153,7 @@ export function DeveloperSettingsView({
     setRotatingId(sub.id);
     setRotateError(null);
     try {
-      const res = await rotateWebhookSecret(sub.id);
+      const res = await guarded(() => rotateWebhookSecret(sub.id));
       if (!res.success || !res.signingSecret) {
         setRotateError(res.error || "Failed to rotate the signing secret.");
         return;
@@ -177,7 +177,7 @@ export function DeveloperSettingsView({
     setIsSwitching(true);
     setApiAccessError(null);
     try {
-      const res = await setApiEnabled(enabled);
+      const res = await guarded(() => setApiEnabled(enabled));
       if (!res.success) {
         setApiAccessError(res.error || "Failed to change the API setting.");
         return;

@@ -107,11 +107,15 @@ export const RECENT_AUTH_ACTIONS = {
   "staff.owner_transfer": { level: "most-sensitive", entries: ["features/staff/actions.ts#transferOwnershipAction"] },
   "api_keys.create": { level: "sensitive", entries: ["features/api-keys/actions.ts#createApiKey"] },
   "api_keys.revoke": { level: "sensitive", entries: ["features/api-keys/actions.ts#revokeApiKey"] },
+  "api_keys.switch": { level: "sensitive", entries: ["features/api-keys/actions.ts#setApiEnabled"] },
   "webhooks.create": { level: "sensitive", entries: ["features/webhooks/actions.ts#createWebhookSubscription"] },
   "webhooks.delete": { level: "sensitive", entries: ["features/webhooks/actions.ts#deleteWebhookSubscription"] },
+  "webhooks.rotate_secret": { level: "sensitive", entries: ["features/webhooks/actions.ts#rotateWebhookSecret"] },
   "dpdp.export": { level: "most-sensitive", entries: ["app/api/patients/[id]/export/route.ts#GET"] },
   "account.email_change": { level: "most-sensitive", entries: ["features/auth/security-actions.ts#requestEmailChangeAction"] },
   "account.mfa_unenrol": { level: "sensitive", entries: ["features/auth/security-actions.ts#unenrolTotpAction"] },
+  // V2-11 merge (12B FF-1): the owner's AI opt-in and opt-out (consent to the AI terms for the clinic).
+  "ai.opt_in": { level: "sensitive", entries: ["features/ai/opt-in-action.ts#setAiOptIn"] },
 } as const satisfies Partial<Record<SensitiveAction, { level: "sensitive" | "most-sensitive"; entries: readonly string[]; when?: string }>>;
 
 export type RecentAuthAction = keyof typeof RECENT_AUTH_ACTIONS;

@@ -62,6 +62,9 @@ export async function setApiEnabled(enabled: boolean): Promise<{ success: boolea
   await markAction("api_keys.set_api_enabled");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "api_keys.switch" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 "API keys and webhooks" (V2-11 merge with 12A): the clinic's API switch also needs recent authentication.
+  const recent = await requireRecentAuth("api_keys.switch", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await apiKeysService.setApiEnabled(resolved.ctx, enabled);
   if (result.success) revalidate();
   return result;
