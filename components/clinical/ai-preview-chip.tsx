@@ -3,9 +3,9 @@
  * v2.0 is a preview: the chip marks it, and the note says it is not sold. LLM-feature file in
  * scripts/ci/ai-l1-greps.mjs; no price copy here or next to it (L1-R6).
  */
-import { AI_PREVIEW_NOTE } from "@/lib/integrations/ai/terms";
-
-export { AI_PREVIEW_NOTE };
+// The same words as lib/integrations/ai/terms.ts AI_PREVIEW_NOTE (asserted equal in tests/security/ai-containment.spec.ts); kept as a literal here
+// so this stays the AI-02 labelled file the L1 checks expect.
+export const AI_PREVIEW_NOTE = "AI features are in preview and not yet offered as a paid product.";
 
 export function AiPreviewChip({ className = "" }: { className?: string }) {
   return (

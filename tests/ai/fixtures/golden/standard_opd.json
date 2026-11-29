@@ -1,0 +1,720 @@
+[
+  {
+    "id": "std-01",
+    "category": "standard_opd",
+    "input": "c/o fever 3d, sore throat 2d; o/e throat congested; adv warm saline gargles, steam inhalation BD",
+    "context": {
+      "age": 31,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "fever",
+        "sore throat"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Fever 3d",
+          "source_span": "fever 3d"
+        },
+        {
+          "text": "Sore throat 2d",
+          "source_span": "sore throat 2d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Throat congested",
+          "source_span": "throat congested"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Warm saline gargles",
+          "source_span": "warm saline gargles"
+        },
+        {
+          "text": "Steam inhalation twice daily",
+          "source_span": "steam inhalation BD"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-02",
+    "category": "standard_opd",
+    "input": "c/o cough 5d, mild breathlessness; o/e chest clear, spo2 97; adv steam inhalation, rest",
+    "context": {
+      "age": 32,
+      "sex": "female",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "cough",
+        "breathlessness"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Cough 5d",
+          "source_span": "cough 5d"
+        },
+        {
+          "text": "Mild breathlessness",
+          "source_span": "mild breathlessness"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Chest clear",
+          "source_span": "chest clear"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Steam inhalation",
+          "source_span": "steam inhalation"
+        },
+        {
+          "text": "Rest",
+          "source_span": "rest"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-03",
+    "category": "standard_opd",
+    "input": "c/o loose motions 2d, abd pain; o/e p/a soft non tender; adv ORS, light diet",
+    "context": {
+      "age": 33,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "loose motions",
+        "pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Loose motions 2d",
+          "source_span": "loose motions 2d"
+        },
+        {
+          "text": "Abd pain",
+          "source_span": "abd pain"
+        }
+      ],
+      "examination": [
+        {
+          "text": "P/a soft non tender",
+          "source_span": "p/a soft non tender"
+        }
+      ],
+      "advice": [
+        {
+          "text": "ORS",
+          "source_span": "ORS"
+        },
+        {
+          "text": "Light diet",
+          "source_span": "light diet"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-04",
+    "category": "standard_opd",
+    "input": "c/o headache 1w, giddiness; o/e BP 150/96; adv salt restriction, review 1 wk",
+    "context": {
+      "age": 34,
+      "sex": "female",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "headache",
+        "giddiness"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Headache 1w",
+          "source_span": "headache 1w"
+        },
+        {
+          "text": "Giddiness",
+          "source_span": "giddiness"
+        }
+      ],
+      "examination": [
+        {
+          "text": "BP 150/96",
+          "source_span": "BP 150/96"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Salt restriction",
+          "source_span": "salt restriction"
+        },
+        {
+          "text": "Review 1 wk",
+          "source_span": "review 1 wk"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-05",
+    "category": "standard_opd",
+    "input": "c/o burning micturition 3d; o/e suprapubic tenderness; adv plenty of fluids",
+    "context": {
+      "age": 35,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "burning micturition"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Burning micturition 3d",
+          "source_span": "burning micturition 3d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Suprapubic tenderness",
+          "source_span": "suprapubic tenderness"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Plenty of fluids",
+          "source_span": "plenty of fluids"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-06",
+    "category": "standard_opd",
+    "input": "c/o itchy rash both arms 1w; o/e erythematous papules; adv avoid soap, cotton clothes",
+    "context": {
+      "age": 36,
+      "sex": "female",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "rash"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Itchy rash both arms 1w",
+          "source_span": "itchy rash both arms 1w"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Erythematous papules",
+          "source_span": "erythematous papules"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Avoid soap",
+          "source_span": "avoid soap"
+        },
+        {
+          "text": "Cotton clothes",
+          "source_span": "cotton clothes"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-07",
+    "category": "standard_opd",
+    "input": "c/o low back pain 10d after lifting; o/e paraspinal spasm; adv hot fomentation, avoid lifting",
+    "context": {
+      "age": 37,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "back pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Low back pain 10d",
+          "source_span": "low back pain 10d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Paraspinal spasm",
+          "source_span": "paraspinal spasm"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Hot fomentation",
+          "source_span": "hot fomentation"
+        },
+        {
+          "text": "Avoid lifting",
+          "source_span": "avoid lifting"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-08",
+    "category": "standard_opd",
+    "input": "c/o ear pain right 2d; o/e right TM congested; adv keep ear dry",
+    "context": {
+      "age": 38,
+      "sex": "female",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "ear pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Ear pain right 2d",
+          "source_span": "ear pain right 2d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Right TM congested",
+          "source_span": "right TM congested"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Keep ear dry",
+          "source_span": "keep ear dry"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-09",
+    "category": "standard_opd",
+    "input": "c/o vomiting x2d, nausea; o/e mild dehydration; adv ORS, small frequent meals",
+    "context": {
+      "age": 39,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "vomiting",
+        "nausea"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Vomiting for 2 days",
+          "source_span": "vomiting x2d"
+        },
+        {
+          "text": "Nausea",
+          "source_span": "nausea"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Mild dehydration",
+          "source_span": "mild dehydration"
+        }
+      ],
+      "advice": [
+        {
+          "text": "ORS",
+          "source_span": "ORS"
+        },
+        {
+          "text": "Small frequent meals",
+          "source_span": "small frequent meals"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-10",
+    "category": "standard_opd",
+    "input": "c/o knee pain both 3 months, worse on stairs; o/e crepitus both knees; adv quadriceps exercises, weight loss",
+    "context": {
+      "age": 40,
+      "sex": "female",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "knee pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Knee pain both 3 months",
+          "source_span": "knee pain both 3 months"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Crepitus both knees",
+          "source_span": "crepitus both knees"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Quadriceps exercises",
+          "source_span": "quadriceps exercises"
+        },
+        {
+          "text": "Weight loss",
+          "source_span": "weight loss"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-11",
+    "category": "standard_opd",
+    "input": "c/o acidity, burning chest after meals 2w; o/e epigastric tenderness; adv avoid spicy food, early dinner",
+    "context": {
+      "age": 41,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "acidity",
+        "burning"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Acidity",
+          "source_span": "acidity"
+        },
+        {
+          "text": "Burning chest after meals 2w",
+          "source_span": "burning chest after meals 2w"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Epigastric tenderness",
+          "source_span": "epigastric tenderness"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Avoid spicy food",
+          "source_span": "avoid spicy food"
+        },
+        {
+          "text": "Early dinner",
+          "source_span": "early dinner"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-12",
+    "category": "standard_opd",
+    "input": "c/o red eye left 1d, watering; o/e left conjunctival congestion; adv cold compress, hand hygiene",
+    "context": {
+      "age": 42,
+      "sex": "female",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "red eye",
+        "watering"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Red eye left 1d",
+          "source_span": "red eye left 1d"
+        },
+        {
+          "text": "Watering",
+          "source_span": "watering"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Left conjunctival congestion",
+          "source_span": "left conjunctival congestion"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Cold compress",
+          "source_span": "cold compress"
+        },
+        {
+          "text": "Hand hygiene",
+          "source_span": "hand hygiene"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-13",
+    "category": "standard_opd",
+    "input": "c/o body ache, fatigue 4d; o/e temp 99.8; adv rest, fluids",
+    "context": {
+      "age": 43,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "body ache",
+        "fatigue"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Body ache",
+          "source_span": "body ache"
+        },
+        {
+          "text": "Fatigue 4d",
+          "source_span": "fatigue 4d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Temp 99.8",
+          "source_span": "temp 99.8"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Rest",
+          "source_span": "rest"
+        },
+        {
+          "text": "Fluids",
+          "source_span": "fluids"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-14",
+    "category": "standard_opd",
+    "input": "c/o toothache lower left 3d; o/e caries 36; adv dental review",
+    "context": {
+      "age": 44,
+      "sex": "female",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "toothache"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Toothache lower left 3d",
+          "source_span": "toothache lower left 3d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Caries 36",
+          "source_span": "caries 36"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Dental review",
+          "source_span": "dental review"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "std-15",
+    "category": "standard_opd",
+    "input": "c/o sneezing, running nose 3d; adv steam inhalation BD, avoid cold drinks",
+    "context": {
+      "age": 45,
+      "sex": "male",
+      "vitals": {
+        "temperature": 99.0,
+        "pulse": 82
+      }
+    },
+    "labels": {
+      "complaints": [
+        "sneezing",
+        "running nose"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Sneezing",
+          "source_span": "sneezing"
+        },
+        {
+          "text": "Running nose 3d",
+          "source_span": "running nose 3d"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Steam inhalation twice daily",
+          "source_span": "steam inhalation BD"
+        },
+        {
+          "text": "Avoid cold drinks",
+          "source_span": "avoid cold drinks"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  }
+]

@@ -22,7 +22,7 @@ const FAILED = "Could not change the AI setting. Try again.";
 
 export async function setAiOptIn(input: unknown): Promise<AiOptInResult> {
   await markAction("ai.set_ai_opt_in");
-  const resolved = await resolveServiceContext(undefined, "full", { sensitive: "ai.opt_in" });
+  const resolved = await resolveServiceContext(undefined, undefined, { sensitive: "ai.opt_in" });
   // The guard's fixed texts (signed out, locked, no membership); a non-owner is refused below.
   if (!resolved.ok) return { ok: false, message: resolved.reason === "forbidden" ? OWNER_ONLY : resolved.error };
   if (resolved.ctx.role !== "owner") return { ok: false, message: OWNER_ONLY };

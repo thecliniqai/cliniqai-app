@@ -68,12 +68,12 @@ select is(
 );
 
 -- 7-9. The real-restore path re-creates the schedules (04-07c, M-RESTORE; runbook backup-restore.md §8 step 4): on the
--- restored database ops.ensure_schedules() yields exactly the migrations' nine pg_cron jobs, `jobs-kick` inactive until
+-- restored database ops.ensure_schedules() yields exactly the migrations' ten pg_cron jobs (12B-01: ai-housekeeping), `jobs-kick` inactive until
 -- the pending-jobs review. Rolled back with everything else, so the drill stack still never schedules anything.
 select lives_ok('select ops.ensure_schedules()', 'ops.ensure_schedules() runs on the restored database');
 select is(
   (select array_agg(jobname::text order by jobname) from cron.job),
-  array['cron-history-cleanup', 'delivery-reap', 'jobs-kick', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts',
+  array['ai-housekeeping', 'cron-history-cleanup', 'delivery-reap', 'jobs-kick', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts',
         'ops-heartbeat', 'ops-quota-snapshot', 'ops-quota-weekly-summary']::text[],
   'the restore re-creates the expected pg_cron schedule set'
 );

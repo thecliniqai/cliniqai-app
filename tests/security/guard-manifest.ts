@@ -390,6 +390,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/ai/scribe-action.ts#generateScribeDraft":
+    "V2-12B: AI is off in the Vitest lane (no provider: the deploy switch answers killed before any read), so a tenant-A draft cannot succeed here. The success path and the cross-tenant refusal (another clinic's visit: forbidden, zero provider requests) are proven against the real gateway in tests/ai/gateway-l2.spec.ts and the database gate in definer_functions.test.sql (ai_preflight on B's visit is forbidden). The forged-id variants still run.",
   "features/billing/actions.ts#cancelInvoice":
     "V2-10 10-04: a successful control would cancel the world's one fresh invoice, which the line-command and payment controls use afterwards. The success path, the stale refusal, the money-held refusal and the other clinic are covered by supabase/tests/database/cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run (B's ids: not found).",
   "features/billing/actions.ts#refundPayment":

@@ -143,6 +143,9 @@
  *          (11, 1, 1, 1, 6) and tests/security/rate-limit-guard.spec.ts (17). The suite only grew.
  *   unchanged — V2-12A 12A-03: REQUIRED_FILES + tests/messaging/governance-db.spec.ts (2); tests/messaging/outbox-queue.spec.ts lost the cases of the
  *          deleted lib/messaging/governance.ts (now pgTAP message_governance.test.sql).
+ *   unchanged — V2-12B: REQUIRED_FILES + tests/ai/{pseudonymise-corpus,post-checks,gateway-l2,ai-boundary-lint,eval-l3-stub}.spec.ts (L1, L2, the boundary
+ *          gates, the L3 scorer). tests/ai/ai-gateway.spec.ts, tests/ai/gateway-tools.spec.ts and tests/security/pii-scrubber.spec.ts left with the deleted
+ *          multi-provider client (D-1); their replacements are the files above. The suite grew.
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -600,6 +603,12 @@ const REQUIRED_FILES = [
   "tests/security/rate-limit-guard.spec.ts",
   // V2-12A 12A-03: governance at enqueue and at claim through the real handler (tracer, fails-without target) and the MSG91 no-body contract.
   "tests/messaging/governance-db.spec.ts",
+  // V2-12B: the AI gateway (L1 pseudonymiser corpus and post-checks, L2 contract with MSW, the ESLint boundary, the L3 scorer in stub mode).
+  "tests/ai/pseudonymise-corpus.spec.ts",
+  "tests/ai/post-checks.spec.ts",
+  "tests/ai/gateway-l2.spec.ts",
+  "tests/ai/ai-boundary-lint.spec.ts",
+  "tests/ai/eval-l3-stub.spec.ts",
 ];
 
 const file = process.argv[2];

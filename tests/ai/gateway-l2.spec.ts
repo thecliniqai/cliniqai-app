@@ -84,10 +84,12 @@ const GOOD = {
 };
 
 let world: ScribeWorld;
+let flagBefore = false;
 const provider = () => createVertexProvider(CONFIG, { bearer: async () => "synthetic-test-token" });
 
 beforeAll(async () => {
   net = mswFetch([VERTEX_HOST]);
+  flagBefore = scribeFlag();
   server.listen({ onUnhandledFrame: "error" });
   world = await seedScribeWorld("L2");
 }, 120_000);
@@ -98,6 +100,7 @@ beforeEach(() => {
 });
 afterEach(() => server.resetHandlers());
 afterAll(() => {
+  setScribeFlag(flagBefore);
   server.close();
   net.restore();
 });

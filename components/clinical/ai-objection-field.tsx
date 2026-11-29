@@ -2,7 +2,6 @@
 
 import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AI_OBJECTION_LABEL as TERMS_OBJECTION_LABEL, AI_PATIENT_NOTICE } from "@/lib/integrations/ai/terms";
 
 /**
  * AiObjectionField (V2-08 08-02, R-12, AI-03; AI_STRATEGY §4.6): the registration checkbox that records a patient's
@@ -11,8 +10,11 @@ import { AI_OBJECTION_LABEL as TERMS_OBJECTION_LABEL, AI_PATIENT_NOTICE } from "
  * the field only ever sets it. The file is one of the AI-02 labelled files of `scripts/ci/ai-l1-greps.mjs`: it is the
  * only place in the registration form that may say "AI".
  */
-export const AI_OBJECTION_LABEL = TERMS_OBJECTION_LABEL;
-export const AI_OBJECTION_NOTICE = AI_PATIENT_NOTICE;
+// The same words as lib/integrations/ai/terms.ts (AI_OBJECTION_LABEL, AI_PATIENT_NOTICE; asserted equal in tests/security/ai-containment.spec.ts),
+// kept as literals so this stays the AI-02 labelled file the L1 checks expect.
+export const AI_OBJECTION_LABEL = "Patient does not want AI used on their records";
+export const AI_OBJECTION_NOTICE =
+  "This clinic may use an AI documentation aid to help the doctor write consultation notes. Your name and contact details are removed before notes are processed, in India, by Google Cloud. The doctor checks every note. You can ask the clinic not to use AI for your records at any time.";
 
 export interface AiObjectionFieldProps {
   checked: boolean;

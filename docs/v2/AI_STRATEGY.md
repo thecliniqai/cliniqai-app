@@ -136,6 +136,7 @@ Google's generative-AI docs now appear under the name **"Gemini Enterprise Agent
   - the current prompts are tuned for Gemini;
   - one cloud account, one DPA, one eval run per change.
 - **On outage:** no automatic failover in v2.0. The gateway returns "AI unavailable", the doctor's notes are untouched, and they type as usual. The scribe is a convenience, so a short outage is acceptable.
+- **Credentials (amendment V2-12B D-2):** a service-account key with `roles/aiplatform.user` only, base64 JSON in the Vercel Sensitive env var `GOOGLE_VERTEX_CREDENTIALS`; Workload Identity Federation can replace it later inside `lib/integrations/ai/vertex.ts` only. Vertex express mode (API key, global endpoint) is refused by the env schema.
 - **Gateway, not lock-in.** One module, `lib/integrations/ai/` (the path in `TARGET_ARCHITECTURE.md:151`), with an `AiProvider` interface (`generateStructured(schema, prompt, opts)`) and one Vertex adapter. Model IDs, region and prompt version live in config, not code. Pin exact model versions, because a new model version is a change that must pass evals (§7).
 - **Configuration controls (P1, owner actions, part of AI-17):**
   1. Use a dedicated GCP project for production AI.
@@ -164,7 +165,8 @@ UI (labelled "AI draft") ─► Server Action / route
    4 buildContext(server-side from visitId)     never trust client clinical context;
                                                 refuses if patient.ai_processing_objected
    5 quota.reserve(tenant, feature)             atomic SQL function, reservation with expires_at;
-                                                rate limit (P1-26)
+                                                rate limit (P1-26); the reservation carries the visit id
+                                                and is recorded only for that visit (V2-12B 000165, D-7)
    6 pseudonymise(text, knownIdentifiers)       mandatory inside gateway
    7 gateway.generateStructured(schema, …)      Vertex asia-south1 only (v2.0)
    8 validate(schema) + safety post-checks      drop/flag, never "repair" silently

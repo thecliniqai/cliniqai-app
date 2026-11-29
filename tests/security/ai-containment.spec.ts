@@ -83,6 +83,15 @@ describe("AI-01 containment", () => {
     );
   });
 
+  it("the Preview note of the chip and of the AI terms are the same words (AI §5.3)", async () => {
+    const chip = await import("@/components/clinical/ai-preview-chip");
+    const terms = await import("@/lib/integrations/ai/terms");
+    expect(chip.AI_PREVIEW_NOTE).toBe(terms.AI_PREVIEW_NOTE);
+    const field = await import("@/components/clinical/ai-objection-field");
+    expect(field.AI_OBJECTION_LABEL).toBe(terms.AI_OBJECTION_LABEL);
+    expect(field.AI_OBJECTION_NOTICE).toBe(terms.AI_PATIENT_NOTICE);
+  });
+
   describe("12B-01: the scribe fails closed when AI is off for the deploy", () => {
     let fetchSpy: ReturnType<typeof vi.fn>;
 

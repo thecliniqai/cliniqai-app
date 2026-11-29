@@ -160,3 +160,22 @@ bootstrap SQL); the others can start now.
   that joined before the restart stays "Live" but receives nothing until the 12 s heartbeat check catches up, so a change made elsewhere
   can take up to about 12 s to appear instead of under 1 s. Have the live client rejoin when a heartbeat check finds a change it was never
   told about (a small change to the shared live client, planned in V2-14)?
+
+## 9. V2-12B: AI Scribe (Preview) — the scribe ships switched off (both switches)
+
+- [ ] **12B-P1 Google Cloud projects (AI-17).** Create a dedicated production AI project and a separate eval project. In both:
+  Vertex AI API on; **caching off** (save the `GET` cache-config output as a file for Claude); request-response logging off; never
+  Grounding with Google Search; a Vertex quota (requests and tokens per minute) and a budget alert to your email. Accept the Google
+  Cloud Data Processing Addendum. Ask the account team for zero data retention and write down the answer (AIR-9). Send Claude the
+  four files (cache-config output, logging setting, quota and budget screenshots, ZDR answer) for `12B-VERIFICATION.md`.
+- [ ] **12B-P2 Production key.** A service account with the role `roles/aiplatform.user` only. Create a JSON key, run
+  `base64 -w0 key.json`, and put the result in Vercel (staging and production) as `GOOGLE_VERTEX_CREDENTIALS` (Sensitive), with
+  `GOOGLE_VERTEX_PROJECT`, `GOOGLE_VERTEX_LOCATION=asia-south1`, `AI_PROVIDER=vertex`, `AI_MODEL_ID=gemini-3.5-flash-lite`. Keep
+  `AI_ENABLED=false`. Delete the key file. Never put it in `.env` or the repository.
+- [ ] **12B-P3 Eval run (L3).** Create the GitHub Environment `ai-eval` (you as the required reviewer, branch `feature/v2`) with the
+  eval project's budget-capped key as secrets `AI_EVAL_VERTEX_PROJECT`, `AI_EVAL_MODEL_ID`, `AI_EVAL_VERTEX_CREDENTIALS`. Run the
+  workflow **AI L3 eval** from `feature/v2` and send Claude the run link. Claude has an isolated reviewer check the report.
+- [ ] **12B-P4 Switch on (only after 12B-P3 passes and is reviewed).** Set `AI_ENABLED=true` in Vercel and redeploy, then run the SQL
+  in `docs/ops/ai-runbook.md` §1 to turn on the `ai.scribe` platform switch. `/api/ready` then shows `providers.ai: "configured"`.
+- [ ] **12B-P5 Texts (PO-12 delegation).** Read and accept or change the AI terms (version `ai-terms-v1`) and the patient notice in
+  `lib/integrations/ai/terms.ts` (they show on Settings → AI (Preview) and at patient registration). A change makes a new version.
