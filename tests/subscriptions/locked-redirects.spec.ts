@@ -37,10 +37,10 @@ import SchedulePage from "@/app/(dashboard)/schedule/page";
 import VisitsPage from "@/app/(dashboard)/visits/page";
 import ReferralsPage from "@/app/(dashboard)/referrals/page";
 import ProfilePage from "@/app/(dashboard)/profile/page";
-import StaffPage from "@/app/(dashboard)/staff/page";
+import StaffPage from "@/app/(dashboard)/settings/team/page";
 import ClinicSettingsPage from "@/app/(dashboard)/settings/clinic/page";
-import BillingSettingsPage from "@/app/(dashboard)/settings/billing/page";
-import DeveloperSettingsPage from "@/app/(dashboard)/settings/developer/page";
+import BillingSettingsPage from "@/app/(dashboard)/settings/plan/page";
+import DeveloperSettingsPage from "@/app/(dashboard)/settings/integrations/page";
 import BillingReportsPage from "@/app/(dashboard)/billing/reports/page";
 import ConsultationPage from "@/app/(dashboard)/consultation/[id]/page";
 import LockedOwnerPage from "@/app/billing/locked/page";
@@ -208,10 +208,10 @@ describe("locked and onboarding clinics: layout redirects, page loaders, destina
         ["/visits", () => VisitsPage(none as never)],
         ["/referrals", () => ReferralsPage(none as never)],
         ["/profile", () => ProfilePage(none as never)],
-        ["/staff", () => StaffPage(none as never)],
+        ["/settings/team", () => StaffPage(none as never)],
         ["/settings/clinic", () => ClinicSettingsPage(none as never)],
-        ["/settings/billing", () => BillingSettingsPage(none as never)],
-        ["/settings/developer", () => DeveloperSettingsPage(none as never)],
+        ["/settings/plan", () => BillingSettingsPage(none as never)],
+        ["/settings/integrations", () => DeveloperSettingsPage(none as never)],
         ["/billing/reports", () => BillingReportsPage(none as never)],
         ["/consultation/[id]", () => ConsultationPage(idProps(lockedVisitId) as never)],
       ];

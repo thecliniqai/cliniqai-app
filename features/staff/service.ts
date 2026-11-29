@@ -5,8 +5,12 @@ import { formatDoctorDisplayName, formatStaffDisplayName } from "./formatters";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { appError, type Result } from "@/lib/errors/app-error";
+import { callCommand } from "@/lib/commands/call-command";
+import { clientRequestIdSchema } from "@/lib/commands/request-id";
+import { hasPerm } from "@/lib/permissions";
+import { z } from "zod";
 import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
-import type { RemoveStaffInput } from "./schema";
+import { membershipIdInputSchema, teamPageSchema, transferOwnershipInputSchema, type RemoveStaffInput, type TeamPage } from "./schema";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -191,4 +195,126 @@ export async function removeStaff(ctx: ServiceContext, input: RemoveStaffInput):
     ok: true,
     value: { userId, keysRevoked: keys, invitesRevoked: invites, sessionsRevoked: count(row.sessions_revoked) },
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// V2-11 11-03: Team page, suspend, reactivate, owner transfer (migration 000153; D-6, D-7)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The Team page in one read (`public.team_page`, staff:invite). `null` when the database answers nothing (no permission, another clinic). */
+export type TeamPageValue = TeamPage;
+
+export async function readTeamPage(ctx: ServiceContext): Promise<Result<TeamPage>> {
+  const { data, error } = await (
+    ctx.db.rpc as unknown as (name: "team_page", args: { p_tenant_id: string }) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>
+  )("team_page", { p_tenant_id: ctx.tenantId });
+  if (error) {
+    log.error({ event: "staff.team_page.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: TEAM_MESSAGES.READ_FAILED }) };
+  }
+  if (data === null) return { ok: false, error: appError("FORBIDDEN", { message: TEAM_MESSAGES.FORBIDDEN }) };
+  const parsed = teamPageSchema.safeParse(data);
+  if (!parsed.success) {
+    log.error({ event: "staff.team_page.failed", code: "result_shape", requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { ok: false, error: appError("INTERNAL", { message: TEAM_MESSAGES.READ_FAILED }) };
+  }
+  return { ok: true, value: parsed.data };
+}
+
+/** Fixed texts for the lifecycle refusals; never database text. */
+export const TEAM_MESSAGES = {
+  READ_FAILED: "The team could not be loaded. Try again.",
+  // 42501 (OWNER_REQUIRED or FORBIDDEN) maps to FORBIDDEN by SQLSTATE, so one text covers both.
+  FORBIDDEN: "You do not have permission for this change. Owners and admins are changed only by an owner.",
+  OWNER_REQUIRED: "Only a clinic owner can do this for an owner or an admin.",
+  SELF_SUSPENSION: "You cannot suspend yourself.",
+  MEMBER_NOT_ACTIVE: "This staff member is not active.",
+  MEMBER_NOT_SUSPENDED: "This staff member is not suspended.",
+  MEMBER_NOT_FOUND: "Staff member not found.",
+  NOT_FOUND: "Staff member not found.",
+  LAST_OWNER: "The clinic must keep at least one active owner.",
+  TRANSFER_TARGET_INVALID: "Ownership can only go to an active admin of this clinic.",
+  VALIDATION_FAILED: "Select a staff member.",
+  INTERNAL: "The change could not be saved. Try again.",
+} as const satisfies DbErrorMessages;
+
+const lifecycleResultSchema = z.object({
+  membership_id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  status: z.enum(["active", "suspended"]),
+  sessions_revoked: z.number().int().nullable().optional(),
+  replayed: z.boolean(),
+});
+const transferResultSchema = z.object({
+  membership_id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  role: z.literal("owner"),
+  caller_role: z.enum(["owner", "admin"]),
+  replayed: z.boolean(),
+});
+
+export interface MemberStatusValue {
+  membershipId: string;
+  status: "active" | "suspended";
+  sessionsRevoked: number | null;
+}
+
+async function memberStatusCommand(
+  ctx: ServiceContext,
+  fn: "suspend_member" | "reactivate_member",
+  membershipId: string,
+  clientRequestId: string,
+): Promise<Result<MemberStatusValue>> {
+  const id = clientRequestIdSchema.safeParse(clientRequestId);
+  const member = membershipIdInputSchema.safeParse({ membershipId });
+  if (!id.success || !member.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: TEAM_MESSAGES.VALIDATION_FAILED }) };
+  if (!hasPerm(ctx.role, "staff:invite")) return { ok: false, error: appError("FORBIDDEN", { message: TEAM_MESSAGES.FORBIDDEN }) };
+  const outcome = await callCommand(
+    ctx,
+    fn,
+    { p_membership_id: member.data.membershipId, p_client_request_id: id.data },
+    lifecycleResultSchema,
+    TEAM_MESSAGES,
+    { event: `staff.${fn}.failed` },
+  );
+  if (!outcome.ok) return { ok: false, error: outcome.error };
+  const v = outcome.value;
+  return { ok: true, value: { membershipId: v.membership_id, status: v.status, sessionsRevoked: v.sessions_revoked ?? null } };
+}
+
+/** D-6: suspends a member (sessions end when it is their only active clinic). */
+export function suspendStaff(ctx: ServiceContext, membershipId: string, clientRequestId: string): Promise<Result<MemberStatusValue>> {
+  return memberStatusCommand(ctx, "suspend_member", membershipId, clientRequestId);
+}
+
+/** D-6: gives a suspended member their access back. */
+export function reactivateStaff(ctx: ServiceContext, membershipId: string, clientRequestId: string): Promise<Result<MemberStatusValue>> {
+  return memberStatusCommand(ctx, "reactivate_member", membershipId, clientRequestId);
+}
+
+export interface TransferOwnershipValue {
+  membershipId: string;
+  callerRole: "owner" | "admin";
+}
+
+/** D-7: an owner makes an active admin an owner, optionally stepping down to admin. */
+export async function transferOwnership(
+  ctx: ServiceContext,
+  input: { membershipId: string; stepDown: boolean },
+  clientRequestId: string,
+): Promise<Result<TransferOwnershipValue>> {
+  const id = clientRequestIdSchema.safeParse(clientRequestId);
+  const parsed = transferOwnershipInputSchema.safeParse(input);
+  if (!id.success || !parsed.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: TEAM_MESSAGES.VALIDATION_FAILED }) };
+  if (ctx.role !== "owner") return { ok: false, error: appError("FORBIDDEN", { message: TEAM_MESSAGES.OWNER_REQUIRED, reason: "OWNER_REQUIRED" }) };
+  const outcome = await callCommand(
+    ctx,
+    "transfer_ownership",
+    { p_membership_id: parsed.data.membershipId, p_step_down: parsed.data.stepDown, p_client_request_id: id.data },
+    transferResultSchema,
+    TEAM_MESSAGES,
+    { event: "staff.transfer_ownership.failed" },
+  );
+  if (!outcome.ok) return { ok: false, error: outcome.error };
+  return { ok: true, value: { membershipId: outcome.value.membership_id, callerRole: outcome.value.caller_role } };
 }

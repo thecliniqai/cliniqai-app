@@ -49,8 +49,8 @@ const HEADINGS: Record<AccessUser, string> = {
 
 /** The deep links each user opens (dashboard pages of every kind: list, detail, guard-backed, settings). */
 const DEEP_LINKS: Record<AccessUser, string[]> = {
-  "locked-owner": ["/", "/today", "/patients", `/patients/${SOME_ID}`, "/settings/billing", "/billing/reports"],
-  "locked-receptionist": ["/", "/today", "/schedule", `/consultation/${SOME_ID}`, "/staff"],
+  "locked-owner": ["/", "/today", "/patients", `/patients/${SOME_ID}`, "/settings/plan", "/billing/reports"],
+  "locked-receptionist": ["/", "/today", "/schedule", `/consultation/${SOME_ID}`, "/settings/team"],
   "onboarding-owner": ["/", "/patients", "/schedule", "/settings/clinic"],
 };
 

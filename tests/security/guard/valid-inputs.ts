@@ -318,6 +318,10 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/staff/actions.ts#inviteStaffMemberAction": {
     args: (a) => [formData({ email: syntheticEmail(), role: "doctor", tenant_id: a.tenant, created_by: a.ownerUser })],
   },
+  // V2-11 11-03: the lifecycle commands (confirm class: a request id per call).
+  "features/staff/actions.ts#suspendStaffAction": { args: (a) => [{ membershipId: a.membership, ...acting(a) }, randomUUID()] },
+  "features/staff/actions.ts#reactivateStaffAction": { args: (a) => [{ membershipId: a.membership, ...acting(a) }, randomUUID()] },
+  "features/staff/actions.ts#transferOwnershipAction": { args: (a) => [{ membershipId: a.membership, stepDown: false, ...acting(a) }, randomUUID()] },
   "features/staff/actions.ts#removeStaff": {
     args: (a) => [{ membershipId: a.membership, reason: "Synthetic guard removal" }],
   },

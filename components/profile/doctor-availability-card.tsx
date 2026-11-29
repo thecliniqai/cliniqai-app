@@ -296,6 +296,7 @@ export function DoctorAvailabilityCard({
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium text-gray-600">Slot Duration:</span>
             <select
+              aria-label="Slot duration"
               value={slotDuration}
               onChange={(e) => {
                 const val = Number(e.target.value);
@@ -373,6 +374,7 @@ export function DoctorAvailabilityCard({
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
+                      aria-label={`Working on ${label}`}
                       checked={isEnabled}
                       onChange={() => handleDayToggle(key)}
                       className="sr-only peer"
@@ -401,6 +403,7 @@ export function DoctorAvailabilityCard({
                         </span>
                         <input
                           type="time"
+                          aria-label={`${label} shift ${idx + 1} start`}
                           value={shift.start}
                           step="900"
                           onChange={(e) =>
@@ -411,6 +414,7 @@ export function DoctorAvailabilityCard({
                         <span className="text-fg-subtle">to</span>
                         <input
                           type="time"
+                          aria-label={`${label} shift ${idx + 1} end`}
                           value={shift.end}
                           step="900"
                           onChange={(e) =>

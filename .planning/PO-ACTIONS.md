@@ -152,9 +152,10 @@ bootstrap SQL); the others can start now.
   longer falls back to ₹500; with no fee set, the field starts empty.
 - [ ] **10-P3 GST check (answer only if the CA disagrees).** Ask a CA to confirm that clinic consultation receipts need
   no GST lines. Today the receipt shows the clinic GSTIN when one is set, and a "Tax / GST" line only when tax is not zero.
-- [ ] **10-P4 Collections in the menu (decision, one line).** The new Collections register is reached from Billing &
+- [x] **10-P4 Collections in the menu (decision, one line).** The new Collections register is reached from Billing &
   Reports and the old `/billing/register` link; it has no menu entry of its own, because adding one changes IA §3.2.
   Add a menu entry for owner, admin and receptionist?
+  **Done (CTO yes): built in V2-11 11-03 (`lib/nav/nav-for-role.ts` "Collections" for every role holding billing:view: owner, admin, receptionist; `tests/nav/nav-for-role.spec.ts`).**
 - [x] **10-P5 Live badge can show "Live" while signals are not arriving (decision, one line).** Found while
   root-causing a CI test that failed once (CI 46192757178). The local Realtime server restarts its tenant every 10 minutes. A screen
   that joined before the restart stays "Live" but receives nothing until the 12 s heartbeat check catches up, so a change made elsewhere

@@ -183,6 +183,7 @@
  *  10267 — V2-11 11-00 (000150 today_board_balance): 10258 + today_board_balance 9 (new file, every one required) = 10267 (88 files).
  *  10335 — V2-11 11-01 (000151 registers): 10267 + registers 68 (new file, every one required) = 10335 (89 files).
  *  10402 — V2-11 11-02 (000152 patient_profile): 10335 + patient_profile 67 (new file, every one required) = 10402 (90 files).
+ *  10465 — V2-11 11-03 (000153 staff_lifecycle): 10402 + staff_lifecycle 63 (new file, every one required) = 10465 (91 files).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -194,7 +195,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10402;
+export const FLOOR = 10465;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -350,6 +351,7 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/registers.test.sql",
   // V2-11 11-02 (000152)
   "supabase/tests/database/patient_profile.test.sql",
+  "supabase/tests/database/staff_lifecycle.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

@@ -305,6 +305,12 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   // it to the active clinic; owner/admin invitations need an owner.
   "features/staff/actions.ts#resendInvite": "staff:invite",
   "features/staff/actions.ts#revokeInvite": "staff:invite",
+  // V2-11 11-03 (D-6, D-7; migration 000153): the commands bind p_tenant_id to the active full clinic and lock the membership there; transfer is
+  // owner-only in the service and the database (the static guard is staff:invite, the role check follows).
+  "features/staff/actions.ts#suspendStaffAction": "staff:invite",
+  "features/staff/actions.ts#reactivateStaffAction": "staff:invite",
+  "features/staff/actions.ts#transferOwnershipAction": "staff:invite",
+  "features/staff/actions.ts#reloadTeamPageAction": "staff:invite",
   "features/terminology/actions.ts#addConsultationDiagnosis": "consultations:edit",
   "features/terminology/actions.ts#getVisitDiagnoses": "consultations:view",
   "features/terminology/actions.ts#removeConsultationDiagnosis": "consultations:edit",
@@ -341,6 +347,12 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/staff/actions.ts#suspendStaffAction":
+    "V2-11 11-03: the world's tenant-A membership is the caller's own, which suspend_member refuses (SELF_SUSPENSION), and suspending another member of the shared world would change the later legs; the success path, the role matrix and the other clinic are covered by supabase/tests/database/staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run (B's membership: not found).",
+  "features/staff/actions.ts#reactivateStaffAction":
+    "V2-11 11-03: the world holds no suspended member (reactivate_member answers MEMBER_NOT_SUSPENDED for an active one); covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
+  "features/staff/actions.ts#transferOwnershipAction":
+    "V2-11 11-03: the world's membership is the caller's own (TRANSFER_TARGET_INVALID) and a transfer would change the shared world's roles; covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
   "features/billing/actions.ts#cancelInvoice":
     "V2-10 10-04: a successful control would cancel the world's one fresh invoice, which the line-command and payment controls use afterwards. The success path, the stale refusal, the money-held refusal and the other clinic are covered by supabase/tests/database/cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run (B's ids: not found).",
   "features/billing/actions.ts#refundPayment":

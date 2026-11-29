@@ -9,9 +9,10 @@
  * | Patients       | Patients `/patients`                               | ●            | ●     | ●      | ●     | ●     |
  * | Reports        | Billing & Reports `/billing/reports`               | –            | –     | – (P3, no billing:view) | ● | ● |
  * | Records        | Visits `/visits`, Referrals `/referrals`           | ○            | ○     | ○ (under More) | ○ (§3.3 secondary) | ○ |
- * | Settings       | Staff & Team, Clinic Profile, Subscription & Billing `/settings/billing` (R-34), Developer Settings | – | – | – (own profile = user menu) | ○ | ○ |
+ * | Collections    | Collections `/billing/collections` (V2-10 10-05; CTO 10-P4, V2-11 11-03) | ● | – | – (no billing:view) | ● | ● |
+ * | Settings       | Team, Clinic, Schedules, Plan & billing, Integrations `/settings/*` (V2-11 11-03, D-15) | – | – | – (own profile = user menu) | ○ | ○ |
  *
- * ● primary, ○ secondary, – hidden. Collections has no v1 page (IA §3.2 assumption), so it is absent.
+ * ● primary, ○ secondary, – hidden.
  */
 import { describe, expect, it } from "vitest";
 import type { UserRole } from "@/lib/db/types";
@@ -30,25 +31,27 @@ const ROLES: UserRole[] = ["owner", "admin", "doctor", "receptionist", "nurse"];
 
 const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
   owner: {
-    primary: ["Today /today", "Schedule /schedule", "Patients /patients", "Billing & Reports /billing/reports"],
+    primary: ["Today /today", "Schedule /schedule", "Patients /patients", "Billing & Reports /billing/reports", "Collections /billing/collections"],
     secondary: [
       "Visits /visits",
       "Referrals /referrals",
-      "Staff & Team /staff",
-      "Clinic Profile /settings/clinic",
-      "Subscription & Billing /settings/billing",
-      "Developer Settings /settings/developer",
+      "Team /settings/team",
+      "Clinic /settings/clinic",
+      "Schedules /settings/schedules",
+      "Plan & billing /settings/plan",
+      "Integrations /settings/integrations",
     ],
   },
   admin: {
-    primary: ["Today /today", "Schedule /schedule", "Patients /patients", "Billing & Reports /billing/reports"],
+    primary: ["Today /today", "Schedule /schedule", "Patients /patients", "Billing & Reports /billing/reports", "Collections /billing/collections"],
     secondary: [
       "Visits /visits",
       "Referrals /referrals",
-      "Staff & Team /staff",
-      "Clinic Profile /settings/clinic",
-      "Subscription & Billing /settings/billing",
-      "Developer Settings /settings/developer",
+      "Team /settings/team",
+      "Clinic /settings/clinic",
+      "Schedules /settings/schedules",
+      "Plan & billing /settings/plan",
+      "Integrations /settings/integrations",
     ],
   },
   doctor: {
@@ -56,7 +59,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
     secondary: ["Visits /visits", "Referrals /referrals"],
   },
   receptionist: {
-    primary: ["Today /today", "Schedule /schedule", "Patients /patients"],
+    primary: ["Today /today", "Schedule /schedule", "Patients /patients", "Collections /billing/collections"],
     secondary: ["Visits /visits", "Referrals /referrals"],
   },
   nurse: {
@@ -65,7 +68,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
   },
 };
 
-const SETTINGS = ["/staff", "/settings/clinic", "/settings/billing", "/settings/developer"];
+const SETTINGS = ["/settings/team", "/settings/clinic", "/settings/schedules", "/settings/plan", "/settings/integrations"];
 const flat = (m: NavModel) => [...m.primary, ...m.secondary];
 const pairs = (list: { label: string; href: string }[]) => list.map((d) => `${d.label} ${d.href}`);
 
@@ -111,6 +114,19 @@ describe("navForRole: the IA §3.2 table restricted to the v1 URLs", () => {
     }
   });
 
+  it("Collections is offered to exactly the roles holding billing:view (CTO 10-P4), and a BottomBar keeps its own four", () => {
+    for (const role of ROLES) {
+      const hrefs = flat(navForRole(role)).map((d) => d.href);
+      expect(hrefs.includes("/billing/collections"), role).toBe(hasPerm(role, "billing:view"));
+    }
+    expect(navForRole("receptionist").bottom).toEqual(["today", "schedule", "patients", "collections"]);
+    expect(navForRole("owner").bottom).toEqual(["today", "schedule", "patients", "billing"]);
+    const noBilling = ROLE_PERMISSIONS.receptionist.filter((p) => p !== "billing:view") as Permission[];
+    expect(flat(navForRole("receptionist", noBilling)).map((d) => d.href)).not.toContain("/billing/collections");
+    expect(activeDestination("/billing/collections", navForRole("owner"))?.id).toBe("collections");
+    expect(screenTitle("/billing/collections", navForRole("receptionist"))).toBe("Collections");
+  });
+
   it("a receptionist gets no settings action in the palette (Invite staff is owner/admin only)", () => {
     expect(navForRole("receptionist").actions.map((a) => a.label)).toEqual(["Register patient", "Add walk-in", "Book appointment"]);
     expect(navForRole("owner").actions.map((a) => a.label)).toContain("Invite staff");
@@ -148,7 +164,8 @@ describe("paths: active destination, titles, root, Back parent, focus mode", () 
     expect(activeDestination("/today", owner)?.id).toBe("today");
     expect(activeDestination("/patients/abc", owner)?.id).toBe("patients");
     expect(activeDestination("/billing/register", owner)?.id).toBe("billing");
-    expect(activeDestination("/settings/billing", owner)?.id).toBe("subscription");
+    expect(activeDestination("/settings/plan", owner)?.id).toBe("plan");
+    expect(activeDestination("/settings/team", owner)?.id).toBe("team");
     expect(activeDestination("/profile", owner)).toBeNull();
     expect(activeDestination("/queue", doctor)).toBeNull(); // retired: it redirects (next.config.ts)
   });

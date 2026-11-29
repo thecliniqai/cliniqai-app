@@ -39,10 +39,21 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-30 | (11-02) Billing tab = one PostgREST read (invoices with payments and invoice_refunds embedded, newest 50, RLS) opening the V2-10 invoice sheet; no new SQL function. | Plan lists no billing function; one call. |
 | E-31 | (11-02) `[id]/loading.tsx` and each tab's `loading.tsx` draw a body-only skeleton (`data-route-skeleton="patient-tab"`); the record's 404 decision stays in the layout above them. A `(record)` route group with a skeleton above the layout was tried and dropped: it would stream a 200 before the not-found decision (journey-09). `loading-states.spec.ts` now checks the tab skeleton. | 404 kept; the record itself has no gap under the layout to fill. |
 | E-32 | (11-02) v1 files deleted as planned; the old service functions (`getPatientWithVersions`, `readPatientRecord`, `getPatientVisitHistory`) and `view_patient_record` stay (their specs use them; FF-6); the unused action `getPatientVisitHistory` is removed (guard manifest -1, +3 new actions). | Keep the commit scoped. |
+| E-33 | (11-03) Migration is `000153_staff_lifecycle.sql` (E-9 shift). | Orchestrator numbering. |
+| E-34 | (11-03) `transfer_ownership(p_tenant_id, p_membership_id, p_step_down, p_client_request_id)` names the target by membership id (as every staff command), locks the target then the owners (the change_member_role / remove_member order), re-reads the caller under the owner lock, and changes both rows in ONE UPDATE (one settings/schedule signal); the last-owner count is re-checked after the write. | Same lock order as the existing staff commands (no deadlock between them); one statement per D-7 and the one-signal rule. |
+| E-35 | (11-03) The three commands write their audit rows directly (`staff.suspended`, `staff.reactivated`, `staff.owner_transferred`), as `remove_member` / `change_member_role` do, not through `private.log_command_audit`. No `p_expected_version`: memberships carry no row version; the status/role checks under the row lock are the stale-write guard (MEMBER_NOT_ACTIVE, MEMBER_NOT_SUSPENDED, TRANSFER_TARGET_INVALID). | Consistent with the staff commands of 000087/000090; no member can forge the actions. |
+| E-36 | (11-03) `team_page` needs staff:invite (owner/admin, the Team page's audience); lists active and suspended members only (removed: not listed, so no email or last sign-in); email and last sign-in come from `private.team_member_auth` (DEFINER, EXECUTE authenticated, checks has_permission itself, only the clinic's non-removed members). | "no email of a removed member"; auth.users is unreadable to API roles. |
+| E-37 | (11-03) Recent authentication (D-11) has ONE call site module for 11-04: `lib/auth/recent-auth-site.ts#recentAuthCheckpoint(site, level)` (passes today), awaited by `transferOwnershipAction` ("most-sensitive") and by `updateStaffMember` when the requested role is owner or admin ("sensitive"). 11-04 replaces its body with `requireRecentAuth`. | The executor brief: wire the call sites, do not build the mechanism. |
+| E-38 | (11-03) Nav: "Collections" (`/billing/collections`, billing:view) primary for owner, admin, receptionist, bottomRank 7 (owner/admin BottomBar unchanged; the receptionist's fourth item). Settings entries follow the IA names and URLs: Team, Clinic, Schedules, Plan & billing, Integrations; "Invite staff" targets `/settings/team`. The settings layout adds a tab row (no call). | CTO 10-P4; IA §2 Settings list; D-15. |
+| E-39 | (11-03) Old addresses are `next.config.ts` redirects with `permanent: true` (308): `/staff`, `/settings/billing`, `/settings/developer`; `/settings` -> `/settings/clinic` (307). The RUM screen word of `/settings/team` stays `staff` (closed list unchanged). Team and Schedules redirect a role without the permission to Today in their segment layout (above `loading.tsx`, as collections). | D-15; no RUM catalogue change; 307 kept on a full load. |
+| E-40 | (11-03) The v1 staff page and its components (`staff-list`, `edit-staff-modal`, `invite-staff-form`) are deleted; "Change role" is a V2-06 dialog (name and role) over the existing `updateStaffMember`; medical credentials stay editable by the member (My Profile) and the owner (unchanged service). Invitations re-read the page once after a new invite (`reloadTeamPageAction`: the expiry is the database's); every other change applies the command's answer. | No v1 dialog on the rebuilt page; one action instead of revalidatePath. |
+| E-41 | (11-03) Schedules page = every doctor's existing `DoctorAvailabilityCard` (weekly hours, slot length, schedule blocks through the existing commands); the card and the clinic form got aria-labels on their unlabeled checkbox, time and select controls (axe serious `label`, `select-name` on /settings/clinic). Not rebuilt on V2-06 parts (11-06 palette/v1 sweep). | 08 hand-off with the existing commands; axe clean at three widths. |
+| E-42 | (11-03) Journey 2 grants the clinic's trial with the test helper `seedTenantSubscription` after `/clinic/new` lands on `/onboarding/billing` (the trial checkout is V2-13b). | The only missing UI step is out of this phase's scope. |
 
 ## Forward-fix items
 
 - 11-00 FF-1 (low): `live_dropped` RUM count semantics, see "## 11-00", Forward-fix items.
+- 11-03 FF-8 (low), FF-9 (low), FF-10 (low): see "## 11-03".
 - 11-01 FF-2 (medium): `visits_page` p95 over 80 ms on a 47-day range of 50,000 visits; FF-3, FF-4 (low): see "## 11-01".
 
 ## 11-00 V2-10 carry-overs
@@ -321,3 +332,102 @@ REQUIRED_FILES; Vitest REQUIRED_FILES + `tests/patients/patient-profile-db.spec.
 `lib/audit/audit.ts` COMMAND_ONLY + `patient_document.void`; guard manifest +3 -1; command catalog asserted in the new Vitest spec; no grant change on
 existing objects (`grants.test.sql` untouched, green in the full run). New e2e under `tests/e2e/patients/` (desktop-chrome, pixel-7; iphone-15 for the
 `@golden` case).
+
+## 11-03 Staff lifecycle and settings
+
+Scope: AUTH-05 UI, AUTH-06 UI, D-6, D-7, D-15; J-A2, J-A6, journey 2; CTO 10-P4 (Collections nav). Decisions E-33..E-42.
+
+### Changes
+- `supabase/migrations/000153_staff_lifecycle.sql`: commands `public.suspend_member`, `public.reactivate_member` (staff:invite; owner/admin targets need an owner;
+  SELF_SUSPENSION; MEMBER_NOT_ACTIVE / MEMBER_NOT_SUSPENDED; LAST_OWNER; D-6 sessions deleted only when the member holds no other active membership),
+  `public.transfer_ownership(p_tenant_id, p_membership_id, p_step_down, p_client_request_id)` (D-7, E-34); all DEFINER, lock_timeout 2s, guard block,
+  `command_claim` first, row lock, direct audit `staff.suspended|reactivated|owner_transferred` (E-35), `command_complete`; membership writes move
+  `settings` (and `schedule`) through the existing statement trigger, one statement each. Read `public.team_page(p_tenant_id)` (INVOKER, staff:invite) +
+  `private.team_member_auth` (DEFINER, email and last sign-in of the clinic's non-removed members only; E-36).
+- Service/actions: `features/staff/{schema,service,actions}.ts` (`readTeamPage`, `suspendStaff`, `reactivateStaff`, `transferOwnership`; actions
+  `suspendStaffAction`, `reactivateStaffAction`, `transferOwnershipAction`, `reloadTeamPageAction`); `lib/auth/sensitive-actions.ts` +3
+  (`staff.suspend`, `staff.reactivate`, `staff.owner_transfer`); `lib/auth/recent-auth-site.ts` (E-37: the 11-04 call site, used by
+  `transferOwnershipAction` and `updateStaffMember` owner/admin grants); `lib/db/errors.ts` + SELF_SUSPENSION, MEMBER_NOT_SUSPENDED, TRANSFER_TARGET_INVALID.
+- Settings regroup (D-15, E-39): `app/(dashboard)/settings/layout.tsx` (tab row by role, no call), `settings/team/{layout,page,loading}.tsx` (new),
+  `settings/schedules/{layout,page,loading}.tsx` (new, E-41), `settings/billing` -> `settings/plan`, `settings/developer` -> `settings/integrations`
+  (moved, unchanged), `/staff` deleted; `next.config.ts` 308s; `lib/observability/{client,server}-routes.ts` regenerated; RUM word kept (E-39).
+- UI (V2-06 parts, 0 raw-palette): `components/settings/team/{team-view,invite-sheet}.tsx` (members with role, status, email, last sign-in; Change role,
+  Make owner (owner, active admins), Suspend / Reactivate, Remove with reason; invitations with expiry, Resend, Revoke), `components/settings/settings-tabs.tsx`.
+  Deleted: `components/staff/{staff-list,edit-staff-modal,invite-staff-form}.tsx`, `app/(dashboard)/staff/*` (E-40). `/join` restyled on tokens with the
+  post-success install hint (no raw palette left in `app/(auth)/join/*`). aria-labels on `doctor-availability-card.tsx` and `clinic-profile-form.tsx` (E-41).
+- Nav (E-38, CTO 10-P4): `lib/nav/nav-for-role.ts` Collections (owner, admin, receptionist = billing:view holders) and the IA settings entries;
+  `components/shell/nav-icon.tsx` two icons. PO-ACTIONS 10-P4 marked done.
+- Macros settings page (09B hand-off) not built (FF-8).
+
+### Affected-test discovery
+`grep -rln '"/staff\|/settings/billing\|/settings/developer\|(dashboard)/staff\|staff-list\|edit-staff-modal\|invite-staff-form\|Staff & Team\|Clinic Profile'
+tests scripts`: `tests/auth/page-revoked-session.spec.ts`, `tests/subscriptions/locked-redirects.spec.ts`, `tests/nav/nav-for-role.spec.ts`,
+`tests/observability/rum-collector.spec.ts`, e2e `a11y/v2-01-screens` (v1 staff form/modal cases replaced by a team page case), `a11y/settings-billing-screens`,
+`perf/latency-{pages,budgets}.ts` + ceilings, `pwa/07-titles`, `security/unauth-pages`, `settings/developer-test-ping`, `shell/{changed-elsewhere,loading-states,
+palette}`, `subscriptions/locked`; registries `tests/security/guard-manifest.ts` (+4 actions, 3 LEG3 exemptions with reasons), `tests/security/guard/valid-inputs.ts`
+(+3), `tests/auth/sensitive-actions-db.spec.ts` (+3 cases), `supabase/tests/database/definer_functions.test.sql` (4 functions classified).
+
+### Tests
+- pgTAP `supabase/tests/database/staff_lifecycle.test.sql` (new, 63): catalogue; suspend matrix (receptionist, nurse, doctor FORBIDDEN; admin on owner /
+  admin OWNER_REQUIRED; self; forged tenant; another clinic; no request id; removed member); effects (status, both sessions deleted, other sessions kept, audit,
+  replay one row, again MEMBER_NOT_ACTIVE, versions); suspended member: no full clinic, has_permission false, 0 patients; dual member keeps sessions and clinic B;
+  reactivate matrix and restore; transfer (admin refused, doctor / suspended admin / self TRANSFER_TARGET_INVALID, NULL step-down, transfer, replay, audit,
+  step down in clinic C leaves one owner, the stepped-down owner refused); team_page (receptionist, forged tenant, another clinic NULL; order and statuses,
+  removed not listed; emails and last sign-in; no removed / other-clinic email; invitations with expiry; me). First run `Files=1, Tests=63 ... Result: PASS`.
+  Affected files: `grants, remove_member, clinic_versions, invitations_v2, staff_lifecycle, definer_functions, fk_indexes`: `Files=7, Tests=452 ... PASS`.
+  Full `npx supabase test db` (after the e2e runs, DB not reset): `Files=92, Tests=10365`, failures `clinical_review_fixes`, `prescription_seal`,
+  `rx_pdf_write_once` (`duplicate key value violates unique constraint "prescriptions_pkey"`: their fixtures select `public.visits` by id suffix over the
+  whole database, so e2e-seeded visits collide; pre-existing, FF-10) and the known `restore_drill_checks.sql`; database files = 10365 - 1 + 40 + 33 + 28 =
+  10465 = new FLOOR.
+- Fails-without (High, T-11-03: suspended member keeps access): every authz helper's `status = 'active'` rewritten to `status IS NOT NULL` inside the test's
+  transaction (DO block over `pg_get_functiondef`, rolled back): `Failed 4/63`, e.g. `Failed test 27: "the suspended doctor has no full clinic" have: 1 want: 0`,
+  `Failed test 29: "the suspended doctor reads no patient (JWT still valid)" have: 1 want: 0` (also 28, 32). Restored; green. (Replacing only
+  `authz.full_tenant_ids` did not go red: `authz.active_tenant_id` gates on status too - defence in depth.)
+- Vitest `tests/staff/staff-lifecycle-db.spec.ts` (new, 4): catalog of the 3 commands; admin suspends a receptionist (their RLS reads 0), replay one audit row,
+  again MEMBER_NOT_ACTIVE, team page shows suspended with the email, no clinic-B member, reactivate restores; another clinic NOT_FOUND; receptionist no team page;
+  transfer matrix and step down. `npx vitest run tests/staff`: `Tests 11 passed (11)`. `npx vitest run tests/security tests/auth/sensitive-actions-db.spec.ts
+  tests/permissions tests/integration/auth/remove-member.spec.ts`: `Test Files 35 passed (35)`, `Tests 1671 passed (1671)`. `tests/nav tests/observability`:
+  `Tests 2 failed | 457 passed` - the 2 are `tests/nav/record-layouts-db.spec.ts` (500 / network lookup cases), which fail identically with this plan's changes
+  stashed (pre-existing in this environment).
+- e2e (new): `tests/e2e/settings/team.spec.ts` (suspend/reactivate two contexts with `auth.sessions` checked, invitations expiry/resend/revoke, transfer with
+  step down, 308s, axe 0 serious/critical on the five settings pages at 360/820/1280), `tests/e2e/auth/{j-a2-invite,j-a6-remove}.spec.ts`,
+  `tests/e2e/journeys/journey-02-clinic-onboarding.spec.ts` (`@golden`); support `tests/e2e/support/{team-journey,own-member}.ts`. First desktop run
+  `4 failed, 12 passed` (the new invitation row: state not refreshed by `router.refresh()` -> `reloadTeamPageAction`, E-40; axe `label` / `select-name` on the
+  v1 availability card and the clinic form -> aria-labels; the axe test's 30 s timeout -> 120 s); then 3 projects `--retries=0`: `23 passed (2.8m)`, `2 skipped`.
+- Existing e2e on the changed routes (12 files, 3 projects, `--retries=0`): `196 passed (10.1m)`, `74 skipped`, 0 failed.
+- `npm run typecheck` clean; `npx eslint .` `0 errors, 349 warnings` (359 before); `npm run inventory` exit 0, `0 flagged`; `npm run ci:ui-policy` PASS
+  (raw-palette 1327, px-font 82, window-dialog 6).
+
+### Lane rows (`npm run perf:latency -- --grep "O\.team|O\.settings-clinic|O\.suspend"`, 300 ms; evidence `evidence/11-03/lane-rows-300ms.{json,md}`; `13 passed (4.0m)`)
+| Row | Calls median/max | Depth median/max | ms median/max |
+|---|---|---|---|
+| in-app.O.team (`@budget`, renamed from in-app.O.staff, ceiling was 2/1) | 1 / 1 | 1 / 1 | 418 / 638 |
+| full.O.team (renamed from full.O.staff, was 5/3) | 4 / 4 | 3 / 3 | 917 / 1141 |
+| in-app.O.settings-clinic (unchanged) | 3 / 3 | 2 / 2 | 438 / 471 |
+| full.O.settings-clinic (unchanged) | 6 / 6 | 4 / 4 | 686 (first sample data mark) |
+| save.O.suspend (new) | 5 / 5 | 4 / 4 | 1068 / 1168 (over the 500 ms report-only target) |
+The first save.O.suspend run measured 17 calls / depth 7: `forgetSessionContext()` in the action refreshed the whole page in the action's answer; removed for
+suspend/reactivate (the caller's membership is unchanged) -> 5/4: the three sensitive-action checks (session_is_live, memberships, my_tenant_access), the
+command and one session_bootstrap, the same shape as `save.O.refund` (ceiling 5/4). An earlier run also failed calibration (`PATCH /rest/v1/memberships recorded
+0, Kong 1`): the test's own member retirement ran inside the measured window; moved to the next sample's prepare. Ceilings merged for my rows only
+(in-app.O.team 1/1, full.O.team 4/3, save.O.suspend 5/4; the two renamed `.staff` entries dropped); no row raised.
+
+### Forward-fix items (11-03)
+- FF-8 (low): the macros settings page (09B hand-off) is not built; macros stay managed from the consult. 11-05/11-06 or v2.1.
+- FF-9 (low): `owner_is_practicing_doctor` applies to every owner, so an admin made owner by a transfer is listed among the doctors while the flag holds
+  (pre-existing multi-owner semantics). Decide at V2-13 (clinic settings) whether the flag should name one owner.
+- FF-10 (low, test fixtures): `clinical_review_fixes`, `prescription_seal`, `rx_pdf_write_once` pgTAP select `public.visits` by id suffix across the whole
+  database; they fail on a database that e2e or Vitest seeded (`npx supabase db reset --local` first, as CI does). Scope the selects to the file's tenant.
+- `save.O.suspend` ms over target (report-only): the sensitive-action checks are sequential (D-11 / 09D-01a); V2-14 perf pass.
+
+### Security-sensitive files
+`supabase/migrations/000153_staff_lifecycle.sql`, `supabase/tests/database/staff_lifecycle.test.sql`, `supabase/tests/database/definer_functions.test.sql`,
+`features/staff/{actions,service,schema}.ts`, `features/settings/actions.ts` (`updateStaffMember` recent-auth site), `lib/auth/{sensitive-actions,recent-auth-site}.ts`,
+`app/(dashboard)/settings/{layout,team/**,schedules/**}`, `app/(auth)/join/**`, `next.config.ts` (redirects), `lib/nav/nav-for-role.ts`,
+`tests/security/guard-manifest.ts`, `tests/security/guard/valid-inputs.ts`.
+
+### Registries
+`expected-migration.ts` 000152 -> 000153; schema snapshot `--write` 3128 lines, `--check` PASS; `npm run db:types` (+26 lines); pgTAP FLOOR 10402 -> 10465 +
+REQUIRED_FILES; Vitest REQUIRED_FILES + `tests/staff/staff-lifecycle-db.spec.ts`; `lib/db/errors.ts` +3 reasons; guard manifest +4; sensitive actions +3; command
+catalog asserted in the new Vitest spec; no grant change on existing objects (`grants.test.sql` green). New e2e files under `tests/e2e/settings/`,
+`tests/e2e/auth/`, `tests/e2e/journeys/` (desktop-chrome, pixel-7; iphone-15 for `@golden`).

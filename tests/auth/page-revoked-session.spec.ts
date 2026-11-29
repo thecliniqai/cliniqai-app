@@ -39,7 +39,7 @@ import SchedulePage from "@/app/(dashboard)/schedule/page";
 import VisitsPage from "@/app/(dashboard)/visits/page";
 import ReferralsPage from "@/app/(dashboard)/referrals/page";
 import ProfilePage from "@/app/(dashboard)/profile/page";
-import StaffPage from "@/app/(dashboard)/staff/page";
+import StaffPage from "@/app/(dashboard)/settings/team/page";
 import ClinicSettingsPage from "@/app/(dashboard)/settings/clinic/page";
 import ConsultationPage from "@/app/(dashboard)/consultation/[id]/page";
 import { GET as sessionStatus } from "@/app/api/session-status/route";
@@ -62,7 +62,7 @@ const PAGES: Array<[string, (p: any) => Promise<unknown>, Outcome]> = [
   ["/visits", VisitsPage, "rendered"],
   ["/referrals", ReferralsPage, "rendered"],
   ["/profile", ProfilePage, "rendered"],
-  ["/staff", StaffPage, "rendered"],
+  ["/settings/team", StaffPage, "rendered"],
   ["/settings/clinic", ClinicSettingsPage, "rendered"],
   ["/consultation/[id]", ConsultationPage, "not-found"],
 ];

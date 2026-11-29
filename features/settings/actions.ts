@@ -20,6 +20,7 @@ import type {
   UpdateDoctorSlotDurationResult,
 } from "./service";
 import { markAction } from "@/lib/observability/db-timing";
+import { recentAuthCheckpoint } from "@/lib/auth/recent-auth-site";
 
 export type {
   UpdateClinicSettingsResult,
@@ -90,6 +91,11 @@ export async function updateStaffMember(input: StaffEditInput): Promise<UpdateSt
   await markAction("settings.update_staff_member");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "staff.role_edit" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 (V2-11 11-03 -> 11-04): an owner or admin grant needs recent authentication; the one call site 11-04 fills.
+  if (input?.role === "owner" || input?.role === "admin") {
+    const recent = await recentAuthCheckpoint("staff.role_grant", "sensitive");
+    if (!recent.ok) return { success: false, error: recent.error };
+  }
   const result = await settingsService.updateStaffMember(resolved.ctx, input);
   // V2-09d: a role may have changed (the caller's own included): this device's session context is read again.
   if (result.success) await forgetSessionContext();
@@ -150,7 +156,7 @@ export async function updateDoctorAvailability(
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return { success: false, error: resolved.error };
   const result = await settingsService.updateDoctorAvailability(resolved.ctx, input);
-  if (result.success) revalidate("/profile", "/staff", "/schedule");
+  if (result.success) revalidate("/profile", "/settings/schedules", "/schedule");
   return result;
 }
 
@@ -161,7 +167,7 @@ export async function updateDoctorSlotDuration(
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return { success: false, error: resolved.error };
   const result = await settingsService.updateDoctorSlotDuration(resolved.ctx, input);
-  if (result.success) revalidate("/profile", "/staff", "/schedule");
+  if (result.success) revalidate("/profile", "/settings/schedules", "/schedule");
   return result;
 }
 

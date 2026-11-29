@@ -3937,6 +3937,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      reactivate_member: {
+        Args: {
+          p_client_request_id: string;
+          p_membership_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       readiness_probe: {
         Args: { p_expected_migration?: string };
         Returns: Json;
@@ -4251,6 +4259,15 @@ export type Database = {
         Args: { p_id: string; p_lease_token: string };
         Returns: number;
       };
+      suspend_member: {
+        Args: {
+          p_client_request_id: string;
+          p_membership_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      team_page: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_access_for_system: { Args: { p_tenant: string }; Returns: string };
       tenant_local_date: {
         Args: { p_at: string; p_tenant: string };
@@ -4261,6 +4278,15 @@ export type Database = {
           p_date?: string;
           p_doctor_id?: string;
           p_mode: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      transfer_ownership: {
+        Args: {
+          p_client_request_id: string;
+          p_membership_id: string;
+          p_step_down: boolean;
           p_tenant_id: string;
         };
         Returns: Json;

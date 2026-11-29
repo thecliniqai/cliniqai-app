@@ -177,6 +177,11 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // share link. DOCUMENT_NOT_FOUND is P0002 (-> NOT_FOUND).
   VOID_REASON_INVALID: "VALIDATION_FAILED",
   DOCUMENT_VOIDED: "CONFLICT",
+  // V2-11 11-03 (migration 000153, D-6, D-7): nobody suspends themself; reactivate only a suspended member; an owner transfer goes to an active admin of
+  // the clinic. MEMBER_NOT_FOUND is P0002 (-> NOT_FOUND); OWNER_REQUIRED and FORBIDDEN are 42501 (-> FORBIDDEN by SQLSTATE).
+  SELF_SUSPENSION: "VALIDATION_FAILED",
+  MEMBER_NOT_SUSPENDED: "CONFLICT",
+  TRANSFER_TARGET_INVALID: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

@@ -78,7 +78,8 @@ export function screenOfPath(pathname: string): RumScreen {
     case "billing":
       return "billing";
     case "settings":
-      return "settings";
+      // V2-11 11-03: the Team page moved from /staff to /settings/team; it keeps its RUM word.
+      return second === "team" ? "staff" : "settings";
     case "staff":
       return "staff";
     default:

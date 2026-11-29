@@ -27,6 +27,10 @@ export const SENSITIVE_ACTIONS = {
   "staff.invite.revoke": ["features/staff/actions.ts#revokeInvite"],
   "staff.remove": ["features/staff/actions.ts#removeStaff"],
   "staff.role_edit": ["features/settings/actions.ts#updateStaffMember"],
+  // V2-11 11-03 (D-6, D-7): suspend, reactivate, owner transfer (transfer and admin grants also pass lib/auth/recent-auth-site.ts, 11-04).
+  "staff.suspend": ["features/staff/actions.ts#suspendStaffAction"],
+  "staff.reactivate": ["features/staff/actions.ts#reactivateStaffAction"],
+  "staff.owner_transfer": ["features/staff/actions.ts#transferOwnershipAction"],
   // API keys and webhook subscriptions: create, rotate (none exists today), delete.
   "api_keys.create": ["features/api-keys/actions.ts#createApiKey"],
   "api_keys.revoke": ["features/api-keys/actions.ts#revokeApiKey"],

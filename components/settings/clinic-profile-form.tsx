@@ -267,6 +267,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
             <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
               <input
                 type="checkbox"
+                aria-label="Clinic owner is a practising doctor"
                 checked={ownerIsPracticing}
                 onChange={(e) => setOwnerIsPracticing(e.target.checked)}
                 className="sr-only peer"

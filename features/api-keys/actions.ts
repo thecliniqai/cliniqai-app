@@ -13,7 +13,7 @@ export type { ApiKeyItem, CreateApiKeyResult, ListApiKeysResult } from "./servic
 
 function revalidate() {
   try {
-    revalidatePath("/settings/developer");
+    revalidatePath("/settings/integrations");
   } catch {
     // Outside a Next.js request (tests) revalidation is a no-op
   }

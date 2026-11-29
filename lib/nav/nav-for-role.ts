@@ -12,7 +12,7 @@ import { ROLE_PERMISSIONS, type Permission } from "@/lib/permissions/matrix";
  *
  * Destinations are the v1 URLs with their v1 accessible names, verbatim (R-8, CD-30: IA URLs and names arrive with each
  * workflow phase), except Today (`/today`, V2-08 08-03b: it replaced the dashboard, the Live Queue and the Doctor's Cabin;
- * R-14); the subscription page is `/settings/billing` (R-34). Which role sees which destination, and in which
+ * R-14); the subscription page is `/settings/plan` (R-34; V2-11 11-03 D-15 moved settings to the IA's `/settings/*`). Which role sees which destination, and in which
  * group, is IA §3.2 restricted to the v1 URLs: Today; Schedule (V2-08 08-04b: it replaced the Calendar);
  * Reports = Billing & Reports; Records (visits, referrals) and Settings are the secondary group (IA §3.3). A destination
  * is offered only when the role also holds its permission, so a narrower permission set can only remove items.
@@ -29,7 +29,9 @@ export type NavIconKey =
   | "staff"
   | "clinic"
   | "subscription"
-  | "developer";
+  | "developer"
+  | "collections"
+  | "schedules";
 
 export type NavGroup = "primary" | "secondary";
 
@@ -118,6 +120,17 @@ const DESTINATIONS: readonly DestinationSpec[] = [
     audience: { owner: "primary", admin: "primary" },
     bottomRank: 6,
   },
+  // Collections (IA §3.2; V2-10 10-05 register, CTO 10-P4 in V2-11 11-03): every role holding billing:view (front desk, admin, owner). Ranked after
+  // Billing & Reports, so an owner's and an admin's BottomBar is unchanged and the front desk's fourth item is Collections.
+  {
+    id: "collections",
+    href: "/billing/collections",
+    label: "Collections",
+    icon: "collections",
+    permission: "billing:view",
+    audience: { owner: "primary", admin: "primary", receptionist: "primary" },
+    bottomRank: 7,
+  },
   // Records (secondary for everyone, IA §3.3).
   {
     id: "visits",
@@ -137,35 +150,13 @@ const DESTINATIONS: readonly DestinationSpec[] = [
     audience: ALL_SECONDARY,
     bottomRank: 99,
   },
-  // Settings: admin and owner only (IA §3.2; a doctor's "own profile" is the user menu's My Profile).
-  { id: "staff", href: "/staff", label: "Staff & Team", icon: "staff", permission: "staff:invite", audience: SETTINGS, bottomRank: 99 },
-  {
-    id: "clinic",
-    href: "/settings/clinic",
-    label: "Clinic Profile",
-    icon: "clinic",
-    permission: "clinic:manage",
-    audience: SETTINGS,
-    bottomRank: 99,
-  },
-  {
-    id: "subscription",
-    href: "/settings/billing",
-    label: "Subscription & Billing",
-    icon: "subscription",
-    permission: "clinic:manage",
-    audience: SETTINGS,
-    bottomRank: 99,
-  },
-  {
-    id: "developer",
-    href: "/settings/developer",
-    label: "Developer Settings",
-    icon: "developer",
-    permission: "clinic:manage",
-    audience: SETTINGS,
-    bottomRank: 99,
-  },
+  // Settings: admin and owner only (IA §2/§3.2; a doctor's "own profile" is the user menu's My Profile). V2-11 11-03 (D-15): the IA groups under
+  // /settings/*; the old addresses answer 308.
+  { id: "team", href: "/settings/team", label: "Team", icon: "staff", permission: "staff:invite", audience: SETTINGS, bottomRank: 99 },
+  { id: "clinic", href: "/settings/clinic", label: "Clinic", icon: "clinic", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
+  { id: "schedules", href: "/settings/schedules", label: "Schedules", icon: "schedules", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
+  { id: "plan", href: "/settings/plan", label: "Plan & billing", icon: "subscription", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
+  { id: "integrations", href: "/settings/integrations", label: "Integrations", icon: "developer", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
 ];
 
 /** IA §3.7 Actions with a v1 target. Each needs its permission and its target page among the role's destinations. */
@@ -173,7 +164,7 @@ const ACTIONS: ReadonlyArray<NavAction & { requires: string }> = [
   { id: "register", label: "Register patient", href: "/patients?new=1", permission: "patients:edit", requires: "patients" },
   { id: "walk-in", label: "Add walk-in", href: "/today?walkin=1", permission: "appointments:edit", requires: "today" },
   { id: "book", label: "Book appointment", href: "/schedule?book=1", permission: "appointments:edit", requires: "schedule" },
-  { id: "invite", label: "Invite staff", href: "/staff", permission: "staff:invite", requires: "staff" },
+  { id: "invite", label: "Invite staff", href: "/settings/team", permission: "staff:invite", requires: "team" },
 ];
 
 export const BOTTOM_BAR_MAX = 4;
@@ -261,13 +252,14 @@ const OTHER_TITLES: ReadonlyArray<[RegExp, string]> = [
   [/^\/consultation\/[^/]+/, "Consultation"],
   [/^\/profile\/?$/, "My Profile"],
   [/^\/billing(\/|$)/, "Billing & Reports"],
-  [/^\/settings\/billing(\/|$)/, "Subscription & Billing"],
-  [/^\/settings\/clinic(\/|$)/, "Clinic Profile"],
-  [/^\/settings\/developer(\/|$)/, "Developer Settings"],
-  [/^\/staff(\/|$)/, "Staff & Team"],
+  [/^\/settings\/plan(\/|$)/, "Plan & billing"],
+  [/^\/settings\/clinic(\/|$)/, "Clinic"],
+  [/^\/settings\/integrations(\/|$)/, "Integrations"],
+  [/^\/settings\/team(\/|$)/, "Team"],
+  [/^\/settings\/schedules(\/|$)/, "Schedules"],
   [/^\/visits(\/|$)/, "Visits"],
   [/^\/referrals(\/|$)/, "Referrals"],
-    [/^\/today(\/|$)/, "Today"],
+  [/^\/today(\/|$)/, "Today"],
 ];
 
 /** The top bar's screen title. */

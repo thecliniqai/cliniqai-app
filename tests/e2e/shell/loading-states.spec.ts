@@ -140,9 +140,9 @@ const SKELETON_PAGES = [
   { name: "Visits", path: "/visits", from: "/today", kind: "list" },
   { name: "Billing reports", path: "/billing/reports", from: "/today", kind: "list" },
   { name: "Settings, clinic", path: "/settings/clinic", from: "/today", kind: "settings" },
-  { name: "Settings, subscription", path: "/settings/billing", from: "/today", kind: "settings" },
-  { name: "Settings, developer", path: "/settings/developer", from: "/today", kind: "settings" },
-  { name: "Staff", path: "/staff", from: "/today", kind: "list" },
+  { name: "Settings, subscription", path: "/settings/plan", from: "/today", kind: "settings" },
+  { name: "Settings, developer", path: "/settings/integrations", from: "/today", kind: "settings" },
+  { name: "Team", path: "/settings/team", from: "/today", kind: "list" },
   { name: "Profile", path: "/profile", from: "/today", kind: "settings" },
   { name: "Referrals", path: "/referrals", from: "/today", kind: "list" },
 ] as const;

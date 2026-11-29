@@ -15,6 +15,9 @@ import { errorTag, log, logWord } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
 import { markAction } from "@/lib/observability/db-timing";
+import { contextFailureToAppError } from "@/lib/commands/context-error";
+import { appError, type Result } from "@/lib/errors/app-error";
+import { recentAuthCheckpoint } from "@/lib/auth/recent-auth-site";
 
 const inviteStaffSchema = z.object({
   email: z.string().email("Please enter a valid email address."),
@@ -286,4 +289,56 @@ export async function getTenantDoctorMap(): Promise<Record<string, string>> {
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return {};
   return staffService.getTenantDoctorMap(resolved.ctx);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// V2-11 11-03: suspend, reactivate, owner transfer (migration 000153; D-6, D-7). Confirm-class commands: one request id per submit, the
+// answer applied by the Team page. Each authenticates, checks staff:invite (transfer: the owner role) with the fresh-membership checks of a
+// sensitive action, before reading any input; the clinic is the session's.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export async function suspendStaffAction(
+  input: { membershipId: string },
+  clientRequestId: string,
+): Promise<Result<staffService.MemberStatusValue>> {
+  await markAction("staff.suspend_staff");
+  const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.suspend" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  // The caller's own membership is unchanged (nobody suspends themself): no session-context reset, so the answer carries no page refresh (09E R-11).
+  return staffService.suspendStaff(resolved.ctx, input?.membershipId, clientRequestId);
+}
+
+export async function reactivateStaffAction(
+  input: { membershipId: string },
+  clientRequestId: string,
+): Promise<Result<staffService.MemberStatusValue>> {
+  await markAction("staff.reactivate_staff");
+  const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.reactivate" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  // The caller's own membership is unchanged (nobody suspends themself): no session-context reset, so the answer carries no page refresh (09E R-11).
+  return staffService.reactivateStaff(resolved.ctx, input?.membershipId, clientRequestId);
+}
+
+/** D-7: owner only (the service and the database both refuse anyone else); recent authentication at the most-sensitive level (11-04). */
+export async function transferOwnershipAction(
+  input: { membershipId: string; stepDown: boolean },
+  clientRequestId: string,
+): Promise<Result<staffService.TransferOwnershipValue>> {
+  await markAction("staff.transfer_ownership");
+  const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.owner_transfer" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const recent = await recentAuthCheckpoint("staff.owner_transfer", "most-sensitive");
+  if (!recent.ok) return { ok: false, error: appError("FORBIDDEN", { message: recent.error, reason: recent.reason }) };
+  const result = await staffService.transferOwnership(resolved.ctx, input ?? ({} as never), clientRequestId);
+  // The caller's own role may have changed (step down): this device's session context is read again.
+  if (result.ok) await forgetSessionContext();
+  return result;
+}
+
+/** V2-11 11-03: the Team page read again (after a new invitation: its expiry comes from the database). staff:invite; the clinic is the session's. */
+export async function reloadTeamPageAction(): Promise<Result<staffService.TeamPageValue>> {
+  await markAction("staff.reload_team_page");
+  const resolved = await resolveServiceContext("staff:invite");
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  return staffService.readTeamPage(resolved.ctx);
 }

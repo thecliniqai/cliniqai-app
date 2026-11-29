@@ -23,6 +23,10 @@ import {
   type MarkSpec,
 } from "../support/latency";
 import type { E2eRole } from "../support/run-data";
+import { retireOwnMember, seedOwnMember, type OwnMember } from "../support/own-member";
+
+/** The save.O.suspend row's members, retired by the next sample's prepare (the last one stays suspended in the run's clinic, never active). */
+const suspendRowMembers: OwnMember[] = [];
 
 export type Marks = Record<string, number | null>;
 
@@ -528,6 +532,31 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       const { sheet } = state as { sheet: Locator };
       return clickSave(page, sheet.getByRole("button", { name: "Refund ₹100" }), {
         confirmed: { selector: "[data-invoice-refunds]", text: "Refund · Cash · Billing mistake" },
+      });
+    },
+  },
+  // V2-11 11-03 (D-6): suspend from the Team page (one confirmed command; the answer applied to the row, no RSC refresh). A member made for the row.
+  {
+    id: "save.O.suspend",
+    role: "owner",
+    prepare: async (page) => {
+      // The previous sample's member is retired here, outside the measured window (an admin write there would be counted by Kong).
+      for (const done of suspendRowMembers.splice(0)) await retireOwnMember(done);
+      const member = await seedOwnMember("receptionist", "PerfSuspend");
+      suspendRowMembers.push(member);
+      await page.goto("/settings/team");
+      const row = page.locator(`[data-member-row="${member.membershipId}"]`);
+      await expect(row).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await row.getByRole("button", { name: `Suspend ${member.name}` }).click();
+      const dialog = page.locator("[data-status-dialog]");
+      await expect(dialog).toBeVisible();
+      return { dialog, member };
+    },
+    act: async (page, state) => {
+      const { dialog, member } = state as { dialog: Locator; member: OwnMember };
+      return clickSave(page, dialog.getByRole("button", { name: "Suspend", exact: true }), {
+        confirmed: { selector: `[data-member-row="${member.membershipId}"][data-member-status="suspended"]` },
       });
     },
   },

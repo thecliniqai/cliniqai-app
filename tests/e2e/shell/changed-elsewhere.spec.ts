@@ -96,7 +96,7 @@ test("Staff and clinic settings show the notice when the clinic's settings chang
   expect(readError).toBeNull();
   const original = Number(before!.letterhead_top_margin);
   try {
-    for (const path of ["/staff", "/settings/clinic"]) {
+    for (const path of ["/settings/team", "/settings/clinic"]) {
       const joined = channelJoined(page);
       await page.goto(path);
       await expect(page.getByRole("heading").first()).toBeVisible();
@@ -118,8 +118,8 @@ test("a domain the screen does not show raises no notice (Staff shows settings o
   const { tenantA } = run();
   const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, `E2E Synthetic Elsewhere Staff ${testTag()}`);
   const joined = channelJoined(page);
-  await page.goto("/staff");
-  await expect(page.getByRole("heading", { name: /Staff & Team/ }).first()).toBeVisible();
+  await page.goto("/settings/team");
+  await expect(page.getByRole("heading", { name: "Team", exact: true }).first()).toBeVisible();
   await joined;
   const { error } = await getAdminClient().from("visits").insert({
     tenant_id: tenantA.id,

@@ -179,17 +179,11 @@ async function reportOnly(page: Page, testInfo: TestInfo, name: string, owner: s
 test.describe("R8 report-only: V2-01-touched v1 components (owner)", () => {
   test.use({ storageState: storageStatePath("owner"), viewport: { width: 360, height: 780 } });
 
-  test("staff invite form", async ({ page }, testInfo) => {
-    await page.goto("/staff");
-    await expect(page.getByLabel(/^Staff Email Address/)).toBeVisible();
-    await reportOnly(page, testInfo, "staff-invite-form", "FMP M4.7 (staff/settings)", "form:has(#role)");
-  });
-
-  test("staff edit modal", async ({ page }, testInfo) => {
-    await page.goto("/staff");
-    await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-    await expect(page.locator("#edit-staff-title")).toBeVisible();
-    await reportOnly(page, testInfo, "staff-edit-modal", "FMP M4.7 (staff/settings)", '[aria-labelledby="edit-staff-title"]');
+  // V2-11 11-03: the v1 staff invite form and edit modal were replaced by the Team page (V2-06 parts).
+  test("team page", async ({ page }, testInfo) => {
+    await page.goto("/settings/team");
+    await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
+    await reportOnly(page, testInfo, "team-page", "FMP M4.7 (staff/settings)", "[data-team-view]");
   });
 
   test("DPDP export control on the patient page", async ({ page }, testInfo) => {

@@ -14,7 +14,7 @@ type Result<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>;
 
 function revalidate() {
   try {
-    revalidatePath("/settings/developer");
+    revalidatePath("/settings/integrations");
   } catch {
     // Outside a Next.js request (tests) revalidation is a no-op
   }
