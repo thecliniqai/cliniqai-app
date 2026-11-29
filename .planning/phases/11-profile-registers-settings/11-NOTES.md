@@ -17,10 +17,21 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-8 | (11-00) 10-P5 e2e not extended: the deaf state needs the local Realtime tenant's 10-minute rebalance inside the measured window (10-NOTES reproduction took 10.5 min per case); the Vitest recovery test covers the logic, the existing live e2e specs were re-run for regressions. `calendar.spec.ts`'s `monthDelivers` probe is kept. | Not cheap; the brief makes the e2e optional ("if cheap"). |
 | E-9 | (11-00) F-9 fixed in NEW migration `000150_today_board_balance.sql` (today_board CREATE OR REPLACE from its 000143 body; the board's live invoices in a CTE `inv`, their net paid in one aggregate `bal` = Σ payments - Σ refunds over `invoice_id IN (inv)`, joined). 11-PLAN's migration numbers shift by one: 000151_registers, 000152_patient_profile, 000153_staff_lifecycle, 000154_session_policy_auth_events, 000155 review fixes. | Measured cause (p95 412.9 -> 191.7 ms, see 11-00); 000150 as the orchestrator directed; same signature and ACL. |
 | E-10 | (11-00) `scripts/perf/command-latency.ts` `refund_payment` now passes `p_expected_version` (read with the admin client outside the timed region). | Since 000145 L-3 every timed call was INPUT_INVALID (105 of 105 failed in 10-06 and in this run's baseline): the row timed the error path. |
+| E-11 | (11-01) Migration is `000151_registers.sql` (E-9 shift). The three reads share two private IMMUTABLE helpers (`register_cursor_ok`, `register_query`) called once per call, never per row (the 000145 M-1 lesson); every read is `plan_cache_mode = force_custom_plan` like billing_collections. | One cursor and one search rule; no per-row non-inlined function. |
+| E-12 | (11-01) Search under 2 letters and under 3 digits is no filter (`searched: false`), not "no rows". | A register shows its list while the first key is typed; search_patients' typeahead rule (nothing) suits a picker, not a register. |
+| E-13 | (11-01) `p_limit` above 100 is capped (clamped) at 100, below 1 refused (NULL). | Plan: "p_limit capped at 100". |
+| E-14 | (11-01) Visits metrics (total, completed, in consultation, waiting, billed) stay exact over the whole filter; the range is bounded to 366 clinic days (custom), and `total` for Pagination is capped at 1,000 (D-1). Billed = Σ total of the visits' invoices RLS lets the caller read (old service parity: all statuses; a doctor sees own visits' bills). Row balance follows `private.invoice_balance` (payments − refunds; 0 for cancelled/void), not the old payments-only figure. | Small clinics; a bounded range keeps the count an index range scan; the balance now matches the bill sheet. |
+| E-15 | (11-01) Clinical parts of a visits row are gated in SQL on top of RLS: diagnoses only with consultations:view, prescription only with prescriptions:view; invoices by RLS. Search never reads diagnoses, reasons or allergies. | Receptionist/admin see no clinical fields (plan test); explicit gate documents it. |
+| E-16 | (11-01) The v1 read-only encounter modal (non-doctor "View") is deleted: roles without consultations:view get a "Record" link to the patient profile (11-02 rebuilds its history); doctor/nurse/owner keep "Open" (consult). `alert()` share errors became toasts. | The register carries only what the row shows (narrowest output); the modal needed every visit's notes/vitals/Rx items. |
+| E-17 | (11-01) A visits cursor link pins the read range as `preset=custom&start&end` (as collections pins from/to), so the preset buttons show "Custom range" on page 2+. | A "today" cursor must not apply to the next clinic day. |
+| E-18 | (11-01) `/referrals` stays open to patients:view (IA Records group, nav unchanged); `referrals_page` needs consultations:view (the referrals RLS); receptionist/admin read a "Referrals are clinical records" notice with no call (before: an empty list). | No nav/IA change in 11-01; no dead link. |
+| E-19 | (11-01) R-35 directory toggle: new action `setReferralDirectoryListing` (clinic:manage, sensitive `clinic_settings.referral_directory`, audit `clinic.settings.update` with `fields_changed: [referral_directory_listed]`) through the existing `tenants_update` policy; a Switch (applies on the server's answer). Not a V2-07 command (no version/replay): a boolean opt-in, idempotent by value. | Smallest safe write; settings regroup (11-03) can move it. |
+| E-20 | (11-01) Removed the unused list actions `getClinicVisitsRegister`, `getOutboundReferrals`, `getInboundReferrals` (guard manifest updated); the referral service list functions stay (their Vitest specs use them). `Pagination` gained `totalCapped` ("of 1,000+"). | Less action surface. |
 
 ## Forward-fix items
 
 - 11-00 FF-1 (low): `live_dropped` RUM count semantics, see "## 11-00", Forward-fix items.
+- 11-01 FF-2 (medium): `visits_page` p95 over 80 ms on a 47-day range of 50,000 visits; FF-3, FF-4 (low): see "## 11-01".
 
 ## 11-00 V2-10 carry-overs
 
@@ -92,3 +103,105 @@ Scope (E-4, orchestrator brief): A = PO action 10-P5 (the live client rejoins a 
 ### Forward-fix items (11-00)
 - FF-1 (low): `live_dropped` is still recorded for a join check's first confirmation and for a version learned across a reconnect (pre-existing metric
   semantics; the rejoin rule no longer uses those cases). Count only `canFindDeaf` checks when V2-14 reviews the RUM catalogue.
+
+## 11-01 Registers
+
+Scope: D-1, D-2. Every register pages in SQL with its filters in the URL (decisions E-11..E-20).
+
+### Changes
+- `supabase/migrations/000151_registers.sql` (E-9/E-11): `public.patients_page(p_tenant_id, p_q, p_filters, p_cursor, p_limit)` (patients:view),
+  `public.visits_page(p_tenant_id, p_filters, p_cursor, p_limit)` (appointments:view; preset/start/end/doctor/status/specialty/search; metrics of the whole
+  filter; versions of the same snapshot), `public.referrals_page(p_tenant_id, p_direction, p_filters, p_cursor, p_limit)` (consultations:view; tab counts,
+  directory opt-in, inbound sender clinic via `referral_source_clinics`, history only with consent). All STABLE INVOKER, `search_path ''`,
+  `plan_cache_mode = force_custom_plan`, EXECUTE authenticated only; NULL on another clinic / forged tenant / no session / bad input; limit capped at 100;
+  counts capped at 1,000 (`total_capped`). Private IMMUTABLE helpers `register_cursor_ok`, `register_query`. Indexes: patients (tenant, created_at, id) live
+  rows, visits (tenant, created_at, id), referrals (tenant, sent_at, id) and (target_tenant, sent_at, id).
+- `features/registers/{schema,service}.ts` (new): URL filter specs, answer schemas, one rpc per page.
+- Pages rebuilt server-side from the URL: `app/(dashboard)/patients/(list)/page.tsx`, `visits/page.tsx`, `referrals/page.tsx`; components rebuilt on
+  `DataView` + `Pagination` + `SearchField` (200 ms) + `FilterBar`: `components/patients/patient-directory-table.tsx`,
+  `components/visits/visits-register-view.tsx`, `components/referrals/referrals-register.tsx` (tabs as links `?dir=`, R-35 directory Switch, history in a
+  V2-06 Dialog). `components/ui/pagination.tsx`: `totalCapped`.
+- Deleted: `components/visits/read-only-encounter-modal.tsx` (E-16); `getClinicVisitsRegister` (service + action), `emptyVisitsRegister`, the v1 register
+  types in `features/visits/schema.ts`; actions `getOutboundReferrals` / `getInboundReferrals` (E-20).
+- New action `features/referrals/actions.ts#setReferralDirectoryListing` + service (E-19); `lib/auth/sensitive-actions.ts`
+  `clinic_settings.referral_directory`; guard manifest (+1, -3).
+- CSV export of the visits register (step 3): none exists today (grep `csv` in app/features/components: only billing collections) - nothing to keep at parity.
+
+### Deviations
+- Visits metrics exact over a range bounded to 366 days (E-14); referrals page stays open to patients:view with a notice (E-18); the encounter modal
+  dropped for a profile link (E-16). Nav unchanged.
+
+### Affected-test discovery (grep of the changed components/actions/routes in tests, scripts)
+`tests/visits/clinic-visits-register.spec.ts` (rewritten on `readVisitsPage`), `tests/patients/phone-search.spec.ts` (mocked register case removed: the
+SQL search is in pgTAP), `tests/security/guard-manifest.ts`, `tests/auth/sensitive-actions-db.spec.ts` (+1 case), `tests/e2e/perf/latency-*.ts`;
+e2e on `/patients` with old selectors: `m0/register-patient`, `journeys/journey-03-register-patient`, `today/review-fixes-08-06a` ("Register patient"
+link text), `shell/changed-elsewhere`, `shell/loading-states` (search field by role), `shell/back-resume-keyboard` (the run patient searched by name: the
+directory pages at 50).
+
+### Tests
+- pgTAP `supabase/tests/database/registers.test.sql` (new, 68): grants and shape of the three reads and helpers; another clinic / forged tenant / no
+  session / no membership NULL; clinic B never in A; role matrix (receptionist and admin: no diagnoses, no prescription, the bill; nurse: diagnoses only;
+  doctor: diagnoses, prescription, only own visits' bills; referrals NULL for receptionist and admin); input refusals; limit 500 -> 100 rows; keyset walks
+  (patients, visits, referrals), rows inserted between page reads (no duplicate, no skip), prev cursor; parity table against the old service's query
+  (no filter, doctor, status, specialty, name, mobile digits, ABHA, combined); clinic days and presets; search never on allergies, diagnoses, reasons;
+  capped total (1,005 patients -> 1000 + capped); metrics; versions; inbound sender clinic, consented history, tab counts, directory flag.
+  First run `Failed 5/68` (test expectations: numeric text "300.00", JSON null vs SQL null x2, the same-instant row sorting by id, a digits query with
+  a stray "98"), corrected, then `registers.test.sql .. ok`, `Result: PASS`.
+- Vitest: `tests/visits/clinic-visits-register.spec.ts` (rewritten on `readVisitsPage`, + forged-context case), `tests/referrals/directory-listing.spec.ts`
+  (new, 3), `tests/auth/sensitive-actions-db.spec.ts` (+ the directory action): `npx vitest run tests/visits/... tests/nav tests/staff/doctor-picker.spec.ts
+  tests/referrals tests/security/review-fixes-app.spec.ts tests/api/readiness-probe-db.spec.ts tests/auth/sensitive-actions-db.spec.ts`: first
+  `Tests 3 failed | 160 passed (163)` (the sensitive-actions spec lacked a case for the new listed action), after adding it `Tests 64 passed (64)` for that
+  file; `directory-listing.spec.ts` `Tests 3 passed (3)`; `npx vitest run tests/security`: `Test Files 32 passed (32)`, `Tests 1544 passed (1544)`.
+- e2e (new) `tests/e2e/registers/{patients,visits,referrals}.spec.ts` + `support.ts`: page 1 -> Next by cursor -> reload -> Back; filters/search in the
+  URL surviving reload; Received tab; directory Switch (DB checked, reload); receptionist notice; axe 0 serious/critical at 360/820/1280 (desktop).
+  First run `2 failed, 17 passed` (a strict getByText matching both DataView forms; clicks before hydration: pixel-7 Next and desktop tab after reload,
+  the 09B-02b pattern) -> every goto/reload waits for the register root to hydrate (`awaitHydrated`); then `--repeat-each=2` on desktop-chrome, pixel-7,
+  iphone-15 `--retries=0`: `30 passed (3.9m)`, `6 skipped` (axe cases on mobile projects).
+- Existing e2e on the changed routes (11 files, 3 projects, `--retries=0`): `16 failed, 152 passed, 89 skipped` - all old selectors (the
+  "Register Patient" link text, the old search placeholder, the run patient assumed on page 1 / the hidden table link at 360/820); fixed in the specs
+  (listed above), rerun of the failing files: `24 passed (2.1m)`, `2 skipped`.
+- Fails-without (High: cross-clinic read): `patients_page`'s `has_permission` check replaced by `IF false` inside the test's transaction (rolled back):
+  `Failed tests: 7-8, 14`, e.g. `Failed test 7: "patients: the owner of B asking for clinic A gets NULL (another clinic)" have: {"rows": [], "total": 0,
+  ...} want: NULL` (RLS still kept B's rows out: defence in depth). Restored; file green.
+- Full pgTAP after the final 000151 (`npx supabase db reset --local` then `npx supabase test db`): `Files=90, Tests=10336`; the one failure is
+  `supabase/tests/restore_drill_checks.sql` (outside `supabase/tests/database`, not in the CI scope of `scripts/test-pgtap.mjs`); the 89 database files
+  = 10335 tests, the new FLOOR. After the metrics rewrite the register e2e on desktop-chrome: `15 passed (1.6m)`.
+- `npm run typecheck` clean; `npx eslint .` `0 errors, 375 warnings` (381 before; none new in changed files); `npm run inventory` exit 0 `0 flagged`;
+  `npm run ci:ui-policy` PASS (raw-palette 1763 vs baseline 3334; touched UI files 0 raw-palette, px-font, window-dialog hits).
+
+### Lane rows (`npm run perf:latency -- --grep ...`, 300 ms; evidence `evidence/11-01/lane-rows-300ms.json`; `18 passed (7.1m)`)
+| Row | Calls median/max | Depth median/max | ms median/max |
+|---|---|---|---|
+| in-app.R.patients (`@budget`) | 1 / 1 | 1 / 1 | 390 / 400 |
+| in-app.R.patients-next (new) | 1 / 1 | 1 / 1 | 383 / 388 |
+| in-app.R.visits | 1 / 1 (was ceiling 11) | 1 / 1 (was 3) | 405 / 432 |
+| in-app.D.referrals (new) | 1 / 1 | 1 / 1 | 387 / 405 |
+| search.R.patients (new, B-5) | 1 / 2 | 1 / 1 | 568 / 586 |
+| full.R.patients | 4 / 4 | 3 / 3 | 611 / 881 |
+| full.R.visits | 4 / 4 (was ceiling 14) | 3 / 3 (was 4) | 609 / 831 |
+Ceilings merged for my rows only (script over the JSON, E-20 of 10-NOTES): in-app.R.visits 11/3 -> 1/1, full.R.visits 14/4 -> 4/3 (lowered),
+in-app.R.patients-next 1/1, in-app.D.referrals 1/1, search.R.patients 2/1 (new). No row raised. `in-app.R.patient` / `in-app.D.patient` now start from
+`/patients?q=<name>` (the directory pages); their numbers unchanged (10/2, 11/3).
+
+### command-latency (`evidence/11-01/command-latency.json`, 20,000 patients / 50,000 visits)
+Second run (after the single-pass metrics + covering index): `patients_page p95 19.2 ms`, `patients_page, name search p95 87.9 ms`, `visits_page (50,000
+visits, 47 days) p95 111.3 ms`, `visits_page, 10 days + status p95 90.3 ms` (first run: 17.7 / 66.2 / 119.6 / 59.2; the same VM showed today_board 171.9
+then 211.5 between the two runs). Patients pages meet < 80 ms; visits_page over a 47-day range does not (FF-2). The tool exits 1 as in earlier plans
+(rows over target: today_board, schedule_range, reference_shard, ...).
+
+### Forward-fix items (11-01)
+- FF-2 (medium, perf): `visits_page` p95 ~110-120 ms on 50,000 visits across a 47-day range (metrics count the whole filter; 80 ms plan target);
+  today / 7-day pages are the default. Options: capped metrics like the total (D-1), or a per-day aggregate. V2-14 perf pass.
+- FF-3 (low): `features/referrals/service.ts` `getOutboundReferrals` / `getInboundReferrals` are used only by Vitest specs now (their actions are gone).
+- FF-4 (low): `components/referrals/close-loop-modal.tsx` is still the v1 dialog (raw palette); the register passes it a minimal ReferralItem. 11-06.
+
+### Security-sensitive files
+`supabase/migrations/000151_registers.sql`, `supabase/tests/database/registers.test.sql`, `features/registers/service.ts`,
+`features/referrals/{actions,service}.ts` (`setReferralDirectoryListing`), `lib/auth/sensitive-actions.ts`, `tests/security/guard-manifest.ts`.
+
+### Registries
+`app/api/ready/expected-migration.ts` 000150 -> 000151; schema snapshot `--write` 3100 lines, `--check` PASS; `npm run db:types` (+29 lines);
+`scripts/ci/assert-pgtap-report.mjs` FLOOR 10267 -> 10335 (10267 + registers 68) + REQUIRED_FILES; `scripts/ci/assert-vitest-report.mjs` REQUIRED_FILES
++ `tests/referrals/directory-listing.spec.ts`; guard manifest -3 actions (+1); sensitive actions +1; no command, grant change on existing objects or P0001
+reason added (`tests/helpers/command-catalog.ts`, `lib/db/errors.ts`, `grants.test.sql` untouched). New e2e files are under `tests/e2e/registers/`,
+picked up by the desktop-chrome, pixel-7 and iphone-15 projects (`npm run e2e:pr`).

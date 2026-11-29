@@ -27,10 +27,11 @@ for (const width of [360, 820]) {
   test(`at ${width}px Back appears on a patient opened from Patients and returns there`, async ({ page }) => {
     const { tenantA } = readRunData();
     await page.setViewportSize({ width, height: 800 });
-    await page.goto("/patients");
+    // V2-11 11-01: the directory is paginated (50 a page), so the run's patient is found by its name (the search in the URL), not assumed on page 1.
+    await page.goto(`/patients?q=${encodeURIComponent(tenantA.patientName)}`);
     await expect(page.getByRole("main")).toBeVisible();
     await expect(back(page)).toHaveCount(0);
-    await page.locator(`a[href="/patients/${tenantA.patientId}"]`).first().click();
+    await page.locator(`a[href="/patients/${tenantA.patientId}"]`).filter({ visible: true }).first().click();
     await page.waitForURL((url) => url.pathname === `/patients/${tenantA.patientId}`);
     await expect(back(page)).toBeVisible();
     await back(page).click();

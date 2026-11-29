@@ -94,7 +94,7 @@ test.describe("the skeleton shows during a slow client navigation", () => {
     const path = `/patients/${tenantA.patientId}`;
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/patients");
-    await page.getByPlaceholder("Search by name, phone, or ABHA...").fill(tenantA.patientName);
+    await page.getByRole("searchbox", { name: "Search patients" }).fill(tenantA.patientName);
     const link = page.getByRole("main").locator(`a[href="${path}"]`).first();
     await expect(link).toBeVisible();
     // 09E-ci (CI 45624794749): the layout's 404 read (`GET patients`) and the page's audited read (`rpc/view_patient_record`, 09E-14a) start in the same

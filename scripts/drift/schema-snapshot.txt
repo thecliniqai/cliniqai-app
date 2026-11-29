@@ -1524,6 +1524,8 @@ function private.prescriptions_seal_guard() returns trigger lang=plpgsql securit
 function private.queue_tokens_fill_date() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=8ea5b43572ff835d2a842c29c4954ef9
 function private.reference_catalogue_bump() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=0c0ba81388b24af5e9d3dc34a8563c01
 function private.referrals_directory_consent_guard() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=3647a19f356dc8d41fdd2ea236d17cfe
+function private.register_cursor_ok(p_cursor jsonb) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=3557bdc8caffc60b75f794e9cd0db204
+function private.register_query(p_q text, OUT q text, OUT digits text) returns record lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=95360fedc150abee40ac4f18f38854f0
 function private.request_message_metadata_ok(p_metadata jsonb, p_visit_id uuid) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=374c3225f829fce968531847028b2a9c
 function private.rx_allergy_matches(p_allergies text[], p_substance_ids text[], p_names text[]) returns text[] lang=sql security_definer=f volatility=s config=search_path="" body_md5=a877d6049481e6667927dd4e3b6a4956
 function private.rx_line_substance_ids(p_cdci_brand_id text, p_generic_name text) returns text[] lang=sql security_definer=f volatility=s config=search_path="" body_md5=351b8f43e59c374ddcb2be9b594bdd39
@@ -1634,6 +1636,7 @@ function public.ops_ingest_error(p_ingest_key text, p_event jsonb) returns void 
 function public.ops_ingest_rum(p_environment text, p_release text, p_samples jsonb) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9d0f1b1e91e0b075b96c8b8d16c3b9ad
 function public.patient_snapshot(p_tenant_id uuid, p_patient_id uuid, p_exclude_visit_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=acfeac716c2dc7156fb337970d28aadc
 function public.patients_clinical_fields_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=0cd27f8d47d2cdb83c07494b52b75c1c
+function public.patients_page(p_tenant_id uuid, p_q text, p_filters jsonb, p_cursor jsonb, p_limit integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=plan_cache_mode=force_custom_plan,search_path="" body_md5=7571c57c3930cb33f0da6a256258a6ef
 function public.peek_invitation(p_token_hash text) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=eb3e0439d1e55230792a241f80ba9030
 function public.permission_matrix() returns TABLE(role text, perm text) lang=sql security_definer=f volatility=i config=search_path="" body_md5=39ee865d6f01342a333f400391c113a5
 function public.prescription_items_fill_tenant() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=8d8857c616ef2a290542986d2df34fee
@@ -1644,6 +1647,7 @@ function public.record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount num
 function public.reference_shard(p_tenant_id uuid, p_catalogue text, p_shard integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=524eef4f2eb75aad817a9ad5a1f2e870
 function public.referral_directory_search(p_query text) returns TABLE(id uuid, name text) lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=783421be63887859903f9dba77ee449f
 function public.referral_source_clinics(p_ids uuid[]) returns TABLE(id uuid, name text, phone text) lang=sql security_definer=t volatility=s config=search_path="" body_md5=09808d6285a2365415daca842756abd2
+function public.referrals_page(p_tenant_id uuid, p_direction text, p_filters jsonb, p_cursor jsonb, p_limit integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=plan_cache_mode=force_custom_plan,search_path="" body_md5=0d550e1a008f2fe564e13346dc04bc36
 function public.referrals_target_update_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=f79e6bdc4f0750532696da1cc28a8f67
 function public.refund_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reason text, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a5c50c380af7c81cf91db0a45c7e0ff1
 function public.register_and_book(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_overbook boolean, p_client_request_id uuid, p_reason text, p_override_off_duty boolean, p_override_block boolean) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=da81fe7d6fd015374f3b5da0ec8d5497
@@ -1687,6 +1691,7 @@ function public.today_board(p_tenant_id uuid, p_mode text, p_doctor_id uuid, p_d
 function public.update_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item_id uuid, p_item jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5b041c827f07e97cb896dbf055ffcb06
 function public.view_patient_record(p_tenant_id uuid, p_patient_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=fbb1f9507d60b1daa4ea885a3b1d9b0d
 function public.visit_slot(p_at timestamp with time zone, p_mins integer) returns tstzrange lang=sql security_definer=f volatility=i config=search_path="" body_md5=e4a78976db24c3e25f52b7e407ede353
+function public.visits_page(p_tenant_id uuid, p_filters jsonb, p_cursor jsonb, p_limit integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=plan_cache_mode=force_custom_plan,search_path="" body_md5=b142f7e8739c50bd5ce6faf667f757a4
 function public.void_invoice(p_tenant_id uuid, p_invoice_id uuid, p_reason text, p_method text, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=8601c2b0f5896962608f330b73570c7c
 function public.webhook_delivery_claim(p_id uuid) returns TABLE(id uuid, tenant_id uuid, subscription_id uuid, event_type text, payload text, retry_count integer, max_retries integer, subscription_tenant_id uuid, endpoint_url text, signing_secret text, is_active boolean) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e478b0593cdc926c110d41ce14d2e526
 function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_status_code integer, p_error_code text, p_duration_ms integer, p_retryable boolean) returns TABLE(new_status text, next_retry_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=cdd25042f6bc5f0539b0ca8d7d361f3f
@@ -1774,6 +1779,8 @@ grant function private.name_normalize(p_name text) EXECUTE to authenticated
 grant function private.name_normalize(p_name text) EXECUTE to service_role
 grant function private.outbox_payment_recorded(p_payment_id uuid) EXECUTE to authenticated
 grant function private.outbox_payment_recorded(p_payment_id uuid) EXECUTE to service_role
+grant function private.register_cursor_ok(p_cursor jsonb) EXECUTE to authenticated
+grant function private.register_query(p_q text, OUT q text, OUT digits text) EXECUTE to authenticated
 grant function private.rx_allergy_matches(p_allergies text[], p_substance_ids text[], p_names text[]) EXECUTE to authenticated
 grant function private.rx_line_substance_ids(p_cdci_brand_id text, p_generic_name text) EXECUTE to authenticated
 grant function public.add_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item jsonb, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
@@ -1873,6 +1880,7 @@ grant function public.ops_ingest_error(p_ingest_key text, p_event jsonb) EXECUTE
 grant function public.ops_ingest_rum(p_environment text, p_release text, p_samples jsonb) EXECUTE to authenticated
 grant function public.patient_snapshot(p_tenant_id uuid, p_patient_id uuid, p_exclude_visit_id uuid) EXECUTE to authenticated
 grant function public.patients_clinical_fields_guard() EXECUTE to service_role
+grant function public.patients_page(p_tenant_id uuid, p_q text, p_filters jsonb, p_cursor jsonb, p_limit integer) EXECUTE to authenticated
 grant function public.peek_invitation(p_token_hash text) EXECUTE to anon
 grant function public.peek_invitation(p_token_hash text) EXECUTE to authenticated
 grant function public.permission_matrix() EXECUTE to authenticated
@@ -1886,6 +1894,7 @@ grant function public.record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amou
 grant function public.reference_shard(p_tenant_id uuid, p_catalogue text, p_shard integer) EXECUTE to authenticated
 grant function public.referral_directory_search(p_query text) EXECUTE to authenticated
 grant function public.referral_source_clinics(p_ids uuid[]) EXECUTE to authenticated
+grant function public.referrals_page(p_tenant_id uuid, p_direction text, p_filters jsonb, p_cursor jsonb, p_limit integer) EXECUTE to authenticated
 grant function public.referrals_target_update_guard() EXECUTE to service_role
 grant function public.refund_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reason text, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.register_and_book(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_overbook boolean, p_client_request_id uuid, p_reason text, p_override_off_duty boolean, p_override_block boolean) EXECUTE to authenticated
@@ -1935,6 +1944,7 @@ grant function public.update_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p
 grant function public.view_patient_record(p_tenant_id uuid, p_patient_id uuid) EXECUTE to authenticated
 grant function public.visit_slot(p_at timestamp with time zone, p_mins integer) EXECUTE to authenticated
 grant function public.visit_slot(p_at timestamp with time zone, p_mins integer) EXECUTE to service_role
+grant function public.visits_page(p_tenant_id uuid, p_filters jsonb, p_cursor jsonb, p_limit integer) EXECUTE to authenticated
 grant function public.void_invoice(p_tenant_id uuid, p_invoice_id uuid, p_reason text, p_method text, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.webhook_delivery_claim(p_id uuid) EXECUTE to service_role
 grant function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_status_code integer, p_error_code text, p_duration_ms integer, p_retryable boolean) EXECUTE to service_role
@@ -2641,6 +2651,7 @@ index public.idx_patients_objection_recorded_by CREATE INDEX idx_patients_object
 index public.idx_patients_phone_trgm CREATE INDEX idx_patients_phone_trgm ON public.patients USING gin (phone gin_trgm_ops)
 index public.idx_patients_tenant_active CREATE INDEX idx_patients_tenant_active ON public.patients USING btree (tenant_id, is_deleted)
 index public.idx_patients_tenant_created_at CREATE INDEX idx_patients_tenant_created_at ON public.patients USING btree (tenant_id, created_at)
+index public.idx_patients_tenant_created_id_live CREATE INDEX idx_patients_tenant_created_id_live ON public.patients USING btree (tenant_id, created_at, id) WHERE ((NOT is_deleted) AND (erased_at IS NULL))
 index public.idx_patients_tenant_id CREATE INDEX idx_patients_tenant_id ON public.patients USING btree (tenant_id)
 index public.idx_patients_tenant_name CREATE INDEX idx_patients_tenant_name ON public.patients USING btree (tenant_id, full_name)
 index public.idx_patients_tenant_phone CREATE INDEX idx_patients_tenant_phone ON public.patients USING btree (tenant_id, phone)
@@ -2665,10 +2676,12 @@ index public.idx_referrals_closed_by CREATE INDEX idx_referrals_closed_by ON pub
 index public.idx_referrals_patient CREATE INDEX idx_referrals_patient ON public.referrals USING btree (patient_id)
 index public.idx_referrals_referring_doctor_id CREATE INDEX idx_referrals_referring_doctor_id ON public.referrals USING btree (referring_doctor_id)
 index public.idx_referrals_target_doctor_id CREATE INDEX idx_referrals_target_doctor_id ON public.referrals USING btree (target_doctor_id)
+index public.idx_referrals_target_sent_id CREATE INDEX idx_referrals_target_sent_id ON public.referrals USING btree (target_tenant_id, sent_at, id) WHERE (target_tenant_id IS NOT NULL)
 index public.idx_referrals_target_tenant_id CREATE INDEX idx_referrals_target_tenant_id ON public.referrals USING btree (target_tenant_id)
 index public.idx_referrals_target_tenant_status CREATE INDEX idx_referrals_target_tenant_status ON public.referrals USING btree (target_tenant_id, status) WHERE (target_tenant_id IS NOT NULL)
 index public.idx_referrals_tenant_patient CREATE INDEX idx_referrals_tenant_patient ON public.referrals USING btree (tenant_id, patient_id)
 index public.idx_referrals_tenant_referring_doctor CREATE INDEX idx_referrals_tenant_referring_doctor ON public.referrals USING btree (tenant_id, referring_doctor_id)
+index public.idx_referrals_tenant_sent_id CREATE INDEX idx_referrals_tenant_sent_id ON public.referrals USING btree (tenant_id, sent_at, id)
 index public.idx_referrals_tenant_status_sent CREATE INDEX idx_referrals_tenant_status_sent ON public.referrals USING btree (tenant_id, status, sent_at DESC)
 index public.idx_referrals_tenant_visit CREATE INDEX idx_referrals_tenant_visit ON public.referrals USING btree (tenant_id, visit_id)
 index public.idx_referrals_visit CREATE INDEX idx_referrals_visit ON public.referrals USING btree (visit_id)
@@ -2689,6 +2702,7 @@ index public.idx_visits_doctor_id CREATE INDEX idx_visits_doctor_id ON public.vi
 index public.idx_visits_signed_by CREATE INDEX idx_visits_signed_by ON public.visits USING btree (signed_by)
 index public.idx_visits_signed_by_tenant CREATE INDEX idx_visits_signed_by_tenant ON public.visits USING btree (signed_by, tenant_id)
 index public.idx_visits_tenant_created CREATE INDEX idx_visits_tenant_created ON public.visits USING btree (tenant_id, created_at DESC)
+index public.idx_visits_tenant_created_id CREATE INDEX idx_visits_tenant_created_id ON public.visits USING btree (tenant_id, created_at, id) INCLUDE (status, doctor_id, specialty, patient_id)
 index public.idx_visits_tenant_doctor_sched CREATE INDEX idx_visits_tenant_doctor_sched ON public.visits USING btree (tenant_id, doctor_id, scheduled_at)
 index public.idx_visits_tenant_patient CREATE INDEX idx_visits_tenant_patient ON public.visits USING btree (tenant_id, patient_id)
 index public.idx_visits_tenant_specialty CREATE INDEX idx_visits_tenant_specialty ON public.visits USING btree (tenant_id, specialty)

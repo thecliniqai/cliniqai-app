@@ -911,6 +911,27 @@ export const TYPEAHEAD_ROWS: readonly TypeaheadRowDef[] = [
       return { press: () => field.press(pair.key), key: pair.key, marks: { gone: { selector: '[role="option"]', text: pair.drop, absent: true }, option: { selector: '[role="option"]', text: pair.keep, after: "gone" } } };
     },
   },
+  {
+    // V2-11 11-01 (D-2): the patient directory's search: the last key → the URL replaced after the 200 ms debounce → the register read again on the
+    // server → the row that no longer matches gone and the one that does shown.
+    id: "search.R.patients",
+    role: "receptionist",
+    prepare: async (page) => {
+      const pair = await seedSearchPair();
+      await page.goto("/patients");
+      await page.waitForLoadState("networkidle");
+      const field = page.getByRole("searchbox", { name: "Search patients" });
+      await field.click();
+      await field.pressSequentially(pair.lead);
+      await expect(page.locator("[data-patient-row]", { hasText: pair.drop }).filter({ visible: true })).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator("[data-patient-row]", { hasText: pair.keep }).filter({ visible: true })).toBeVisible();
+      return {
+        press: () => field.press(pair.key),
+        key: pair.key,
+        marks: { gone: { selector: "[data-patient-row]", text: pair.drop, absent: true }, option: { selector: "[data-patient-row]", text: pair.keep, after: "gone" } },
+      };
+    },
+  },
 ];
 
 /** The measured step of a typeahead row: the last key → the first option that reflects it. */

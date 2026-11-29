@@ -141,7 +141,7 @@ test("a patient's opening writes one patient.view row; rendering the list, hover
   const name = `E2E Synthetic ViewAudit ${testTag()}`;
   const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
   await page.goto("/patients");
-  await page.getByPlaceholder("Search by name, phone, or ABHA...").fill(name);
+  await page.getByRole("searchbox", { name: "Search patients" }).fill(name);
   const link = page.getByRole("link", { name: new RegExp(name) }).first();
   await expect(link).toBeVisible();
   await link.hover();

@@ -22,10 +22,11 @@ export interface PageContext {
   sealed?: { visitId: string; patientName: string; medicine: string };
 }
 
-export async function pageContext(def: { sealed?: boolean; collections?: boolean }): Promise<PageContext> {
+export async function pageContext(def: { sealed?: boolean; collections?: boolean; patients?: boolean }): Promise<PageContext> {
   const { tenantA } = run();
   const base = { patientId: tenantA.patientId, patientName: tenantA.patientName, visitId: tenantA.visitId };
   if (def.collections) await seedCollectionsToday();
+  if (def.patients) await seedDirectoryPage();
   if (!def.sealed) return base;
   const sealed = await seedSignedConsultation("Perf sealed");
   return { ...base, sealed: { visitId: sealed.visitId, patientName: sealed.patientName, medicine: sealed.medicine } };
@@ -46,6 +47,29 @@ export interface PageRowDef {
   sealed?: boolean;
   /** V2-10 10-05: the row pages the collections register: seed more than one page (51 payments) of today first. */
   collections?: boolean;
+  /** V2-11 11-01: the row pages the patient directory: seed more than one page (51 patients) first. */
+  patients?: boolean;
+}
+
+/** V2-11 11-01: 51 patients of tenant A (once per run: a fixed name marks the set), so the patient directory has a second page whatever else the run made. */
+async function seedDirectoryPage(): Promise<void> {
+  const { tenantA } = run();
+  const admin = getAdminClient();
+  const marker = "E2E Synthetic PerfDirectory 00";
+  const existing = await admin.from("patients").select("id").eq("tenant_id", tenantA.id).eq("full_name", marker).maybeSingle();
+  if (existing.data) return;
+  await admin
+    .from("patients")
+    .insert(
+      Array.from({ length: 51 }, (_, i) => ({
+        tenant_id: tenantA.id,
+        full_name: `E2E Synthetic PerfDirectory ${String(i).padStart(2, "0")}`,
+        phone: `+919000${String(80_000 + i).padStart(6, "0")}`,
+        allergies: [],
+        created_by: tenantA.users.owner.id,
+      })),
+    )
+    .throwOnError();
 }
 
 /**
@@ -110,12 +134,32 @@ export const PAGE_ROWS: readonly PageRowDef[] = [
   {
     id: "in-app.R.patient",
     role: "receptionist",
-    from: () => "/patients",
+    // V2-11 11-01: the directory is paginated; the run's patient is found by name (the search in the URL), not assumed on page 1.
+    from: (ctx) => `/patients?q=${encodeURIComponent(ctx.patientName)}`,
     to: (ctx) => `/patients/${ctx.patientId}`,
     click: (page, ctx) => inMain(`/patients/${ctx.patientId}`)(page),
     data: (ctx) => ({ selector: "#main h1", text: ctx.patientName }),
   },
   { id: "in-app.R.visits", role: "receptionist", from: () => "/today", to: () => "/visits", click: nav("Visits"), data: () => TABLE_ROW },
+  {
+    // V2-11 11-01: Next on the patient directory (a link: the keyset cursor and the page number in the URL); the first data is the second page's range.
+    id: "in-app.R.patients-next",
+    role: "receptionist",
+    from: () => "/patients",
+    to: () => "/patients",
+    click: (page) => page.getByRole("navigation", { name: "Patient pages" }).getByRole("link", { name: "Next" }),
+    data: () => ({ selector: '#main nav[aria-label="Patient pages"] p', text: "Showing 51" }),
+    patients: true,
+  },
+  {
+    // V2-11 11-01: the referrals register from the nav; the first data is the direction tabs' counts (present with or without rows).
+    id: "in-app.D.referrals",
+    role: "doctor",
+    from: () => "/today",
+    to: () => "/referrals",
+    click: nav("Referrals"),
+    data: () => ({ selector: '#main nav[aria-label="Referral direction"]', text: "Sent (" }),
+  },
   {
     id: "in-app.D.today",
     role: "doctor",
@@ -144,7 +188,8 @@ export const PAGE_ROWS: readonly PageRowDef[] = [
   {
     id: "in-app.D.patient",
     role: "doctor",
-    from: () => "/patients",
+    // V2-11 11-01: the directory is paginated; the run's patient is found by name (the search in the URL), not assumed on page 1.
+    from: (ctx) => `/patients?q=${encodeURIComponent(ctx.patientName)}`,
     to: (ctx) => `/patients/${ctx.patientId}`,
     click: (page, ctx) => inMain(`/patients/${ctx.patientId}`)(page),
     data: (ctx) => ({ selector: "#main h1", text: ctx.patientName }),
@@ -204,6 +249,6 @@ export function fullLoadId(id: string): string {
  */
 export const FULL_ROWS: readonly PageRowDef[] = [
   // The next-page row is a step inside the register (no full-load twin: a full load of the register is full.O.collections).
-  ...PAGE_ROWS.filter((r) => r.id !== "in-app.O.billing-reports" && r.id !== "in-app.O.collections-next-page").map((r) => ({ ...r, id: fullLoadId(r.id) })),
+  ...PAGE_ROWS.filter((r) => r.id !== "in-app.O.billing-reports" && r.id !== "in-app.O.collections-next-page" && r.id !== "in-app.R.patients-next" && r.id !== "in-app.D.referrals").map((r) => ({ ...r, id: fullLoadId(r.id) })),
   { ...PAGE_ROWS.find((r) => r.id === "in-app.O.billing-reports")!, id: "full.R.billing-reports", role: "receptionist" as const },
 ];

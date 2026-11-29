@@ -4,15 +4,15 @@ import { revalidatePath } from "next/cache";
 import { requireServiceContext, resolveServiceContext } from "@/lib/auth/context";
 import { Referral } from "@/lib/db/types";
 import * as referralsService from "./service";
-import { ReferralItem, CreateReferralInput, CloseReferralLoopInput } from "./types";
+import { CreateReferralInput, CloseReferralLoopInput } from "./types";
 import { markAction } from "@/lib/observability/db-timing";
 
 // Each action authenticates and checks permission before it reads any input and derives the tenant and actor from
 // the session (ADR-0005 D1), then delegates to the server-only service. Actions that threw on an authentication or
 // permission failure still throw; the others return their existing failure shape.
 // V2-05 05-02b: referrals are clinical (target matrix: consultations:view / consultations:edit, both clinics); the
-// writes and the letter reads use those keys, the register lists stay patients:view (RLS returns only what the role
-// may read, so a front-desk register is simply empty).
+// writes and the letter reads use those keys. The register is a server page since V2-11 11-01 (`public.referrals_page`,
+// consultations:view); the list actions it called are gone.
 
 function revalidate(path: string, type?: "page") {
   try {
@@ -39,21 +39,14 @@ export async function createReferral(
 }
 
 /**
- * Retrieves all outbound referrals initiated by the active clinic.
+ * V2-11 11-01 (R-35): lists or unlists the active clinic in the referral directory (in-network referrals may be sent to a listed clinic). A clinic
+ * settings write: clinic:manage, the sensitive checks of `clinic_settings.referral_directory`.
  */
-export async function getOutboundReferrals(): Promise<{ success: boolean; referrals: ReferralItem[]; error?: string }> {
-  await markAction("referrals.get_outbound_referrals");
-  const ctx = await requireServiceContext("patients:view");
-  return referralsService.getOutboundReferrals(ctx);
-}
-
-/**
- * Retrieves all inbound referrals targeted at the active clinic.
- */
-export async function getInboundReferrals(): Promise<{ success: boolean; referrals: ReferralItem[]; error?: string }> {
-  await markAction("referrals.get_inbound_referrals");
-  const ctx = await requireServiceContext("patients:view");
-  return referralsService.getInboundReferrals(ctx);
+export async function setReferralDirectoryListing(listed: boolean): Promise<{ success: boolean; listed?: boolean; error?: string }> {
+  await markAction("referrals.set_referral_directory_listing");
+  const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "clinic_settings.referral_directory" });
+  if (!resolved.ok) return { success: false, error: resolved.error };
+  return referralsService.setReferralDirectoryListing(resolved.ctx, listed);
 }
 
 /**

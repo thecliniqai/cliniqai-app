@@ -98,6 +98,7 @@ import { GET as sessionStatus } from "@/app/api/session-status/route";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
 import { inviteStaff, removeStaff, resendInvite, revokeInvite } from "@/features/staff/actions";
 import { updateClinicSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
+import { setReferralDirectoryListing } from "@/features/referrals/actions";
 import { createApiKey, listApiKeys, revokeApiKey } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription } from "@/features/webhooks/actions";
 import { updateClinicProfile } from "@/features/clinics/profile";
@@ -157,6 +158,8 @@ const CASES: Record<string, Call> = {
   "features/settings/actions.ts#updateClinicSettings": () => updateClinicSettings({} as never),
   "features/settings/actions.ts#updateStatutorySettings": () => updateStatutorySettings({} as never),
   "features/settings/actions.ts#updateRxPrintSettings": () => updateRxPrintSettings({} as never),
+  // V2-11 11-01 (R-35): a non-boolean input is refused by the body after the guard (nothing is written).
+  "features/referrals/actions.ts#setReferralDirectoryListing": () => setReferralDirectoryListing("x" as never),
   "features/clinics/profile.ts#updateClinicProfile": () =>
     updateClinicProfile({ name: "Synthetic Sensitive Clinic", address: null, specialties: ["general_physician"], timezone: "Asia/Kolkata", working_hours: {} }),
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": () =>

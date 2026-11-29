@@ -38,6 +38,8 @@ export const SENSITIVE_ACTIONS = {
   "clinic_settings.update": ["features/settings/actions.ts#updateClinicSettings"],
   "clinic_settings.statutory": ["features/settings/actions.ts#updateStatutorySettings"],
   "clinic_settings.rx_print": ["features/settings/actions.ts#updateRxPrintSettings"],
+  // V2-11 11-01 (R-35): the referral directory opt-in.
+  "clinic_settings.referral_directory": ["features/referrals/actions.ts#setReferralDirectoryListing"],
   "clinic_settings.profile": [
     "features/clinics/profile.ts#updateClinicProfile",
     "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction",

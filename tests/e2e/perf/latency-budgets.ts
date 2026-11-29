@@ -77,6 +77,9 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "in-app.R.patients", kind: "page-in-app", budget: "B-1", label: "Receptionist: Patients (nav link)", ...ONE_SECOND, owner: "09E-06", pr: true },
   { id: "in-app.R.patient", kind: "page-in-app", budget: "B-1", label: "Receptionist: a patient (row link)", ...ONE_SECOND, owner: "09E-06" },
   { id: "in-app.R.visits", kind: "page-in-app", budget: "B-1", label: "Receptionist: Visits (nav link)", ...ONE_SECOND, owner: "09E-06" },
+  // V2-11 11-01 (D-1): the registers, one read each (public.patients_page / visits_page / referrals_page); a next page is one read by its keyset cursor.
+  { id: "in-app.R.patients-next", kind: "page-in-app", budget: "B-1", label: "Receptionist: Patients, the next page (keyset cursor in the URL)", ...ONE_SECOND, owner: "11-01" },
+  { id: "in-app.D.referrals", kind: "page-in-app", budget: "B-1", label: "Doctor: Referrals (nav link)", ...ONE_SECOND, owner: "11-01" },
   { id: "in-app.D.today", kind: "page-in-app", budget: "B-1", label: "Doctor: Today, doctor mode (nav link)", ...ONE_SECOND, owner: "09E-06" },
   { id: "in-app.D.consult-draft", kind: "page-in-app", budget: "B-1", label: "Doctor: a consult in draft (Open consult)", ...ONE_SECOND, owner: "09E-05", pr: true },
   { id: "in-app.D.consult-sealed", kind: "page-in-app", budget: "B-1", label: "Doctor: a sealed consult (Visits row link)", ...ONE_SECOND, owner: "09E-05" },
@@ -110,6 +113,8 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "type.D.substance", kind: "typeahead", budget: "B-4", label: "Doctor: allergy substance search (on the device)", ...TYPEAHEAD, owner: "09E-09", pr: true },
   { id: "type.R.patient-today", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search on Today (walk-in)", targetMs: 700, maxMs: 900, owner: "measured, not changed" },
   { id: "type.R.patient-register", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search in the booking sheet", targetMs: 700, maxMs: 900, owner: "measured, not changed" },
+  // V2-11 11-01 (D-2): the patient directory's search (200 ms debounce, the URL replaced, one register read on the server).
+  { id: "search.R.patients", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search on the Patients register (?q= in the URL)", targetMs: 700, maxMs: 900, owner: "11-01" },
 
   // B-6, B-7, B-8: saves (click or Enter, the pending state, the server-confirmed state)
   { id: "save.R.check-in", kind: "save", budget: "B-7", label: "Receptionist: check in", ...SAVE_CONFIRMED, owner: "09E-08", pr: true },

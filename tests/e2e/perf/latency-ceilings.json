@@ -68,9 +68,9 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.today"
     },
     "full.R.visits": {
-      "maxCalls": 14,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.visits"
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#full.R.visits"
     },
     "in-app.D.consult-draft": {
       "maxCalls": 1,
@@ -133,9 +133,9 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.today"
     },
     "in-app.R.visits": {
-      "maxCalls": 11,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.visits"
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.R.visits"
     },
     "live.R.check-in-elsewhere": {
       "maxCalls": 11,
@@ -286,6 +286,21 @@
       "maxCalls": 2,
       "maxDepth": 2,
       "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#open.R.receipt"
+    },
+    "in-app.R.patients-next": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.R.patients-next"
+    },
+    "in-app.D.referrals": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.D.referrals"
+    },
+    "search.R.patients": {
+      "maxCalls": 2,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#search.R.patients"
     }
   }
 }

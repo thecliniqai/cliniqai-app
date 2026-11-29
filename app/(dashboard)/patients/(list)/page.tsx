@@ -1,69 +1,47 @@
-import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
-import { getActiveMembership } from "@/lib/auth/tenant";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import React from "react";
+import { redirect } from "next/navigation";
+import { requireServiceContext } from "@/lib/auth/context";
+import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
+import { readUrlFilters } from "@/lib/pagination/url-filters";
+import { decodeCursor } from "@/lib/pagination/keyset";
+import { PATIENT_FILTER_SPEC } from "@/features/registers/schema";
+import { readPatientsPage } from "@/features/registers/service";
 import { PatientDirectoryTable } from "@/components/patients/patient-directory-table";
-import { UserPlus } from "lucide-react";
-import { withPageAuth } from "@/lib/auth/page";
 
-async function PatientsPage() {
-  const supabase = await createClient();
-  const membership = await getActiveMembership();
+interface PatientsPageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
 
-  const { data: patients } = await (supabase.from("patients") as unknown as {
-    select: (cols: string) => {
-      eq: (col: string, val: string) => {
-        eq: (col2: string, val2: boolean) => {
-          order: (col: string, opts: { ascending: boolean }) => Promise<{
-            data: Array<{
-              id: string;
-              full_name: string;
-              phone: string;
-              abha_id: string | null;
-              age: number | null;
-              sex: string | null;
-              created_at: string;
-            }> | null;
-          }>;
-        };
-      };
-    };
-  })
-    .select("id, full_name, phone, abha_id, age, sex, created_at")
-    .eq("tenant_id", membership.tenantId)
-    .eq("is_deleted", false)
-    .order("created_at", { ascending: false });
+function firstParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
-  const patientList = patients || [];
+/**
+ * The patient directory (V2-11 11-01, D-1, D-2): server-rendered from the URL (`?q=` plus the keyset `cursor` and the page number), one database read
+ * (`public.patients_page`: 50 rows, the cursors and a count capped at 1,000). No register reads an unbounded set.
+ */
+async function PatientsPage(props: PatientsPageProps) {
+  let ctx;
+  try {
+    ctx = await requireServiceContext("patients:view");
+  } catch (err) {
+    await redirectIfTenantLocked(err);
+    redirect("/today");
+  }
+  const params = await props.searchParams;
+  const filters = readUrlFilters(PATIENT_FILTER_SPEC, params);
+  const cursor = decodeCursor(firstParam(params.cursor));
+  const pageNumber = cursor ? Math.min(Math.max(1, Number.parseInt(firstParam(params.page) ?? "1", 10) || 1), 100_000) : 1;
+  const result = await readPatientsPage(ctx, { q: filters.q, cursor });
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
-              Patients
-            </h1>
-            <Badge color="primary" size="sm">
-              {patientList.length} Registered
-            </Badge>
-          </div>
-          <p className="text-sm text-gray-500 mt-1">
-            Complete clinic patient directory and demographic records.
-          </p>
-        </div>
-
-        <Link href="/patients?new=1">
-          <Button variant="primary" startIcon={<UserPlus className="w-4 h-4" />}>
-            Register Patient
-          </Button>
-        </Link>
-      </div>
-
-      {/* Interactive Patients Directory Table with Live Search */}
-      <PatientDirectoryTable initialPatients={patientList} />
+    <div className="mx-auto max-w-7xl">
+      <PatientDirectoryTable
+        filters={filters}
+        pageNumber={pageNumber}
+        data={result.ok ? result.value : null}
+        error={result.ok ? null : result.error.message}
+      />
     </div>
   );
 }

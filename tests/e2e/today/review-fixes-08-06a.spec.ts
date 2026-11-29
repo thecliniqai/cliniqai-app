@@ -112,7 +112,7 @@ test.describe("receptionist", () => {
   test("A-6: a registration that failed to save leaves no 'Couldn't save' behind: the next open is an empty form", async ({ page }) => {
     await page.goto("/patients");
     await page.locator("main").waitFor();
-    const link = page.getByRole("link", { name: /Register Patient/ }).first();
+    const link = page.getByRole("link", { name: /Register patient/i }).first();
     await link.click();
     const sheet = page.getByRole("dialog", { name: "Register patient" });
     await expect(sheet).toBeVisible();

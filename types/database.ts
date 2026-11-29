@@ -3871,6 +3871,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      patients_page: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_limit?: number;
+          p_q?: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       peek_invitation: { Args: { p_token_hash: string }; Returns: Json };
       permission_matrix: {
         Args: Record<PropertyKey, never>;
@@ -3937,6 +3947,16 @@ export type Database = {
           name: string;
           phone: string;
         }[];
+      };
+      referrals_page: {
+        Args: {
+          p_cursor?: Json;
+          p_direction?: string;
+          p_filters?: Json;
+          p_limit?: number;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       refund_payment: {
         Args: {
@@ -4225,6 +4245,15 @@ export type Database = {
         Returns: Json;
       };
       visit_slot: { Args: { p_at: string; p_mins: number }; Returns: unknown };
+      visits_page: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_limit?: number;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       void_invoice: {
         Args: {
           p_client_request_id: string;

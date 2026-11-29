@@ -181,6 +181,7 @@
  *  10258 — V2-10 10-06 (000145 review_fixes_10): 10226 + review_fixes_10 32 (new file, every one required; cancel_void_refund 69 and billing_rpc_only 23
  *           unchanged in count, updated for the per-method refund cap and the required version) = 10258 (87 files).
  *  10267 — V2-11 11-00 (000150 today_board_balance): 10258 + today_board_balance 9 (new file, every one required) = 10267 (88 files).
+ *  10335 — V2-11 11-01 (000151 registers): 10267 + registers 68 (new file, every one required) = 10335 (89 files).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -192,7 +193,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10267;
+export const FLOOR = 10335;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -345,6 +346,7 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/review_fixes_10.test.sql",
   // V2-11 11-00 (000150)
   "supabase/tests/database/today_board_balance.test.sql",
+  "supabase/tests/database/registers.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */
