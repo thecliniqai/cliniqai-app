@@ -21,7 +21,7 @@ import { istDate, istInstant, seedPatient, testTag } from "../support/m0-data";
 import { uiSignIn } from "../support/password-journeys";
 import { bookingSheet, chooseExistingPatient, moveSheet, scheduleHydrated, slotsLoaded } from "../support/schedule-page";
 import { settleAnimations } from "../support/settle";
-import { countRscRequests } from "../support/today-page";
+import { countRscRequests, countStateRequests } from "../support/today-page";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -97,6 +97,33 @@ function rangeReads(page: Page): string[] {
     if (url.pathname === "/api/schedule/range") reads.push(`${url.searchParams.get("from")}..${url.searchParams.get("to")}${url.searchParams.get("slots") === "0" ? " counts" : ""}`);
   });
   return reads;
+}
+
+/**
+ * Proves the Realtime path delivers to the open month before AC-5 measures it. "Live" means the channel is SUBSCRIBED and a check confirmed the versions, not that the
+ * database's broadcasts reach it: the local Realtime tenant is terminated ("rebalancing") ten minutes after each start, and a channel joined before that stays SUBSCRIBED
+ * and receives nothing until a new join (09C-NOTES; tests/realtime/today-signals.spec.ts `joined`). CI 46192757178: no frame reached the page in the 5 s after the
+ * booking. The product then converges by its 12 s heartbeat, which is not what AC-5 measures. So a probe (a visit's length: `schedule` moves, no count changes) must
+ * re-read the month by its signal, with no state check in between; otherwise the page is reloaded (a new join restarts the tenant) and probed again.
+ */
+async function monthDelivers(page: Page, visitId: string, month: string): Promise<void> {
+  const [from, to] = month.split("..");
+  const checks = countStateRequests(page);
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await expect(page.locator("[data-live-status]")).toHaveText("Live", { timeout: 20_000 });
+    checks.reset();
+    const reread = page
+      .waitForResponse((r) => r.url().includes(`/api/schedule/range?from=${from}&to=${to}&slots=0`), { timeout: 3_000 })
+      .then(() => true, () => false);
+    const { error } = await getAdminClient().from("visits").update({ estimated_duration_minutes: 15 + 5 * attempt }).eq("id", visitId);
+    if (error) throw new Error(`calendar probe: ${error.message}`);
+    if ((await reread) && checks.count() === 0) return;
+    await page.reload();
+    await page.locator(SCHEDULE).waitFor();
+    await scheduleHydrated(page);
+    await expect(page.locator(SCHEDULE)).toHaveAttribute("data-schedule-view", "month");
+  }
+  throw new Error("Realtime delivered no probe to the open month in four joins");
 }
 
 async function expectAxeClean(page: Page, scope: string, what: string): Promise<void> {
@@ -237,7 +264,7 @@ test("@golden AC-3 to AC-5: the month counts each day; week and month switch wit
 
   // AC-5: live. Back on the month, a booking made elsewhere raises the count with no render request.
   await page.getByRole("radio", { name: "Month" }).click();
-  await expect(page.locator("[data-live-status]")).toHaveText("Live", { timeout: 20_000 });
+  await monthDelivers(page, later.visitId, monthRange(date));
   const rsc = countRscRequests(page);
   await bookElsewhere(clinic, next, "11:30", "MonthLive");
   await expect(page.locator(`[data-month-day="${next}"]`)).toHaveAttribute("data-booked", "2", { timeout: 5_000 });

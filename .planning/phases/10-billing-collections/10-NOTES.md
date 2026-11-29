@@ -644,3 +644,25 @@ All within their ceilings (calls/depth); the two lowered ceilings hold at the me
 `supabase/migrations/000145_review_fixes_10.sql`, `supabase/tests/database/{review_fixes_10,cancel_void_refund,billing_rpc_only,billing_collections}.test.sql`,
 `lib/db/errors.ts`, `lib/audit/audit.ts`, `features/billing/{service,collections-service,reports-service,csv-utils}.ts`, `features/billing/pdf/generator.ts`,
 `app/api/billing/collections/csv/route.ts`, `app/api/invoices/[id]/receipt-pdf/route.ts`.
+
+### Flaky root cause (CI 46192757178)
+`tests/e2e/schedule/calendar.spec.ts:193` (AC-3 to AC-5, iphone-15, first attempt; the retry passed): after "Live", `bookElsewhere` and the month count stayed `"1"` for 5 s.
+- **Cause: the local Realtime tenant's "rebalancing", not V2-10.** The failed trace's routed WebSocket shows the schedule page's `phx_join` answered `ok` in 17 ms
+  (tenant already up) and then **no server frame at all** (`sendToPage`) until the test ended; the CI server log has no request from the page between 22:53:52.93 and
+  22:53:59.49 (no range read, no state check: the 12 s heartbeat had not come round). In a passing local trace the two broadcast frames (queue, schedule) arrive 12 ms
+  after the booking. The local Realtime tenant is terminated 10 min after each init (`Tenant realtime-dev has been terminated: {:shutdown, :rebalancing}`, seen locally
+  at exactly init + 600.0 s, three times) and a channel joined before it stays SUBSCRIBED and deaf until a new join (already documented in 09C-NOTES and
+  `tests/realtime/today-signals.spec.ts`). "Live" (SUBSCRIBED + a confirmed check) does not prove delivery. The product converges by the 12 s heartbeat (R-18 design);
+  the case measures the signal path. Ruled out: V2-10 migrations 000140-000145 touch no visits trigger, no `clinic_bump`/`today_signal_send`, no `realtime.messages`
+  policy; no V2-10 change in `lib/live/*` or the schedule range/month code; the week, month, week, month switch read nothing and the held month query stayed active.
+- **Deterministic reproduction** (a temporary copy of the spec that waits, after Live, until 0.5 s past init + 600 s and the next heartbeat, then books; deleted, not
+  committed): HEAD logic `1 failed` (`Expected: "2"  Received: "1"`, the CI failure), fixed logic `9 passed (10.5m)` (the probe got no signal, the page reloaded, the new
+  join re-initialised the tenant at 00:15:13.944 and the probe and the measured booking were delivered).
+- **Fix (test only, the 09C/09E-14a pattern):** `monthDelivers` before the measured booking: a probe (the `later` visit's length: `schedule` moves, no count changes) must
+  re-read the open month by its signal within 3 s with no `/api/live/state` request in between; otherwise reload (a new join) and probe again, at most 4 joins. The
+  measured step and its 5 s bound are unchanged; no product, timeout or retry change.
+- **After:** `npx playwright test tests/e2e/schedule/calendar.spec.ts --project=desktop-chrome --project=pixel-7 --project=iphone-15 --retries=0 --repeat-each=30 -g "AC-3 to AC-5"`:
+  `98 passed (14.2m)` (90 cases + 8 setup, 0 failed), the run spanning a rebalance (00:26:39.395, re-init 00:26:44.832). Before the fix the plain repeat was green
+  locally too (`28 passed`, iphone-15 x20; `32 passed`, x24 at 6 workers): the failure needs a rebalance inside the ~1.5 s between the join and the booking.
+- Not changed (PO call): the same exposure exists in other "signal within N s" cases that check only "Live" (e.g. `schedule-live.spec.ts` B-11); and a channel that
+  stays SUBSCRIBED but deaf is served only by the heartbeat in the product (a rejoin on a `live_dropped` check would close it, an architecture change).
