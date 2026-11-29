@@ -325,3 +325,60 @@ Runs (local stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --ret
   sensitive-actions case list, table-matrix DELETE list — fixed; guard-actions leg 3 needed the valid-inputs entry).
 - e2e (`npm run e2e:build`, then tests/e2e/settings on desktop-chrome): 3 passed (reminder-settings x2, developer-test-ping) + 8 setup.
 - typecheck clean; `npx eslint .` 0 errors; `npm run inventory` 0 flagged; ci:ui-policy and ci:ai-l1 PASS; schema snapshot --check PASS.
+
+## Integration (12A-05 merge)
+
+`v2/phase-12a-api-v1` (243a865f, 12A-05, migration 000163, built in parallel from 73e9d8e9) merged `--no-ff` onto 12A-03/04 (1cd227bc).
+- Conflicts (9), resolved by keeping both sides: expected-migration.ts -> 000163; assert-pgtap-report.mjs (history rows of both,
+  REQUIRED_FILES union: message_governance, consent_v2, appointment_reminders, api_v1); assert-vitest-report.mjs (REQUIRED_FILES union and
+  both history rows; Vitest FLOOR left at 6455 for the 12A-close re-measure); command-latency.ts (reminder_scan_system and the three api_v1
+  rows); definer_functions.test.sql (grantee list and lock-class rows of both); sensitive-actions-db.spec.ts (imports of both);
+  schema-snapshot.txt, access_lock_rls / authz_completeness (taken from one side, then regenerated).
+- Regenerated after `supabase db reset --local`: `npm run db:types` (no diff vs the auto-merge), schema snapshot `--write` then
+  `--check` PASS, `npm run authz:gen` (table-matrix.ts already held appointment_reminders and tenant_api_settings: authz_matrix 6912
+  cases, completeness and access_lock_rls lists carry both tables).
+- pgTAP FLOOR: merge 10715 = 10546 (12A-04) + api_v1 73 + authz_matrix 96 (the tenant_api_settings rows), measured 93 files / 10715;
+  then 10722 = 10715 + api_v1 7 (the integration cases below), measured 93 files / 10722, report gate PASS.
+
+Interaction findings
+- (a) API booking under 12A-03 governance: the API's booking runs `register_and_book`, whose staff step enqueues `appointment_booked`
+  (staff-initiated, not consent-gated). The api_v1 case asserted only a row count; it now asserts `appointment_booked|pending` for a patient
+  without reminder consent. No governance change.
+- (b) Reminders across API writes: the API calls `reschedule_visit` / `cancel_visit`, so 12A-04's claim-time re-check applies unchanged.
+  New api_v1 section 7b (7 cases): API booking for a consenting patient gets its 24 h reminder on the scan; API reschedule -> the old queue
+  row is `cancelled` `governance:VISIT_CHANGED` at claim, the next scan queues the new time's reminder and it claims; API cancel ->
+  VISIT_CHANGED at claim.
+- (c) Function bodies: 000163 creates/replaces no function of 000161/000162 (object sets disjoint: 163 touches webhook_event_subject,
+  webhook_delivery_claim, api_keys_scope_guard and its own api_* functions; 161/162 touch the messaging/consent/reminder ones). After the
+  reset `pg_get_functiondef` shows message_claim_check with VISIT_CHANGED, REMINDERS_OFF and the governance call, communication_queue_claim
+  calling it, step_enqueue_booking_message / step_create_patient with 12A-03's consent code, webhook_delivery_claim with
+  previous_signing_secret and webhook_event_subject with row_version (163).
+- (d) "ClinicQ Developer Settings" ping text: only in applied migrations (000036, 000041, 000108, 000163) plus the test that asserts the
+  migrated text (tests/jobs/enqueue-webhook-rpc-db.spec.ts); no non-migration product code holds it, so nothing changed. Still branded
+  outside migrations (12A-05's surface, not in this task's scope; for the PO): the /api/v1/docs page title "ClinicQ Developer REST API",
+  the OpenAPI info.title "ClinicQ API v1 (voice bot)" (generator + spec + baseline), and the `X-ClinicQ-Signature` / `ClinicQ-Webhook/1.0`
+  headers (wire contract, VERIFICATION_LOG line 829 ruling).
+- ci:ai-l1 failed on the merged tree (and on the 12A-05 branch): two STALE exceptions for developer-settings key copy that 12A-05 rewrote
+  without "AI". Removed from scripts/ci/ai-l1-allowlist.json.
+- CI 46244391137 pixel-7 failure (tests/e2e/pwa/04-offline.spec.ts), hypothesis verified: on pixel-7 (839 px) the register sheet ends at the
+  banner's top (785 px), but 12A-03's reminder-consent field makes its scrolling body 730 px in 634 px, so "Register patient" sat at 821-865 px,
+  off screen (elementFromPoint null), not under the banner. Without the edit 1 failed / 9 passed; with `scrollIntoViewIfNeeded` 10 passed
+  (0 retries). Test-only fix; no product change.
+
+Decisions accepted (approved by the CTO delegate, 29 Nov)
+- 12A-05 patient lookup is POST without an Idempotency-Key: it is a read, and POST keeps the phone number out of URLs and logs.
+- Booking a new caller takes name, mobile and optional date of birth + sex only (no clinical fields).
+- API reschedule/cancel notify through the staff command steps (the same messages and webhooks as the staff action).
+- The generated OpenAPI spec and its baseline live under lib/api/openapi/.
+- 12A-04: 20 s reminder.scan handler budget; 30-min lookback; `failed` status + REMINDERS_OFF reason; the quota notice on the reminder
+  settings card only; the reminder settings write directly under RLS (no definer command).
+
+Runs (stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0, after `db reset`)
+- pgTAP lane: 93 files, 10722 tests PASS; `assert-pgtap-report.mjs` PASS (floor 10722, required 93). api_v1 80/80.
+- Vitest tests/api tests/webhooks tests/messaging tests/jobs tests/security tests/authz tests/auth tests/settings tests/scheduling tests/visits
+  tests/patients, in four batches: 158 files, 3612 tests, 0 failed. (A single combined run hit p1-34-lint-gates' 180 s timeout on the
+  repo-wide counters under load; the case passes in its own batch.)
+- e2e (`npm run e2e:build`; tests/e2e/settings, tests/e2e/pwa/04-offline, tests/e2e/security on desktop-chrome + pixel-7): 77 passed,
+  3 skipped (desktop-chrome-only by design: reminder-settings, public-token-rate-limit), 0 failed.
+- typecheck clean; `npx eslint .` 0 errors; `npm run inventory` 0 flagged; ci:ui-policy PASS; ci:ai-l1 PASS (after the allowlist fix);
+  `gen-openapi.mjs --check` and `openapi-breaking.mjs` PASS; schema snapshot --check PASS.
