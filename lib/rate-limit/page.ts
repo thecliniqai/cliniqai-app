@@ -30,7 +30,7 @@ export const RATE_LIMITED_PAGE_HTML = `<!doctype html>
 <meta name="robots" content="noindex">
 <title>Too many requests</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;
+body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f7f9;color:#1f2937}
 main{max-width:480px;width:100%;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:24px;text-align:center}
 h1{font-size:1.125rem;margin:0 0 8px}p{font-size:.875rem;line-height:1.5;margin:0;color:#4b5563}
