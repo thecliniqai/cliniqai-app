@@ -36,6 +36,7 @@ import { enableApiV1ForFile } from "../helpers/api-v1";
 import { psql, psqlAsync } from "../helpers/sql";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 enableApiV1ForFile();
 
@@ -241,7 +242,7 @@ describe("slot writers under a forced deadlock: the loser gets the taken slot (0
 
       const res = await raceAgainstHolder(at, () =>
         postRescheduleRoute(
-          new NextRequest(`http://localhost:3000/api/reschedule/${token}`, {
+          publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`, {
             method: "POST",
             body: JSON.stringify({ newScheduledAt: target }),
             headers: { "content-type": "application/json" },

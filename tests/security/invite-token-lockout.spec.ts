@@ -15,6 +15,8 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockResolvedValue({
     rpc: vi.fn().mockImplementation(async (name: string, args: Record<string, unknown>) => {
       calls.push({ name, args });
+      // V2-12A 12A-02: the invitation limit (invite.tenant) is counted first; under the limit here.
+      if (name === "rate_limit_hit") return { data: [{ allowed: true, remaining: 19, reset_at: new Date(Date.now() + 3_600_000).toISOString() }], error: null };
       return { data: { id: "inv-mock-uuid-456", expires_at: "2026-11-18T00:00:00Z", deduped: false }, error: null };
     }),
     from: vi.fn().mockImplementation(() => ({
@@ -66,6 +68,7 @@ describe("inviteStaff never exposes the invitation token", () => {
       // One invite_staff call with the session clinic, the address and the role; no token, hash or link is sent, and
       // nothing is inserted directly (the INSERT privilege is revoked, 000088).
       expect(calls).toEqual([
+        { name: "rate_limit_hit", args: { p_policy: "invite.tenant" } },
         {
           name: "invite_staff",
           args: { p_tenant: "00000000-0000-0000-0000-000000000001", p_email: "colleague@example.com", p_role: "doctor" },

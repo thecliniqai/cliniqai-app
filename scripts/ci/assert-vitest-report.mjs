@@ -139,6 +139,8 @@
  *   unchanged — V2-10 10-04: REQUIRED_FILES + tests/billing/cancel-void-refund-db.spec.ts (12). The suite only grew.
  *   unchanged — V2-10 10-05: REQUIRED_FILES + tests/billing/collections-db.spec.ts (6), tests/billing/receipt-content.spec.ts (5), tests/pagination/keyset.spec.ts (5).
  *          The suite only grew.
+ *   unchanged — V2-12A 12A-02: REQUIRED_FILES + tests/rate-limit/{limit,policies-db,two-instances-db,search-route-limit-db,proxy-page-limit-db}.spec.ts
+ *          (11, 1, 1, 1, 6) and tests/security/rate-limit-guard.spec.ts (17). The suite only grew.
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -587,6 +589,13 @@ const REQUIRED_FILES = [
   "tests/billing/collections-db.spec.ts",
   "tests/billing/receipt-content.spec.ts",
   "tests/pagination/keyset.spec.ts",
+  // V2-12A 12A-02: the Postgres rate limiter (decisions, the SQL closed list, two instances, the search tracer, the token pages) and the manifest's rateLimit column.
+  "tests/rate-limit/limit.spec.ts",
+  "tests/rate-limit/policies-db.spec.ts",
+  "tests/rate-limit/two-instances-db.spec.ts",
+  "tests/rate-limit/search-route-limit-db.spec.ts",
+  "tests/rate-limit/proxy-page-limit-db.spec.ts",
+  "tests/security/rate-limit-guard.spec.ts",
 ];
 
 const file = process.argv[2];

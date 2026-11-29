@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env";
 import type { UserRole } from "@/lib/db/types";
 import {
@@ -26,6 +25,7 @@ import { hasPerm } from "@/lib/permissions";
 import { seedSlotIso } from "../helpers/seed-slots";
 import { archiveRxAs, seedClinicalVisit, signVisitAs } from "../helpers/clinical-commands";
 import { setSchedule, weekSchedule } from "../helpers/front-desk-commands";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 // V2-01 plan 01-08 (review fixes, migration 000021). Local stack, real clients; the admin client only seeds rows and
 // reads results. Each case fails on the 000020 schema.
@@ -160,18 +160,18 @@ async function tokenRowByToken(token: string) {
 }
 
 function docGet(token: string, query = "") {
-  return getDocumentRoute(new NextRequest(`http://localhost:3000/api/r/${token}${query}`), {
+  return getDocumentRoute(publicTokenRequest(`http://localhost:3000/api/r/${token}${query}`), {
     params: Promise.resolve({ token }),
   });
 }
 function rescheduleGet(token: string) {
-  return getRescheduleRoute(new NextRequest(`http://localhost:3000/api/reschedule/${token}`), {
+  return getRescheduleRoute(publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`), {
     params: Promise.resolve({ token }),
   });
 }
 function reschedulePost(token: string, newScheduledAt: string) {
   return postRescheduleRoute(
-    new NextRequest(`http://localhost:3000/api/reschedule/${token}`, {
+    publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`, {
       method: "POST",
       body: JSON.stringify({ newScheduledAt }),
       headers: { "content-type": "application/json" },

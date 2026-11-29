@@ -76,7 +76,7 @@ Decisions (one line each):
   anyone who can read the table can read a pepper too; IPv4 hashes are brute-forceable, accepted for 1-day rows).
 - No extra index on `window_start` / `created_at`: the daily `ops.cleanup()` scan of small, 1-day tables is cheaper than an index
   write on every hit.
-- Fail mode when the limiter call fails: `open` (with a `rate_limit.unavailable` warning) for the staff searches, the palette and the
+- Fail mode when the limiter call fails: `open` (with a `ratelimit.unavailable` warning) for the staff searches, the palette and the
   status poll (behind a session and a permission; a DB hiccup must not block the clinic's day), `closed` for the public token
   routes, invitations and AI (anonymous, or sends/costs something). Fail-closed answers as limited (Retry-After 60).
 - Public token pages (`/r/<token>`, `/reschedule/<token>`, `/reports/view`) are limited in `proxy.ts` (only the proxy can answer
@@ -103,3 +103,19 @@ Decisions (one line each):
 - Guard manifest: route rows gain `rateLimit`; actions (string guards) use `ACTION_RATE_LIMITS`; `D14_RATE_LIMITED_ROUTES` /
   `D14_RATE_LIMITED_ACTIONS` are the D-14 list. `tests/security/rate-limit-guard.spec.ts` fails a listed surface without its
   policy and proves each one answers 429 / refuses with its bucket filled (and not with it cleared).
+- Log event is `ratelimit.unavailable` (the logger's event pattern allows no `_` in the first segment; `rate_limit.*` would be
+  written as `log.invalid_event`, caught by tests/rate-limit/limit.spec.ts).
+- Guard world: `tests/security/guard-actions.spec.ts` empties tenant A's `invite.tenant` bucket before each leg (its legs send more
+  than 20 invitations an hour from one clinic); the limit itself is proved in rate-limit-guard.spec.ts.
+
+Fails-without (High: limiter bypass with parallel instances), local DB only: `private.rate_limit_hit_key` replaced (psql
+`CREATE OR REPLACE`) by read-then-write (`SELECT count`, then `INSERT ... ON CONFLICT DO NOTHING` or `UPDATE SET count = read + 1`,
+with a 5 ms `pg_sleep` between read and write to widen the race window) -> `tests/rate-limit/two-instances-db.spec.ts`:
+`× 2 x 70 parallel hits at a limit of 120: exactly 120 allowed — expected [...] to have a length of 120 but got 140`. Restored with
+`supabase db reset --local`; the test passes again (exactly 120 allowed, 20 refused, one window).
+
+Runs (local stack clinicos12a, --retry=0): full pgTAP lane 89 files / 10310 tests PASS (gate PASS, floor 10310); new Vitest specs
+37/37; affected suites (tests/api, security, rate-limit, auth, patients, terminology, scheduling, staff, integration/auth, pwa,
+observability, messaging, jobs + touched files) 4462 tests: all pass after the fixes except 7 tests in
+tests/integration/auth/{password-auth,auth-config-applied}.spec.ts, which fail identically in the orchestrator's baseline run
+before this change (Mailpit/GoTrue in this lane).

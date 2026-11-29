@@ -4,6 +4,7 @@ import { cleanQuery } from "@/features/terminology/abbreviations";
 import { searchSubstances } from "@/features/terminology/service";
 import { SUBSTANCE_QUERY_MAX, SUBSTANCE_SEARCH_LIMIT } from "@/features/terminology/substances";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { enforce, rateLimitedResponse } from "@/lib/rate-limit/limit";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -15,7 +16,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
  *   `_` and `\` in it match themselves.
  * - 401 unauthenticated, 403 without the permission or a membership, 403 `SUBSCRIPTION_LOCKED`, 503 when Auth could not answer (never a sign-out), 500 when
  *   the database could not answer. Error bodies are fixed strings.
- * - 200 `{ results: [{ id, name }] }`, at most 12, in rank order. `Cache-Control: private, no-store`. Rate limiting is V2-12 (accepted until then, T-09C-13).
+ * - 200 `{ results: [{ id, name }] }`, at most 12, in rank order. `Cache-Control: private, no-store`. 
+ * - V2-12A 12A-02 (D-14): 120 searches per user per minute (`search.terminology`, shared with the diagnosis search); then 429 with `Retry-After`.
  */
 async function handleGet(request: NextRequest) {
   const resolved = await resolveServiceContext("consultations:view");
@@ -28,6 +30,8 @@ async function handleGet(request: NextRequest) {
   }
   const query = cleanQuery(request.nextUrl.searchParams.get("q") ?? "").slice(0, SUBSTANCE_QUERY_MAX).trim();
   if (query.length < 1) return NextResponse.json({ results: [] }, { status: 200, headers: NO_STORE });
+  const limit = await enforce(resolved.ctx.db, "search.terminology");
+  if (!limit.ok) return rateLimitedResponse(limit.retryAfterSeconds);
   const result = await searchSubstances(resolved.ctx, query, SUBSTANCE_SEARCH_LIMIT);
   if (!result.success) return NextResponse.json({ error: "Could not search substances." }, { status: 500, headers: NO_STORE });
   return NextResponse.json({ results: result.results }, { status: 200, headers: NO_STORE });

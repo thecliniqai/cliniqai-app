@@ -147,10 +147,20 @@ column private.command_results.request_hash text not_null=t default=- identity=-
 column private.command_results.result jsonb not_null=f default=- identity=- generated=-
 column private.command_results.system_actor text not_null=f default=- identity=- generated=-
 column private.command_results.tenant_id uuid not_null=t default=- identity=- generated=-
+column private.idempotency_keys.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column private.idempotency_keys.key text not_null=t default=- identity=- generated=-
+column private.idempotency_keys.principal text not_null=t default=- identity=- generated=-
+column private.idempotency_keys.request_hash text not_null=t default=- identity=- generated=-
+column private.idempotency_keys.response jsonb not_null=f default=- identity=- generated=-
+column private.idempotency_keys.status integer not_null=f default=- identity=- generated=-
 column private.invoice_counters.fy text not_null=t default=- identity=- generated=-
 column private.invoice_counters.last_value integer not_null=t default=- identity=- generated=-
 column private.invoice_counters.tenant_id uuid not_null=t default=- identity=- generated=-
 column private.invoice_counters.updated_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column private.rate_limit_buckets.bucket text not_null=t default=- identity=- generated=-
+column private.rate_limit_buckets.count integer not_null=t default=- identity=- generated=-
+column private.rate_limit_buckets.key_hash bytea not_null=t default=- identity=- generated=-
+column private.rate_limit_buckets.window_start timestamp with time zone not_null=t default=- identity=- generated=-
 column public.ai_quota_reservations.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column public.ai_quota_reservations.created_by uuid not_null=f default=- identity=- generated=-
 column public.ai_quota_reservations.expires_at timestamp with time zone not_null=t default=- identity=- generated=-
@@ -929,10 +939,19 @@ constraint private.command_results.command_results_one_actor CHECK (((actor_id I
 constraint private.command_results.command_results_pkey PRIMARY KEY (tenant_id, client_request_id)
 constraint private.command_results.command_results_request_hash_check CHECK (((char_length(request_hash) >= 1) AND (char_length(request_hash) <= 200)))
 constraint private.command_results.command_results_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint private.idempotency_keys.idempotency_keys_completed_together CHECK (((response IS NULL) = (status IS NULL)))
+constraint private.idempotency_keys.idempotency_keys_key_check CHECK (((length(key) >= 1) AND (length(key) <= 255)))
+constraint private.idempotency_keys.idempotency_keys_pkey PRIMARY KEY (principal, key)
+constraint private.idempotency_keys.idempotency_keys_principal_check CHECK (((length(principal) >= 1) AND (length(principal) <= 200)))
+constraint private.idempotency_keys.idempotency_keys_request_hash_check CHECK (((length(request_hash) >= 1) AND (length(request_hash) <= 128)))
+constraint private.idempotency_keys.idempotency_keys_status_check CHECK (((status >= 100) AND (status <= 599)))
 constraint private.invoice_counters.invoice_counters_fy_check CHECK ((fy ~ '^[0-9]{4}-[0-9]{2}$'::text))
 constraint private.invoice_counters.invoice_counters_last_value_check CHECK ((last_value >= 0))
 constraint private.invoice_counters.invoice_counters_pkey PRIMARY KEY (tenant_id, fy)
 constraint private.invoice_counters.invoice_counters_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint private.rate_limit_buckets.rate_limit_buckets_count_check CHECK ((count >= 1))
+constraint private.rate_limit_buckets.rate_limit_buckets_key_hash_check CHECK ((octet_length(key_hash) = 32))
+constraint private.rate_limit_buckets.rate_limit_buckets_pkey PRIMARY KEY (bucket, key_hash, window_start)
 constraint public.ai_quota_reservations.ai_quota_reservations_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE CASCADE
 constraint public.ai_quota_reservations.ai_quota_reservations_expiry CHECK ((expires_at > created_at))
 constraint public.ai_quota_reservations.ai_quota_reservations_feature_check CHECK ((feature ~ '^ai\.[a-z0-9_.]{1,60}$'::text))
@@ -1395,7 +1414,7 @@ function ops.alert_rule_quota_weekly_summary(p_params jsonb) returns TABLE(firin
 function ops.alert_rule_runner_stale(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=4d19f3f0217d5868f464963cfa0c6727
 function ops.backfill_delivery_jobs() returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=ef4f996cd2cb1cc86acedcd710f1a30b
 function ops.backup_runner_stale() returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=9a8d5274788a81a84161ee59019a023f
-function ops.cleanup() returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=629013ca4178a9fbe06f2eeb6979609c
+function ops.cleanup() returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=22c249c657d8681d5f836e56e8ae1db6
 function ops.communication_queue_apply_early_dlr() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=b95506dc9d65cfb02c46ce95260b7dbd
 function ops.communication_queue_enqueue_job() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=96fd89c9a82aded58b07cbfc8c491453
 function ops.delivery_job_cancelled() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2286f3f7cb1f7eac76d8ae5754c7e66d
@@ -1479,6 +1498,8 @@ function private.enqueue_message_internal(p_tenant_id uuid, p_patient_id uuid, p
 function private.enqueue_webhook_internal(p_tenant_id uuid, p_event_type text, p_data jsonb, p_event_key text, p_subscription_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=763d49ebad50197b2e663c0d616f3020
 function private.fill_default_location() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=89bcaefee5c73b6c7b8abec9b6d7f6a3
 function private.follow_ups_integrity_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=06f69fc72b682a4c65d0eb87e3d15f48
+function private.idempotency_claim(p_principal text, p_key text, p_request_hash text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=d79813d91b06ff0be0a752f3700577f9
+function private.idempotency_complete(p_principal text, p_key text, p_status integer, p_response jsonb) returns void lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a5719223a9c7f0dcff570d08d595591c
 function private.indian_fy(p_date date) returns text lang=sql security_definer=f volatility=i config=search_path="" body_md5=40aacdea563099b794e14523907a264d
 function private.indian_mobile_national(p_phone text) returns text lang=sql security_definer=f volatility=i config=search_path="" body_md5=2a5aa7a4e8b1d1466066904166db237e
 function private.invitation_audit(p_tenant uuid, p_actor uuid, p_actor_role text, p_action text, p_invitation_id uuid, p_metadata jsonb) returns void lang=sql security_definer=t volatility=v config=search_path="" body_md5=cade1974fa3b2ae4eb08a5b93ec219b1
@@ -1522,6 +1543,9 @@ function private.prescription_items_integrity_guard() returns trigger lang=plpgs
 function private.prescriptions_actor_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=5de3efbd0ebc582e2bbddc558aa2eb52
 function private.prescriptions_seal_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=5a8ffa66359066ee1e0070433b5af5db
 function private.queue_tokens_fill_date() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=8ea5b43572ff835d2a842c29c4954ef9
+function private.rate_limit_hit_key(p_policy text, p_key text) returns TABLE(allowed boolean, remaining integer, reset_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=ebd913399f02d1f5005df7016771efd8
+function private.rate_limit_key_hash(p_bucket text, p_key text) returns bytea lang=sql security_definer=f volatility=i config=search_path="" body_md5=6c8f3b30f47d818de26af5608b8c994a
+function private.rate_limit_policies() returns TABLE(bucket text, window_s integer, max_hits integer, scope text) lang=sql security_definer=f volatility=i config=search_path="" body_md5=ff5c4b608cfaf9abaa61a9e6c53b6ccf
 function private.reference_catalogue_bump() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=0c0ba81388b24af5e9d3dc34a8563c01
 function private.referrals_directory_consent_guard() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=3647a19f356dc8d41fdd2ea236d17cfe
 function private.request_message_metadata_ok(p_metadata jsonb, p_visit_id uuid) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=374c3225f829fce968531847028b2a9c
@@ -1638,6 +1662,7 @@ function public.peek_invitation(p_token_hash text) returns jsonb lang=plpgsql se
 function public.permission_matrix() returns TABLE(role text, perm text) lang=sql security_definer=f volatility=i config=search_path="" body_md5=39ee865d6f01342a333f400391c113a5
 function public.prescription_items_fill_tenant() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=8d8857c616ef2a290542986d2df34fee
 function public.promote_waitlist_entry(p_tenant_id uuid, p_entry_id uuid, p_scheduled_at timestamp with time zone, p_client_request_id uuid, p_doctor_id uuid, p_duration_minutes integer, p_overbook boolean) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=71edf37ba51f0829a036af847023e446
+function public.rate_limit_hit(p_policy text, p_key text) returns TABLE(allowed boolean, remaining integer, reset_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=844498484d7680f6e1ec4f6c863de9d5
 function public.readiness_probe(p_expected_migration text) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=9f9173b2ceaa83871c8578e0a619a107
 function public.record_patient_allergies(p_tenant_id uuid, p_patient_id uuid, p_allergies jsonb, p_expected jsonb, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=93a2da37f906c10842adbef24192b31b
 function public.record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reference text, p_command_id uuid, p_notes text, p_system_actor text, p_expected_invoice_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=fa068c2b85357c967e93f935423e9e9f
@@ -1668,6 +1693,7 @@ function public.search_patients(p_query text, p_limit integer) returns TABLE(id 
 function public.search_substances(p_tenant_id uuid, p_query text, p_limit integer) returns TABLE(id text, substance_name text) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=ffdc9f72a8c7b5b69ca4646373a26a73
 function public.session_bootstrap(p_tenant_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=298c58e5cd97b08886a38825422ae7ff
 function public.session_is_live() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=093c2711c41fa48f9b09290978b4f826
+function public.session_status_check(p_tenant uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c943a402320f208046a780fb1275c2d0
 function public.set_ai_opt_in(p_tenant uuid, p_enabled boolean, p_terms_version text) returns tenant_ai_settings lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=7c009b0d799d21424ac6d1ab43007484
 function public.set_invoice_discount(p_tenant_id uuid, p_invoice_id uuid, p_discount numeric, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e73910e3aaa99121e0f619b2ab787148
 function public.share_object_path(p_type text, p_tenant_id uuid, p_owner_id uuid, p_path text) returns text lang=sql security_definer=f volatility=i config=search_path="" body_md5=87eb41555cfe9a23c14a3355ab1eea35
@@ -1879,6 +1905,8 @@ grant function public.permission_matrix() EXECUTE to authenticated
 grant function public.permission_matrix() EXECUTE to service_role
 grant function public.prescription_items_fill_tenant() EXECUTE to service_role
 grant function public.promote_waitlist_entry(p_tenant_id uuid, p_entry_id uuid, p_scheduled_at timestamp with time zone, p_client_request_id uuid, p_doctor_id uuid, p_duration_minutes integer, p_overbook boolean) EXECUTE to authenticated
+grant function public.rate_limit_hit(p_policy text, p_key text) EXECUTE to anon
+grant function public.rate_limit_hit(p_policy text, p_key text) EXECUTE to authenticated
 grant function public.readiness_probe(p_expected_migration text) EXECUTE to anon
 grant function public.record_patient_allergies(p_tenant_id uuid, p_patient_id uuid, p_allergies jsonb, p_expected jsonb, p_client_request_id uuid) EXECUTE to authenticated
 grant function public.record_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount numeric, p_method text, p_reference text, p_command_id uuid, p_notes text, p_system_actor text, p_expected_invoice_version bigint) EXECUTE to authenticated
@@ -1913,6 +1941,7 @@ grant function public.search_patients(p_query text, p_limit integer) EXECUTE to 
 grant function public.search_substances(p_tenant_id uuid, p_query text, p_limit integer) EXECUTE to authenticated
 grant function public.session_bootstrap(p_tenant_id uuid) EXECUTE to authenticated
 grant function public.session_is_live() EXECUTE to authenticated
+grant function public.session_status_check(p_tenant uuid) EXECUTE to authenticated
 grant function public.set_ai_opt_in(p_tenant uuid, p_enabled boolean, p_terms_version text) EXECUTE to authenticated
 grant function public.set_invoice_discount(p_tenant_id uuid, p_invoice_id uuid, p_discount numeric, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.share_object_path(p_type text, p_tenant_id uuid, p_owner_id uuid, p_path text) EXECUTE to authenticated
@@ -2521,7 +2550,9 @@ index ops.settings_pkey CREATE UNIQUE INDEX settings_pkey ON ops.settings USING 
 index private.command_hash_key_pkey CREATE UNIQUE INDEX command_hash_key_pkey ON private.command_hash_key USING btree (id)
 index private.command_results_created_at_idx CREATE INDEX command_results_created_at_idx ON private.command_results USING btree (created_at)
 index private.command_results_pkey CREATE UNIQUE INDEX command_results_pkey ON private.command_results USING btree (tenant_id, client_request_id)
+index private.idempotency_keys_pkey CREATE UNIQUE INDEX idempotency_keys_pkey ON private.idempotency_keys USING btree (principal, key)
 index private.invoice_counters_pkey CREATE UNIQUE INDEX invoice_counters_pkey ON private.invoice_counters USING btree (tenant_id, fy)
+index private.rate_limit_buckets_pkey CREATE UNIQUE INDEX rate_limit_buckets_pkey ON private.rate_limit_buckets USING btree (bucket, key_hash, window_start)
 index public.ai_quota_reservations_pkey CREATE UNIQUE INDEX ai_quota_reservations_pkey ON public.ai_quota_reservations USING btree (id)
 index public.ai_usage_monthly_pkey CREATE UNIQUE INDEX ai_usage_monthly_pkey ON public.ai_usage_monthly USING btree (tenant_id, period, feature)
 index public.api_key_usage_daily_pkey CREATE UNIQUE INDEX api_key_usage_daily_pkey ON public.api_key_usage_daily USING btree (api_key_id, date)
@@ -2919,7 +2950,9 @@ relation ops.rum_user_daily kind=r rls=t force_rls=f
 relation ops.settings kind=r rls=t force_rls=f
 relation private.command_hash_key kind=r rls=t force_rls=f
 relation private.command_results kind=r rls=t force_rls=f
+relation private.idempotency_keys kind=r rls=t force_rls=f
 relation private.invoice_counters kind=r rls=t force_rls=f
+relation private.rate_limit_buckets kind=r rls=t force_rls=f
 relation public.ai_quota_reservations kind=r rls=t force_rls=f
 relation public.ai_usage_monthly kind=r rls=t force_rls=f
 relation public.api_key_usage_daily kind=r rls=t force_rls=f

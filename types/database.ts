@@ -3891,6 +3891,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      rate_limit_hit: {
+        Args: { p_key?: string; p_policy: string };
+        Returns: {
+          allowed: boolean;
+          remaining: number;
+          reset_at: string;
+        }[];
+      };
       readiness_probe: {
         Args: { p_expected_migration?: string };
         Returns: Json;
@@ -4110,6 +4118,7 @@ export type Database = {
       };
       session_bootstrap: { Args: { p_tenant_id: string }; Returns: Json };
       session_is_live: { Args: Record<PropertyKey, never>; Returns: boolean };
+      session_status_check: { Args: { p_tenant: string }; Returns: Json };
       set_ai_opt_in: {
         Args: { p_enabled: boolean; p_tenant: string; p_terms_version: string };
         Returns: {

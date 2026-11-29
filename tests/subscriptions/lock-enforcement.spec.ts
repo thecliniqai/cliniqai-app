@@ -37,6 +37,7 @@ import { listApiKeys } from "@/features/api-keys/actions";
 import { getSubscriptionOverview } from "@/features/billing/subscription";
 import { activeEntitlements, requireEntitlement } from "@/lib/entitlements/require-entitlement";
 import { GET as rescheduleGet } from "@/app/api/reschedule/[token]/route";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 const state = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@/lib/supabase/server", async (importOriginal) => {
@@ -317,7 +318,7 @@ describe("public links of a clinic that is not full (SUB-D6)", () => {
     const { data: raw, error } = await admin.rpc("create_reschedule_token", { p_visit_id: visitId });
     if (error || typeof raw !== "string") throw new Error(`reschedule token failed: ${error?.code}`);
     const call = () =>
-      rescheduleGet(new NextRequest(`http://localhost/api/reschedule/${raw}?date=${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}`), {
+      rescheduleGet(publicTokenRequest(`http://localhost/api/reschedule/${raw}?date=${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}`), {
         params: Promise.resolve({ token: raw }),
       });
     expect((await call()).status).toBe(200);

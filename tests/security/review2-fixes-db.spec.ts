@@ -22,6 +22,7 @@ import { PATCH as patchV1Visit } from "@/app/api/v1/visits/[id]/route";
 import { seedSlotIso } from "../helpers/seed-slots";
 import { archiveRxAs, seedClinicalVisit, signVisitAs } from "../helpers/clinical-commands";
 import { setSchedule, weekSchedule } from "../helpers/front-desk-commands";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 // A-6 (09D-01a): the reschedules below target "today + N days" at a fixed UTC hour. The seeded doctor's default week has
 // no Sunday, so a target that falls on a Sunday found no slot (409) one weekday in seven (+13 on a Monday, +11 on a
@@ -130,7 +131,7 @@ async function mint(client: SupabaseClient, type: string, id: string): Promise<s
 }
 
 function docGet(token: string, query = "") {
-  return getDocumentRoute(new NextRequest(`http://localhost:3000/api/r/${token}${query}`), {
+  return getDocumentRoute(publicTokenRequest(`http://localhost:3000/api/r/${token}${query}`), {
     params: Promise.resolve({ token }),
   });
 }
@@ -320,7 +321,7 @@ describe("01-09 review round 2 fixes (000022)", () => {
       at.setUTCHours(5, 0, 0, 0);
       const post = (t: string) =>
         postRescheduleRoute(
-          new NextRequest(`http://localhost:3000/api/reschedule/${t}`, {
+          publicTokenRequest(`http://localhost:3000/api/reschedule/${t}`, {
             method: "POST",
             body: JSON.stringify({ newScheduledAt: at.toISOString() }),
             headers: { "content-type": "application/json" },
@@ -374,7 +375,7 @@ describe("01-09 review round 2 fixes (000022)", () => {
       const at = new Date(Date.now() + 9 * 86_400_000);
       at.setUTCHours(6, 0, 0, 0);
       const res = await postRescheduleRoute(
-        new NextRequest(`http://localhost:3000/api/reschedule/${token}`, {
+        publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`, {
           method: "POST",
           body: JSON.stringify({ newScheduledAt: at.toISOString() }),
           headers: { "content-type": "application/json" },

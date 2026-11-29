@@ -28,6 +28,7 @@
  * PR and get the adversarial second review (CLAUDE.md DoD 6).
  */
 import type { Permission } from "@/lib/permissions";
+import type { AppRateLimitPolicyName } from "@/lib/rate-limit/policies";
 
 export type ActionGuard =
   | Permission
@@ -39,7 +40,7 @@ export type ActionGuard =
 /** Which of tenant B's seeded rows a session route's `[id]` gets in the cross-tenant leg. */
 export type BResource = "invoice" | "patient" | "visit";
 
-export type RouteGuard =
+export type RouteGuardKind =
   /** Cookie session + permission: no session 401, lacking role 403, no membership refused, B's id 404. */
   | { kind: "session"; permission: Permission; resource: BResource }
   /**
@@ -171,6 +172,46 @@ export type RouteGuard =
       /** Request-client calls the probe may make (03-01/03-13c: `/api/ready` runs the booleans-only readiness RPC as anon). */
       access?: readonly string[];
     };
+
+/**
+ * V2-12A 12A-02 (D-14): a route row names the rate-limit policy the handler enforces (`rateLimit`). Every route in
+ * {@link D14_RATE_LIMITED_ROUTES} must carry it, and tests/security/rate-limit-guard.spec.ts proves the handler
+ * answers 429 with `Retry-After` and the fixed body once that policy's bucket is full.
+ */
+export type RouteGuard = RouteGuardKind & { rateLimit?: AppRateLimitPolicyName };
+
+/**
+ * V2-12A 12A-02 (D-14): the surfaces that must be rate-limited, with their policy. The guard test fails a route or an
+ * action listed here whose manifest row lacks the same `rateLimit` (routes) or `ACTION_RATE_LIMITS` entry (actions).
+ * API v1 is limited inside its RPCs (12A-05), the AI routes in 12B; the public token pages in `proxy.ts`
+ * (tests/rate-limit/proxy-page-limit.spec.ts, tests/e2e/security/public-token-rate-limit.spec.ts).
+ */
+export const D14_RATE_LIMITED_ROUTES: Readonly<Record<string, AppRateLimitPolicyName>> = {
+  "app/api/patients/search/route.ts#GET": "search.patients",
+  "app/api/prescriptions/medicines/route.ts#GET": "search.medicines",
+  "app/api/terminology/diagnoses/route.ts#GET": "search.terminology",
+  "app/api/terminology/substances/route.ts#GET": "search.terminology",
+  "app/api/r/[token]/route.ts#GET": "public.token_ip",
+  "app/api/reports/view/route.ts#GET": "public.token_ip",
+  "app/api/reschedule/[token]/route.ts#GET": "public.token_ip",
+  "app/api/reschedule/[token]/route.ts#POST": "public.token_ip",
+  "app/api/session-status/route.ts#GET": "session.status",
+};
+
+export const D14_RATE_LIMITED_ACTIONS: Readonly<Record<string, AppRateLimitPolicyName>> = {
+  "features/staff/actions.ts#inviteStaff": "invite.tenant",
+  "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
+  "features/staff/actions.ts#resendInvite": "invite.tenant",
+  "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+};
+
+/** V2-12A 12A-02: the rate-limit policy each limited action enforces (the action rows' `rateLimit`; see {@link D14_RATE_LIMITED_ACTIONS}). */
+export const ACTION_RATE_LIMITS: Readonly<Record<string, AppRateLimitPolicyName>> = {
+  "features/staff/actions.ts#inviteStaff": "invite.tenant",
+  "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
+  "features/staff/actions.ts#resendInvite": "invite.tenant",
+  "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+};
 
 export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": "clinic:manage",
@@ -391,7 +432,7 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   "app/api/rum/route.ts#POST": { kind: "rum-ingest" },
   // V2-09e 09E-04 (R-18): the clinic's versions and access level; any active member, numbers and one word, nothing identifying.
   "app/api/live/state/route.ts#GET": { kind: "live-state", keys: ["versions", "access"], domains: ["schedule", "queue", "billing", "settings"] },
-  "app/api/session-status/route.ts#GET": { kind: "session-status", keys: ["deploymentId", "accessLevel", "redirect"] },
+  "app/api/session-status/route.ts#GET": { kind: "session-status", keys: ["deploymentId", "accessLevel", "redirect"], rateLimit: "session.status" },
   // V2-09e 09E-13 (R-13): the session bootstrap the shell holds in memory; any active member of a full clinic, display data only (allow-listed).
   "app/api/session/bootstrap/route.ts#GET": {
     kind: "session-bootstrap",
@@ -428,6 +469,7 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     kind: "session-search",
     permission: "patients:view",
     keys: ["id", "name", "ageSex", "phoneLast4", "lastVisit"],
+    rateLimit: "search.patients",
   },
   "app/api/today/board/route.ts#GET": {
     kind: "session-board",
@@ -445,26 +487,29 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     kind: "session-medicine-search",
     permission: "prescriptions:edit",
     keys: ["id", "kind", "medicine_name", "generic_name", "dose_form", "substance_ids", "dosage", "timing", "duration"],
+    rateLimit: "search.medicines",
   },
   "app/api/terminology/substances/route.ts#GET": {
     kind: "session-substance-search",
     permission: "consultations:view",
     keys: ["id", "name"],
+    rateLimit: "search.terminology",
   },
   "app/api/terminology/diagnoses/route.ts#GET": {
     kind: "session-diagnosis-search",
     permission: "consultations:view",
     keys: ["id", "name", "icd11", "snomed", "chronic", "custom"],
+    rateLimit: "search.terminology",
   },
   "app/api/visits/[id]/prescription-pdf/route.ts#GET": {
     kind: "session",
     permission: "prescriptions:view",
     resource: "visit",
   },
-  "app/api/r/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "appointment" },
-  "app/api/reports/view/route.ts#GET": { kind: "public-token", token: "query", wrongType: "appointment" },
-  "app/api/reschedule/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "patient_document" },
-  "app/api/reschedule/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document" },
+  "app/api/r/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "appointment", rateLimit: "public.token_ip" },
+  "app/api/reports/view/route.ts#GET": { kind: "public-token", token: "query", wrongType: "appointment", rateLimit: "public.token_ip" },
+  "app/api/reschedule/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
+  "app/api/reschedule/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/webhooks/messaging/[provider]/route.ts#POST": { kind: "webhook-secret", acceptsPost: true },
   "app/api/webhooks/messaging/[provider]/route.ts#GET": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#PUT": WEBHOOK_OTHER_METHOD,

@@ -533,6 +533,14 @@ async function main(): Promise<void> {
     // V2-09e 09E-13 (R-13): the session bootstrap (profile, clinic, role, the doctor directory of the three clinicians above, the user's clinics, the Rx print
     // display fields, the settings version). A read: p95 under 50 ms.
     await measure("read: session_bootstrap", "read", async () => () => owner.client.rpc("session_bootstrap", { p_tenant_id: t.tenantId }));
+    // V2-12A 12A-02 (D-14): one limiter hit, the atomic bucket upsert: a new bucket per call (a fresh synthetic address), then the same user's
+    // bucket again and again (the update path); and the status poll's combined hit + access-level read.
+    const latencyRun = randomUUID().slice(0, 4);
+    await measure("rate_limit_hit (new bucket)", "command", async (i) => () =>
+      owner.client.rpc("rate_limit_hit", { p_policy: "public.token_ip", p_key: `2001:db8:${latencyRun}::${(i + 1).toString(16)}` }),
+    );
+    await measure("rate_limit_hit (same bucket)", "command", async () => () => owner.client.rpc("rate_limit_hit", { p_policy: "search.patients" }));
+    await measure("session_status_check", "command", async () => () => owner.client.rpc("session_status_check", { p_tenant: t.tenantId }));
     // V2-09e H-1 (000129, R-16): the medicine shards the device downloads, on the full-size synthetic catalogue (93,911 brands, 10,305 generics; the lane's
     // perf-* rows, deleted in `finally`). The first brand shard and the last one (OFFSET 84,000: the shard that timed out under 000128).
     const { upsertPerfCatalogue } = await import("../../tests/e2e/support/perf-catalogue");

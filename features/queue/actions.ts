@@ -14,6 +14,7 @@ import type {
   CompleteVisitValue,
 } from "./service";
 import { markAction } from "@/lib/observability/db-timing";
+import { enforce } from "@/lib/rate-limit/limit";
 import { expectedVersionError } from "@/lib/errors/expected-version";
 import type { CommandVersions } from "@/lib/commands/command-versions";
 
@@ -113,5 +114,8 @@ export async function searchTodayQueueForPalette(
   await markAction("queue.search_today_queue_for_palette");
   const resolved = await resolveServiceContext("appointments:view");
   if (!resolved.ok) return { ok: false };
+  // V2-12A 12A-02 (D-14): 60 palette searches per user per minute (`palette.user`); over it the group stays empty.
+  const limit = await enforce(resolved.ctx.db, "palette.user");
+  if (!limit.ok) return { ok: false };
   return { ok: true, matches: await queueService.searchTodayQueueForPalette(resolved.ctx, query) };
 }

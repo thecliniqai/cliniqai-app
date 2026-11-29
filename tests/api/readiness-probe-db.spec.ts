@@ -32,6 +32,7 @@ const ANON_DEFINER_ALLOWLIST = [
   "get_reschedule_slots", // V2-08 08-04a (000103): token-scoped slot list of the patient's reschedule link
   "ops_ingest_error", // V2-03 03-09b: error sink ingest, refused without the ingest key (vault hash)
   "peek_invitation", // V2-05 05-07a: /join preview by token hash (status, clinic, role, masked address only)
+  "rate_limit_hit", // V2-12A 12A-02 (000160): one hit of a closed-list policy (the public token routes are anonymous); ip keys hashed
   "readiness_probe", // V2-03 03-01, 03-13c: booleans only
   "resolve_share_token", // V2-01 (000020/000022): token-scoped share links
 ];

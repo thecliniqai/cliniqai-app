@@ -199,6 +199,9 @@ insert into c2c_definer values
   ('public.complete_and_bill', 'bound', 'p_tenant_id = active clinic with consultations:edit (+ billing:collect with a payment); the visit is looked up in that clinic only (000098, 07-03, R-1, R-7)'),
   ('public.has_permission', 'bound', 'authz.tenant_ids_with: the active clinic (000046)'),
   ('private.command_claim', 'internal', 'idempotent command claim: user path p_tenant_id = the active, full clinic, system path = service role + a system actor; called only by the definer commands, no API grant since 000099 (07-00, R-2; 07-04a F-4)'),
+  ('private.rate_limit_hit_key', 'internal', 'the limiter of every policy, the internal API ones included; called only by definer functions, no API grant (000160, 12A-02)'),
+  ('private.idempotency_claim', 'internal', 'Idempotency-Key claim of the API v1 writes; called only by the definer API functions, no API grant (000160, 12A-02, D-13)'),
+  ('private.idempotency_complete', 'internal', 'stores the answer of the open Idempotency-Key claim; no API grant (000160, 12A-02, D-13)'),
   ('private.command_complete', 'internal', 'completes only the claim the caller''s own transaction made; called only by the definer commands, no API grant since 000099 (07-00, R-2; 07-04a F-4)'),
   ('private.command_request_hash', 'internal', 'the keyed request digest of a command (HMAC-SHA256 with the key in private.command_hash_key); called by the definer commands, no API grant (000099, 07-04a, G-8)'),
   ('private.log_command_audit', 'internal', 'the audit writer for the five actions only a command writes (log_audit refuses them); called by the definer steps, no API grant (000099, 07-04a, F-1)'),
@@ -215,6 +218,7 @@ insert into c2c_definer values
   -- the member helper
   ('public.current_user_tenant_ids', 'member', 'every clinic of the caller (switcher); no policy or function uses it'),
   ('public.my_tenant_access', 'member', 'SUB §6.2 wrapper: the access level of one of the caller''s own clinics, else null (000083, 05-09a)'),
+  ('public.session_status_check', 'member', 'the caller''s own session.status hit and my_tenant_access of one of the caller''s own clinics, else null (000160, 12A-02)'),
   ('public.my_entitlements', 'member', 'SUB §6.2 wrapper: entitlements of one of the caller''s own clinics, else no rows (000083, 05-09a)'),
   -- exempt: authorised by something other than a clinic membership
   ('public.consume_invitation', 'exempt', 'invitation token bound to the caller''s confirmed address (000071, 000088)'),
@@ -225,6 +229,7 @@ insert into c2c_definer values
   ('public.get_reschedule_slots', 'exempt', 'anon, patient reschedule token (000103, 08-04a, R-16)'),
   ('public.resolve_share_token', 'exempt', 'anon, share-link token'),
   ('public.readiness_probe', 'exempt', 'anon readiness probe: booleans only'),
+  ('public.rate_limit_hit', 'exempt', 'anon + signed in: one hit of a closed-list policy; user/tenant keys from the session, ip keys hashed (000160, 12A-02, D-14)'),
   ('public.ops_ingest_error', 'exempt', 'error ingest: ingest key, no tenant data returned'),
   ('public.ops_ingest_rum', 'exempt', 'real-user timing ingest (000122, 09E-02): signed in, closed-list samples only, stores no tenant or user'),
   ('public.is_platform_admin', 'exempt', 'platform admin: own platform_admins row + aal2, not a clinic role (000085, 05-09b)'),
@@ -399,7 +404,8 @@ select set_eq(
     'private.invoice_correction_open:', 'private.invoice_correction_result:', 'private.step_record_refund:', 'private.cv_invoice_refunds:',
     'public.enqueue_walk_in:authenticated', 'public.register_and_book:authenticated', 'public.complete_and_bill:authenticated',
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
-    'private.tenants_create_default_location:', 'private.fill_default_location:'
+    'private.tenants_create_default_location:', 'private.fill_default_location:',
+    'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -590,6 +596,8 @@ insert into c2c_access values
   ('public.my_entitlements', 'neutral'), ('public.consume_invitation', 'neutral'), ('public.peek_invitation', 'neutral'),
   ('public.create_clinic_with_owner', 'neutral'), ('public.readiness_probe', 'neutral'), ('public.ops_ingest_error', 'neutral'), ('public.ops_ingest_rum', 'neutral'),
   ('public.is_platform_admin', 'neutral'), ('public.session_is_live', 'neutral'),
+  -- 000160 (12A-02): a limiter hit reads no tenant data; session_status_check answers my_tenant_access (the level itself).
+  ('public.rate_limit_hit', 'neutral'), ('public.session_status_check', 'neutral'),
   ('public.consume_reschedule_token', 'token'), ('public.get_reschedule_context', 'token'), ('public.get_reschedule_slots', 'token'), ('public.resolve_share_token', 'token'),
   ('public.share_token_object', 'token'),
   ('public.claim_jobs', 'claim'), ('public.complete_job', 'claim'), ('public.defer_job', 'claim'), ('public.fail_job', 'claim'),

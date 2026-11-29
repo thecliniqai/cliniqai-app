@@ -25,6 +25,7 @@ import * as enqueueModule from "@/lib/jobs/enqueue";
 import { enableApiV1ForFile } from "../helpers/api-v1";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 enableApiV1ForFile();
 
@@ -164,7 +165,7 @@ describe("slot writes outside the app's slot check answer the exclusion constrai
 
     const taken = istAt(10, 10, 30); // inside the 60-minute visit; the link's check looks only 15 minutes around
     const res = await postRescheduleRoute(
-      new NextRequest(`http://localhost:3000/api/reschedule/${token}`, {
+      publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`, {
         method: "POST",
         body: JSON.stringify({ newScheduledAt: taken }),
         headers: { "content-type": "application/json" },

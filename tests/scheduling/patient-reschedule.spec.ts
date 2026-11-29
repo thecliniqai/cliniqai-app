@@ -8,7 +8,6 @@
  * Called through the route handlers; rows are seeded and read with the service-role client. Synthetic data only.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { publicEnv } from "@/lib/env";
 import { GET as getRescheduleRoute, POST as postRescheduleRoute } from "@/app/api/reschedule/[token]/route";
@@ -17,6 +16,7 @@ import { addDaysYmd, todayInTz, weekdayOfYmd } from "@/lib/datetime";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { seedBlock, seedBookedVisit, seedPatient, setSchedule, weekSchedule } from "../helpers/front-desk-commands";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 const admin = getAdminClient();
 
@@ -63,10 +63,10 @@ async function linkFor(t: SeededTenant, doctorId: string, slot: string, over: Re
 }
 
 const get = (token: string, date?: string) =>
-  getRescheduleRoute(new NextRequest(`http://localhost:3000/api/reschedule/${token}${date ? `?date=${date}` : ""}`), { params: Promise.resolve({ token }) });
+  getRescheduleRoute(publicTokenRequest(`http://localhost:3000/api/reschedule/${token}${date ? `?date=${date}` : ""}`), { params: Promise.resolve({ token }) });
 const post = (token: string, newScheduledAt: string) =>
   postRescheduleRoute(
-    new NextRequest(`http://localhost:3000/api/reschedule/${token}`, {
+    publicTokenRequest(`http://localhost:3000/api/reschedule/${token}`, {
       method: "POST",
       body: JSON.stringify({ newScheduledAt }),
       headers: { "content-type": "application/json" },

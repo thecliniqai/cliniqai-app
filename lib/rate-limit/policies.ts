@@ -1,0 +1,47 @@
+/**
+ * V2-12A 12A-02 (D-14, P1-26, ADR-010): the rate-limit policies. The database holds the closed list
+ * (`private.rate_limit_policies()`, migration 000160) and applies it; this table mirrors it for the callers (the policy
+ * name, the scope that decides what the caller passes, and what happens when the limiter itself cannot answer).
+ * tests/rate-limit/policies-db.spec.ts fails when the two lists differ.
+ *
+ * Scopes: `user` and `tenant` keys are derived by the database from the session (the caller passes no key), `ip` keys
+ * are the client address read from the platform header ({@link clientIp}), `internal` policies are called only from the
+ * API v1 definer functions (12A-05) and are refused by `public.rate_limit_hit`.
+ *
+ * `onError`: `open` lets the request through (with a `ratelimit.unavailable` warning) when the limiter call fails, for
+ * staff-only surfaces behind a session and a permission, where a database hiccup must not block the clinic's day;
+ * `closed` refuses it, for anonymous surfaces and for actions that send something or cost money.
+ */
+export type RateLimitScope = "user" | "tenant" | "ip" | "internal";
+
+export interface RateLimitPolicy {
+  windowSeconds: number;
+  limit: number;
+  scope: RateLimitScope;
+  onError: "open" | "closed";
+}
+
+export const RATE_LIMIT_POLICIES = {
+  "api.key": { windowSeconds: 60, limit: 120, scope: "internal", onError: "closed" },
+  "api.tenant": { windowSeconds: 60, limit: 600, scope: "internal", onError: "closed" },
+  "ai.user": { windowSeconds: 60, limit: 10, scope: "user", onError: "closed" },
+  "ai.tenant": { windowSeconds: 60, limit: 60, scope: "tenant", onError: "closed" },
+  "search.patients": { windowSeconds: 60, limit: 120, scope: "user", onError: "open" },
+  "search.medicines": { windowSeconds: 60, limit: 120, scope: "user", onError: "open" },
+  "search.terminology": { windowSeconds: 60, limit: 120, scope: "user", onError: "open" },
+  "public.token_ip": { windowSeconds: 60, limit: 30, scope: "ip", onError: "closed" },
+  "invite.tenant": { windowSeconds: 3600, limit: 20, scope: "tenant", onError: "closed" },
+  "session.status": { windowSeconds: 60, limit: 60, scope: "user", onError: "open" },
+  "palette.user": { windowSeconds: 60, limit: 60, scope: "user", onError: "open" },
+} as const satisfies Record<string, RateLimitPolicy>;
+
+export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;
+
+/** Policies a caller in this app may name (the `internal` ones are the database's own). */
+export type AppRateLimitPolicyName = {
+  [K in RateLimitPolicyName]: (typeof RATE_LIMIT_POLICIES)[K]["scope"] extends "internal" ? never : K;
+}[RateLimitPolicyName];
+
+export function isRateLimitPolicyName(value: unknown): value is RateLimitPolicyName {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(RATE_LIMIT_POLICIES, value);
+}

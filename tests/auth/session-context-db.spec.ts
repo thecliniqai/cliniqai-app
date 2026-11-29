@@ -343,7 +343,12 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     request(receptionist.client, device);
     const res = await sessionStatus();
     expect(res.status).toBe(200);
-    expect(contextLookups().sort()).toEqual(["auth:getUser", "from:memberships", "rpc:my_tenant_access"]);
+    // V2-12A 12A-02: the fresh access level comes with the poll's rate-limit hit in one call (public.session_status_check).
+    expect([...contextLookups(), ...state.calls.filter((c) => c === "rpc:session_status_check")].sort()).toEqual([
+      "auth:getUser",
+      "from:memberships",
+      "rpc:session_status_check",
+    ]);
     const set = res.headers.getSetCookie().find((c) => c.startsWith(`${CONTEXT_COOKIE}=`));
     expect(set).toMatch(/HttpOnly/i);
     const reissued = set!.slice(CONTEXT_COOKIE.length + 1).split(";")[0]!;

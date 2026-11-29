@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { CONTEXT_FAILURE_MESSAGE, resolveServiceContext } from "@/lib/auth/context";
 import { searchPatients } from "@/features/patients/service";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { enforce, rateLimitedResponse } from "@/lib/rate-limit/limit";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -16,7 +17,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
  *   not answer. Error bodies are fixed strings.
  * - 200 `{ patients: [{ id, name, ageSex, phoneLast4, lastVisit }] }`, at most 8, in rank order: no address, allergies, ABHA
  *   or full mobile number (`tests/patients/search-route.spec.ts` pins the keys). `Cache-Control: private, no-store`.
- * Rate limiting is V2-12 (accepted until then, T-08-02).
+ * - V2-12A 12A-02 (D-14): 120 searches per user per minute (`search.patients`, after the session check); the 121st answers 429 with
+ *   `Retry-After` and the fixed body (`lib/rate-limit`).
  */
 async function handleGet(request: NextRequest) {
   const resolved = await resolveServiceContext("patients:view");
@@ -36,6 +38,9 @@ async function handleGet(request: NextRequest) {
     }
     return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE });
   }
+
+  const limit = await enforce(resolved.ctx.db, "search.patients");
+  if (!limit.ok) return rateLimitedResponse(limit.retryAfterSeconds);
 
   const query = request.nextUrl.searchParams.get("q") ?? "";
   const result = await searchPatients(resolved.ctx, query);
