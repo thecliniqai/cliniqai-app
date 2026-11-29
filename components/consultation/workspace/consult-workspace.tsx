@@ -75,6 +75,7 @@ import { applyShorthand, followUpFromDuration } from "@/features/consultation/sh
 import { ScribePanel, type AcceptedSections } from "@/components/consultation/scribe-panel";
 import { AiObjectionToggle } from "@/components/consultation/ai-objection-toggle";
 import type { AiProvenance } from "@/features/consultation/schema";
+import { AI_ACCEPT_NOTICE, AI_ACCEPT_REFUSED } from "@/lib/integrations/ai/terms";
 import type { PatientSnapshot } from "@/features/consultation/snapshot";
 import type { ConsultQueryData } from "@/features/consultation/screen";
 import { ConsultQueryProvider, useConsultQuery } from "./consult-query";
@@ -681,14 +682,9 @@ export function ConsultWorkspace({
       setClinicalNotes(prior.notes);
       setAdviceList(prior.advice);
       consultDraft.update({ ...currentFields, chief_complaints: prior.complaints, clinical_notes: prior.notes, advice: prior.advice });
-      return { ok: false, message: result.error?.message ?? "This AI draft can no longer be accepted. Your notes are unchanged." };
+      return { ok: false, message: result.error?.message ?? AI_ACCEPT_REFUSED };
     }
-    const notice: Record<string, string> = {
-      offline: "Added to your notes. It will be saved when you are back online.",
-      conflict: "Added to your notes. This consultation was changed elsewhere: choose which version to keep.",
-      invalid: "Added to your notes. A value elsewhere is out of range (marked in red).",
-    };
-    return { ok: true, message: notice[result.reason] ?? "Added to your notes. Saving did not finish yet; it will be retried." };
+    return { ok: true, message: AI_ACCEPT_NOTICE[result.reason] ?? AI_ACCEPT_NOTICE.pending };
   };
 
   // The follow-up proposal (R-15): a follow-up the advice or the notes already say, offered as a chip until the doctor taps it or the follow-up already is it.

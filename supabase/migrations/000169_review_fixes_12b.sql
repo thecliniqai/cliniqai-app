@@ -253,3 +253,11 @@ DROP POLICY ai_calls_owner_select ON public.ai_calls;
 CREATE POLICY ai_calls_billing_select ON public.ai_calls
   FOR SELECT TO authenticated
   USING (tenant_id IN (SELECT authz.billing_tenant_ids()) AND tenant_id IN (SELECT authz.full_tenant_ids()));
+
+-- 5. (CI hosted-dump drift) the two closed-list CHECKs of ai_calls as anchored patterns: a varchar `IN (...)` list does not survive a dump and
+--    restore in the same text, so the drift tool reported it. Same allowed values.
+ALTER TABLE public.ai_calls DROP CONSTRAINT ai_calls_status_check;
+ALTER TABLE public.ai_calls
+    ADD CONSTRAINT ai_calls_status_check CHECK (status ~ '^(ok|invalid_output|provider_error|timeout|pii_blocked|discarded|expired)$');
+ALTER TABLE public.ai_calls DROP CONSTRAINT ai_calls_accepted_check;
+ALTER TABLE public.ai_calls ADD CONSTRAINT ai_calls_accepted_check CHECK (accepted ~ '^(none|partial|all|edited)$');

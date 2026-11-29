@@ -1013,7 +1013,7 @@ constraint private.rate_limit_buckets.rate_limit_buckets_count_check CHECK ((cou
 constraint private.rate_limit_buckets.rate_limit_buckets_key_hash_check CHECK ((octet_length(key_hash) = 32))
 constraint private.rate_limit_buckets.rate_limit_buckets_pkey PRIMARY KEY (bucket, key_hash, window_start)
 constraint public.ai_calls.ai_calls_accept_needs_ok CHECK ((((accepted)::text = 'none'::text) OR ((status)::text = 'ok'::text)))
-constraint public.ai_calls.ai_calls_accepted_check CHECK (((accepted)::text = ANY ((ARRAY['none'::character varying, 'partial'::character varying, 'all'::character varying, 'edited'::character varying])::text[])))
+constraint public.ai_calls.ai_calls_accepted_check CHECK (((accepted)::text ~ '^(none|partial|all|edited)$'::text))
 constraint public.ai_calls.ai_calls_cost_estimate_paise_check CHECK (((cost_estimate_paise >= 0) AND (cost_estimate_paise <= 100000000)))
 constraint public.ai_calls.ai_calls_error_class_check CHECK (((error_class IS NULL) OR ((error_class)::text ~ '^[a-z][a-z0-9_]{0,31}$'::text)))
 constraint public.ai_calls.ai_calls_fabrication_drops_check CHECK (((fabrication_drops >= 0) AND (fabrication_drops <= 1000)))
@@ -1026,7 +1026,7 @@ constraint public.ai_calls.ai_calls_pkey PRIMARY KEY (id)
 constraint public.ai_calls.ai_calls_prompt_version_check CHECK (((prompt_version)::text ~ '^[a-z0-9][a-z0-9._-]{0,31}$'::text))
 constraint public.ai_calls.ai_calls_provider_check CHECK (((provider)::text = 'vertex'::text))
 constraint public.ai_calls.ai_calls_region_check CHECK (((region)::text = 'asia-south1'::text))
-constraint public.ai_calls.ai_calls_status_check CHECK (((status)::text = ANY ((ARRAY['ok'::character varying, 'invalid_output'::character varying, 'provider_error'::character varying, 'timeout'::character varying, 'pii_blocked'::character varying, 'discarded'::character varying, 'expired'::character varying])::text[])))
+constraint public.ai_calls.ai_calls_status_check CHECK (((status)::text ~ '^(ok|invalid_output|provider_error|timeout|pii_blocked|discarded|expired)$'::text))
 constraint public.ai_calls.ai_calls_status_pii CHECK ((pii_blocked = ((status)::text = 'pii_blocked'::text)))
 constraint public.ai_calls.ai_calls_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 constraint public.ai_calls.ai_calls_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE

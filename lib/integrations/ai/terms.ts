@@ -53,7 +53,7 @@ export const AI_TERMS: readonly { heading: string; body: string }[] = [
 
 /** AI §4.6 (patient objection) and §3.2 item 7: the notice shown at registration (QuickRegister) and in the clinic's privacy notice. */
 export const AI_PATIENT_NOTICE =
-  "This clinic may use an AI documentation aid to help the doctor write consultation notes. Your name and contact details are removed before notes are processed, in India, by Google Cloud. The doctor checks every note. You can ask the clinic not to use AI for your records at any time.";
+  "An AI tool may help the doctor write notes. Names and phone numbers are removed first, and it runs in India. You can ask the clinic not to use AI for your records.";
 
 /** The label of the patient's objection (registration form and the consult's patient header). */
 export const AI_OBJECTION_LABEL = "Patient does not want AI used on their records";
@@ -66,3 +66,12 @@ export const AI_STATUS_ON = "AI drafting is on for this clinic.";
 export const AI_STATUS_OFF = "AI drafting is off for this clinic.";
 export const AI_NOT_AVAILABLE = "AI drafting is not available for this clinic.";
 export const AI_OWNER_ONLY = "Only the clinic owner can turn AI drafting on or off.";
+
+/** The consult's Accept outcomes (12B-05a): a refusal takes the text back; the rest leave it in the notes, not yet saved. */
+export const AI_ACCEPT_REFUSED = "This AI draft can no longer be accepted. Your notes are unchanged.";
+export const AI_ACCEPT_NOTICE: Readonly<Record<string, string>> = {
+  offline: "Added to your notes. It will be saved when you are back online.",
+  conflict: "Added to your notes. This consultation was changed elsewhere: choose which version to keep.",
+  invalid: "Added to your notes. A value elsewhere is out of range (marked in red).",
+  pending: "Added to your notes. Saving did not finish yet; it will be retried.",
+};

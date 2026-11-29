@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 // kept as literals so this stays the AI-02 labelled file the L1 checks expect.
 export const AI_OBJECTION_LABEL = "Patient does not want AI used on their records";
 export const AI_OBJECTION_NOTICE =
-  "This clinic may use an AI documentation aid to help the doctor write consultation notes. Your name and contact details are removed before notes are processed, in India, by Google Cloud. The doctor checks every note. You can ask the clinic not to use AI for your records at any time.";
+  "An AI tool may help the doctor write notes. Names and phone numbers are removed first, and it runs in India. You can ask the clinic not to use AI for your records.";
 
 export interface AiObjectionFieldProps {
   checked: boolean;
