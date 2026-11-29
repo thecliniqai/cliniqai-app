@@ -139,3 +139,7 @@ Reviews: isolated (Sonnet), no High, 4 Medium + 6 Low; adversarial (Opus), 1 Hig
   it now waits for `settleAnimations`. Both root-caused and reproduced locally first.
 - 000165 `ops.ensure_schedules` keeps 12A's `reminder-scan` (eleven schedules); 000165 was edited before it was applied anywhere shared (this
   branch only), not after.
+- CI 46289117309 (pre-existing V2-09d/09e tests, time-of-day defects): `sensitive-actions-db` / `session-context-db` booked their check-in
+  visit at now + 1 h, which is the next clinic day from 22:30 IST, so check-in answered VISIT_NOT_TODAY — the visit is now booked at now.
+  `stale-write.spec.ts` (iphone-15 ran it at ~23:55 IST): past the clinic's midnight the re-read drops the row and its dialog with it, so the
+  test no longer clicks "Keep appointment" in that branch; it asserts the row and the dialog are gone. Not retry-only: all three attempts failed.

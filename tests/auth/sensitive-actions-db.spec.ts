@@ -361,7 +361,7 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
 
   it("an action that is not on the list keeps the fast path: no liveness, membership or access-level call with the cookie", async () => {
     const patientId = await seedPatient(owner);
-    const visitId = await seedBookedVisit(owner, patientId, owner.userId, new Date(Date.now() + 3_600_000).toISOString());
+    const visitId = await seedBookedVisit(owner, patientId, owner.userId, new Date().toISOString()); // now: always the clinic's today (check-in refuses VISIT_NOT_TODAY)
     request(live, liveCookies);
     const result = await checkInVisit(visitId, "normal", randomUUID(), 0);
     expect(result.ok).toBe(true);
