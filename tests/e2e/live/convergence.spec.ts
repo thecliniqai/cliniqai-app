@@ -122,7 +122,7 @@ test("@golden delivered: B checks in and A shows it within 2 s with one board re
   expect(p.blocked).toEqual([]);
 });
 
-test("@golden dropped: the broadcast never reaches A (the channel stays joined); A converges when its clock passes 12 s, after one state read and one board read (B-12)", async ({ page, browser }) => {
+test("@golden dropped: the broadcast never reaches A (the channel stays joined); A converges when its clock passes 12 s, after one state read and one board read, and rejoins the deaf channel (B-12, 10-P5)", async ({ page, browser }) => {
   let drops!: Awaited<ReturnType<typeof dropBroadcastFrames>>;
   const p = await pair(page, browser, async (a) => {
     await a.clock.install();
@@ -146,11 +146,20 @@ test("@golden dropped: the broadcast never reaches A (the channel stays joined);
     expect(stateReads.count()).toBe(0);
 
     // A's clock passes 12 s: the heartbeat reads the versions, sees them move, and re-reads the board once.
+    const joinsBefore = drops.joins();
     await p.a.clock.runFor(HEARTBEAT_MS + 1_000);
     await showLane(p.a, "Waiting");
     await expect(rowInLane(p.a, "waiting", p.name)).toBeVisible({ timeout: 10_000 });
-    expect(stateReads.count(), "one state read").toBe(1);
+    // The beat's state read, and (when the 2 s grace also fell inside the window) the rejoin's own join check, which learns nothing new.
+    expect(stateReads.count(), "the beat's state read (and at most the rejoin's check)").toBeGreaterThanOrEqual(1);
+    expect(stateReads.count()).toBeLessThanOrEqual(2);
     expect(boardReads.count(), "one board read").toBe(1);
+    // 10-P5: no frame came within the grace after the check found the missed version: the channel is torn down and joined again (once), and the
+    // new join's check moves nothing (no second board read).
+    await p.a.clock.runFor(3_000);
+    await expect.poll(() => drops.joins() - joinsBefore, { timeout: 10_000, message: "one rejoin of the deaf channel" }).toBe(1);
+    await expect(badge(p.a)).toHaveAttribute("data-live-status", "live", { timeout: 10_000 });
+    expect(boardReads.count(), "the rejoin re-read nothing").toBe(1);
   } finally {
     await p.close();
   }

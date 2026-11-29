@@ -215,7 +215,10 @@ async function main(): Promise<void> {
       if (paid.error) throw new Error(`prepare refund: collect failed: ${paid.error.message}`);
       const invoiceId = (paid.data as { invoice_id: string }).invoice_id;
       refundedInvoice = invoiceId;
-      const args = { p_tenant_id: t.tenantId, p_invoice_id: invoiceId, p_amount: 100, p_method: "cash", p_reason: "other", p_client_request_id: randomUUID() };
+      // 000145 L-3: the correction commands require the bill's version (a call without it is INPUT_INVALID, which timed the error path in 10-06).
+      const version = await admin.from("invoices").select("row_version").eq("id", invoiceId).single();
+      if (version.error) throw new Error(`prepare refund: version read failed: ${version.error.message}`);
+      const args = { p_tenant_id: t.tenantId, p_invoice_id: invoiceId, p_amount: 100, p_method: "cash", p_reason: "other", p_client_request_id: randomUUID(), p_expected_version: version.data.row_version };
       return () => owner.client.rpc("refund_payment", args);
     });
     await measure("read: invoice_sheet", "read", async () => () => owner.client.rpc("invoice_sheet", { p_tenant_id: t.tenantId, p_invoice_id: refundedInvoice! }));

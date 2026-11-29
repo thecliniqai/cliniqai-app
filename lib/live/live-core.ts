@@ -18,12 +18,22 @@ import { emptyVersions, LIVE_DOMAINS, type LiveDomain, type LiveSnapshot, type V
  * channel is SUBSCRIBED: a signal Realtime refused or dropped is caught within one beat), at once when the channel is (re)subscribed (when a live
  * screen or an active query with domains exists), when the tab becomes visible, on `online` and on resume. Never while the tab is hidden.
  *
- * What the badge says: "live" while the channel is SUBSCRIBED and a signal or a check confirmed the versions within {@link LIVE_FRESH_MS};
- * otherwise "reconnecting" with the seconds since the last confirmation.
+ * What the badge says: "live" while the channel is SUBSCRIBED, not found deaf, and a signal or a check confirmed the versions within
+ * {@link LIVE_FRESH_MS}; otherwise "reconnecting" with the seconds since the last confirmation.
+ *
+ * A deaf channel (V2-11 11-00, PO action 10-P5): Realtime can keep a channel SUBSCRIBED while it delivers nothing (the tenant restarted under it).
+ * When a check finds a version the channel never told about while SUBSCRIBED, and no signal at all arrives within {@link DROP_GRACE_MS} after (a
+ * broadcast racing the check would), the channel is deaf: the badge stops saying "live" and the core asks for one rejoin (`deps.rejoin`, a new join
+ * with a fresh token). Bounded: the caller keeps at most one rejoin in flight, and a rejoin closer than the current gap after the last one is not asked
+ * for ({@link REJOIN_MIN_GAP_MS}, doubling to {@link REJOIN_MAX_GAP_MS}; a signal on the channel resets it). A deaf channel is retried on each beat
+ * once the gap allows. A new join, or any signal, clears deafness.
  */
 export const HEARTBEAT_MS = 12_000;
 export const COALESCE_MS = 400;
 export const LIVE_FRESH_MS = 24_000;
+export const DROP_GRACE_MS = 2_000;
+export const REJOIN_MIN_GAP_MS = 30_000;
+export const REJOIN_MAX_GAP_MS = 300_000;
 
 export type LiveMetric = "live_reread" | "live_dropped" | "live_reconnect";
 
@@ -57,6 +67,8 @@ export interface LiveCoreDeps {
   /** The badge may have changed (call `badge()` again). */
   onChange: () => void;
   record: (metric: LiveMetric, value: number) => void;
+  /** 10-P5: tear the channel down and join it again (token applied first). Optional: without it a deaf channel only loses the badge. */
+  rejoin?: () => void;
 }
 
 export type LiveBadge = { live: true } | { live: false; secondsAgo: number | null };
@@ -128,6 +140,41 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
   let beat: (() => void) | null = null;
   let coalesce: (() => void) | null = null;
   let inFlight = false;
+  /** 10-P5: the last signal's time, a pending drop suspicion (cancel), deafness, and the rejoin backoff. */
+  let lastSignalAt: number | null = null;
+  let suspect: (() => void) | null = null;
+  let deaf = false;
+  let lastRejoinAt: number | null = null;
+  let rejoinGap = 0;
+
+  const maybeRejoin = () => {
+    // Never while the tab is hidden (no call then; the channel closes 60 s after hiding and the visible tab's join replaces it).
+    if (stopped || !deaf || !subscribed || !deps.rejoin || !deps.isVisible()) return;
+    const now = deps.now();
+    if (lastRejoinAt !== null && now - lastRejoinAt < rejoinGap) return;
+    lastRejoinAt = now;
+    rejoinGap = rejoinGap === 0 ? REJOIN_MIN_GAP_MS : Math.min(rejoinGap * 2, REJOIN_MAX_GAP_MS);
+    deps.rejoin();
+  };
+
+  const suspectDrop = () => {
+    if (suspect) return;
+    const at = deps.now();
+    suspect = deps.schedule(() => {
+      suspect = null;
+      if (stopped || !subscribed) return;
+      // Any signal after the check proves the channel delivers (the missed one raced the check, or was refused alone).
+      if (lastSignalAt !== null && lastSignalAt >= at) return;
+      deaf = true;
+      deps.onChange();
+      maybeRejoin();
+    }, DROP_GRACE_MS);
+  };
+
+  const cancelSuspect = () => {
+    suspect?.();
+    suspect = null;
+  };
 
   const staleDomains = (d: Dependent): boolean => {
     const b = basis.get(d.id);
@@ -193,11 +240,14 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     return moved;
   };
 
-  async function check(): Promise<void> {
+  /** `join`: the check a (re)join makes (it closes the gap before the channel listened: a version it finds is no sign of a deaf channel). */
+  async function check(join = false): Promise<void> {
     if (stopped) return;
     // One state call at a time: a trigger that arrives while one is out is answered by it (a signal carries its own version).
     if (inFlight) return;
     inFlight = true;
+    // 10-P5: only a check made on a channel joined before it started, after versions were confirmed once, can find a signal the channel missed.
+    const canFindDeaf = !join && subscribed && lastConfirmed !== null;
     joinCheckOwed = false;
     let snapshot: LiveSnapshot | null = null;
     try {
@@ -210,19 +260,24 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     if (snapshot) {
       // A version the channel should have told us about, found by the check while SUBSCRIBED: a dropped signal.
       const moved = learn(snapshot.versions);
-      if (moved && subscribed) deps.record("live_dropped", 1);
+      if (moved && subscribed) {
+        deps.record("live_dropped", 1);
+        if (canFindDeaf) suspectDrop();
+      }
       confirm();
       deps.onAccess(snapshot.access);
       // Also when nothing moved: a query whose last re-read failed is still behind and is tried again on every confirmed beat.
       evaluate();
     }
+    // A channel already found deaf is asked to rejoin again on a later beat, once the backoff gap allows.
+    if (deaf && !suspect) maybeRejoin();
   }
 
   return {
     registerScreen(fromDocumentLoad = false) {
       screens += 1;
       syncHeartbeat();
-      if (subscribed && joinCheckOwed && fromDocumentLoad) void check();
+      if (subscribed && joinCheckOwed && fromDocumentLoad) void check(true);
       let done = false;
       return () => {
         if (done) return;
@@ -235,24 +290,36 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
       if (stopped) return;
       const was = subscribed;
       subscribed = isSubscribed;
+      if (isSubscribed !== was) {
+        cancelSuspect();
+        // A new join is presumed to deliver (a deaf one is found again by the next check that sees a missed version).
+        deaf = false;
+      }
       deps.onChange();
       if (isSubscribed && !was) {
         if (everSubscribed) deps.record("live_reconnect", 1);
         everSubscribed = true;
         // The check closes the gap between what a screen read and the moment the channel started listening. With no live screen and no query that
         // depends on a domain there is nothing to catch up (the first one to appear carries its own basis), so a page of another kind pays no call.
-        if (screens > 0 || deps.dependents().some((d) => d.active && !d.passive)) void check();
+        if (screens > 0 || deps.dependents().some((d) => d.active && !d.passive)) void check(true);
         else joinCheckOwed = true;
       }
       if (!isSubscribed) joinCheckOwed = false;
     },
     signal(domain, version) {
       if (stopped) return;
+      lastSignalAt = deps.now();
+      if (deaf) deaf = false;
+      rejoinGap = 0;
       learn({ [domain]: version });
       confirm();
       evaluate();
     },
     unknownSignal() {
+      if (stopped) return;
+      // Still a frame the channel delivered.
+      lastSignalAt = deps.now();
+      deaf = false;
       void check();
     },
     visibilityChanged() {
@@ -321,7 +388,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     hasConfirmed: () => lastConfirmed !== null,
     badge() {
       const age = lastConfirmed === null ? null : deps.now() - lastConfirmed;
-      if (subscribed && age !== null && age <= LIVE_FRESH_MS) return { live: true };
+      if (subscribed && !deaf && age !== null && age <= LIVE_FRESH_MS) return { live: true };
       return { live: false, secondsAgo: age === null ? null : Math.floor(age / 1000) };
     },
     stop() {
@@ -331,6 +398,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
       beat = null;
       coalesce?.();
       coalesce = null;
+      cancelSuspect();
     },
   };
 }
