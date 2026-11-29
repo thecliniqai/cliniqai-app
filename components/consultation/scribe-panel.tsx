@@ -235,7 +235,7 @@ export function ScribePanel({ visitId, optedIn, viewerIsOwner, onAccept }: Scrib
                     onChange={(e) => editItem(key, index, e.target.value)}
                   />
                   <p className="text-caption text-fg-muted">
-                    From your notes: <mark className="bg-ai-bg font-mono text-ai-fg">{item.sourceSpan}</mark>
+                    From your notes: <mark className="bg-ai-bg font-semibold text-ai-fg">{item.sourceSpan}</mark>
                     {item.moveToRx ? <span className="ms-2 rounded-pill border border-ai-border px-2 font-semibold">Move to Rx</span> : null}
                   </p>
                 </div>
