@@ -277,8 +277,11 @@ values ('c1640000-0000-4000-8000-00000000000a', 'c1640000-0000-4000-8000-0000000
         '{}', '+919000016401', 'sent', 'synthetic-164-a', now()),
        ('c1640000-0000-4000-8000-00000000000b', 'c1640000-0000-4000-8000-000000001002', 'whatsapp', 'appointment_booked', 'appointment_booked',
         '{}', '+919000016401', 'sent', 'synthetic-164-b', now());
-select is(pg_temp.as_service($$select public.record_patient_reply_opt_out_by_number('system:messaging_webhook', '+919000016401')::text$$)::jsonb,
-  '{"applied": true, "patients": 2, "changed": 2}'::jsonb, 'M-7: a plain STOP opts out both patients messaged at the number, in both clinics');
+-- The number is synthetic but shared: a database that also holds other lanes' rows (a local run after Vitest) may have more
+-- patients messaged at it, so the count is "at least our two"; test 40 checks our patients by id.
+select ok((select (r->>'applied')::boolean and (r->>'patients')::int >= 2 and (r->>'changed')::int >= 2
+             from (select pg_temp.as_service($$select public.record_patient_reply_opt_out_by_number('system:messaging_webhook', '+919000016401')::text$$)::jsonb as r) x),
+  'M-7: a plain STOP opts out both patients messaged at the number, in both clinics');
 select is((select string_agg(p.full_name || ':' || p.whatsapp_opt_out || ':' || private.consent_state(p.tenant_id, p.id, 'appointment_communications'), ',' order by p.full_name)
              from public.patients p where p.id in ('c1640000-0000-4000-8000-000000001001', 'c1640000-0000-4000-8000-000000001002', 'c1640000-0000-4000-8000-000000001004')),
   'Synthetic Asha Verma:true:withdrawn,Synthetic Bina Rao:true:withdrawn,Synthetic Child Guardian:false:none',

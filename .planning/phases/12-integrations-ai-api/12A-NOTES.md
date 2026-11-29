@@ -495,3 +495,17 @@ Runs (stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0
 - `inbound-retry-db` CI failure (46244391137) root-caused to a 1-in-100 synthetic number collision, fixed in f3784e77; the
   pixel-7 offline failure root-caused to the consent field pushing the sheet's submit below the fold (649d149b).
 - Vitest FLOOR stays 6455 (a floor; CI measures ~8990): re-measure is a V2-14 hygiene item.
+
+## Close
+- PR #26 merged 2ba38e95 on CI 46272950777 (head 9e1d0b50, attempt 1, all jobs green, 0 retried). Close PR: evidence-12A
+  (local run + `--ci-run`), 12A-VERIFICATION.md, placeholders filled, and `review_fixes_12a` test 39 made data-independent
+  (a local pgTAP pass after Vitest found 3 patients messaged at the shared synthetic number; the test now asserts "at least our
+  two" and test 40 checks our patients by id).
+- Stacks: the 12A-05 lane's third stack (clinicos12a5) was stopped by its executor; this lane's stack (clinicos12a) is stopped
+  at the close.
+- Close CI run 46281210350 (PR #29) failed api_v1.test.sql 67-71: the claim re-checks governance at the wall clock, and the run
+  started at 21:30 IST, inside the default quiet hours, so the claims deferred. Root cause = time-of-day dependence in the
+  12A-04/05 pgTAP claim helpers (appointment_reminders.test.sql had the same latent defect, reproduced locally at 21:34 IST:
+  8 failures). Fixed in the tests (quiet hours lifted for the claim only; producer quiet-hours rules stay pinned with fixed
+  times); the full pgTAP lane passes at 21:3x and 02:44 IST (94 files, 10765). Not retried. The 12B lane landed the same
+  forward-fix first (36c33cf7, quiet hours start = end during the claim); merging feature/v2 into the close branch kept its version.
