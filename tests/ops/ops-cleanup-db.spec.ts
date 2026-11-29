@@ -169,6 +169,9 @@ describe("ops.cleanup(): retention per table", () => {
       // 000122 (09E-02): the real-user timing tables are cleaned too (rows older than 90 days).
       rum_daily: 0,
       rum_overflow: 0,
+      // 000160 (12A-02): limiter buckets older than 1 day and idempotency keys older than 24 h.
+      rate_limit_buckets: 0,
+      idempotency_keys: 0,
     });
   });
 
