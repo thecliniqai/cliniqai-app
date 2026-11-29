@@ -48,7 +48,7 @@
     "msg91:test-send": "npx tsx --env-file=.env scripts/msg91-test-send.ts"
   },
   "dependencies": {
-    "@ai-sdk/google": "^1.2.22",
+    "@ai-sdk/google": "^4.0.128",
     "@ai-sdk/openai": "^1.3.24",
     "@ai-sdk/react": "^1.2.12",
     "@aws-sdk/client-sesv2": "3.1155.0",
