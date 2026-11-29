@@ -2,9 +2,24 @@
  * V2-12A 12A-02: rate-limit test helpers (local stack only; synthetic keys). The buckets are written as the local
  * superuser with the database's own key hash (`private.rate_limit_key_hash`), never with a copy of the formula.
  */
+import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { RATE_LIMIT_POLICIES, type RateLimitPolicyName } from "@/lib/rate-limit/policies";
+import { LOCAL_RATE_LIMIT_KEY_SECRET } from "../setup/test-env";
 import { psql } from "./sql";
+
+/**
+ * 12A-06a (M-2): the stored key of an `ip` policy is the app's HMAC of the address under the local lanes' synthetic
+ * RATE_LIMIT_KEY_SECRET (Vitest leaves it unset, so the app uses the same local key; the e2e server is pinned to it).
+ * tests/rate-limit/limit.spec.ts asserts this equals `ipRateLimitKey`.
+ */
+export function localIpRateLimitKey(address: string): string {
+  return createHmac("sha256", LOCAL_RATE_LIMIT_KEY_SECRET).update(address).digest("hex");
+}
+
+function storedKey(policy: RateLimitPolicyName, key: string): string {
+  return RATE_LIMIT_POLICIES[policy].scope === "ip" ? localIpRateLimitKey(key) : key;
+}
 
 const SAFE_KEY = /^[0-9A-Za-z.:-]{1,64}$/;
 
@@ -16,7 +31,7 @@ export function fillBucket(policy: RateLimitPolicyName, key: string): void {
   if (!SAFE_KEY.test(key)) throw new Error("fillBucket: unexpected key shape");
   const { windowSeconds: w, limit } = RATE_LIMIT_POLICIES[policy];
   psql(`insert into private.rate_limit_buckets (bucket, key_hash, window_start, count)
-        select '${policy}', private.rate_limit_key_hash('${policy}', '${key}'),
+        select '${policy}', private.rate_limit_key_hash('${policy}', '${storedKey(policy, key)}'),
                to_timestamp((floor(extract(epoch from now()) / ${w}) + s) * ${w}), ${limit}
           from generate_series(0, 1) s
         on conflict (bucket, key_hash, window_start) do update set count = excluded.count`);
@@ -25,7 +40,7 @@ export function fillBucket(policy: RateLimitPolicyName, key: string): void {
 /** Removes every bucket of `key` under `policy` (all windows). */
 export function clearBucket(policy: RateLimitPolicyName, key: string): void {
   if (!SAFE_KEY.test(key)) throw new Error("clearBucket: unexpected key shape");
-  psql(`delete from private.rate_limit_buckets where bucket = '${policy}' and key_hash = private.rate_limit_key_hash('${policy}', '${key}')`);
+  psql(`delete from private.rate_limit_buckets where bucket = '${policy}' and key_hash = private.rate_limit_key_hash('${policy}', '${storedKey(policy, key)}')`);
 }
 
 /** A synthetic IPv6 documentation address (RFC 3849), unique per call: no two test files share a public bucket. */

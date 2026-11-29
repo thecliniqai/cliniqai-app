@@ -35,6 +35,12 @@ export interface CreateApiKeyResult {
   error?: string;
 }
 
+/** 12A-06a (H-1): what `api_keys.key_hash` holds for a raw key: SHA-256 hex of the SHA-256 hex the API request presents. */
+export function storedApiKeyHash(rawKey: string): string {
+  const presented = crypto.createHash("sha256").update(rawKey).digest("hex");
+  return crypto.createHash("sha256").update(presented).digest("hex");
+}
+
 const APPOINTMENT_SCOPES: readonly ApiScope[] = VOICE_BOT_SCOPES;
 
 /** A non-empty set of known scopes that is either an appointments key or a webhooks key (D-11), else null. */
@@ -121,7 +127,7 @@ export async function listApiKeys(ctx: ServiceContext): Promise<ListApiKeysResul
 
 /**
  * Creates a new tenant-scoped API key with the given scopes (D-11). Generates a high-entropy CSPRNG raw key
- * (clq_live_ + 48 hex), stores its SHA-256 hash and last four characters, records an audit event, and returns the raw key
+ * (clq_live_ + 48 hex), stores the SHA-256 of its SHA-256 hex (12A-06a H-1) and last four characters, records an audit event, and returns the raw key
  * for single-reveal display. The creator and the principal membership are the acting member (forced by the database,
  * which also checks that the member holds the permission behind each scope); the key expires after 365 days.
  */
@@ -144,7 +150,8 @@ export async function createApiKey(ctx: ServiceContext, name: string, requestedS
     const rawSecret = crypto.randomBytes(24).toString("hex");
     const rawKey = `clq_live_${rawSecret}`;
     const keyPrefix = rawKey.slice(0, 16); // "clq_live_" + 7 hex characters (stored, never listed since 12A-05)
-    const keyHash = crypto.createHash("sha256").update(rawKey).digest("hex");
+    // 12A-06a H-1: the request presents sha256(raw key) hex; the table stores the digest of that hex, so the stored value is not a key.
+    const keyHash = storedApiKeyHash(rawKey);
     const last4 = rawKey.slice(-4);
 
     // 2. Insert into public.api_keys

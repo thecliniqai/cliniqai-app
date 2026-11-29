@@ -87,7 +87,8 @@ export function verifyWebhookSignature(
 
   const expectedBuffer = Buffer.from(expectedSignature, "hex");
   for (const signature of signatures) {
-    if (!/^[0-9a-f]+$/i.test(signature)) return { valid: false, error: "Invalid signature encoding." };
+    // 12A-06a L8: a malformed value does not end the search; every v1 value is tried.
+    if (!/^[0-9a-f]+$/i.test(signature)) continue;
     const sigBuffer = Buffer.from(signature, "hex");
     if (sigBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(sigBuffer, expectedBuffer)) {
       return { valid: true };

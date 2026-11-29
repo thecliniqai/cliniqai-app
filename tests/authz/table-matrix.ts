@@ -803,8 +803,10 @@ export const TARGETS: readonly Target[] = [
       recorded_by: "auth.uid()",
     },
     update: "note",
-    rules: { select: perm("patients:view"), insert: perm("patients:edit"), update: rpcOnly, delete: rpcOnly },
-    note: "recorded_by is the caller (05-11b M-ACTOR, consent_records_actor_guard)",
+    rules: { select: perm("patients:view"), insert: rpcOnly, update: rpcOnly, delete: rpcOnly },
+    note:
+      "recorded_by is the caller (05-11b M-ACTOR, consent_records_actor_guard); V2-12A 12A-06a L-6: no direct INSERT by members " +
+      "(public.record_consent and the definer registration steps write it)",
   },
   {
     kind: "table",
@@ -1090,7 +1092,8 @@ export const TARGETS: readonly Target[] = [
       tenant_id: A,
       endpoint_url: "'https://hooks.example.test/b'",
       event_types: "array['ping']",
-      signing_secret: "repeat('s', 32)",
+      // 12A-06a L7: a member-inserted secret has the generator's shape (whsec_ + 48 hex).
+      signing_secret: "'whsec_' || repeat('ab', 24)",
     },
     update: "is_active",
     rules: clinicManage,

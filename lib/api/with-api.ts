@@ -11,7 +11,7 @@ import { getRequestId } from "@/lib/log/request-id";
 
 /**
  * V2-12A 12A-05 (D-10): the one entry of every `/api/v1` handler. No service role: the bearer key is hashed here
- * (SHA-256 hex, the stored `api_keys.key_hash`) and handed with the validated input to one anon-granted SECURITY
+ * (SHA-256 hex; `api_keys.key_hash` stores the SHA-256 of that hex, 12A-06a H-1) and handed with the validated input to one anon-granted SECURITY
  * DEFINER RPC through the cookieless anon client; the RPC authenticates the key, checks the scope, the clinic's access
  * level and API switch, the rate limits and the Idempotency-Key, and does the work in one round trip. This module maps
  * the RPC's `{ ok, data } | { ok: false, code }` answer to the fixed HTTP status and text of the code; the success body
@@ -97,6 +97,8 @@ export async function withApi<Op extends ApiOperationId>(
   const answer = data as RpcAnswer;
   const replayHeader: Record<string, string> = answer.replayed ? { "Idempotent-Replayed": "true" } : {};
   if (!answer.ok) {
+    // 12A-06a M-1: the platform switch in the database (platform_settings.api_v1_enabled) is off: the same 404 as the env switch.
+    if (answer.code === "API_DISABLED") return apiV1NotFound();
     const code = isApiErrorCode(answer.code) ? answer.code : "INTERNAL";
     const res = apiErrorResponse(code);
     for (const [k, v] of Object.entries(replayHeader)) res.headers.set(k, v);

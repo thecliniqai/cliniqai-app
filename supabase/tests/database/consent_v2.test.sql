@@ -65,17 +65,32 @@ returns text language sql as $f$
 $f$;
 
 -- 1. recorded_by forced -------------------------------------------------------------------------------------------------------------------------
+-- 12A-06a L-6: members have no direct INSERT; the guard still forces the recorder on every definer path that runs with a session.
+create function pg_temp.as_session(p_user text, p_sql text) returns text language plpgsql as $f$
+declare
+  v_out text;
+begin
+  begin
+    perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+    execute p_sql into v_out;
+  exception
+    when others then v_out := 'error:' || sqlstate || ':' || sqlerrm;
+  end;
+  perform set_config('request.jwt.claims', '', true);
+  return v_out;
+end;
+$f$;
 select is(pg_temp.as_user('c1620000-0000-4000-8000-000000000102', 'c1620000-0000-4000-8000-00000000000a',
   $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
     values ('c1620000-0000-4000-8000-00000000000a', 'c1620000-0000-4000-8000-000000001001', 'treatment', 'granted',
-            'c1620000-0000-4000-8000-000000000101') returning recorded_by::text$$),
-  'c1620000-0000-4000-8000-000000000102', 'a forged recorded_by (the owner) is replaced by the caller (SEC-01/SEC-06)');
-select is(pg_temp.as_user('c1620000-0000-4000-8000-000000000102', 'c1620000-0000-4000-8000-00000000000a',
+            'c1620000-0000-4000-8000-000000000102') returning recorded_by::text$$),
+  'error:42501:permission denied for table consent_records', '12A-06a L-6: a member cannot insert a consent record directly');
+select is(pg_temp.as_session('c1620000-0000-4000-8000-000000000102',
   $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
-    values ('c1620000-0000-4000-8000-00000000000a', 'c1620000-0000-4000-8000-000000001001', 'treatment', 'granted', null)
-    returning recorded_by::text$$),
-  'c1620000-0000-4000-8000-000000000102', 'an omitted recorded_by is the caller too');
-select is(pg_temp.as_user('c1620000-0000-4000-8000-000000000102', 'c1620000-0000-4000-8000-00000000000a',
+    values ('c1620000-0000-4000-8000-00000000000a', 'c1620000-0000-4000-8000-000000001001', 'treatment', 'granted',
+            'c1620000-0000-4000-8000-000000000101') returning recorded_by::text$$),
+  'c1620000-0000-4000-8000-000000000102', 'a forged recorded_by (the owner) on a path with a session is replaced by the caller (SEC-01/SEC-06)');
+select is(pg_temp.as_session('c1620000-0000-4000-8000-000000000102',
   $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by, evidence)
     values ('c1620000-0000-4000-8000-00000000000a', 'c1620000-0000-4000-8000-000000001001', 'appointment_communications', 'withdrawn', null,
             'patient_reply') returning id::text$$),

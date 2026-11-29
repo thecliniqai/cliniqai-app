@@ -106,7 +106,7 @@ export async function buildSpec() {
   return {
     openapi: "3.1.0",
     info: {
-      title: "ClinicQ API v1 (voice bot)",
+      title: "API v1 (voice bot)",
       version: "1.0.0",
       description:
         "Appointments for a clinic's voice bot: free slots, the clinic's appointments, book, reschedule, cancel, and patient lookup by mobile. " +

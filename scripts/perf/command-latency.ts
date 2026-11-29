@@ -556,7 +556,8 @@ async function main(): Promise<void> {
     // bucket again and again (the update path); and the status poll's combined hit + access-level read.
     const latencyRun = randomUUID().slice(0, 4);
     await measure("rate_limit_hit (new bucket)", "command", async (i) => () =>
-      owner.client.rpc("rate_limit_hit", { p_policy: "public.token_ip", p_key: `2001:db8:${latencyRun}::${(i + 1).toString(16)}` }),
+      owner.client.rpc("rate_limit_hit", { p_policy: "public.token_ip", // 12A-06a (M-2): the app sends the address as its 64-hex HMAC; a fresh synthetic one per call.
+        p_key: createHash("sha256").update(`2001:db8:${latencyRun}::${(i + 1).toString(16)}`).digest("hex") }),
     );
     await measure("rate_limit_hit (same bucket)", "command", async () => () => owner.client.rpc("rate_limit_hit", { p_policy: "search.patients" }));
     await measure("session_status_check", "command", async () => () => owner.client.rpc("session_status_check", { p_tenant: t.tenantId }));
@@ -570,6 +571,9 @@ async function main(): Promise<void> {
     {
       const { createClient } = await import("@supabase/supabase-js");
       const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+      // 12A-06a (M-1): the platform switch (local lane; set as the deploy runbook does, by the database owner).
+      const platform = await admin.from("platform_settings").update({ api_v1_enabled: true }).eq("id", true);
+      if (platform.error) throw new Error(`platform_settings: ${platform.error.message}`);
       const switched = await owner.client.rpc("api_v1_set_enabled", { p_tenant_id: t.tenantId, p_enabled: true });
       if (switched.error) throw new Error(`api_v1_set_enabled: ${switched.error.message}`);
       const { data: apiPatient } = await admin
@@ -580,8 +584,10 @@ async function main(): Promise<void> {
       const apiKeyHash = async (): Promise<string> => {
         const raw = `clq_live_${randomUUID().replace(/-/g, "")}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
         const hash = createHash("sha256").update(raw).digest("hex");
+        // 12A-06a (H-1): the table stores the digest of the hash the request presents.
+        const stored = createHash("sha256").update(hash).digest("hex");
         const { error } = await owner.client.from("api_keys").insert({
-          tenant_id: t.tenantId, name: "Synthetic latency key", key_prefix: raw.slice(0, 16), key_hash: hash, created_by: t.userId,
+          tenant_id: t.tenantId, name: "Synthetic latency key", key_prefix: raw.slice(0, 16), key_hash: stored, created_by: t.userId,
           scopes: ["slots:read", "appointments:read", "appointments:write", "patients:lookup"], last4: raw.slice(-4),
         });
         if (error) throw new Error(`api key: ${error.message}`);

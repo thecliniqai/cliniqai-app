@@ -4,12 +4,34 @@
  * `tenant` keys from the session and hashes every key before storing it; this module only passes the policy name and,
  * for `ip` policies, the client address.
  *
- * No server-only import: `proxy.ts` uses it for the public token pages (with its own cookieless client).
+ * `proxy.ts` uses it for the public token pages (with its own cookieless client). 12A-06a (M-2): an `ip` policy's key is
+ * never the address: it is HMAC-SHA256(RATE_LIMIT_KEY_SECRET, address) as hex ({@link ipRateLimitKey}), the only shape
+ * `public.rate_limit_hit` accepts for those policies.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { appError, type AppError } from "@/lib/errors/app-error";
 import { errorTag, log, logWord } from "@/lib/log";
+import { serverEnv } from "@/lib/env-server";
 import { RATE_LIMIT_POLICIES, type AppRateLimitPolicyName } from "./policies";
+
+/** The local lanes' key when RATE_LIMIT_KEY_SECRET is unset (the env schema requires a real one in staging/production). */
+const LOCAL_FALLBACK_KEY = "not-real-rate-limit-key-".repeat(2);
+
+function rateLimitKeySecret(): string {
+  try {
+    return serverEnv().RATE_LIMIT_KEY_SECRET ?? LOCAL_FALLBACK_KEY;
+  } catch {
+    return LOCAL_FALLBACK_KEY;
+  }
+}
+
+/** 12A-06a (M-2): the opaque limiter key of a client address: HMAC-SHA256(RATE_LIMIT_KEY_SECRET, address), lower-case hex. */
+export async function ipRateLimitKey(address: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(rateLimitKeySecret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(address)));
+  return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export type RateLimitDecision =
   | { ok: true; remaining: number; resetAt: string }
@@ -49,7 +71,8 @@ type RateLimitRpc = (
 ) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
 
 /**
- * Counts one hit of the caller against `policy`. `key` is the client address for `ip` policies and must be absent for
+ * Counts one hit of the caller against `policy`. `key` is the client address for `ip` policies (sent as its
+ * {@link ipRateLimitKey}) and must be absent for
  * `user` and `tenant` policies (the database derives those from `client`'s session). When the limiter itself cannot
  * answer, the policy's `onError` decides: `open` lets the request through and logs `ratelimit.unavailable`, `closed`
  * refuses it as limited (Retry-After = the policy's window, at most 60 s).
@@ -65,7 +88,8 @@ export async function enforce(
   try {
     if (client) {
       const rpc = client.rpc.bind(client) as unknown as RateLimitRpc;
-      const { data, error } = await rpc("rate_limit_hit", key === undefined ? { p_policy: policy } : { p_policy: policy, p_key: key });
+      const sent = key !== undefined && spec.scope === "ip" ? await ipRateLimitKey(key) : key;
+      const { data, error } = await rpc("rate_limit_hit", sent === undefined ? { p_policy: policy } : { p_policy: policy, p_key: sent });
       const row = error ? null : hitRow(data);
       if (row) {
         if (row.allowed) return { ok: true, remaining: row.remaining, resetAt: row.reset_at };

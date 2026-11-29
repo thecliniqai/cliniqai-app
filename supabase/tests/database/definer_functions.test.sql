@@ -249,6 +249,7 @@ insert into c2c_definer values
   ('public.reschedule_token_visit', 'system', 'reschedule route (A1)'),
   ('public.enqueue_message_system', 'system', 'system message writer'),
   ('public.record_patient_reply_opt_out', 'system', 'inbound STOP reply: whatsapp_opt_out + withdrawn appointment_communications (patient_reply); service role + closed actor (000161, 12A-03)'),
+  ('public.record_patient_reply_opt_out_by_number', 'system', 'inbound STOP without replyMsgId: opt-out by the sender''s E.164 number of every patient messaged there; service role + closed actor (000164, 12A-06a M-7)'),
   ('public.reminder_scan_system', 'system', 'reminder.scan job: one producer batch at the runner''s clock; service role + no session (000162, 12A-04)'),
   ('private.produce_appointment_reminders', 'internal', 'reminder producer behind reminder_scan_system: full clinics only, every read and write filtered by the visit''s tenant (000162, 12A-04)'),
   ('private.appointment_reminders_follow_queue', 'internal', 'trigger: an appointment_reminder queue row''s outcome on its reminder (000162, 12A-04)'),
@@ -344,6 +345,7 @@ insert into c2c_definer values
   ('public.api_v1_set_enabled', 'bound', 'p_tenant_id = the active, full clinic; its owner only (000163, 12A-05, C-3)'),
   ('public.webhook_secret_rotate', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; the subscription in that clinic only (000163, 12A-05, D-16)'),
   ('private.api_principal', 'internal', 'the API key of a request: match, expiry, principal, access, switch, limits, usage, scope; no API grant (000163)'),
+  ('private.patient_reply_opt_out_apply', 'internal', 'one patient''s STOP: whatsapp_opt_out + withdrawn consent (patient_reply) + audit; called by the two service-role STOP RPCs, no API grant (000164, 12A-06a)'),
   ('private.api_usage_error', 'internal', 'counts a refused API request on the key''s day; no API grant (000163)'),
   ('private.api_act_as', 'internal', 'the write RPCs run the staff commands as the key principal for the transaction; no API grant (000163)'),
   ('private.api_act_end', 'internal', 'puts the caller''s claims and headers back after api_act_as; no API grant (000163)'),
@@ -436,7 +438,8 @@ select set_eq(
     'public.api_v1_cancel:anon', 'public.api_v1_patient_lookup:anon', 'public.api_v1_set_enabled:authenticated',
     'public.webhook_secret_rotate:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
     'private.api_act_end:', 'private.api_v1_finish:', 'private.api_v1_claim:', 'private.api_v1_appointment_exists:',
-    'private.api_v1_appointment_data:', 'private.memberships_revoke_api_keys:'
+    'private.api_v1_appointment_data:', 'private.memberships_revoke_api_keys:',
+    'public.record_patient_reply_opt_out_by_number:service_role', 'private.patient_reply_opt_out_apply:'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -630,7 +633,7 @@ insert into c2c_access values
   -- 000160 (12A-02): a limiter hit reads no tenant data; session_status_check answers my_tenant_access (the level itself).
   ('public.rate_limit_hit', 'neutral'), ('public.session_status_check', 'neutral'),
   -- 000161 (12A-03): record_consent needs the active, full clinic; a patient's STOP reply is honoured at any level (it only withdraws).
-  ('public.record_consent', 'refuses'), ('public.record_patient_reply_opt_out', 'neutral'),
+  ('public.record_consent', 'refuses'), ('public.record_patient_reply_opt_out', 'neutral'), ('public.record_patient_reply_opt_out_by_number', 'neutral'),
   -- 000162 (12A-04): the scan produces only for full clinics (a locked clinic gets no reminder; queued ones are cancelled at claim).
   ('public.reminder_scan_system', 'claim'),
   -- 000163 (12A-05): every API RPC answers CLINIC_LOCKED for a clinic that is not full (api_v1.test.sql); the owner's switch and the

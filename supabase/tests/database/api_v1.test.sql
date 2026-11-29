@@ -46,6 +46,8 @@ insert into public.patients (id, tenant_id, full_name, phone, date_of_birth, cre
   ('c1630000-0000-4000-8000-000000001001', 'c1630000-0000-4000-8000-00000000000a', 'Synthetic Asha Verma', '+919000016301', '1990-04-02', 'c1630000-0000-4000-8000-000000000101'),
   ('c1630000-0000-4000-8000-000000001002', 'c1630000-0000-4000-8000-00000000000b', 'Synthetic Bina Rao', '+919000016301', null, 'c1630000-0000-4000-8000-000000000201');
 -- The doctor of clinic B (for the other-clinic doctor case) is its owner.
+-- 12A-06a (M-1): the platform switch is off by default; this file runs with API v1 on.
+update public.platform_settings set api_v1_enabled = true where id;
 insert into public.tenant_api_settings (tenant_id, api_enabled) values
   ('c1630000-0000-4000-8000-00000000000a', true), ('c1630000-0000-4000-8000-00000000000c', true);
 
@@ -81,11 +83,13 @@ exception when others then
   return jsonb_build_object('error', sqlstate || ':' || sqlerrm);
 end $f$;
 create function pg_temp.h(p text) returns text language sql as $f$ select encode(sha256(convert_to(p, 'UTF8')), 'hex') $f$;
+-- 12A-06a (H-1): the stored key_hash is the digest of the hex the request presents.
+create function pg_temp.s(p text) returns text language sql as $f$ select pg_temp.h(pg_temp.h(p)) $f$;
 create function pg_temp.code(p jsonb) returns text language sql as $f$ select coalesce(p ->> 'code', case when (p ->> 'ok')::boolean then 'ok' end, p ->> 'error') $f$;
 -- A slot at hh:mm clinic time, 7 days ahead.
 create function pg_temp.at(p_hm text, p_days int default 7) returns timestamptz language sql as $f$
   select ((current_date + p_days) + p_hm::time) at time zone 'Asia/Kolkata' $f$;
-grant execute on function pg_temp.h(text), pg_temp.code(jsonb), pg_temp.at(text, int) to anon, authenticated;
+grant execute on function pg_temp.h(text), pg_temp.s(text), pg_temp.code(jsonb), pg_temp.at(text, int) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------------
 -- 1. Grants
@@ -116,48 +120,48 @@ select is(
 -- 2. Keys: created through the table as the member (RLS + the scope guard).
 select is(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Voice bot', 'clq_live_aaaaaaa', pg_temp.h('voice-a'), 'c1630000-0000-4000-8000-000000000101',
+      values ('c1630000-0000-4000-8000-00000000000a', 'Voice bot', 'clq_live_aaaaaaa', pg_temp.s('voice-a'), 'c1630000-0000-4000-8000-000000000101',
               array['slots:read','appointments:read','appointments:write','patients:lookup'], 'aaaa') returning 'ok'$$),
   'ok', 'the owner creates a voice-bot key');
 select ok(
   (select k.principal_membership_id = m.id and k.expires_at between now() + interval '364 days' and now() + interval '366 days'
      from public.api_keys k join public.memberships m on m.user_id = k.created_by and m.tenant_id = k.tenant_id
-    where k.key_hash = pg_temp.h('voice-a')),
+    where k.key_hash = pg_temp.s('voice-a')),
   'the principal is the creating membership and the key expires in 365 days by default');
 select is(
   pg_temp.as_user('103', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, principal_membership_id)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Hooks', 'clq_live_bbbbbbb', pg_temp.h('hooks-a'), 'c1630000-0000-4000-8000-000000000103',
+      values ('c1630000-0000-4000-8000-00000000000a', 'Hooks', 'clq_live_bbbbbbb', pg_temp.s('hooks-a'), 'c1630000-0000-4000-8000-000000000103',
               array['webhooks:manage'], 'bbbb', (select id from public.memberships where user_id = 'c1630000-0000-4000-8000-000000000101'))
       returning (principal_membership_id = (select id from public.memberships where user_id = 'c1630000-0000-4000-8000-000000000103'))::text$$),
   'true', 'an admin creates a webhooks:manage key; a caller-supplied principal is replaced by the creator''s own membership');
 select matches(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Mixed', 'clq_live_ccccccc', pg_temp.h('mixed'), 'c1630000-0000-4000-8000-000000000101',
+      values ('c1630000-0000-4000-8000-00000000000a', 'Mixed', 'clq_live_ccccccc', pg_temp.s('mixed'), 'c1630000-0000-4000-8000-000000000101',
               array['slots:read','webhooks:manage'], 'cccc') returning 'ok'$$),
   '^error:23514:', 'an appointments key cannot also hold webhooks:manage');
 select matches(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Old', 'clq_live_ddddddd', pg_temp.h('old'), 'c1630000-0000-4000-8000-000000000101',
+      values ('c1630000-0000-4000-8000-00000000000a', 'Old', 'clq_live_ddddddd', pg_temp.s('old'), 'c1630000-0000-4000-8000-000000000101',
               array['exports:create'], 'dddd') returning 'ok'$$),
   '^error:(42501:API_KEY_SCOPE_FORBIDDEN|23514:)', 'a scope outside the D-11 list is refused (exports:create is gone)');
 select matches(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, expires_at)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Long', 'clq_live_eeeeeee', pg_temp.h('long'), 'c1630000-0000-4000-8000-000000000101',
+      values ('c1630000-0000-4000-8000-00000000000a', 'Long', 'clq_live_eeeeeee', pg_temp.s('long'), 'c1630000-0000-4000-8000-000000000101',
               array['slots:read'], 'eeee', now() + interval '800 days') returning 'ok'$$),
-  '^error:23514:', 'a key cannot live longer than 730 days');
+  '^error:(22023:API_KEY_EXPIRY_INVALID|23514:)', 'a key cannot live longer than 730 days');
 select is(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'None', 'clq_live_fffffff', pg_temp.h('none'), 'c1630000-0000-4000-8000-000000000101',
+      values ('c1630000-0000-4000-8000-00000000000a', 'None', 'clq_live_fffffff', pg_temp.s('none'), 'c1630000-0000-4000-8000-000000000101',
               array[]::text[], 'ffff') returning 'ok'$$),
   'error:42501:API_KEY_SCOPE_FORBIDDEN', 'a new key needs at least one scope');
 select matches(
-  pg_temp.as_user('101', $$update public.api_keys set scopes = array['slots:read'] where key_hash = pg_temp.h('voice-a') returning 'ok'$$),
+  pg_temp.as_user('101', $$update public.api_keys set scopes = array['slots:read'] where key_hash = pg_temp.s('voice-a') returning 'ok'$$),
   '^error:42501:', 'the scopes of a key never change (no column grant, and the guard)');
 
 -- Fixture keys, written directly (the system path): slots-only, expired, revoked, a pre-12A key without scopes, the receptionist-demoted
 -- admin's key, the clinic C owner's key, the clinic B owner's key (B's switch is off).
 insert into public.api_keys (id, tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, principal_membership_id, created_at, expires_at, revoked_at)
-select k.id::uuid, k.t::uuid, k.name, 'clq_live_' || substr(md5(k.name), 1, 7), pg_temp.h(k.name), k.u::uuid, k.s, '0000',
+select k.id::uuid, k.t::uuid, k.name, 'clq_live_' || substr(md5(k.name), 1, 7), pg_temp.s(k.name), k.u::uuid, k.s, '0000',
        (select m.id from public.memberships m where m.user_id = k.u::uuid and m.tenant_id = k.t::uuid), k.c, k.e, k.r
   from (values
     ('c1630000-0000-4000-8000-000000005001', 'c1630000-0000-4000-8000-00000000000a', 'slots-only', 'c1630000-0000-4000-8000-000000000101', array['slots:read'], now() - interval '1 day', now() + interval '30 days', null::timestamptz),
@@ -228,7 +232,7 @@ select ok((select v.created_by = 'c1630000-0000-4000-8000-000000000101' and v.or
   'the visit is the key principal''s booking (created_by = the creating member)');
 select ok((select count(*) = 1 and bool_and(a.actor_type = 'api_key' and a.api_key_id = k.id and a.actor_id = k.created_by)
              from public.audit_logs a, public.api_keys k
-            where k.key_hash = pg_temp.h('voice-a') and a.entity_id = (select (r -> 'data' ->> 'id')::uuid from booked) and a.action = 'visit.create'),
+            where k.key_hash = pg_temp.s('voice-a') and a.entity_id = (select (r -> 'data' ->> 'id')::uuid from booked) and a.action = 'visit.create'),
   'the audit row of the API booking has actor_type api_key and the key id');
 select ok((select bool_and(a.metadata::text !~* 'asha|verma|9000016301')
              from public.audit_logs a where a.entity_id = (select (r -> 'data' ->> 'id')::uuid from booked)),

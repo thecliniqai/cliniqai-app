@@ -78,6 +78,8 @@ const PRODUCTION: EnvSource = {
   // 03-09b: production must report its errors to the sink.
   ERROR_INGEST_KEY: "MARKER-error-ingest-key-value-0123456789",
   SESSION_CONTEXT_SECRET: "MARKER-session-context-key-0123456789abcdef",
+  // 12A-06a (M-2): the HMAC key of the per-address rate-limit keys (required in staging and production).
+  RATE_LIMIT_KEY_SECRET: "MARKER-rate-limit-key-value-0123456789abcdef",
   // 03-11b: production sends auth email through SES and verifies the Send Email hook.
   EMAIL_PROVIDER: "ses",
   EMAIL_FROM: "no-reply@auth.synthetic-clinic.example.org",
@@ -537,6 +539,17 @@ describe("env schema: error sink and diagnostic route (03-09b, R-7, R-18)", () =
       expect(issues).toContain(`SESSION_CONTEXT_SECRET: must differ from ${other} (its own value)`);
       expect(issues.join("\n")).not.toContain(String(value));
     }
+  });
+
+  it("12A-06a M-2: RATE_LIMIT_KEY_SECRET is required in staging and production, at least 32 characters, never a placeholder or another secret's value", () => {
+    expectRejected({ ...PRODUCTION, RATE_LIMIT_KEY_SECRET: undefined }, "RATE_LIMIT_KEY_SECRET");
+    expectRejected({ ...STAGING, RATE_LIMIT_KEY_SECRET: undefined }, "RATE_LIMIT_KEY_SECRET");
+    expectRejected({ ...PRODUCTION, RATE_LIMIT_KEY_SECRET: "MARKER-short-rate-key" }, "RATE_LIMIT_KEY_SECRET");
+    expectRejected({ ...STAGING, RATE_LIMIT_KEY_SECRET: "not-real-rate-limit-key-".repeat(2) }, "RATE_LIMIT_KEY_SECRET");
+    const issues = expectRejected({ ...PRODUCTION, RATE_LIMIT_KEY_SECRET: PRODUCTION.CRON_SECRET }, "RATE_LIMIT_KEY_SECRET");
+    expect(issues).toContain("RATE_LIMIT_KEY_SECRET: must differ from CRON_SECRET (its own value)");
+    expect(parseEnv(CI_BUILD).RATE_LIMIT_KEY_SECRET).toBeUndefined();
+    expect(parseEnv(PRODUCTION).RATE_LIMIT_KEY_SECRET).toBe(PRODUCTION.RATE_LIMIT_KEY_SECRET);
   });
 
   it("a SESSION_CONTEXT_SECRET of its own parses (control)", () => {

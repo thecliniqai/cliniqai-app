@@ -1,6 +1,7 @@
 -- rate_limits.test.sql — V2-12A 12A-02 (migration 000160; D-14, P1-26).
 --   1. the closed policy list (bucket, window, limit, scope) and nothing else; an unknown or internal policy is refused by public.rate_limit_hit;
---   2. counts: an ip policy admits exactly its limit per window, then refuses (remaining and reset_at answered); a malformed address is refused;
+--   2. counts: an ip policy admits exactly its limit per window, then refuses (remaining and reset_at answered); a key that is not 64 hex
+--      (an address in clear, 12A-06a M-2) is refused;
 --   3. user and tenant keys come from the session: none without a session, a caller key is refused, another user's budget is untouched,
 --      a user with no clinic is refused on a tenant policy;
 --   4. window rollover: a full bucket of the previous window does not count in the current one;
@@ -11,6 +12,9 @@
 -- Every call runs under the real role (anon / authenticated with JWT claims). The file rolls back. Synthetic data only.
 begin;
 select plan(33);
+
+-- 12A-06a (M-2): an ip key as the app sends it (64 lower-case hex; a stand-in for its HMAC of the address).
+create function pg_temp.k(p text) returns text language sql as $f$ select encode(sha256(convert_to(p, 'UTF8')), 'hex') $f$;
 
 insert into auth.users (id, email) values
   ('c1600000-0000-4000-8000-000000000101', 'c160-owner-a@example.test'),
@@ -75,7 +79,7 @@ select set_eq(
         'public.token_ip:60:30:ip', 'invite.tenant:3600:20:tenant', 'session.status:60:60:user', 'palette.user:60:60:user'],
   'the closed policy list is exactly the D-14 policies'
 );
-select is(pg_temp.hit(null, 'search.anything', '198.51.100.1'), 'error:P0001:INPUT_INVALID', 'an unknown policy is refused (no bucket can be invented)');
+select is(pg_temp.hit(null, 'search.anything', pg_temp.k('198.51.100.1')), 'error:P0001:INPUT_INVALID', 'an unknown policy is refused (no bucket can be invented)');
 select is(pg_temp.hit('c1600000-0000-4000-8000-000000000101', 'api.key', 'some-key'), 'error:P0001:INPUT_INVALID',
   'an internal policy (api.key) is refused through the public function');
 -- 12A-05: scoped to the refused calls' own keys (the API RPCs write real api.key buckets on a stack that also ran other tests).
@@ -84,15 +88,17 @@ select is((select count(*)::int from private.rate_limit_buckets
                or (bucket = 'api.key' and key_hash = private.rate_limit_key_hash('api.key', 'some-key'))), 0, 'the refused calls wrote nothing');
 
 -- 2. Counts on an ip policy --------------------------------------------------------------------------------------------------------------------
-select is(pg_temp.hit(null, 'public.token_ip', '198.51.100.7'), 'true:29', 'the first hit is allowed with 29 remaining');
-select is(pg_temp.hits(null, 'public.token_ip', '198.51.100.7', 29), 'allowed=29,denied=0', 'hits 2..30 are allowed');
-select is(pg_temp.hit(null, 'public.token_ip', '198.51.100.7'), 'false:0', 'the 31st hit in the window is refused');
-select is(pg_temp.hit(null, 'public.token_ip', '198.51.100.8'), 'true:29', 'another address has its own bucket');
-select is(pg_temp.hit(null, 'public.token_ip', '2001:DB8::1'), 'true:29', 'an IPv6 address is accepted (stored lower-cased)');
-select is(pg_temp.hit(null, 'public.token_ip', '2001:db8::1'), 'true:28', 'the same IPv6 address in lower case is the same bucket');
+select is(pg_temp.hit(null, 'public.token_ip', pg_temp.k('198.51.100.7')), 'true:29', 'the first hit is allowed with 29 remaining');
+select is(pg_temp.hits(null, 'public.token_ip', pg_temp.k('198.51.100.7'), 29), 'allowed=29,denied=0', 'hits 2..30 are allowed');
+select is(pg_temp.hit(null, 'public.token_ip', pg_temp.k('198.51.100.7')), 'false:0', 'the 31st hit in the window is refused');
+select is(pg_temp.hit(null, 'public.token_ip', pg_temp.k('198.51.100.8')), 'true:29', 'another address has its own bucket');
+select is(pg_temp.hit(null, 'public.token_ip', '2001:db8::1'), 'error:P0001:INPUT_INVALID',
+  '12A-06a M-2: an address in clear is refused (only the app''s 64-hex HMAC of it)');
+select is(pg_temp.hit(null, 'public.token_ip', upper(pg_temp.k('198.51.100.8'))), 'error:P0001:INPUT_INVALID',
+  'an upper-case hex key is refused (one form per address)');
 select ok(
   (select h.reset_at = to_timestamp((floor(extract(epoch from now()) / 60) + 1) * 60) and h.reset_at > now()
-     from public.rate_limit_hit('public.token_ip', '198.51.100.9') h),
+     from public.rate_limit_hit('public.token_ip', pg_temp.k('198.51.100.9')) h),
   'reset_at is the end of the current 60 s window'
 );
 select is(pg_temp.hit(null, 'public.token_ip', 'not-an-ip'), 'error:P0001:INPUT_INVALID', 'a key that is not an address is refused');
@@ -109,18 +115,18 @@ select is(pg_temp.hit('c1600000-0000-4000-8000-000000000102', 'search.patients',
 select is(pg_temp.hit('c1600000-0000-4000-8000-000000000101', 'search.medicines', null), 'true:119', 'each search surface has its own bucket');
 select is(pg_temp.hits('c1600000-0000-4000-8000-000000000101', 'invite.tenant', null, 21), 'allowed=20,denied=1',
   'invite.tenant: 20 per clinic per hour, the 21st refused');
-select is(pg_temp.hit('c1600000-0000-4000-8000-000000000102', 'invite.tenant', null), 'false:0',
-  'the clinic bucket is shared by its members (the doctor is refused too)');
+select is(pg_temp.hit('c1600000-0000-4000-8000-000000000102', 'invite.tenant', null), 'error:42501:FORBIDDEN',
+  '12A-06a L-1: a member without staff:invite cannot spend the clinic''s invite budget');
 select is(pg_temp.hit('c1600000-0000-4000-8000-000000000103', 'invite.tenant', null), 'error:42501:FORBIDDEN',
   'a user with no clinic is refused on a tenant policy');
 
 -- 4. Window rollover ---------------------------------------------------------------------------------------------------------------------------
 insert into private.rate_limit_buckets (bucket, key_hash, window_start, count)
-values ('public.token_ip', private.rate_limit_key_hash('public.token_ip', '198.51.100.20'),
+values ('public.token_ip', private.rate_limit_key_hash('public.token_ip', pg_temp.k('198.51.100.20')),
         to_timestamp((floor(extract(epoch from now()) / 60) - 1) * 60), 30);
-select is(pg_temp.hit(null, 'public.token_ip', '198.51.100.20'), 'true:29', 'a full bucket of the previous window does not count in this one');
+select is(pg_temp.hit(null, 'public.token_ip', pg_temp.k('198.51.100.20')), 'true:29', 'a full bucket of the previous window does not count in this one');
 select is((select count from private.rate_limit_buckets
-            where bucket = 'public.token_ip' and key_hash = private.rate_limit_key_hash('public.token_ip', '198.51.100.20')
+            where bucket = 'public.token_ip' and key_hash = private.rate_limit_key_hash('public.token_ip', pg_temp.k('198.51.100.20'))
               and window_start < to_timestamp(floor(extract(epoch from now()) / 60) * 60)), 30,
   'the previous window''s row is left as it was');
 
@@ -134,7 +140,7 @@ select is(
 );
 select ok(
   exists (select 1 from private.rate_limit_buckets b
-           where b.bucket = 'public.token_ip' and b.key_hash = sha256(convert_to('public.token_ip' || E'\n' || '198.51.100.7', 'UTF8'))),
+           where b.bucket = 'public.token_ip' and b.key_hash = sha256(convert_to('public.token_ip' || E'\n' || pg_temp.k('198.51.100.7'), 'UTF8'))),
   'the key is stored as sha256(bucket || LF || key)'
 );
 select is(
@@ -194,13 +200,13 @@ select is(pg_temp.status_as(null, 'c1600000-0000-4000-8000-00000000000a'), 'erro
   'session_status_check is refused without a session');
 
 insert into private.rate_limit_buckets (bucket, key_hash, window_start, count)
-values ('public.token_ip', private.rate_limit_key_hash('public.token_ip', '198.51.100.30'), now() - interval '25 hours', 3);
+values ('public.token_ip', private.rate_limit_key_hash('public.token_ip', pg_temp.k('198.51.100.30')), now() - interval '25 hours', 3);
 select set_config('c160.cleanup', ops.cleanup()::text, true);
 select ok(
   (current_setting('c160.cleanup')::jsonb ->> 'rate_limit_buckets')::int >= 1
     and not exists (select 1 from private.rate_limit_buckets where window_start < now() - interval '1 day')
     and exists (select 1 from private.rate_limit_buckets
-                 where key_hash = private.rate_limit_key_hash('public.token_ip', '198.51.100.7')),
+                 where key_hash = private.rate_limit_key_hash('public.token_ip', pg_temp.k('198.51.100.7'))),
   'ops.cleanup() purges buckets older than 1 day and keeps the current ones'
 );
 

@@ -201,6 +201,11 @@
   `actor_type = 'api_key'` + the key id. Scopes are the closed list `slots:read`, `appointments:read`, `appointments:write`,
   `patients:lookup`, `webhooks:manage`; existing keys got **no** scopes (no consumers, PO-16), not full scopes. The surface
   is narrowed to the voice bot (D-9); `lib/api/auth.ts` is deleted. Migration 000163.
+  **12A-06a (migration 000164):** the request still presents SHA-256(raw key) hex, but `api_keys.key_hash` stores the SHA-256 of
+  that hex (the stored value is not a credential; members cannot SELECT it; keys stored earlier were revoked). A platform kill
+  switch `platform_settings.api_v1_enabled` (default off, no tenant access, set per environment by SQL in the deploy runbook) is
+  checked first by `private.api_principal` (`API_DISABLED`, answered as the plain 404), in addition to `API_V1_ENABLED` and the
+  clinic's own switch. Keys expire at most 730 days from their real creation time (created_at forced).
 
 ## ADR-012: Structured logging, request IDs and error tracking
 - **Context:** 191 `console.*` calls, no correlation, no error tracking, and possible PHI in logs.

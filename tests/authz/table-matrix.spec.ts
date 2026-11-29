@@ -261,7 +261,8 @@ describe("the DELETE column (final since 05-04)", () => {
 const TARGET_SIU_05_02B: Record<string, [string, string, string]> = {
   // V2-08 08-06a (S-8): a patient is registered by register_patient and the walk-in / booking commands (definer), never by an insert.
   "public.patients": ["perm(patients:view)", "rpc_only", "perm(patients:edit)"],
-  "public.consent_records": ["perm(patients:view)", "perm(patients:edit)", "rpc_only"],
+  // V2-12A 12A-06a (L-6): consent records are written by public.record_consent and the definer steps only.
+  "public.consent_records": ["perm(patients:view)", "rpc_only", "rpc_only"],
   // V2-08 08-06a (S-1): visits are created by the definer commands and the service role, never by an insert.
   "public.visits": ["perm(appointments:view)", "rpc_only", "perm(appointments:edit)"],
   // 05-11a M-TOKEN: token rows are written only by issue_queue_token (SECURITY DEFINER).

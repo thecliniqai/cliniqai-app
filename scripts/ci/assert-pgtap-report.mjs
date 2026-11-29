@@ -198,6 +198,9 @@
  *           their counts (regenerated / both sides' lists united).
  *  10722 — V2-12A integration fix: 10715 + api_v1 7 (73 -> 80: an API booking's reminder, API reschedule -> old reminder cancelled
  *           VISIT_CHANGED at claim and the new time's reminder on the next scan, API cancel -> VISIT_CHANGED) = 10722 (93 files; measured).
+ *  10765 — V2-12A 12A-06a (000164 review_fixes_12a): 10722 + review_fixes_12a 43 (new file, required); rate_limits 33 -> 33, consent_v2
+ *           32 -> 32, actor_bindings_audit 34 -> 34, review_fixes_05b 42 -> 42, api_v1 80 -> 80 and authz_matrix (consent INSERT now
+ *           rpc_only: same case count) rewritten in place = 10765 (94 files; measured).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -209,7 +212,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10722;
+export const FLOOR = 10765;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -370,6 +373,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/appointment_reminders.test.sql",
   // V2-12A 12A-05 (000163)
   "supabase/tests/database/api_v1.test.sql",
+  // V2-12A 12A-06a (000164)
+  "supabase/tests/database/review_fixes_12a.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

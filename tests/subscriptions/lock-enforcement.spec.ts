@@ -321,6 +321,18 @@ describe("jobs of a clinic that is not full are cancelled at claim time (R-27)",
     const clinic = await seedTenantWithOwner(`Lock Cancel Clinic ${letters(5)}`);
     const { patientId } = await seedVisit(clinic);
     const phone = psql(`select phone from public.patients where id = '${uuid(patientId)}'`)[0];
+    // 12A-06a M-5: the link is a share link the owner minted for this patient's document (an arbitrary URL is refused at enqueue).
+    const [docId] = psql(
+      `insert into public.patient_documents (tenant_id, patient_id, title, original_filename, storage_path, file_size_bytes, mime_type, uploaded_by) ` +
+        `values ('${uuid(clinic.tenantId)}', '${uuid(patientId)}', 'Synthetic report', 'report.pdf', ` +
+        `'tenants/${uuid(clinic.tenantId)}/patients/${uuid(patientId)}/labs/report.pdf', 10, 'application/pdf', '${uuid(clinic.userId)}') returning id`,
+    );
+    const { data: shared, error: shareError } = await clinic.client.rpc("create_share_token", {
+      p_resource_type: "patient_document",
+      p_resource_id: docId,
+    } as never);
+    if (shareError || !shared) throw new Error(`share token failed: ${shareError?.code}`);
+    const token = (Array.isArray(shared) ? shared[0] : shared).token as string;
     const { data: queued, error } = await clinic.client.rpc("enqueue_message", {
       p_tenant_id: clinic.tenantId,
       p_patient_id: patientId,
@@ -328,7 +340,7 @@ describe("jobs of a clinic that is not full are cancelled at claim time (R-27)",
       p_channel: "whatsapp",
       p_message_type: "prescription_ready",
       p_template_id: "prescription_ready",
-      p_template_params: { patient_name: "Synthetic Patient", document_url: "https://example.test/r/synthetic-0512" },
+      p_template_params: { patient_name: "Synthetic Patient", document_url: `https://example.test/r/${token}` },
       p_recipient_phone: phone,
       p_recipient_user_id: null,
       p_metadata: {},

@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "ClinicQ API v1 (voice bot)",
+    "title": "API v1 (voice bot)",
     "version": "1.0.0",
     "description": "Appointments for a clinic's voice bot: free slots, the clinic's appointments, book, reschedule, cancel, and patient lookup by mobile. Every request carries `Authorization: Bearer clq_live_...`; each key holds scopes (slots:read, appointments:read, appointments:write, patients:lookup) and is limited to 120 requests a minute (600 per clinic). No clinical data is reachable."
   },

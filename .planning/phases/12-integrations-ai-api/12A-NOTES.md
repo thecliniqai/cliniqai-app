@@ -382,3 +382,107 @@ Runs (stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0
   3 skipped (desktop-chrome-only by design: reminder-settings, public-token-rate-limit), 0 failed.
 - typecheck clean; `npx eslint .` 0 errors; `npm run inventory` 0 flagged; ci:ui-policy PASS; ci:ai-l1 PASS (after the allowlist fix);
   `gen-openapi.mjs --check` and `openapi-breaking.mjs` PASS; schema snapshot --check PASS.
+
+## 12A-06a Review fixes (000164_review_fixes_12a)
+
+Scope: the triaged list (CTO delegate). One migration, 000164. Every High/Medium has a test that fails without the fix (below).
+
+Fixed (finding -> how -> test)
+- H-1 pass-the-hash: the request still presents sha256(raw) hex; `api_keys.key_hash` stores sha256(that hex) (`storedApiKeyHash`,
+  features/api-keys/service.ts); `private.api_principal` compares `encode(extensions.digest(p_key_hash,'sha256'),'hex')`. Column SELECT on
+  `key_hash` revoked from authenticated (INSERT kept: the app writes the stored digest); every key stored before 000164 revoked (cannot be
+  re-hashed). Tests: review_fixes_12a 1-7 (stored value -> INVALID_KEY, ex-admin with it refused, manager cannot SELECT key_hash),
+  v1-voice-bot-db "H-1".
+- M-1 kill switch: `public.platform_settings.api_v1_enabled` (default false, no tenant grant, set by SQL); api_principal answers
+  `API_DISABLED` first (no lookup, no usage row); `withApi` maps it to the plain 404; `api_v1_status('API_DISABLED')` = 404. Test lanes turn
+  it on: api_v1.test.sql and review_fixes_12a.test.sql (in their rollback), v1-voice-bot-db.spec.ts beforeAll (left on), command-latency.ts.
+  ADR-011 amendment updated (docs/v2/ARCHITECTURE_DECISIONS.md).
+- M-2 / L1 limiter ip key: `enforce()` sends HMAC-SHA256(RATE_LIMIT_KEY_SECRET, address) hex for ip policies (`ipRateLimitKey`, Web Crypto so
+  the proxy can use it); `public.rate_limit_hit` accepts only `^[0-9a-f]{64}$` for ip policies. New env RATE_LIMIT_KEY_SECRET (lib/env.ts:
+  required in staging/production, >= 32 chars, no `not-real` placeholder in a deploy tier, never another secret's value; .env.example
+  regenerated). Test lanes: LOCAL_RATE_LIMIT_KEY_SECRET (`"not-real-rate-limit-key-".repeat(2)`, built at run time) pinned in
+  tests/setup/test-env.ts (guard) and tests/e2e/support/app-env.ts; Vitest leaves it unset and the app's local fallback is the same value
+  (limit.spec asserts the helper's HMAC equals `ipRateLimitKey`). Residual accepted: anon row bloat in rate_limit_buckets (1-day purge).
+- M-3 key expiry: `api_keys_scope_guard` (member INSERT) forces `created_at := now()` and requires `expires_at` in (now(), now()+730 d]
+  (API_KEY_EXPIRY_INVALID, 22023). Tests 12-14.
+- M-4 quota: INSERT/UPDATE column grants on tenant_messaging_config without monthly_quota, messages_sent_this_month,
+  quota_warning_threshold, quota_warning_sent_at (the reminder settings upsert writes none of them). Tests 15-17.
+- M-5 template sources: `public.enqueue_message` fills patient_name / clinic_name / doctor_name from the patient, the clinic and the visit's
+  doctor (`private.message_safe_name`), ignoring caller values; a `link` parameter and any button url must pass
+  `private.member_share_link_ok`: `<https host | http loopback>[:port]/r/<64 hex>` naming a live, unrevoked share token of this clinic
+  created by this caller for a document/prescription/invoice/referral of this patient. Tests 18-23 + enqueue-message-rpc-db.
+- M-6: `message_claim_check` blocks an appointment_reminder TOO_LATE after scheduled_at - 30 min; TOO_LATE in block-reasons.ts. Tests 26-28.
+- M-7 plain STOP: route falls back (no replyMsgId) to `public.record_patient_reply_opt_out_by_number(system actor, +91 sender)` (service
+  role): every patient in any clinic whose phone or guardian phone is that number and who has a WhatsApp row with an external id sent to it
+  is opted out with a withdrawn patient_reply consent (shared `private.patient_reply_opt_out_apply`; the queue-row RPC now uses it too).
+  No reply, no number logged. Tests 38-42 + governance-db "M-7".
+- Lows: L-1 tenant policies need staff:invite (invite.tenant) / consultations:edit (ai.tenant); L-2 is_deleted restricted; L-3 api_v1_book
+  SLOT_UNAVAILABLE for a doctor without a stored schedule; L-4 claim lock_timeout 2s; L-5 ops.cleanup clears expired previous webhook secrets
+  (new count key webhook_previous_secrets; ops-cleanup spec updated); L-6 no member INSERT on consent_records (no app code inserts; matrix
+  rule now rpc_only; consent_v2 / actor_bindings_audit assert the refusal and keep the guard covered on a session path); L4 booking /
+  reschedule / cancel steps sanitise names (never fail the command); L7 a member-inserted webhook secret must be `whsec_` + 48 hex (BEFORE
+  trigger, not a CHECK: many system fixtures use other strings); L8 the signer tries every v1 value (malformed ones are skipped).
+- Branding: /api/v1/docs title and OpenAPI info.title without "ClinicQ" (spec + baseline regenerated; openapi-breaking PASS). Headers kept.
+
+Decisions (one line each)
+- Kill switch lives in the existing single-row `public.platform_settings` (no tenant access already, holds the AI kill switch) rather than a
+  new ops table.
+- Link origin cannot be pinned in SQL (no app origin there): https to any host, or http to a loopback host; the token row binds the link to
+  this clinic, this patient and this caller. Pinning the origin at send time is backlog (below).
+- doctor_name without a visit is "Doctor" (no member-chosen text).
+- ai.tenant needs consultations:edit (no AI permission exists; the AI features are clinician features).
+- STOP by number requires an outbound WhatsApp row with a provider id to that number for that patient (proof the number was messaged).
+- A Vitest spec leaves the platform switch on (parallel files); the off case is pgTAP (rollback) and one sequential route case.
+- Reminder producer names are not sanitised (it skips, never fails the batch; low value).
+
+Fails-without (stack clinicos12a; the 000164 function/grant reverted via psql, the file run, then restored; a final `db reset` re-applied 000164)
+- H-1 (compare `k.key_hash = p_key_hash`): review_fixes_12a `# Failed test 3: "H-1: the stored key_hash presented as the key is refused
+  (INVALID_KEY)" have: ok want: INVALID_KEY` (and test 2: the presented hash no longer authenticates).
+- M-1 (flag check removed): `# Failed test 8: "M-1: with the platform switch off a valid key is refused API_DISABLED"`, test 9 (usage counted).
+- M-2 + L-1 (000160 rate_limit_hit): rate_limits `# Failed test 9: "12A-06a M-2: an address in clear is refused" have: true:29`, test 10,
+  test 21 (L-1 have: false:0); review_fixes_12a test 37 (L-1 AI have: true).
+- M-3 (forced created_at/expiry removed): `# Failed test 12: "M-3: a forged future created_at cannot stretch a key past 730 days from now"
+  have: ok`, tests 13-14.
+- M-4 (`grant insert, update on tenant_messaging_config to authenticated`): `# Failed test 15: "M-4: the owner cannot raise the monthly
+  quota"`, test 17.
+- M-5 (000090 enqueue_message body): `# Failed test 18 ... have: Pay now at evil|Fake Clinic`, tests 19, 21-23 (arbitrary link, other member's
+  token, other patient's token, button url all queued).
+- M-6 (TOO_LATE check removed): `# Failed test 26 ... have: processing|processing:- want: none|cancelled:governance:TOO_LATE`, test 27.
+- M-7 (route fallback disabled): governance-db `× 12A-06a M-7: a plain STOP ... → expected [ 'f' ] to deeply equal [ 't' ]`.
+- L4 (unsanitised patient name in the booking step): review_fixes_12a aborts `ERROR: INPUT_INVALID` at the L4 case.
+
+Backlog (no fix, owner)
+- L3 limiter lock serialisation under a same-key burst -> V2-14 (perf; 12B/V2-14).
+- L5 share token minted before a governance block (never sent, 7-day TTL) -> V2-13.
+- L6 / L-7 quota counts only sent rows (queued rows and concurrent overshoot) -> V2-13c (plan quotas).
+- api_key_usage_daily writable by clinic:manage (pre-12A) -> V2-13.
+- Unused webhooks:manage-only key scope -> V2-14 cleanup.
+- Pin the share-link origin at send time (message.send checks link params start with NEXT_PUBLIC_APP_URL/r/) -> V2-13.
+- Rename X-ClinicQ-Signature / ClinicQ-Webhook/1.0 with a dual-header period -> V2-14.
+
+PO actions (new)
+- Set RATE_LIMIT_KEY_SECRET (openssl rand -hex 32, its own value) on staging and production before this deploys (boot refuses without it).
+- Turn API v1 on per environment by SQL when wanted: `update public.platform_settings set api_v1_enabled = true where id;` (off after
+  migrate; also needs API_V1_ENABLED=true and the clinic owner's switch). Existing API keys were revoked: re-issue.
+- WhatsApp templates changed in 12A (brand footer removed by 12A-04; appointment_reminder new) need Meta re-approval through the PO-run
+  msg91 template sync: appointment_booked, appointment_rescheduled, appointment_cancelled, prescription_ready, receipt_issued,
+  lab_report_uploaded, referral_letter_issued, consultation_documents, appointment_reminder, follow_up_due, pediatric_vaccine_due,
+  balance_due_reminder (the 12 entries of lib/messaging/templates/whatsapp-templates.json whose footer 12A-04 changed).
+
+Registries: expected-migration 000164; schema snapshot --write/--check PASS; `npm run db:types`; `npm run authz:gen` (consent INSERT
+rpc_only, webhook insert fixture whsec-shaped); definer_functions (record_patient_reply_opt_out_by_number service_role + access class neutral,
+patient_reply_opt_out_apply internal); grants unchanged by row (column grants asserted in review_fixes_12a); pgTAP REQUIRED_FILES +
+review_fixes_12a; FLOOR 10765 = 10722 + 43 (measured); `node scripts/ci/env-example.mjs` (.env.example + RATE_LIMIT_KEY_SECRET);
+command-latency.ts (stored double hash, platform switch on, HMAC-shaped ip keys); ops-cleanup spec (webhook_previous_secrets); OpenAPI
+spec + baseline regenerated (title only). No route or action added (guard manifest unchanged; inventory 0 flagged).
+
+Runs (stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0, after `db reset`)
+- pgTAP lane: 94 files, 10765 tests PASS; assert-pgtap-report PASS (floor 10765, required 94). review_fixes_12a 43/43.
+- Vitest: tests/api tests/webhooks tests/messaging tests/jobs tests/rate-limit tests/config tests/setup (67 files, 1237 tests; first pass 45
+  failed: env profiles without the new key (43) and two enqueue cases relying on member names/links; fixed and re-run green) and
+  tests/security tests/settings tests/patients tests/authz tests/auth + ops-cleanup (82 files, 2538 tests; first pass 4 failed:
+  table-matrix consent rule, three review3 cases sending an arbitrary link as a member; fixed and re-run green), plus lock-enforcement,
+  readiness-probe: all green on re-run (362 + 42 tests).
+- e2e (`npm run e2e:build`; tests/e2e/settings, tests/e2e/security, tests/e2e/pwa/04-offline on desktop-chrome + pixel-7): 77 passed,
+  3 skipped (desktop-only by design), 0 failed (public-token-rate-limit exercises the HMAC ip key end to end).
+- typecheck clean; eslint 0 errors; inventory 0 flagged; ci:ui-policy PASS; ci:ai-l1 PASS; gen-openapi --check + openapi-breaking PASS.

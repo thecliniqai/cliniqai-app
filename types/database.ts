@@ -2154,6 +2154,7 @@ export type Database = {
       platform_settings: {
         Row: {
           ai_features: NonNullable<Json>;
+          api_v1_enabled: boolean;
           gst_retention_months: number;
           id: boolean;
           lock_window_days: number;
@@ -2168,6 +2169,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           ai_features?: NonNullable<Json>;
+          api_v1_enabled?: boolean;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2181,6 +2183,7 @@ export type Database = {
         };
         Update: {
           ai_features?: NonNullable<Json>;
+          api_v1_enabled?: boolean;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -4130,6 +4133,10 @@ export type Database = {
       };
       record_patient_reply_opt_out: {
         Args: { p_queue_id: string; p_system_actor: string };
+        Returns: Json;
+      };
+      record_patient_reply_opt_out_by_number: {
+        Args: { p_sender: string; p_system_actor: string };
         Returns: Json;
       };
       record_payment: {

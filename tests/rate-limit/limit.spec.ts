@@ -6,7 +6,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { clientIp, enforce, RATE_LIMITED_BODY, rateLimitedResponse } from "@/lib/rate-limit/limit";
+import { clientIp, enforce, ipRateLimitKey, RATE_LIMITED_BODY, rateLimitedResponse } from "@/lib/rate-limit/limit";
+import { localIpRateLimitKey } from "../helpers/rate-limit";
 
 function fakeClient(answer: { data: unknown; error: unknown } | Error) {
   const calls: unknown[] = [];
@@ -38,13 +39,24 @@ describe("clientIp", () => {
 });
 
 describe("enforce", () => {
+  it("12A-06a M-2: an ip key is sent as HMAC-SHA256(RATE_LIMIT_KEY_SECRET, address) hex, never the address", async () => {
+    const { client, calls } = fakeClient({ data: [{ allowed: true, remaining: 7, reset_at: new Date(Date.now() + 30_000).toISOString() }], error: null });
+    await enforce(client, "public.token_ip", "203.0.113.9");
+    const sent = (calls[0] as [string, { p_key: string }])[1].p_key;
+    expect(sent).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(calls)).not.toContain("203.0.113.9");
+    // The local lanes' key (unset here: the same local fallback the e2e server is pinned to), as the test helpers compute it.
+    expect(sent).toBe(localIpRateLimitKey("203.0.113.9"));
+    expect(await ipRateLimitKey("203.0.113.10")).not.toBe(sent);
+  });
+
   it("passes the policy and only an ip key, and allows under the limit", async () => {
     const { client, calls } = fakeClient({ data: [{ allowed: true, remaining: 7, reset_at: new Date(Date.now() + 30_000).toISOString() }], error: null });
     expect(await enforce(client, "search.patients")).toMatchObject({ ok: true, remaining: 7 });
     expect(await enforce(client, "public.token_ip", "203.0.113.9")).toMatchObject({ ok: true });
     expect(calls).toEqual([
       ["rate_limit_hit", { p_policy: "search.patients" }],
-      ["rate_limit_hit", { p_policy: "public.token_ip", p_key: "203.0.113.9" }],
+      ["rate_limit_hit", { p_policy: "public.token_ip", p_key: localIpRateLimitKey("203.0.113.9") }],
     ]);
   });
 

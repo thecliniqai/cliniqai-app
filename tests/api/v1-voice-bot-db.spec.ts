@@ -63,6 +63,9 @@ async function newKey(scopes: string[]): Promise<string> {
 
 beforeAll(async () => {
   vi.stubEnv("API_V1_ENABLED", "true");
+  // 12A-06a (M-1): the platform switch in the database (off by default; set per environment as the runbook does). Left on: other
+  // files of the lane may run API calls in parallel, and none expects it off (review_fixes_12a.test.sql covers off, in a rollback).
+  psql("update public.platform_settings set api_v1_enabled = true where id");
   owner = await seedTenantWithOwner("Voice Bot API v1");
   const doctor = await addMemberToTenant(owner.tenantId, "doctor");
   doctorId = doctor.userId;
@@ -116,6 +119,27 @@ describe("authentication and the switch", () => {
     } finally {
       vi.stubEnv("API_V1_ENABLED", "true");
     }
+  });
+
+  it("12A-06a M-1: with the platform switch in the database off, a valid key gets the plain 404 (empty body)", async () => {
+    psql("update public.platform_settings set api_v1_enabled = false where id");
+    try {
+      const res = await getSlots(req(`/slots?from=${DAY}`));
+      expect(res.status).toBe(404);
+      expect(await res.text()).toBe("");
+    } finally {
+      psql("update public.platform_settings set api_v1_enabled = true where id");
+    }
+    expect((await getSlots(req(`/slots?from=${DAY}`))).status).toBe(200);
+  });
+
+  it("12A-06a H-1: the stored key_hash is not readable by the clinic manager and is not a usable key", async () => {
+    const { error } = await owner.client.from("api_keys").select("key_hash").limit(1);
+    expect(error?.code).toBe("42501");
+    const [stored] = psql(`select key_hash from public.api_keys where tenant_id = '${owner.tenantId}' and revoked_at is null limit 1`);
+    const anon = createClient(publicEnv.NEXT_PUBLIC_SUPABASE_URL, publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
+    const { data } = await anon.rpc("api_v1_slots", { p_key_hash: stored, p_doctor_id: doctorId, p_from: DAY, p_to: DAY });
+    expect((data as { code?: string }).code).toBe("INVALID_KEY");
   });
 
   it("a missing, malformed or unknown key: 401 INVALID_KEY", async () => {
@@ -241,7 +265,7 @@ describe("rate limit per key across two instances", () => {
     const answers = await Promise.all([...Array.from({ length: 70 }, () => call(a)), ...Array.from({ length: 70 }, () => call(b))]);
     expect(answers.filter((x) => x.ok)).toHaveLength(120);
     expect(answers.filter((x) => !x.ok && x.code === "RATE_LIMITED")).toHaveLength(20);
-    const [row] = psql(`select request_count || ':' || error_count from public.api_key_usage_daily where api_key_id = (select id from public.api_keys where key_hash = '${hash}')`);
+    const [row] = psql(`select request_count || ':' || error_count from public.api_key_usage_daily where api_key_id = (select id from public.api_keys where key_hash = encode(sha256(convert_to('${hash}', 'UTF8')), 'hex'))`);
     expect(row).toBe("140:20");
     // The route answers the limited key with 429, the fixed body and Retry-After.
     const limited = await getSlots(req(`/slots?from=${DAY}`, { key }));
