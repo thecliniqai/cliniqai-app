@@ -138,6 +138,10 @@ test("offline: the walk-in sheet and patient form submit buttons are disabled wi
   // banner outside the sheet and dismissing it.
   const banner = page.locator("[data-offline-banner] p");
   await expect(banner).toBeVisible();
+  // 12A-03 added the reminder-consent field, so on a phone the form's foot is below the fold: the receptionist scrolls the sheet
+  // to it (CI 46244391137, pixel-7: the sheet ends at the banner's top (785 of 839 px) but its body (730 px in 634) put the button
+  // at 821-865, past the viewport, so the hit point was off screen, not under the banner).
+  await save.scrollIntoViewIfNeeded();
   const hit = await save.evaluate((el) => {
     const box = el.getBoundingClientRect();
     const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
