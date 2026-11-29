@@ -9,8 +9,8 @@
 
 Branch `v2/phase-12a-api-messaging` (the plan said `v2/phase-12a-integrations-api`), PR #26 into `feature/v2`. Migrations 000160 to 000164.
 
-CI run: <pending>
-Merge SHA: <pending>
+CI run: https://github.com/thecliniqai/cliniqai-app/actions/runs/46272950777 (head 9e1d0b50, attempt 1, all jobs success, 0 retried)
+Merge SHA: 2ba38e95 (PR #26, `gh pr merge --merge`)
 
 Evidence, CI run and counts: see `12A-VERIFICATION.md` (tool output only). Test numbers below are quoted from `12A-NOTES.md` ("per NOTES"), not re-measured here.
 
