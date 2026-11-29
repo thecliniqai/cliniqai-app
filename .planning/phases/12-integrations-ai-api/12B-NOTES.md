@@ -126,3 +126,16 @@ Reviews: isolated (Sonnet), no High, 4 Medium + 6 Low; adversarial (Opus), 1 Hig
   the matrix has no owner-only rule; E-27), access-lock sweep 44 tables, consult_screen key lists gain `ai_scribe`. pgTAP lane 93 files / 10544.
 
 - FF-4 Devanagari transliteration of Latin-stored names and coded chronic conditions for the context line (V2-14 or the AI release after L3).
+
+## CI forward-fixes (PR #28)
+
+- CI 46262724542: L1-R5 (AI copy in consult-workspace.tsx moved to terms.ts), the route registries, `/settings/ai` in NOT_IN_NAV, the hosted-dump
+  drift of two varchar `IN (...)` CHECKs on ai_calls (rewritten as anchored patterns in 000169), the register sheet's taller objection notice
+  (shortened; with 12A's reminder checkbox the pixel-7 sheet foot went under the offline banner).
+- CI 46272824095: ui-policy `mono-font` in the scribe panel (source span now semibold).
+- CI 46281846299 (12A code, now on feature/v2; forward-fixed here as small test defects): the `appointment_reminders` / `api_v1` send-time pgTAP
+  cases failed between 21:00 and 08:00 IST (the claim ran at the wall clock inside the default quiet hours) — the claim helpers switch the
+  clinic's quiet hours off for the claim only; `developer-secrets.spec.ts` ran axe during the dialog's width-change transition on pixel-7 —
+  it now waits for `settleAnimations`. Both root-caused and reproduced locally first.
+- 000165 `ops.ensure_schedules` keeps 12A's `reminder-scan` (eleven schedules); 000165 was edited before it was applied anywhere shared (this
+  branch only), not after.
