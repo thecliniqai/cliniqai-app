@@ -1,4 +1,5 @@
 import "server-only";
+import { recordConsent } from "@/features/patients/consent-service";
 import { serverEnv } from "@/lib/env-server";
 
 import { assertPerm } from "@/lib/permissions";
@@ -14,6 +15,7 @@ import { createShareToken } from "@/features/sharing/tokens";
 import { referralLetterPath } from "@/lib/storage/tenant-path";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
+import { messageBlockCopy } from "@/lib/messaging/block-reasons";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { resolveTimeZone, ymdOf } from "@/lib/datetime";
@@ -202,15 +204,14 @@ export async function createReferral(
     // clinic never holds the history without a consent record. One transaction for both writes is the V2-11 referral
     // command (RPC).
     if (consentedSnapshot) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error: consentErr } = await (supabase.from("consent_records") as any).insert({
-        tenant_id: session.tenantId,
-        patient_id: input.patient_id,
-        consent_type: "referral_history_sharing",
-        status: "granted",
-        recorded_by: session.userId,
-        note: `DPDP consent granted for referral to clinic ${input.target_tenant_id}`,
-      });
+      // V2-12A 12A-06a (L-6): members no longer insert consent_records directly; `public.record_consent` writes the record and its
+      // audit row in one transaction (purpose referral_history_sharing, staff attestation).
+      const consent = await recordConsent(
+        ctx,
+        { patientId: input.patient_id, purpose: "referral_history_sharing", status: "granted" },
+        crypto.randomUUID()
+      );
+      const consentErr = consent.ok ? null : consent.error;
       if (consentErr) {
         log.error({ event: "referrals.consent_insert.failed", code: errorTag(consentErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -226,13 +227,6 @@ export async function createReferral(
         return { success: false, error: REFERRAL_CONSENT_WRITE_FAILED };
       }
 
-      await recordAudit(ctx, {
-        action: "patient.consent.granted",
-        entityType: "consent",
-        metadata: {
-          consent_type: "referral_history_sharing",
-        },
-      });
     }
 
     // 6. Generate and archive branded PDF referral letter
@@ -642,7 +636,7 @@ export async function shareReferralLetterViaWhatsApp(
 
     // 3. Enqueue Event #8 (referral_letter_issued)
     // V2-04 04-03a: queued through the enqueue RPC; the job runner sends it (per-row key, R-24).
-    await enqueueMessage(
+    const queued = await enqueueMessage(
       ctx,
       {
         patientId: ref.patient_id,
@@ -662,6 +656,10 @@ export async function shareReferralLetterViaWhatsApp(
         },
       }
     );
+    // 12A-03 (D-3): the governance rule in SQL blocked the message (opted out, consent withdrawn, clinic locked, …).
+    if (queued.blocked) {
+      return { success: false, error: messageBlockCopy(queued.reason) };
+    }
 
     // 4. Record audit log
     await recordAudit(ctx, {

@@ -12,7 +12,6 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { seedTenantWithOwner, addMemberToTenant, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -34,6 +33,7 @@ import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload"
 import { CLINICAL_COMMAND_MESSAGES, completeAndSignConsultation, reopenVisitForAmendment } from "@/features/consultation/service";
 import { resolveSharedObject } from "@/features/sharing/system";
 import { SHARED_RX_PENDING_MESSAGE, SHARED_RX_UNVERIFIED_MESSAGE, DOCUMENT_LINK_KINDS } from "@/features/sharing/public-links";
+import { publicTokenRequest } from "../helpers/rate-limit";
 
 const admin = getAdminClient();
 const BUCKET = "prescriptions";
@@ -244,7 +244,7 @@ describe("S-5: the share link checks the hash before it signs the object", () =>
     return (data as Array<{ token: string }>)[0].token;
   }
   const shared = (token: string, query = "") =>
-    getSharedDocument(new NextRequest(`http://localhost:3000/api/r/${token}${query}`), { params: Promise.resolve({ token }) });
+    getSharedDocument(publicTokenRequest(`http://localhost:3000/api/r/${token}${query}`), { params: Promise.resolve({ token }) });
 
   it("an archived Rx is signed; a tampered one is refused with the fixed text, audited by the system, and never redirected to", async () => {
     const visit = await seedArchived();

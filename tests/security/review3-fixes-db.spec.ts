@@ -74,6 +74,27 @@ async function seedClinic(label: string): Promise<Clinic> {
   return { owner, members, patientId, phone };
 }
 
+/**
+ * 12A-06a M-5: a member may send only a share link they minted for this patient's record. The clinic owner mints one for a synthetic lab
+ * document of the patient (the owner may share lab reports: lab_report_uploaded).
+ */
+async function ownerShareLink(c: Clinic): Promise<string> {
+  const documentId = await insertRow("patient_documents", {
+    tenant_id: c.owner.tenantId,
+    patient_id: c.patientId,
+    title: "Synthetic report",
+    original_filename: "report.pdf",
+    storage_path: `tenants/${c.owner.tenantId}/patients/${c.patientId}/labs/${randomUUID()}.pdf`,
+    file_size_bytes: 10,
+    mime_type: "application/pdf",
+    uploaded_by: c.owner.userId,
+  });
+  const { data, error } = await c.owner.client.rpc("create_share_token", { p_resource_type: "patient_document", p_resource_id: documentId } as never);
+  if (error || !data) throw new Error(`share token failed: ${error?.code}`);
+  const token = ((Array.isArray(data) ? data[0] : data) as { token: string }).token;
+  return `https://clinic.example.test/r/${token}`;
+}
+
 async function queueRow(id: string) {
   const { data, error } = await admin
     .from("communication_queue")
@@ -295,6 +316,7 @@ describe("01-10 review round 3 fixes (000024)", () => {
         },
         "system:jobs"
       );
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       expect(queued.status).toBe("pending");
       const row = await queueRow(queued.id);
       expect(row.metadata).toEqual({ document_id: "doc-1", share_url: LINK, system_actor: "system:jobs" });
@@ -303,15 +325,17 @@ describe("01-10 review round 3 fixes (000024)", () => {
     });
 
     it("a final failure scrubs the payload", async () => {
-      const queued = await enqueueMessage(ctxFor(A.members.receptionist), {
+      // 12A-06a M-5: the owner's own share link (an arbitrary link is refused at enqueue).
+      const link = await ownerShareLink(A);
+      const queued = await enqueueMessage(ctxFor(A.owner), {
         patientId: A.patientId,
         channel: "whatsapp",
-        // 05-11b (IND L4): the receptionist's template (billing:view); lab reports need labs:view.
-        messageType: "receipt_issued",
-        templateId: "receipt_issued",
-        templateParams: { document_url: LINK, patient_name: "scrub" },
-        metadata: { buttons: [{ id: "b", text: "View", url: LINK }] },
+        messageType: "lab_report_uploaded",
+        templateId: "lab_report_uploaded",
+        templateParams: { document_url: link, patient_name: "scrub" },
+        metadata: { buttons: [{ id: "b", text: "View", url: link }] },
       });
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       expect((await queueRow(queued.id)).status).toBe("pending");
       const refusing: MessagingProvider = {
         name: "dev",
@@ -325,14 +349,15 @@ describe("01-10 review round 3 fixes (000024)", () => {
     });
 
     it("a permanent failure alerts admins without the recipient's phone number", async () => {
-      const queued = await enqueueMessage(ctxFor(A.members.receptionist), {
+      // 12A-06a M-5: the owner's own share link (an arbitrary link is refused at enqueue).
+      const queued = await enqueueMessage(ctxFor(A.owner), {
         patientId: A.patientId,
         channel: "whatsapp",
-        // 05-11b (IND L4): the receptionist's template (billing:view); lab reports need labs:view.
-        messageType: "receipt_issued",
-        templateId: "receipt_issued",
-        templateParams: { document_url: LINK },
+        messageType: "lab_report_uploaded",
+        templateId: "lab_report_uploaded",
+        templateParams: { document_url: await ownerShareLink(A) },
       });
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       const refusing: MessagingProvider = {
         name: "dev",
         sendSms: async () => ({ success: false, channelUsed: "sms", code: "synthetic_refusal", retryable: false }),
@@ -347,19 +372,20 @@ describe("01-10 review round 3 fixes (000024)", () => {
         .contains("metadata", { queue_id: queued.id });
       expect(alerts).toHaveLength(1);
       const alert = alerts![0] as { message: string; metadata: Record<string, unknown> };
-      expect(alert.metadata).toMatchObject({ queue_id: queued.id, message_type: "receipt_issued" });
+      expect(alert.metadata).toMatchObject({ queue_id: queued.id, message_type: "lab_report_uploaded" });
       expect(JSON.stringify(alert)).not.toContain(A.phone.replace("+91", ""));
     });
 
     it("the runner (service role) sends due rows, and the audit row carries no phone number", async () => {
-      const queued = await enqueueMessage(ctxFor(A.members.receptionist), {
+      // 12A-06a M-5: the owner's own share link (an arbitrary link is refused at enqueue).
+      const queued = await enqueueMessage(ctxFor(A.owner), {
         patientId: A.patientId,
         channel: "whatsapp",
-        // 05-11b (IND L4): the receptionist's template (billing:view); lab reports need labs:view.
-        messageType: "receipt_issued",
-        templateId: "receipt_issued",
-        templateParams: { document_url: LINK },
+        messageType: "lab_report_uploaded",
+        templateId: "lab_report_uploaded",
+        templateParams: { document_url: await ownerShareLink(A) },
       });
+      if (queued.blocked) throw new Error(`blocked: ${queued.reason}`);
       await runMessages(recordingProvider(), `${WORKER}-audit`);
       const row = await queueRow(queued.id);
       expect(row.status).toBe("sent");
@@ -372,7 +398,7 @@ describe("01-10 review round 3 fixes (000024)", () => {
         .eq("entity_id", queued.id);
       expect(audits).toHaveLength(1);
       const metadata = (audits![0] as { metadata: Record<string, unknown> }).metadata;
-      expect(metadata).toMatchObject({ queue_id: queued.id, message_type: "receipt_issued" });
+      expect(metadata).toMatchObject({ queue_id: queued.id, message_type: "lab_report_uploaded" });
       expect(metadata).not.toHaveProperty("recipient_phone");
       expect(JSON.stringify(metadata)).not.toContain(A.phone.replace("+91", ""));
     });

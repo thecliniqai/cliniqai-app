@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getConsultationDraft, saveConsultationDraft } from "@/features/consultation/actions";
 import type { DraftFields } from "@/features/consultation/draft";
+import type { AiProvenance } from "@/features/consultation/schema";
 import {
   createDraftSaver,
   draftFieldSendable,
@@ -65,6 +66,8 @@ export interface UseConsultDraft {
   update(fields: DraftFields): void;
   flush(): Promise<FlushResult>;
   resolveConflict(choice: "theirs" | "mine"): Promise<FlushResult>;
+  /** 12B-03: the doctor's Accept in the scribe panel: the accepted fields, then the provenance, then an immediate save. */
+  acceptAi(fields: DraftFields, provenance: AiProvenance): Promise<FlushResult>;
   saveStatusProps: SaveStatusProps;
 }
 
@@ -106,6 +109,7 @@ export function useConsultDraft(options: {
           expected_version: request.expectedVersion,
           patch: request.patch as never,
           client_request_id: request.clientRequestId,
+          ...(request.aiProvenance ? { ai_provenance: request.aiProvenance } : {}),
         }),
       readServer: () => getConsultationDraft(visitId),
       newId: newClientRequestId,
@@ -172,6 +176,13 @@ export function useConsultDraft(options: {
     // What is on screen right now is what Sign, Amend or Finish must see saved.
     return saver.flush();
   }, []);
+  const acceptAi = useCallback(async (fields: DraftFields, provenance: AiProvenance): Promise<FlushResult> => {
+    const saver = saverRef.current;
+    if (!saver) return { ok: false, reason: "locked" };
+    saver.update(fields);
+    saver.attachProvenance(provenance);
+    return saver.flush();
+  }, []);
   const resolveConflict = useCallback(
     (choice: "theirs" | "mine"): Promise<FlushResult> => saverRef.current?.resolveConflict(choice) ?? Promise.resolve({ ok: true } as FlushResult),
     [],
@@ -188,5 +199,5 @@ export function useConsultDraft(options: {
     onRetry: state.saveState === "error" ? () => void flush() : undefined,
   };
 
-  return { state: enabled ? state : IDLE, update, flush, resolveConflict, saveStatusProps };
+  return { state: enabled ? state : IDLE, update, flush, resolveConflict, acceptAi, saveStatusProps };
 }

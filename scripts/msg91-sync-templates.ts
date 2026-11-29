@@ -1,5 +1,5 @@
 /**
- * Script to synchronize ClinicQ WhatsApp templates with MSG91 API.
+ * Script to synchronize the WhatsApp templates with MSG91 API.
  *
  * Usage:
  *   npx tsx scripts/msg91-sync-templates.ts [--dry-run] [--status] [--authkey=<KEY>] [--number=<INTEGRATED_NUMBER>]
@@ -122,7 +122,7 @@ export async function main() {
     numberArg || process.env.MSG91_INTEGRATED_NUMBER || process.env.MSG91_SENDER_ID || "";
 
   console.log("==================================================================");
-  console.log("  ClinicQ — MSG91 WhatsApp Template Synchronizer");
+  console.log("  MSG91 WhatsApp Template Synchronizer");
   console.log("==================================================================\n");
 
   console.log(`Loaded ${WHATSAPP_TEMPLATES.length} WhatsApp templates from lib/messaging/templates/\n`);

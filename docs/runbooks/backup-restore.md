@@ -116,7 +116,7 @@ On the PO's machine (Docker running, repo at `feature/v2`, never inside an agent
 What the drill checks (`supabase/tests/restore_drill_checks.sql`, pgTAP in `BEGIN … ROLLBACK`; V2-05 swaps in its
 generated matrix, R-11): RLS on every public table; policy (public + storage), function (public, private, ops) and
 `auth.users` counts equal the manifest; `cron.job` and `net.http_request_queue` empty; `ops.ensure_schedules()` then
-re-creates exactly the nine schedules with `jobs-kick` inactive (§8 step 4; rolled back, so the drill stack never
+re-creates exactly the ten schedules with `jobs-kick` inactive (§8 step 4; rolled back, so the drill stack never
 schedules anything; 04-07c, M-RESTORE); a tenant-isolation probe (a restored member sees no row of a synthetic second
 clinic in any table with `tenant_id`). Before any of that, the archive digest and the SQL guard (evidence checks
 `archive_digest`, `sql_guard`; the self-test also proves a tampered copy is refused, `tampered_archive_refused`). Plus `compare-manifest.ts`
@@ -152,10 +152,10 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
    per bucket (buckets already exist from `storage.buckets` in `data.sql`).
 4. Re-create the schedules (04-07c, M-RESTORE): `cron.job` is not in the dump and the restored migration history
    means no migration re-runs its `cron.schedule` call, so the project would otherwise send nothing and alert on
-   nothing. SQL editor: `select ops.ensure_schedules();` re-creates the nine schedules (`jobs-kick`, `jobs-reap`,
+   nothing. SQL editor: `select ops.ensure_schedules();` re-creates the ten schedules (`jobs-kick`, `jobs-reap`,
    `cron-history-cleanup`, `delivery-reap`, `ops-evaluate-alerts`, `ops-heartbeat`, `ops-quota-snapshot`,
-   `ops-quota-weekly-summary`, `ops-cleanup`) with **`jobs-kick` inactive**; it is idempotent and reports what it
-   created. Check: `select jobname, active from cron.job order by 1;` (9 rows).
+   `ops-quota-weekly-summary`, `ops-cleanup`, `reminder-scan` (000162)) with **`jobs-kick` inactive**; it is idempotent and reports what it
+   created. Check: `select jobname, active from cron.job order by 1;` (10 rows).
 5. Re-create Vault secrets (Vault is not in dumps): `jobs_runner_url`, `jobs_runner_secret` (the environment's own
    value, never another environment's: `docs/runbooks/jobs.md` §2), `ops_error_ingest_key_sha256`
    (`environment.txt.example` §C). Review pending `ops.jobs` older than the dump (no duplicate patient messages), then

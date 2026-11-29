@@ -284,7 +284,7 @@ export async function readArchivedPrescriptionPdf(
 
 /** True when the caller is the doctor who signed the visit: the only one who may archive its Rx (ruling R-A, migration 000111). */
 export function isVisitSigner(ctx: ServiceContext, source: PrescriptionPdfSource): boolean {
-  return ctx.actorType !== "api_key" && Boolean(source.visit.signed_by) && source.visit.signed_by === ctx.userId;
+  return Boolean(source.visit.signed_by) && source.visit.signed_by === ctx.userId;
 }
 
 /**

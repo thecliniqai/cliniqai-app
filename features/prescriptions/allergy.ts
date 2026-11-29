@@ -60,7 +60,7 @@ const allergyContextSchema = z.object({
   entitled: z.boolean(),
   allergies: z.array(z.object({ text: z.string(), substance_ids: z.array(z.string()) })),
   items: z.array(
-    z.object({ id: z.string().uuid(), matches: z.array(z.string()), checked_by: z.enum(["substance", "name"]), overridden: z.boolean(), override_reason: z.string().nullable() }),
+    z.object({ id: z.string().guid(), matches: z.array(z.string()), checked_by: z.enum(["substance", "name"]), overridden: z.boolean(), override_reason: z.string().nullable() }),
   ),
 });
 

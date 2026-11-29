@@ -6,7 +6,7 @@ import { z } from "zod";
  * control characters; the RPC re-checks both).
  */
 export const removeStaffSchema = z.object({
-  membershipId: z.string().uuid("Select a staff member to remove."),
+  membershipId: z.string().guid("Select a staff member to remove."),
   reason: z
     .string()
     .trim()

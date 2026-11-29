@@ -28,6 +28,7 @@
  * PR and get the adversarial second review (CLAUDE.md DoD 6).
  */
 import type { Permission } from "@/lib/permissions";
+import type { AppRateLimitPolicyName } from "@/lib/rate-limit/policies";
 
 export type ActionGuard =
   | Permission
@@ -39,7 +40,7 @@ export type ActionGuard =
 /** Which of tenant B's seeded rows a session route's `[id]` gets in the cross-tenant leg. */
 export type BResource = "invoice" | "patient" | "visit";
 
-export type RouteGuard =
+export type RouteGuardKind =
   /** Cookie session + permission: no session 401, lacking role 403, no membership refused, B's id 404. */
   | { kind: "session"; permission: Permission; resource: BResource }
   /**
@@ -172,12 +173,58 @@ export type RouteGuard =
       access?: readonly string[];
     };
 
+/**
+ * V2-12A 12A-02 (D-14): a route row names the rate-limit policy the handler enforces (`rateLimit`). Every route in
+ * {@link D14_RATE_LIMITED_ROUTES} must carry it, and tests/security/rate-limit-guard.spec.ts proves the handler
+ * answers 429 with `Retry-After` and the fixed body once that policy's bucket is full.
+ */
+export type RouteGuard = RouteGuardKind & { rateLimit?: AppRateLimitPolicyName };
+
+/**
+ * V2-12A 12A-02 (D-14): the surfaces that must be rate-limited, with their policy. The guard test fails a route or an
+ * action listed here whose manifest row lacks the same `rateLimit` (routes) or `ACTION_RATE_LIMITS` entry (actions).
+ * API v1 is limited inside its RPCs (12A-05), the AI routes in 12B; the public token pages in `proxy.ts`
+ * (tests/rate-limit/proxy-page-limit.spec.ts, tests/e2e/security/public-token-rate-limit.spec.ts).
+ */
+export const D14_RATE_LIMITED_ROUTES: Readonly<Record<string, AppRateLimitPolicyName>> = {
+  "app/api/patients/search/route.ts#GET": "search.patients",
+  "app/api/prescriptions/medicines/route.ts#GET": "search.medicines",
+  "app/api/terminology/diagnoses/route.ts#GET": "search.terminology",
+  "app/api/terminology/substances/route.ts#GET": "search.terminology",
+  "app/api/r/[token]/route.ts#GET": "public.token_ip",
+  "app/api/reports/view/route.ts#GET": "public.token_ip",
+  "app/api/reschedule/[token]/route.ts#GET": "public.token_ip",
+  "app/api/reschedule/[token]/route.ts#POST": "public.token_ip",
+  "app/api/session-status/route.ts#GET": "session.status",
+};
+
+export const D14_RATE_LIMITED_ACTIONS: Readonly<Record<string, AppRateLimitPolicyName>> = {
+  "features/staff/actions.ts#inviteStaff": "invite.tenant",
+  "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
+  "features/staff/actions.ts#resendInvite": "invite.tenant",
+  "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+};
+
+/** V2-12A 12A-02: the rate-limit policy each limited action enforces (the action rows' `rateLimit`; see {@link D14_RATE_LIMITED_ACTIONS}). */
+export const ACTION_RATE_LIMITS: Readonly<Record<string, AppRateLimitPolicyName>> = {
+  "features/staff/actions.ts#inviteStaff": "invite.tenant",
+  "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
+  "features/staff/actions.ts#resendInvite": "invite.tenant",
+  "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+};
+
 export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": "clinic:manage",
-  "features/ai/actions.ts#generateSoapAction": "consultations:edit",
+  // V2-12B: the scribe (consultations:edit; tenant and visit from the session, the database gate checks the visit's clinic) and the owner's
+  // AI opt-in (membership guard, then owner only in the body and in set_ai_opt_in, 42501 AI_OPT_IN_OWNER_ONLY).
+  "features/ai/scribe-action.ts#generateScribeDraft": "consultations:edit",
+  "features/ai/opt-in-action.ts#setAiOptIn":
+    { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited)." },
   "features/api-keys/actions.ts#createApiKey": "clinic:manage",
+  "features/api-keys/actions.ts#getApiAccess": "clinic:manage",
   "features/api-keys/actions.ts#listApiKeys": "clinic:manage",
   "features/api-keys/actions.ts#revokeApiKey": "clinic:manage",
+  "features/api-keys/actions.ts#setApiEnabled": "clinic:manage",
   "features/auth/actions.ts#acceptInviteWithPasswordAction":
     { publicToken: "V2-05 05-07b (AUTH-06): a new invitee sets a password from the /join link; no session exists. The invitation token (64 hex, stored as SHA-256) is the authorisation, after server-side Turnstile, the password policy and FT-05; the account is created only for the invited address." },
   "features/auth/actions.ts#changePasswordAction":
@@ -246,8 +293,12 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/patients/actions.ts#getPatients": "patients:view",
   "features/patients/actions.ts#getPatientVisitHistory": "patients:view",
   "features/patients/actions.ts#updatePatient": "patients:edit",
+  // V2-12B 12B-02 (D-10): the consult's AI objection switch (patient-update path, RLS; tenant from the session).
+  "features/patients/actions.ts#setPatientAiObjection": "patients:edit",
   "features/patients/consent.ts#getCurrentConsent": "patients:view",
+  "features/patients/consent.ts#getReminderConsent": "patients:view",
   "features/patients/consent.ts#grantConsent": "patients:edit",
+  "features/patients/consent.ts#recordReminderConsent": "patients:edit",
   "features/patients/consent.ts#toggleGlobalConsent": "patients:edit",
   "features/patients/consent.ts#withdrawConsent": "patients:edit",
   "features/patients/dedup.ts#findPotentialDuplicates": "patients:view",
@@ -286,6 +337,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/settings/actions.ts#updateStaffMember": "clinic:manage",
   "features/settings/actions.ts#updateStatutorySettings": "clinic:manage",
   "features/settings/actions.ts#updateRxPrintSettings": "clinic:manage",
+  "features/settings/actions.ts#getReminderSettings": "clinic:manage",
+  "features/settings/actions.ts#updateReminderSettings": "clinic:manage",
   "features/settings/actions.ts#updateUserProfile":
     { member: "A member edits their own profile." },
   "features/staff/actions.ts#acceptInvite":
@@ -330,6 +383,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/webhooks/actions.ts#deleteWebhookSubscription": "clinic:manage",
   "features/webhooks/actions.ts#listDeliveryLogs": "clinic:manage",
   "features/webhooks/actions.ts#listWebhookSubscriptions": "clinic:manage",
+  "features/webhooks/actions.ts#rotateWebhookSecret": "clinic:manage",
   "features/webhooks/actions.ts#testPingWebhook": "clinic:manage",
 };
 
@@ -341,6 +395,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/ai/scribe-action.ts#generateScribeDraft":
+    "V2-12B: AI is off in the Vitest lane (no provider: the deploy switch answers killed before any read), so a tenant-A draft cannot succeed here. The success path and the cross-tenant refusal (another clinic's visit: forbidden, zero provider requests) are proven against the real gateway in tests/ai/gateway-l2.spec.ts and the database gate in definer_functions.test.sql (ai_preflight on B's visit is forbidden). The forged-id variants still run.",
   "features/billing/actions.ts#cancelInvoice":
     "V2-10 10-04: a successful control would cancel the world's one fresh invoice, which the line-command and payment controls use afterwards. The success path, the stale refusal, the money-held refusal and the other clinic are covered by supabase/tests/database/cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run (B's ids: not found).",
   "features/billing/actions.ts#refundPayment":
@@ -391,7 +447,7 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   "app/api/rum/route.ts#POST": { kind: "rum-ingest" },
   // V2-09e 09E-04 (R-18): the clinic's versions and access level; any active member, numbers and one word, nothing identifying.
   "app/api/live/state/route.ts#GET": { kind: "live-state", keys: ["versions", "access"], domains: ["schedule", "queue", "billing", "settings"] },
-  "app/api/session-status/route.ts#GET": { kind: "session-status", keys: ["deploymentId", "accessLevel", "redirect"] },
+  "app/api/session-status/route.ts#GET": { kind: "session-status", keys: ["deploymentId", "accessLevel", "redirect"], rateLimit: "session.status" },
   // V2-09e 09E-13 (R-13): the session bootstrap the shell holds in memory; any active member of a full clinic, display data only (allow-listed).
   "app/api/session/bootstrap/route.ts#GET": {
     kind: "session-bootstrap",
@@ -428,6 +484,7 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     kind: "session-search",
     permission: "patients:view",
     keys: ["id", "name", "ageSex", "phoneLast4", "lastVisit"],
+    rateLimit: "search.patients",
   },
   "app/api/today/board/route.ts#GET": {
     kind: "session-board",
@@ -445,57 +502,42 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     kind: "session-medicine-search",
     permission: "prescriptions:edit",
     keys: ["id", "kind", "medicine_name", "generic_name", "dose_form", "substance_ids", "dosage", "timing", "duration"],
+    rateLimit: "search.medicines",
   },
   "app/api/terminology/substances/route.ts#GET": {
     kind: "session-substance-search",
     permission: "consultations:view",
     keys: ["id", "name"],
+    rateLimit: "search.terminology",
   },
   "app/api/terminology/diagnoses/route.ts#GET": {
     kind: "session-diagnosis-search",
     permission: "consultations:view",
     keys: ["id", "name", "icd11", "snomed", "chronic", "custom"],
+    rateLimit: "search.terminology",
   },
   "app/api/visits/[id]/prescription-pdf/route.ts#GET": {
     kind: "session",
     permission: "prescriptions:view",
     resource: "visit",
   },
-  "app/api/r/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "appointment" },
-  "app/api/reports/view/route.ts#GET": { kind: "public-token", token: "query", wrongType: "appointment" },
-  "app/api/reschedule/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "patient_document" },
-  "app/api/reschedule/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document" },
+  "app/api/r/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "appointment", rateLimit: "public.token_ip" },
+  "app/api/reports/view/route.ts#GET": { kind: "public-token", token: "query", wrongType: "appointment", rateLimit: "public.token_ip" },
+  "app/api/reschedule/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
+  "app/api/reschedule/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/webhooks/messaging/[provider]/route.ts#POST": { kind: "webhook-secret", acceptsPost: true },
   "app/api/webhooks/messaging/[provider]/route.ts#GET": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#PUT": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#PATCH": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#DELETE": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#OPTIONS": WEBHOOK_OTHER_METHOD,
-  "app/api/v1/appointments/[id]/route.ts#GET": V1_KEY,
+  // V2-12A 12A-05 (D-9): the voice-bot surface only; each handler is one anon-granted RPC (the key is the credential, its
+  // limit api.key / api.tenant runs inside the RPC: tests/api/v1-voice-bot-db.spec.ts).
   "app/api/v1/appointments/[id]/route.ts#PATCH": V1_KEY,
-  "app/api/v1/appointments/[id]/route.ts#DELETE": V1_KEY,
   "app/api/v1/appointments/route.ts#GET": V1_KEY,
   "app/api/v1/appointments/route.ts#POST": V1_KEY,
   "app/api/v1/docs/route.ts#GET": V1_PUBLIC_DOCS,
   "app/api/v1/openapi.json/route.ts#GET": V1_PUBLIC_DOCS,
-  "app/api/v1/lab-orders/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/lab-orders/route.ts#GET": V1_KEY,
-  "app/api/v1/lab-orders/route.ts#POST": V1_KEY,
-  "app/api/v1/patients/[id]/export/route.ts#GET": V1_KEY,
-  "app/api/v1/patients/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/patients/[id]/route.ts#PUT": V1_KEY,
-  "app/api/v1/patients/[id]/route.ts#DELETE": V1_KEY,
-  "app/api/v1/patients/route.ts#GET": V1_KEY,
-  "app/api/v1/patients/route.ts#POST": V1_KEY,
-  "app/api/v1/prescriptions/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/prescriptions/route.ts#GET": V1_KEY,
-  "app/api/v1/prescriptions/route.ts#POST": V1_KEY,
-  "app/api/v1/referrals/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/referrals/[id]/route.ts#PATCH": V1_KEY,
-  "app/api/v1/referrals/route.ts#GET": V1_KEY,
-  "app/api/v1/referrals/route.ts#POST": V1_KEY,
-  "app/api/v1/visits/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/visits/[id]/route.ts#PATCH": V1_KEY,
-  "app/api/v1/visits/route.ts#GET": V1_KEY,
-  "app/api/v1/visits/route.ts#POST": V1_KEY,
+  "app/api/v1/patients/lookup/route.ts#POST": V1_KEY,
+  "app/api/v1/slots/route.ts#GET": V1_KEY,
 };

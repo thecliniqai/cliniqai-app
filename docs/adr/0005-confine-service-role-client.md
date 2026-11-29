@@ -147,6 +147,11 @@
 `lib/webhooks/**`) are deleted; the register holds only `app/api/v1/**` and `lib/api/**` (owner P1-37), as this
 ADR's end state requires. No amendment is needed for that.
 
+**Register state after V2-12A 12A-05 (P1-37):** the `app/api/v1/**` + `lib/api/**` entry is deleted with the
+`getSystemDb("api_v1")` reason: `/api/v1` uses the anon client and one definer RPC per endpoint (ADR-011 amendment).
+The register is empty (`ADR0005_REGISTER = []` in `eslint.config.mjs`); the lint fixtures that named `api_v1` use
+`jobs.run`.
+
 ## Amendment A4 (V2-05b, applied 2026-11-15) — invite acceptance may use the Auth admin API through features/auth/system
 
 > **Erratum (V2-05b gate close, 2026-11-15):** amendment added to this ADR. Accepted by the agent as CTO under the PO's

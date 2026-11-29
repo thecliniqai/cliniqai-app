@@ -3,24 +3,16 @@
  * `estimated_duration_minutes` outside 5–480 (`visits_duration_range`, 05-11a). Every writer validates the same bounds
  * first (`features/visits/duration.ts`), so a caller gets a validation answer rather than a database error:
  *   - the app schemas (`registerAndBookSchema`, the booking command) accept 5–480 (before: 5–180, so a legitimate 4-hour
- *     procedure slot was refused in the app while the database allows it);
- *   - `POST /api/v1/visits` and `POST /api/v1/appointments` answer 422 for a zero, negative, fractional, oversized or
- *     non-number duration and store nothing (before: 0/negative/non-number silently became 15, a 10^6-minute booking
- *     was stored and blocked the doctor's calendar for years, a fraction reached the database as a 22P02 → 500).
- * Local stack; `/api/v1` switched on for this file. Synthetic data only.
+ *     procedure slot was refused in the app while the database allows it).
+ * (The `/api/v1` writers' duration cases were removed with the old v1 routes in 12A-05; the new appointments routes
+ * validate durations in their own specs.)
+ * Local stack. Synthetic data only.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { NextRequest } from "next/server";
-import { POST as postVisit } from "@/app/api/v1/visits/route";
-import { POST as postAppointment } from "@/app/api/v1/appointments/route";
 import { registerAndBookSchema } from "@/features/visits/schema";
-import { createApiKeySecret } from "@/lib/api/auth";
-import { enableApiV1ForFile } from "../helpers/api-v1";
 import { callRegisterAndBook, registerAndBookArgs } from "../helpers/front-desk-commands";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
-
-enableApiV1ForFile();
 
 const ALL_DAY = { enabled: true, shifts: [{ start: "00:00", end: "23:59" }] };
 const ALL_WEEK = Object.fromEntries(
@@ -34,22 +26,11 @@ function istAt(days: number, hh: number, mm: number): string {
   return new Date(`${ymd}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+05:30`).toISOString();
 }
 
-const OUT_OF_BOUNDS: Array<[string, unknown]> = [
-  ["zero", 0],
-  ["negative", -30],
-  ["below the minimum", 4],
-  ["fractional", 7.5],
-  ["above the maximum", 481],
-  ["about 1,900 years", 1_000_000_000],
-  ["a numeric string", "30"],
-];
-
 describe("visit duration bounds 5–480 on every writer (05-11c, M-DURATION)", () => {
   const admin = getAdminClient();
   let owner: SeededTenant;
   let doctor: SeededTenant;
   let desk: SeededTenant;
-  let rawKey: string;
   let patientId: string;
 
   beforeAll(async () => {
@@ -62,17 +43,6 @@ describe("visit duration bounds 5–480 on every writer (05-11c, M-DURATION)", (
       .eq("tenant_id", owner.tenantId)
       .eq("user_id", doctor.userId);
     if (shiftErr) throw new Error(`Failed to set the shifts: ${shiftErr.code}`);
-
-    const secret = createApiKeySecret();
-    const { error: keyErr } = await admin.from("api_keys").insert({
-      tenant_id: owner.tenantId,
-      name: "Synthetic duration key",
-      key_prefix: secret.keyPrefix,
-      key_hash: secret.keyHash,
-      created_by: owner.userId,
-    });
-    if (keyErr) throw new Error(`Failed to seed the API key: ${keyErr.code}`);
-    rawKey = secret.rawToken;
 
     const { data: patient, error: pErr } = await admin
       .from("patients")
@@ -91,14 +61,6 @@ describe("visit duration bounds 5–480 on every writer (05-11c, M-DURATION)", (
       .eq("scheduled_at", scheduledAt);
     if (error) throw new Error(error.code);
     return (data ?? []).map((r) => r.estimated_duration_minutes as number);
-  }
-
-  function apiRequest(path: string, body: unknown): NextRequest {
-    return new NextRequest(`http://localhost:3000${path}`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${rawKey}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
   }
 
   describe("app schemas", () => {
@@ -125,40 +87,6 @@ describe("visit duration bounds 5–480 on every writer (05-11c, M-DURATION)", (
       );
       expect(bad.error).toMatchObject({ message: "INPUT_INVALID" });
       expect(await visitsAt(at2)).toEqual([]);
-    });
-  });
-
-  describe.each([
-    ["POST /api/v1/visits", "/api/v1/visits", postVisit, { origin_type: "scheduled" }, 43],
-    ["POST /api/v1/appointments", "/api/v1/appointments", postAppointment, {}, 60],
-  ] as const)("%s", (_name, path, handler, extra, dayBase) => {
-    it.each(OUT_OF_BOUNDS.map(([label, value], i) => [label, value, i] as const))(
-      "%s duration → 422 VALIDATION_ERROR, nothing stored",
-      async (_label, value, i) => {
-        const at = istAt(dayBase + i, 10, 0);
-        const res = await handler(
-          apiRequest(path, { patient_id: patientId, doctor_id: doctor.userId, scheduled_at: at, estimated_duration_minutes: value, ...extra })
-        );
-        expect(res.status).toBe(422);
-        const body = await res.json();
-        expect(body.error.code).toBe("VALIDATION_ERROR");
-        expect(body.error.message).toBe("Field 'estimated_duration_minutes' must be a whole number of minutes from 5 to 480.");
-        expect(await visitsAt(at)).toEqual([]);
-      }
-    );
-
-    it("480 is stored as given; an omitted duration defaults to 15", async () => {
-      const at = istAt(dayBase + 10, 10, 0);
-      const res = await handler(
-        apiRequest(path, { patient_id: patientId, doctor_id: doctor.userId, scheduled_at: at, estimated_duration_minutes: 480, ...extra })
-      );
-      expect(res.status).toBe(201);
-      expect(await visitsAt(at)).toEqual([480]);
-
-      const at2 = istAt(dayBase + 11, 10, 0);
-      const res2 = await handler(apiRequest(path, { patient_id: patientId, doctor_id: doctor.userId, scheduled_at: at2, ...extra }));
-      expect(res2.status).toBe(201);
-      expect(await visitsAt(at2)).toEqual([15]);
     });
   });
 });

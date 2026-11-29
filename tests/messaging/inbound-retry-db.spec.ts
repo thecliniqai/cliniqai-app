@@ -249,7 +249,10 @@ describe("M-INBOUND: a transient failure answers 500 and the provider's retry co
 
   it("a permanent refusal of the reply (the stored recipient is no longer the patient's number) is handled, not retried", async () => {
     const c = await seedConversation("retry-permanent");
-    psql(`update public.patients set phone = '+919000000099', guardian_phone = null where id = '${c.patientId}'`);
+    // 12A (CI 46244391137): a number that is certainly not the conversation's. The synthetic pool has 100 numbers, so a fixed
+    // `+919000000099` was the patient's own number one run in a hundred and the reply was (rightly) allowed.
+    const other = c.phone === "+919000000099" ? "+919000000098" : "+919000000099";
+    psql(`update public.patients set phone = '${other}', guardian_phone = null where id = '${c.patientId}'`);
     const body = track(buttonReply(c, "btn_confirm"));
     expect(await postMsg91(body)).toEqual(OK);
     expect(await visitStatus(c.visitId)).toBe("confirmed");

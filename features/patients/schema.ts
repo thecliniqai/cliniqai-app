@@ -92,6 +92,9 @@ export const patientSchema = z
     // The patient's objection to AI-assisted processing, captured at registration (V2-08 08-02, R-12, AI-03). Only the
     // registration commands write it; clearing it later is an owner or doctor action (migration 000094).
     ai_processing_objected: z.boolean().optional(),
+    // V2-12A 12A-03 (D-5): the "WhatsApp appointment reminders (patient agreed)" box at registration. Only the registration commands read
+    // it (private.step_create_patient records a staff-attested appointment_communications consent); it is not a patients column.
+    appointment_reminders_consent: z.boolean().optional(),
   })
   .transform((data) => {
     let age = data.age ?? null;
@@ -134,6 +137,7 @@ export function newPatientPayload(data: PatientInput): Record<string, unknown> {
     emergency_contact: data.emergency_contact ?? null,
     abha_id: data.abha_id,
     ai_processing_objected: data.ai_processing_objected ?? false,
+    appointment_reminders_consent: data.appointment_reminders_consent ?? false,
   };
 }
 

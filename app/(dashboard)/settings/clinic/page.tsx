@@ -3,10 +3,16 @@ import { ClinicProfileForm } from "@/components/settings/clinic-profile-form";
 import { Card, CardContent } from "@/components/ui/card";
 import { withPageAuth } from "@/lib/auth/page";
 import { ChangedElsewhere } from "@/components/shell/changed-elsewhere";
+import { ReminderSettingsCard } from "@/components/settings/reminder-settings-card";
+import { getReminderSettings } from "@/features/settings/actions";
 
 async function ClinicSettingsPage() {
   // The versions this form is read at (R-9, R-18) ride on the clinic row's statement: no call of their own.
-  const { tenant: profile, membership, versions: basis } = await getClinicProfileWithMembership();
+  // V2-12A 12A-04: the reminder settings (owner/admin only; null otherwise) are independent of the clinic row: same round trip.
+  const [{ tenant: profile, membership, versions: basis }, reminders] = await Promise.all([
+    getClinicProfileWithMembership(),
+    getReminderSettings(),
+  ]);
 
   if (!profile) {
     return (
@@ -35,6 +41,8 @@ async function ClinicSettingsPage() {
       </div>
 
       <ClinicProfileForm initialTenant={profile} initialOwnerMembership={membership} />
+
+      {reminders && <ReminderSettingsCard initial={reminders} />}
     </div>
   );
 }

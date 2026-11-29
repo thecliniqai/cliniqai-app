@@ -36,6 +36,7 @@ import type { GuardWorld, TenantRowIds } from "./world";
 import { TENANT_HEADER } from "@/lib/live/clinic-header";
 import { rangeOfDate } from "@/features/schedule/range";
 import { todayInTz } from "@/lib/datetime";
+import { uniqueSyntheticIp } from "../../helpers/rate-limit";
 
 export const ROOT = path.resolve(__dirname, "../../..");
 
@@ -658,7 +659,9 @@ export async function callRoute(
       : {};
   const req = new NextRequest(routeUrl(c.file, call.params, call.query), {
     method: c.method,
-    headers: { ...contentType, ...(call.headers ?? {}) },
+    // V2-12A 12A-02: every call comes from its own synthetic client address, so the public-token legs never share the
+    // `public.token_ip` bucket (30 a minute per address); a leg may still set its own.
+    headers: { "x-forwarded-for": uniqueSyntheticIp(), ...contentType, ...(call.headers ?? {}) },
     body: hasForm ? new URLSearchParams(call.form).toString() : hasBody ? JSON.stringify(call.body) : undefined,
   });
   try {

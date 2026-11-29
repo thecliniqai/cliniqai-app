@@ -42,7 +42,7 @@ export function draftProvenance(raw: Record<string, unknown> | null | undefined)
 }
 
 const saveDraftRpcResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   draft_version: z.number().int().min(0),
   started: z.boolean(),
   replayed: z.boolean(),
@@ -56,6 +56,8 @@ const DRAFT_SAVE_MESSAGES = {
   IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
   DRAFT_CONFLICT: "This consultation was changed in another tab or device.",
   DRAFT_LOCKED: SIGNED_CONSULTATION_MESSAGE,
+  // 12B-03 (000166): the AI draft this accept names is not this visit's own recent draft (nothing was saved).
+  AI_PROVENANCE_INVALID: "This AI draft can no longer be accepted. Draft again.",
   INTERNAL: "Failed to save draft. Please try again.",
 } as const satisfies DbErrorMessages;
 
@@ -106,7 +108,13 @@ export async function saveConsultationDraft(
   const outcome = await callCommand(
     ctx,
     "save_consultation_draft",
-    { p_visit_id: visitId, p_expected_version: expectedVersion, p_patch: patch, p_client_request_id: clientRequestId },
+    {
+      p_visit_id: visitId,
+      p_expected_version: expectedVersion,
+      p_patch: patch,
+      p_client_request_id: clientRequestId,
+      ...(parsed.data.ai_provenance ? { p_ai_provenance: parsed.data.ai_provenance } : {}),
+    },
     saveDraftRpcResultSchema,
     DRAFT_SAVE_MESSAGES,
     { event: "consultation.draft_save.failed" }
@@ -133,7 +141,7 @@ export async function getConsultationDraft(ctx: ServiceContext, visitId: string)
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to load the consultation.", "consultation.get_consultation_draft.failed") };
   }
-  if (!z.string().uuid().safeParse(visitId).success) {
+  if (!z.string().guid().safeParse(visitId).success) {
     return { success: false, error: "Invalid request.", code: "VALIDATION_FAILED" };
   }
   try {
@@ -209,7 +217,7 @@ export async function getPatientSnapshot(ctx: ServiceContext, patientId: string,
   } catch {
     return null;
   }
-  if (!z.string().uuid().safeParse(patientId).success || (excludeVisitId !== null && !z.string().uuid().safeParse(excludeVisitId).success)) return null;
+  if (!z.string().guid().safeParse(patientId).success || (excludeVisitId !== null && !z.string().guid().safeParse(excludeVisitId).success)) return null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db as any).rpc("patient_snapshot", { p_tenant_id: ctx.tenantId, p_patient_id: patientId, p_exclude_visit_id: excludeVisitId });
   if (error) {
@@ -431,21 +439,21 @@ export const AMENDMENT_REASON_TOO_SHORT_MESSAGE = CLINICAL_COMMAND_MESSAGES.AMEN
 export const AMENDMENT_REASON_TOO_LONG_MESSAGE = "The reason for amendment must be 500 characters or fewer.";
 
 const signRpcResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   signed_at: z.string(),
   sealed_prescriptions: z.number().int(),
   replayed: z.boolean(),
 });
 
 const reopenRpcResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   revision_number: z.number().int(),
   replayed: z.boolean(),
 });
 
 // No free text in a stored command result (V2-07 07-04a F-5): the amendment reason stays in `visit_revisions`.
 const finalizeRpcResultSchema = z.object({
-  visit_id: z.string().uuid(),
+  visit_id: z.string().guid(),
   version: z.number().int(),
   replayed: z.boolean(),
 });
@@ -471,7 +479,7 @@ export async function completeAndSignConsultation(
     return { success: false, error: clientErrorMessage(err, "Failed to complete and sign consultation.", "consultation.sign.failed") };
   }
 
-  const ids = z.object({ visit: z.string().uuid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
+  const ids = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!ids.success) {
     return { success: false, error: "Invalid request.", code: "VALIDATION_FAILED" };
   }
@@ -542,7 +550,7 @@ export async function reopenVisitForAmendment(
   if (cleanReason.length > 500) {
     return { success: false, error: AMENDMENT_REASON_TOO_LONG_MESSAGE, code: "VALIDATION_FAILED", reason: "AMENDMENT_REASON_INVALID" };
   }
-  const ids = z.object({ visit: z.string().uuid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
+  const ids = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!ids.success) {
     return { success: false, error: "Invalid request.", code: "VALIDATION_FAILED" };
   }
@@ -586,7 +594,7 @@ export async function finalizeVisitAmendment(
     return { success: false, error: clientErrorMessage(err, "Failed to finalize amendment.", "consultation.amend_finalize.failed") };
   }
 
-  const ids = z.object({ visit: z.string().uuid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
+  const ids = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!ids.success) {
     return { success: false, error: "Invalid request.", code: "VALIDATION_FAILED" };
   }

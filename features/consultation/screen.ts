@@ -119,6 +119,8 @@ export interface ConsultScreen {
   documents: ConsultDocument[] | null;
   allergyContext: RxAllergyContext | null;
   lists: ConsultLists | null;
+  /** 12B-03 (000166): the scribe's entry point on this visit, from the database (the page adds the deploy switch). */
+  aiScribe: { available: boolean; optedIn: boolean; objected: boolean };
 }
 
 // The parts, parsed ------------------------------------------------------------------------------------------------------------------------
@@ -209,7 +211,7 @@ const historyEncounterSchema = z.object({
 });
 
 const macroSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   shortcut: z.string(),
   expansion: z.string(),
 });
@@ -282,6 +284,7 @@ const screenSchema = z.object({
   documents: z.array(documentSchema).optional(),
   allergy_context: z.unknown().optional(),
   my_lists: listsSchema.nullable().optional(),
+  ai_scribe: z.object({ available: z.boolean(), opted_in: z.boolean(), objected: z.boolean() }).optional(),
 });
 
 /** A visit the learned order, the macros and the follow-up instants are read for: amending, or a draft that is not completed or cancelled. */
@@ -436,6 +439,8 @@ export function buildConsultScreen(
       s.allergy_context != null
         ? parseRxAllergyContext(s.allergy_context)
         : null,
+    // A database before 000166 answers no ai_scribe part: no entry point.
+    aiScribe: { available: s.ai_scribe?.available === true, optedIn: s.ai_scribe?.opted_in === true, objected: s.ai_scribe?.objected === true },
     lists: s.my_lists
       ? { ...s.my_lists, templates: s.my_lists.templates as ConsultTemplate[] }
       : null,

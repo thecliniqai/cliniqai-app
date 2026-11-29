@@ -17,6 +17,7 @@ export const CLIENT_ROUTE_PATTERNS = [
   "/profile",
   "/referrals",
   "/schedule",
+  "/settings/ai",
   "/settings/billing",
   "/settings/clinic",
   "/settings/developer",

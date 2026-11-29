@@ -8,7 +8,7 @@ import {
   type ServerDraft,
 } from "./draft";
 import { rebaseDraft } from "./draft-rebase";
-import { vitalsSchema } from "./schema";
+import { vitalsSchema, type AiProvenance } from "./schema";
 
 /**
  * The consult draft saver (V2-09b R-4, R-5; PWA_STRATEGY §3.8, D3). No React and no clock of its own: time, transport and ids are injected, so
@@ -32,6 +32,10 @@ import { vitalsSchema } from "./schema";
  * Held back (09B-06a, review A-7): a dirty field the server would refuse (`isSendable` false: a vital out of range or half typed, a follow-up date outside
  * the range the command takes) is not sent. It stays unsaved (the unload guard stays on, `invalidFields` names it so the screen can mark it) and the other
  * dirty fields are saved as usual; `flush()` answers `invalid` while only held-back fields are left, so Sign and Finalize stop until it is corrected.
+ *
+ * AI provenance (V2-12B 12B-03, Rule H1): `attachProvenance` is called only by the doctor's Accept in the scribe panel, together with the accepted
+ * fields. The next save that carries fields also carries the provenance (accepts of one call merge their sections); a successful save clears it. A
+ * refused provenance (`AI_PROVENANCE_INVALID`: not this visit's recent draft) is dropped and reported; the saver never invents one.
  */
 
 export type DraftSaveState = "idle" | "saving" | "saved" | "offline" | "error";
@@ -41,6 +45,8 @@ export interface DraftSaveRequest {
   expectedVersion: number;
   patch: Partial<Record<DraftFieldKey, unknown>> & { conflict_overwrite?: boolean };
   clientRequestId: string;
+  /** 12B-03: the accepted AI sections this save carries (only after the doctor's Accept). */
+  aiProvenance?: AiProvenance;
 }
 
 export interface DraftSaveOk {
@@ -112,6 +118,8 @@ export interface DraftSaver {
   /** Resolves when nothing is unsaved (ok), or says why it could not be saved. Never rejects. */
   flush(): Promise<FlushResult>;
   resolveConflict(choice: "theirs" | "mine"): Promise<FlushResult>;
+  /** 12B-03: the doctor accepted AI sections; the next save of fields carries this provenance. */
+  attachProvenance(provenance: AiProvenance): void;
   getState(): DraftSaverState;
   /** The in-memory draft (what is on screen). */
   getDraft(): DraftFields;
@@ -134,10 +142,18 @@ interface Attempt {
   keys: DraftFieldKey[];
   /** The values this attempt sends, which become the server copy when it succeeds. */
   sent: Partial<DraftFields>;
+  provenance?: AiProvenance;
 }
 
 const isConflict = (error: AppError) => error.code === "CONFLICT" && error.reason === "DRAFT_CONFLICT";
 const isLockedRefusal = (error: AppError) => error.code === "CONFLICT" && error.reason === "DRAFT_LOCKED";
+const isProvenanceRefusal = (error: AppError) => error.reason === "AI_PROVENANCE_INVALID";
+
+/** Two accepts of one AI call merge their sections; "Accept all" stays once given. Another call's accept replaces the pending one. */
+function mergeProvenance(a: AiProvenance | null, b: AiProvenance): AiProvenance {
+  if (!a || a.ai_call_id !== b.ai_call_id) return b;
+  return { ai_call_id: b.ai_call_id, sections: { ...a.sections, ...b.sections }, ...(a.all || b.all ? { all: true } : {}) };
+}
 /** A failure that does not say whether the command committed. */
 const isUnknownOutcome = (error: AppError) => error.code === "DEPENDENCY_FAILED" || error.code === "INTERNAL";
 
@@ -162,6 +178,7 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
   let locked = false;
   let pending: Attempt | null = null;
   let overwriteNext = false;
+  let pendingProvenance: AiProvenance | null = null;
   let dirtySince: number | null = null;
   let cancelTimer: (() => void) | null = null;
   let inFlight: Promise<FlushResult> | null = null;
@@ -229,7 +246,13 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
       );
       try {
         deps
-          .transport({ visitId: deps.visitId, expectedVersion: attempt.expectedVersion, patch: attempt.patch, clientRequestId: attempt.id })
+          .transport({
+            visitId: deps.visitId,
+            expectedVersion: attempt.expectedVersion,
+            patch: attempt.patch,
+            clientRequestId: attempt.id,
+            ...(attempt.provenance ? { aiProvenance: attempt.provenance } : {}),
+          })
           .then(finish, () => finish({ ok: false, error: appError("DEPENDENCY_FAILED") }));
       } catch {
         finish({ ok: false, error: appError("DEPENDENCY_FAILED") });
@@ -262,7 +285,7 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
       (sent as Record<string, unknown>)[key] = structuredCloneJson(current[key]);
     }
     if (overwriteNext) patch.conflict_overwrite = true;
-    return { id: deps.newId(), expectedVersion: version, patch, keys, sent };
+    return { id: deps.newId(), expectedVersion: version, patch, keys, sent, ...(pendingProvenance ? { provenance: pendingProvenance } : {}) };
   }
 
   async function doSave(rebases = 0): Promise<FlushResult> {
@@ -287,6 +310,7 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
     if (result.ok) {
       pending = null;
       overwriteNext = false;
+      if (attempt.provenance && pendingProvenance === attempt.provenance) pendingProvenance = null;
       version = result.value.draftVersion;
       base = { ...base, ...attempt.sent } as DraftFields;
       savedAt = new Date(deps.now()).toISOString();
@@ -311,6 +335,8 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
       emit();
       return { ok: false, reason: "locked", error: failure };
     }
+    // 12B-03: a refused provenance is dropped (it would be refused again); the accepted fields stay dirty and are saved as the doctor's.
+    if (isProvenanceRefusal(failure) && pendingProvenance === attempt.provenance) pendingProvenance = null;
     // An unknown outcome keeps the attempt: the next save re-sends exactly it (the server replays by id). A definite refusal drops it.
     pending = isUnknownOutcome(failure) ? attempt : null;
     saveState = "error";
@@ -392,6 +418,8 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
     if (!open) return flush();
     conflict = null;
     if (choice === "theirs") {
+      // 12B-05a (reviews: M-3 / 2): the other version replaces what was accepted, so the accept's provenance no longer describes the record.
+      pendingProvenance = null;
       const arrived: Partial<DraftFields> = {};
       for (const key of open.fields) {
         (current as unknown as Record<string, unknown>)[key] = open.theirs[key];
@@ -435,6 +463,12 @@ export function createDraftSaver(deps: DraftSaverDeps): DraftSaver {
     },
     flush,
     resolveConflict,
+    attachProvenance(provenance) {
+      if (disposed) return;
+      // 12B-05a (review 2): only with something to save (the accepted text changed the draft): a provenance never waits for an unrelated save.
+      if (sendableKeys().length === 0 && !pending) return;
+      pendingProvenance = mergeProvenance(pendingProvenance, provenance);
+    },
     getState: snapshot,
     getDraft: () => ({ ...current }),
     release() {

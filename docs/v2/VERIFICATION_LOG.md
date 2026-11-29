@@ -941,3 +941,31 @@ Closes finding D14 above (paid invoices mutable, overpayment allowed, no cancel 
 | Overpayment and refund caps | Enforced in SQL. Overpayment stays refused by the existing `OVERPAYMENT` check; refunds are capped under the invoice lock (`REFUND_EXCEEDS_PAID`, 000143) and tested under parallel refunds |
 | X-1 money storage | `NUMERIC(10,2)` kept (D-1); `lib/money` works in paise at the service boundary. DESIGN_SYSTEM money row amended (A-1) |
 | X-2 refund storage | Refunds are a separate `invoice_refunds` table, not negative or reversal rows on `payments`. This keeps `payments.amount > 0` and the existing reports correct (D-3). TARGET §7 and P1-06 amended (A-2, A-3) |
+
+### V2-12A messaging, reminders, rate limiting and API v1 (2026-11-29)
+
+Part A of V2-12 (plans 12A-01 to 12A-05 and review fixes 12A-06a; AI is part B). PR #26 into `feature/v2`; merge SHA `<pending>`; CI run `<pending>`; evidence in `.planning/phases/12-integrations-ai-api/12A-VERIFICATION.md`. Gate approver: Claude, by PO delegation (the PO deadline is 6 Dec 2026); the CI run is recorded here once green. Migrations 000160 to 000164.
+
+| Item | Ruling / outcome |
+|---|---|
+| D-1 split | V2-12 runs as 12A and 12B; the AI SDK major moves to 12B-01 with the gateway. zod 4 stays in 12A |
+| D-2 zod first | zod 4.6.7 (exact pin) in 12A-01; `.uuid(` became `.guid(` at 139 sites to keep zod 3's shape rule; 22 type errors fixed; mapped error output proved by `tests/errors/zod4-mapping.spec.ts` |
+| D-3 one governance rule in SQL | `private.message_governance` decides at enqueue and again at claim; `lib/messaging/governance.ts` deleted (000161) |
+| D-4 consent v2 data model | Landed in 000161; `recorded_by` forced to the session user. The rights UI and withdrawal history stay in V2-13 |
+| D-5 positive opt-in | Purpose `appointment_communications`, staff-attested checkbox (registration, booking, patient record), default unticked |
+| D-6 quiet hours | Apply to automated messages only; staff-initiated sends go at once |
+| D-7 reminder windows | Default `{24, 2}` h, up to two windows of 1 to 48 h per clinic; a window due in quiet hours moves to its end and is dropped if later than the next window or too close to the visit (000162) |
+| D-8 fair-use quota | Stays `monthly_quota`; automated reminders stop at the quota, staff sends continue; notice on the reminder settings card. Quota columns are not member-writable (000164 M-4) |
+| D-9 API v1 narrowed | Voice-bot surface only; clinical routes, patient export and patient DELETE removed (C-2) |
+| D-10 no service role | One anon-granted SECURITY DEFINER RPC per endpoint taking the key hash (ADR-011 amended; ADR-0005 register now empty) |
+| D-11 scopes | Five scopes, immutable after create; an appointments key cannot also hold `webhooks:manage`; expiry forced to at most 730 days from now (000164 M-3) |
+| D-12 lookup DTO | Patient id, first name and last initial, year of birth only; lookup is a POST so the number stays out of URLs and logs |
+| D-13 idempotency | Required on API writes, 24 h, mismatch is 422 `IDEMPOTENCY_MISMATCH`; stored in SQL |
+| D-14 rate limits | Postgres counters (000160), closed policy list, 429 with Retry-After; limiter ip keys are HMAC-hashed with `RATE_LIMIT_KEY_SECRET` (000164 M-2) |
+| D-15 SES bounce webhook | Moves to V2-13b with the SES adapter (see C-1) |
+| D-16 webhook secret | Shown once at create and rotate; column grants revoked; rotation keeps the old secret 24 h with a dual `v1=` signature |
+| C-1 email provider | **PO ruling, 13 Nov: Resend through UAT, SES after go-live.** Overrides the planner's recommendation (SES `ap-south-1` in production now). The SES adapter and bounce webhook stay in V2-13b; DATA_HANDLING §4 keeps SES as the target |
+| C-2 remove clinical `/api/v1` | Accepted as recommended. Backward compatibility is enforced from the 12A baseline by `scripts/api/openapi-breaking.mjs` |
+| C-3 API v1 in production | Accepted as recommended, then tightened by review fix M-1: a platform kill switch `platform_settings.api_v1_enabled` (default false, set by SQL), plus `API_V1_ENABLED`, plus the clinic owner's switch |
+| Review fixes (12A-06a, 000164) | H-1 pass-the-hash (stored key hash is a second SHA-256; keys stored before it were revoked), M-1 to M-7, Lows; each High and Medium has a fails-without recorded in `12A-NOTES.md` |
+| Doc amendments | ADR-011, TARGET §3.5 and ADR-0005 (12A-05); roadmap P1-19 and P1-37 rows, DATA_HANDLING §6 (close) |

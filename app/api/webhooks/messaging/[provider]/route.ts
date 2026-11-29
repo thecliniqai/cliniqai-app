@@ -111,6 +111,45 @@ async function finish(supabase: SystemDb, key: string, outcome: Outcome | "faile
 const URGENT_MESSAGE_TYPES = ["appointment_booked", "appointment_rescheduled", "appointment_reminder"];
 const REASON_CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
+/** The receptionist's note for an urgent message that failed (no phone number; the reason is a machine code). */
+function dlrFailedCopy(reasonCode: string): string {
+  return `A WhatsApp appointment message could not be delivered to a patient. Check the patient's number in the schedule. Reason: ${reasonCode}`;
+}
+
+/**
+ * 12A-03: a "STOP" / "stop reminders" reply. Routed only by `replyMsgId` (the queue row the patient answered) and only from the number
+ * that message went to (AR-L1); the clinic's access level does not matter (a withdrawal is always honoured). The RPC sets
+ * `whatsapp_opt_out` and appends a withdrawn `appointment_communications` record with evidence `patient_reply`; queued messages are then
+ * cancelled when the sender claims them. No reply is queued (the patient just opted out). An unmatched STOP changes nothing.
+ */
+async function applyOptOutReply(supabase: SystemDb, event: Extract<Msg91WebhookEvent, { type: "inbound" }>): Promise<Outcome> {
+  if (!event.replyMsgId) {
+    // 12A-06a M-7: a plain "STOP" (not a reply to a message) is honoured by the sender's number: every patient whose own or
+    // guardian number it is and who was sent a WhatsApp message there is opted out (any clinic). No reply, no number in logs.
+    const sender = toIndianMobileE164FromInternational(event.from);
+    if (!sender) return "ignored";
+    const { data, error: rpcError } = await (supabase as unknown as {
+      rpc: (n: "record_patient_reply_opt_out_by_number", a: { p_system_actor: string; p_sender: string }) => Promise<{ data: unknown; error: unknown }>;
+    }).rpc("record_patient_reply_opt_out_by_number", { p_system_actor: "system:messaging_webhook", p_sender: sender });
+    if (rpcError) throw rpcError;
+    return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
+  }
+  // nosemgrep: admin-query-without-tenant -- provider correlation id (12A STOP reply); the RPC acts on the matched row's tenant
+  const { data: row, error } = await supabase
+    .from("communication_queue")
+    .select("id, recipient_phone")
+    .eq("external_message_id", event.replyMsgId)
+    .maybeSingle();
+  if (error) throw error;
+  const queued = row as { id?: string; recipient_phone?: string | null } | null;
+  if (!queued?.id || !isSameMobile(event.from, queued.recipient_phone)) return "ignored";
+  const { data, error: rpcError } = await (supabase as unknown as {
+    rpc: (n: "record_patient_reply_opt_out", a: { p_system_actor: string; p_queue_id: string }) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc("record_patient_reply_opt_out", { p_system_actor: "system:messaging_webhook", p_queue_id: queued.id });
+  if (rpcError) throw rpcError;
+  return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
+}
+
 /**
  * Branch A: delivery reports (Decision D-06, Peer Review Findings 3, 4, 6). One RPC applies the monotonic transition
  * and its audit row; a report that changes nothing (unknown id, a repeat, `delivered` after `read`, `failed` after
@@ -141,8 +180,9 @@ async function applyDeliveryReport(
   };
   if (!applied.applied) return "ignored";
 
-  // Urgent notification alert to receptionist (Peer Review Finding 4: category: 'system'). The phone in it stays flagged
-  // for V2-12 (P1-13). 04-07a (review B L-6): the reason is a machine code, never the provider's free text.
+  // Urgent notification alert to receptionist (Peer Review Finding 4: category: 'system'). 12A-03 (04 hand-off): the copy carries no
+  // phone number (personal data in a notification every receptionist reads). 04-07a (review B L-6): the reason is a machine code, never
+  // the provider's free text.
   if (status === "failed" && applied.tenant_id && URGENT_MESSAGE_TYPES.includes(applied.message_type ?? "")) {
     const reasonCode = event.reason && REASON_CODE.test(event.reason) ? event.reason : "unreachable";
     const { error: noteError } = await supabase.from("in_app_notifications").insert({
@@ -151,7 +191,7 @@ async function applyDeliveryReport(
       category: "system", // Constraint check: ('clinical', 'queue', 'billing', 'system')
       event_type: "whatsapp_delivery_failed",
       title: "WhatsApp Delivery Failed",
-      message: `Failed to deliver notification to patient (${applied.recipient_phone}). Reason: ${reasonCode}`,
+      message: dlrFailedCopy(reasonCode),
       link_url: "/schedule",
     });
     // Not retried (the transition is applied; a retry would see a repeat): logged.
@@ -321,6 +361,7 @@ async function handleInboundAction(
   key: string
 ): Promise<Outcome> {
   const { from, action, replyMsgId } = event;
+  if (action === "opt_out") return applyOptOutReply(supabase, event);
   const nowIso = new Date().toISOString();
   const sys: AppointmentSystemContext = { db: supabase, reason: "messaging_webhook" };
 

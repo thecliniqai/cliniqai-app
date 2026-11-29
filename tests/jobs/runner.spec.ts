@@ -116,7 +116,7 @@ function fakeDb(
   return { db: { rpc } as unknown as JobsDb, calls, signals };
 }
 
-const payload = z.object({ id: z.string().uuid() });
+const payload = z.object({ id: z.string().guid() });
 const ID = "6f0c2a4e-8a51-4c1e-9d5b-3f1a2b3c4d5e";
 
 function handler(

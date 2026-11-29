@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { apiV1Enabled } from "@/lib/api/enabled";
-import { apiV1NotFound } from "@/lib/api/auth";
+import { apiV1Enabled, apiV1NotFound } from "@/lib/api/enabled";
 
 /**
  * Interactive developer API documentation viewer per D-07.
@@ -15,7 +14,7 @@ export async function GET() {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ClinicQ Developer REST API — Documentation</title>
+    <title>Developer REST API — Documentation</title>
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <style>
       body {

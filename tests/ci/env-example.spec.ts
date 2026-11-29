@@ -51,7 +51,7 @@ describe("env-example generator", () => {
     for (const name of Object.keys(ENV_DOCS)) expect(text).toMatch(new RegExp(`^(# )?${name}=`, "m"));
     for (const name of Object.keys(RETIRED_NAMES)) expect(text).toContain(`# ${name}:`);
     expect(text).toMatch(/^# CRON_SECRET=<set in Vercel>$/m);
-    for (const secret of ["SUPABASE_SECRET_KEY", "MSG91_AUTH_KEY", "MSG91_WEBHOOK_SECRET", "AI_API_KEY", "TWILIO_AUTH_TOKEN"]) {
+    for (const secret of ["SUPABASE_SECRET_KEY", "MSG91_AUTH_KEY", "MSG91_WEBHOOK_SECRET", "GOOGLE_VERTEX_CREDENTIALS", "TWILIO_AUTH_TOKEN"]) {
       expect(text).not.toMatch(new RegExp(`^${secret}=`, "m"));
     }
   });

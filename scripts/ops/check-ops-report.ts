@@ -259,7 +259,7 @@ export function checkOpsReport(input: unknown, required: Requirement[] = []): Ch
   // zod issues name the path and the expectation; the received value is never part of the message.
   const schemaProblems = parsed.success
     ? []
-    : parsed.error.issues.slice(0, 50).map((i) => `$${i.path.map((p) => (typeof p === "number" ? `[${p}]` : `.${/^[a-z][a-z0-9_]{0,63}$/.test(String(p)) ? p : "<key>"}`)).join("")}: ${i.code}`);
+    : parsed.error.issues.slice(0, 50).map((i) => `$${i.path.map((p) => (typeof p === "number" ? `[${p}]` : `.${/^[a-z][a-z0-9_]{0,63}$/.test(String(p)) ? String(p) : "<key>"}`)).join("")}: ${i.code}`);
   const requirements = parsed.success ? evaluateRequirements(parsed.data) : null;
   const failedRequired = required.filter((r) => !requirements || !requirements[r].pass);
   return {

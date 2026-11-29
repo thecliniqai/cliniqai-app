@@ -63,19 +63,19 @@ export function invoiceItemFieldErrors(item: {
 }
 
 export const createInvoiceSchema = z.object({
-  visit_id: z.string().uuid("Invalid visit ID"),
-  patient_id: z.string().uuid("Invalid patient ID"),
+  visit_id: z.string().guid("Invalid visit ID"),
+  patient_id: z.string().guid("Invalid patient ID"),
   items: z.array(invoiceItemSchema).min(1, "At least one invoice item is required"),
   discount: z.coerce.number().min(0).default(0),
   tax: z.coerce.number().min(0).default(0),
   /** One id per logical submit (V2-07, PWA-06a): the same id replays the first result and writes nothing new. */
-  client_request_id: z.string().uuid("Invalid request ID"),
+  client_request_id: z.string().guid("Invalid request ID"),
 });
 
 /** Desk checkout (V2-07 07-02, R-7): the visit's invoice (created from `items` when there is none) and its payment. */
 export const collectPaymentSchema = z.object({
-  visit_id: z.string().uuid("Invalid visit ID"),
-  patient_id: z.string().uuid("Invalid patient ID"),
+  visit_id: z.string().guid("Invalid visit ID"),
+  patient_id: z.string().guid("Invalid patient ID"),
   /** Used only when the visit has no live invoice yet; may be empty when one exists. */
   items: z.array(invoiceItemSchema).max(50).default([]),
   discount: z.coerce.number().min(0).default(0),
@@ -84,7 +84,7 @@ export const collectPaymentSchema = z.object({
   payment_method: z.enum(["cash", "upi", "card"]),
   reference_number: z.string().max(100).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
-  client_request_id: z.string().uuid("Invalid request ID"),
+  client_request_id: z.string().guid("Invalid request ID"),
   /**
    * The live invoice's `row_version` the screen shows (09E-07, R-19; `null` = the screen shows no invoice yet). The command refuses with `ROW_CHANGED` and writes
    * nothing when the invoice moved on, or when a version is given and the visit has no live invoice. The server action requires the key (`CollectPaymentRequest`);
@@ -94,23 +94,23 @@ export const collectPaymentSchema = z.object({
 });
 
 export const recordPaymentSchema = z.object({
-  invoice_id: z.string().uuid("Invalid invoice ID"),
+  invoice_id: z.string().guid("Invalid invoice ID"),
   amount: z.coerce.number().positive("Payment amount must be greater than zero"),
   payment_method: z.enum(["cash", "upi", "card"]),
   reference_number: z.string().max(100).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
   /** Client-generated idempotency key of one payment (V2-03 03-07): a resubmitted payment replays, never pays twice. */
-  commandId: z.string().uuid("Invalid command ID").optional(),
+  commandId: z.string().guid("Invalid command ID").optional(),
   /** The invoice's `row_version` the screen shows (09E-07, R-19). The server action requires it (`RecordPaymentRequest`); left out, nothing is compared. */
   expected_invoice_version: z.number().int().nonnegative().nullable().optional(),
 });
 
 export const completeAndBillSchema = z.object({
-  visit_id: z.string().uuid("Invalid visit ID"),
-  patient_id: z.string().uuid("Invalid patient ID"),
+  visit_id: z.string().guid("Invalid visit ID"),
+  patient_id: z.string().guid("Invalid patient ID"),
   // V2-10 10-02 (D-11): no default amount. The modal starts from the clinic's fee (`sign_and_bill_context`); a caller that sends none is refused.
   consultation_fee: z.coerce
-    .number({ required_error: "Enter the consultation fee.", invalid_type_error: "Enter the consultation fee." })
+    .number({ error: "Enter the consultation fee." })
     .min(0, "Consultation fee cannot be negative")
     .max(INVOICE_ITEM_LIMITS.priceMax, "Consultation fee cannot be more than ₹10,00,000"),
   additional_items: z.array(invoiceItemSchema).optional().default([]),
@@ -130,7 +130,7 @@ export const completeAndBillSchema = z.object({
    */
   expected_version: z.number().int().nonnegative().nullable().optional(),
   /** One id per logical submit (V2-07 07-03, PWA-06a): the same id replays the first result and writes nothing new. */
-  client_request_id: z.string().uuid("Invalid request ID"),
+  client_request_id: z.string().guid("Invalid request ID"),
 });
 
 /**
@@ -139,8 +139,8 @@ export const completeAndBillSchema = z.object({
  * (`*Request`); left out of the object (system and test callers of the services), nothing is compared.
  */
 const lineCommandFields = {
-  invoice_id: z.string().uuid("Invalid invoice ID"),
-  client_request_id: z.string().uuid("Invalid request ID"),
+  invoice_id: z.string().guid("Invalid invoice ID"),
+  client_request_id: z.string().guid("Invalid request ID"),
   expected_version: z.number().int().nonnegative().nullable().optional(),
 };
 
@@ -154,7 +154,7 @@ export const addInvoiceItemSchema = z.object({
 
 export const updateInvoiceItemSchema = z.object({
   ...lineCommandFields,
-  item_id: z.string().uuid("Invalid item ID"),
+  item_id: z.string().guid("Invalid item ID"),
   changes: z
     .object({
       description: invoiceItemDescriptionSchema.optional(),
@@ -167,7 +167,7 @@ export const updateInvoiceItemSchema = z.object({
 
 export const removeInvoiceItemSchema = z.object({
   ...lineCommandFields,
-  item_id: z.string().uuid("Invalid item ID"),
+  item_id: z.string().guid("Invalid item ID"),
 });
 
 export const setInvoiceDiscountSchema = z.object({
@@ -210,9 +210,9 @@ export const CORRECTION_REASON_LABELS: Record<CorrectionReason, string> = {
   other: "Other",
 };
 const correctionFields = {
-  invoice_id: z.string().uuid("Invalid invoice ID"),
-  reason: z.enum(CORRECTION_REASONS, { errorMap: () => ({ message: "Choose a reason." }) }),
-  client_request_id: z.string().uuid("Invalid request ID"),
+  invoice_id: z.string().guid("Invalid invoice ID"),
+  reason: z.enum(CORRECTION_REASONS, { error: "Choose a reason." }),
+  client_request_id: z.string().guid("Invalid request ID"),
   expected_version: z.number().int().nonnegative().nullable().optional(),
 };
 export const cancelInvoiceSchema = z.object(correctionFields);
@@ -220,7 +220,7 @@ export const refundPaymentSchema = z.object({
   ...correctionFields,
   /** Rupees (2 decimals), as the database holds them. */
   amount: z.coerce.number().positive("Enter the amount to refund.").max(INVOICE_ITEM_LIMITS.priceMax * 99, "The amount is too large."),
-  payment_method: z.enum(["cash", "upi", "card"], { errorMap: () => ({ message: "Choose how the money goes back." }) }),
+  payment_method: z.enum(["cash", "upi", "card"], { error: "Choose how the money goes back." }),
 });
 export const voidInvoiceSchema = z.object({
   ...correctionFields,
@@ -239,8 +239,8 @@ const sheetMoney = z.number();
 /** `public.invoice_sheet` (migration 000143) as the database answers it: rupees as numbers. Unknown keys are dropped. */
 export const invoiceSheetRowSchema = z.object({
   invoice: z.object({
-    id: z.string().uuid(),
-    visit_id: z.string().uuid().nullable(),
+    id: z.string().guid(),
+    visit_id: z.string().guid().nullable(),
     invoice_number: z.string(),
     status: z.enum(["draft", "issued", "paid", "cancelled", "void"]),
     subtotal: sheetMoney,
@@ -256,7 +256,7 @@ export const invoiceSheetRowSchema = z.object({
   }),
   items: z.array(
     z.object({
-      id: z.string().uuid(),
+      id: z.string().guid(),
       item_type: z.string(),
       description: z.string(),
       unit_price: sheetMoney,
@@ -264,10 +264,10 @@ export const invoiceSheetRowSchema = z.object({
       total_price: sheetMoney,
     }),
   ),
-  payments: z.array(z.object({ id: z.string().uuid(), amount: sheetMoney, payment_method: z.enum(["cash", "upi", "card"]), recorded_at: z.string() })),
+  payments: z.array(z.object({ id: z.string().guid(), amount: sheetMoney, payment_method: z.enum(["cash", "upi", "card"]), recorded_at: z.string() })),
   refunds: z.array(
     z.object({
-      id: z.string().uuid(),
+      id: z.string().guid(),
       amount: sheetMoney,
       payment_method: z.enum(["cash", "upi", "card"]),
       reason: z.enum(CORRECTION_REASONS),
@@ -316,9 +316,9 @@ export function invoiceFileStem(invoiceNumber: string): string {
 export const signAndBillContextRowSchema = z.object({
   fee: z.object({ consultation: z.number().nonnegative().nullable(), followup: z.number().nonnegative().nullable() }),
   methods: z.array(z.string()),
-  visit: z.object({ id: z.string().uuid(), row_version: z.number().int().nonnegative(), status: z.string() }),
+  visit: z.object({ id: z.string().guid(), row_version: z.number().int().nonnegative(), status: z.string() }),
   invoice: z
-    .object({ id: z.string().uuid(), row_version: z.number().int().nonnegative(), total: z.number().nonnegative(), paid: z.number().nonnegative() })
+    .object({ id: z.string().guid(), row_version: z.number().int().nonnegative(), total: z.number().nonnegative(), paid: z.number().nonnegative() })
     .nullable(),
 });
 

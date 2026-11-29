@@ -238,8 +238,9 @@ describe("Referrals Lifecycle & DPDP Consent Compliance (REQ-referrals)", () => 
         .eq("status", "granted")
         .maybeSingle();
 
-      expect(consentRecord).toBeDefined();
-      expect(consentRecord?.note).toContain(tenantB.tenantId);
+      // V2-12A: written by public.record_consent (staff attestation, recorded_by the session's user); the target clinic is on the
+      // referral row, no longer copied into a free-text note.
+      expect(consentRecord).toMatchObject({ evidence: "staff_attestation", recorded_by: tenantA.userId });
     });
 
     it("allows target clinic (Tenant B) to view and acknowledge the inbound referral", async () => {

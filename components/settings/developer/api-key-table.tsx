@@ -54,7 +54,7 @@ export function ApiKeyTable({
   const allKeys = [...activeKeys, ...revokedKeys];
 
   return (
-    <div className="rounded-xl border border-border bg-white shadow-theme-xs overflow-hidden">
+    <div id="api-keys" className="rounded-xl border border-border bg-white shadow-theme-xs overflow-hidden">
       {/* Card Header (Primary Visual Anchor per 06-UI-SPEC.md §1.1) */}
       <div className="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -63,11 +63,11 @@ export function ApiKeyTable({
               <Key className="w-4 h-4" />
             </div>
             <h2 className="text-xl font-semibold text-gray-900 tracking-tight">
-              REST API Keys
+              API keys
             </h2>
           </div>
           <p className="text-sm text-gray-500 mt-1">
-            Authenticate external clients and backend integrations using Bearer tokens.
+            Keys for the voice bot and other services. Each key holds only the scopes you choose.
           </p>
         </div>
 
@@ -78,7 +78,7 @@ export function ApiKeyTable({
           className="shrink-0 font-medium"
           startIcon={<Plus className="w-4 h-4" />}
         >
-          Create New API Key
+          Create API key
         </Button>
       </div>
 
@@ -86,8 +86,8 @@ export function ApiKeyTable({
       {allKeys.length === 0 ? (
         <EmptyState
           icon={<Key className="w-6 h-6 text-fg-subtle" />}
-          title="No API Keys Created"
-          description="Generate a tenant-scoped API key to integrate external clients, EHRs, or the AI voice agent with ClinicQ."
+          title="No API keys yet"
+          description="Create a key for your voice bot to read free slots and book, reschedule and cancel appointments."
           action={
             <Button
               onClick={onCreateKey}
@@ -95,7 +95,7 @@ export function ApiKeyTable({
               size="md"
               startIcon={<Plus className="w-4 h-4" />}
             >
-              Create New API Key
+              Create API key
             </Button>
           }
         />
@@ -105,9 +105,10 @@ export function ApiKeyTable({
             <TableHeader className="bg-sunken/60">
               <TableRow>
                 <TableHead className="text-xs font-semibold text-gray-600">Name</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Key Prefix</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Scope</TableHead>
+                <TableHead className="text-xs font-semibold text-gray-600">Key</TableHead>
+                <TableHead className="text-xs font-semibold text-gray-600">Scopes</TableHead>
                 <TableHead className="text-xs font-semibold text-gray-600">Created</TableHead>
+                <TableHead className="text-xs font-semibold text-gray-600">Expires</TableHead>
                 <TableHead className="text-xs font-semibold text-gray-600">Last Used</TableHead>
                 <TableHead className="text-xs font-semibold text-gray-600">Requests Today</TableHead>
                 <TableHead className="text-xs font-semibold text-gray-600">Status</TableHead>
@@ -127,19 +128,38 @@ export function ApiKeyTable({
                     </TableCell>
 
                     <TableCell>
-                      <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-accent-subtle text-accent border border-accent-border tabular-nums inline-block">
-                        {key.keyPrefix}••••
+                      {/* 12A-05: the last four characters only; the key itself is shown once, at create. */}
+                      <span
+                        data-testid="api-key-last4"
+                        className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-accent-subtle text-accent border border-accent-border tabular-nums inline-block"
+                      >
+                        clq_live_…{key.last4 ?? "????"}
                       </span>
                     </TableCell>
 
                     <TableCell>
-                      <Badge color="primary" size="sm">
-                        {key.scope}
-                      </Badge>
+                      <div className="flex flex-wrap gap-1 max-w-xs">
+                        {key.scopes.length === 0 ? (
+                          <span className="text-xs text-fg-subtle">None (created before scopes)</span>
+                        ) : (
+                          key.scopes.map((s) => (
+                            <span
+                              key={s}
+                              className="inline-block px-2 py-0.5 text-[11px] font-mono font-medium rounded bg-gray-100 text-gray-700 border border-gray-200"
+                            >
+                              {s}
+                            </span>
+                          ))
+                        )}
+                      </div>
                     </TableCell>
 
                     <TableCell className="text-sm text-gray-600 tabular-nums">
                       {formatDate(key.createdAt)}
+                    </TableCell>
+
+                    <TableCell className="text-sm text-gray-600 tabular-nums">
+                      {formatDate(key.expiresAt)}
                     </TableCell>
 
                     <TableCell className="text-sm text-gray-600 tabular-nums">
@@ -154,6 +174,10 @@ export function ApiKeyTable({
                       {isRevoked ? (
                         <Badge color="error" size="sm">
                           Revoked
+                        </Badge>
+                      ) : key.expired ? (
+                        <Badge color="gray" size="sm">
+                          Expired
                         </Badge>
                       ) : (
                         <Badge color="success" size="sm">

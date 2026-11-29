@@ -43,13 +43,10 @@ const D1_NON_ACTION_MODULES = [
   "features/prescriptions/pdf/generator.ts",
   "features/billing/pdf/generator.ts",
   "features/referrals/pdf/generator.ts",
-  "features/dpdp/erasure.ts",
   "features/dpdp/export.ts",
   "features/notifications/triggers.ts",
   "lib/ai/soap-generator.ts",
   "lib/ai/tools/clinical-tools.ts",
-  "lib/api/auth.ts",
-  "lib/api/doctor-guard.ts",
   "lib/audit/audit.ts",
   "lib/webhooks/dispatcher.ts",
 ];

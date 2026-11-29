@@ -17,8 +17,8 @@ import { clientErrorMessage } from "@/lib/errors/client-message";
 // server action checked before the move. The two writes (add, promote) are atomic commands (V2-08 08-04a).
 
 const addToWaitlistSchema = z.object({
-  patient_id: z.string().uuid("Invalid patient ID"),
-  doctor_id: z.string().uuid("Invalid doctor ID").nullable().optional(),
+  patient_id: z.string().guid("Invalid patient ID"),
+  doctor_id: z.string().guid("Invalid doctor ID").nullable().optional(),
   target_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Target date must be in YYYY-MM-DD format"),
   time_window: z.string().max(100).nullable().optional(),
   priority: z.number().int().min(0).max(10).default(0),
@@ -42,7 +42,7 @@ export const WAITLIST_COMMAND_MESSAGES = {
   INTERNAL: "Failed to update the waitlist.",
 } as const satisfies DbErrorMessages;
 
-const addToWaitlistResultSchema = z.object({ entry_id: z.string().uuid(), replayed: z.boolean() });
+const addToWaitlistResultSchema = z.object({ entry_id: z.string().guid(), replayed: z.boolean() });
 
 export interface AddToWaitlistValue {
   entryId: string;
@@ -171,16 +171,16 @@ export async function getWaitlistForDate(
 }
 
 const promoteWaitlistInputSchema = z.object({
-  entry_id: z.string().uuid("Invalid waitlist entry ID"),
+  entry_id: z.string().guid("Invalid waitlist entry ID"),
   scheduled_at: z.string().datetime({ offset: true }),
-  doctor_id: z.string().uuid("Invalid doctor ID").nullable().optional(),
+  doctor_id: z.string().guid("Invalid doctor ID").nullable().optional(),
   estimated_duration_minutes: visitDurationSchema.default(DEFAULT_VISIT_DURATION_MINUTES),
   is_overbooked: z.boolean().default(false),
 });
 
 export type PromoteWaitlistInput = z.input<typeof promoteWaitlistInputSchema>;
 
-const promoteWaitlistResultSchema = z.object({ entry_id: z.string().uuid(), visit_id: z.string().uuid(), replayed: z.boolean() });
+const promoteWaitlistResultSchema = z.object({ entry_id: z.string().guid(), visit_id: z.string().guid(), replayed: z.boolean() });
 
 export interface PromoteWaitlistValue {
   entryId: string;

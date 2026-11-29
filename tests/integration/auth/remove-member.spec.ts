@@ -4,7 +4,7 @@
  *   - the owner removes an admin through the `removeStaff` server action (staff:invite, the `remove_member` RPC);
  *   - the removed admin's EXISTING client (its access token still valid) reads nothing from any tenant table of the
  *     matrix, `session_is_live()` turns false, and its refresh token is dead (sessions deleted inside the RPC, R-43);
- *   - their API key answers 401 (`authenticateApiKey` filters `revoked_at`), their pending invitation is revoked;
+ *   - their API key is revoked (`revoked_at` set by the RPC; the key authenticates only while it is null), their pending invitation is revoked;
  *   - signing in again lands on "no clinic";
  *   - a removed doctor is no longer offered or assignable, but still named on past records;
  *   - the action's refusals keep fixed texts (no staff:invite, admin removing an owner, self, bad input).
@@ -12,8 +12,6 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { NextRequest } from "next/server";
-import { authenticateApiKey, createApiKeySecret } from "@/lib/api/auth";
 import { memberOfTenant } from "@/lib/auth/tenant-refs";
 import { resolveServiceContext } from "@/lib/auth/context";
 import { getTenantDoctorDirectory, getTenantDoctorMap } from "@/features/staff/service";
@@ -21,7 +19,6 @@ import { addMemberToTenant, seedTenantSubscription, seedTenantWithOwner, seededU
 import { DEFAULT_APP_ERROR_MESSAGES } from "@/lib/errors/app-error";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { ctxFor } from "../../helpers/context";
-import { enableApiV1ForFile } from "../../helpers/api-v1";
 import { refreshRevoked, signedInClient, type BrowserLikeClient } from "../../helpers/auth-flows";
 import { TARGETS, type Rule, type TableTarget } from "../../authz/table-matrix";
 // vi.mock below is hoisted above this import: the action resolves the session through the mocked user client.
@@ -32,8 +29,6 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/supabase/server")>();
   return { ...actual, createClient: async () => state.client };
 });
-
-enableApiV1ForFile();
 
 const admin = getAdminClient();
 
@@ -56,20 +51,27 @@ async function visibleRows(client: BrowserLikeClient, t: TableTarget): Promise<n
 }
 
 async function seedKey(tenantId: string, createdBy: string): Promise<string> {
-  const secret = createApiKeySecret();
-  const { error } = await admin.from("api_keys").insert({
-    tenant_id: tenantId,
-    name: `Synthetic removal key ${randomUUID().slice(0, 6)}`,
-    key_prefix: secret.keyPrefix,
-    key_hash: secret.keyHash,
-    created_by: createdBy,
-  });
-  if (error) throw new Error(`seed api key failed: ${error.code}`);
-  return secret.rawToken;
+  const { data, error } = await admin
+    .from("api_keys")
+    .insert({
+      tenant_id: tenantId,
+      name: `Synthetic removal key ${randomUUID().slice(0, 6)}`,
+      key_prefix: "clq_live_0000000",
+      key_hash: randomUUID().replace(/-/g, "").repeat(2),
+      created_by: createdBy,
+      scopes: ["slots:read"],
+    })
+    .select("id")
+    .single();
+  if (error || !data) throw new Error(`seed api key failed: ${error?.code}`);
+  return data.id;
 }
 
-const apiKeyAuth = (raw: string) =>
-  authenticateApiKey(new NextRequest("http://localhost/api/v1/patients", { headers: { authorization: `Bearer ${raw}` } }), () => admin);
+async function keyRevokedAt(keyId: string): Promise<string | null> {
+  const { data, error } = await admin.from("api_keys").select("revoked_at").eq("id", keyId).single();
+  if (error || !data) throw new Error(`api key read failed: ${error?.code}`);
+  return data.revoked_at;
+}
 
 async function membershipIdOf(tenantId: string, userId: string): Promise<string> {
   const { data, error } = await admin.from("memberships").select("id").eq("tenant_id", tenantId).eq("user_id", userId).single();
@@ -81,7 +83,7 @@ describe("AUTH-05: a removed member is cut off at once (acceptance 4, R-43)", ()
   let owner: SeededTenant;
   let target: SeededTenant;
   let targetClient: BrowserLikeClient;
-  let rawKey: string;
+  let keyId: string;
   let inviteId: string;
   let before: Map<string, number | "denied">;
   let result: Awaited<ReturnType<typeof removeStaff>>;
@@ -102,7 +104,7 @@ describe("AUTH-05: a removed member is cut off at once (acceptance 4, R-43)", ()
       .single();
     if (pErr || !patient) throw new Error(`seed patient failed: ${pErr?.code}`);
 
-    rawKey = await seedKey(owner.tenantId, target.userId);
+    keyId = await seedKey(owner.tenantId, target.userId);
     const { data: invite, error: iErr } = await admin
       .from("invitations")
       .insert({
@@ -126,7 +128,7 @@ describe("AUTH-05: a removed member is cut off at once (acceptance 4, R-43)", ()
     before = new Map();
     for (const t of TENANT_DATA_TABLES) before.set(t.table, await visibleRows(targetClient, t));
     expect((await targetClient.rpc("session_is_live" as never)).data).toBe(true);
-    expect((await apiKeyAuth(rawKey)).success).toBe(true);
+    expect(await keyRevokedAt(keyId)).toBeNull();
 
     state.client = owner.client;
     result = await removeStaff({ membershipId: await membershipIdOf(owner.tenantId, target.userId), reason: "Synthetic: left the clinic" });
@@ -162,10 +164,8 @@ describe("AUTH-05: a removed member is cut off at once (acceptance 4, R-43)", ()
     expect(await refreshRevoked(targetClient)).toBe(true);
   });
 
-  it("their API key answers 401 and their pending invitation is revoked", async () => {
-    const auth = await apiKeyAuth(rawKey);
-    expect(auth.success).toBe(false);
-    if (!auth.success) expect(auth.response.status).toBe(401);
+  it("their API key and their pending invitation are revoked", async () => {
+    expect(await keyRevokedAt(keyId)).not.toBeNull();
     const { data } = await admin.from("invitations").select("revoked_at, revoked_by").eq("id", inviteId).single();
     expect(data?.revoked_at).not.toBeNull();
     expect(data?.revoked_by).toBe(owner.userId);

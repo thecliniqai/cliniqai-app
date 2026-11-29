@@ -13,9 +13,10 @@
  * account with or without a clinic, so they get check 1 only (`lib/auth/session-live.ts`), after their own session read.
  *
  * Everything else keeps the fast path (claims + cookie); RLS and the definer commands re-check membership, role and
- * access in the database on every read and write. Out of scope here (not a session): the `/api/v1` API-key routes,
- * including the DPDP export and erasure there (`DELETE /api/v1/patients/[id]` is the only erasure entry point), whose
- * control is the key itself. The database-side liveness check inside the RPCs and insert rules is V2-14 backlog.
+ * access in the database on every read and write. Out of scope here (not a session): the `/api/v1` voice-bot routes,
+ * whose control is the key itself (checked inside each RPC, 12A-05). The DPDP erasure has no entry point since 12A-05
+ * removed `DELETE /api/v1/patients/[id]` (V2-13 brings the staff workflow). The database-side liveness check inside the
+ * RPCs and insert rules is V2-14 backlog.
  *
  * Values: the entry points (`<file>#<export>` for a Server Action, `<file>#<METHOD>` for a route handler), as the
  * server-action inventory names them (`scripts/inventory-server-actions.ts`).
@@ -27,17 +28,21 @@ export const SENSITIVE_ACTIONS = {
   "staff.invite.revoke": ["features/staff/actions.ts#revokeInvite"],
   "staff.remove": ["features/staff/actions.ts#removeStaff"],
   "staff.role_edit": ["features/settings/actions.ts#updateStaffMember"],
-  // API keys and webhook subscriptions: create, rotate (none exists today), delete.
+  // API keys, the clinic's API switch and webhook subscriptions: create, rotate, delete (12A-05: switch and rotation added).
   "api_keys.create": ["features/api-keys/actions.ts#createApiKey"],
   "api_keys.revoke": ["features/api-keys/actions.ts#revokeApiKey"],
+  "api_keys.switch": ["features/api-keys/actions.ts#setApiEnabled"],
   "webhooks.create": ["features/webhooks/actions.ts#createWebhookSubscription"],
   "webhooks.delete": ["features/webhooks/actions.ts#deleteWebhookSubscription"],
+  "webhooks.rotate_secret": ["features/webhooks/actions.ts#rotateWebhookSecret"],
   // The DPDP export (the in-app, session route; erasure has no session entry point).
   "dpdp.export": ["app/api/patients/[id]/export/route.ts#GET"],
   // Clinic settings writes.
   "clinic_settings.update": ["features/settings/actions.ts#updateClinicSettings"],
   "clinic_settings.statutory": ["features/settings/actions.ts#updateStatutorySettings"],
   "clinic_settings.rx_print": ["features/settings/actions.ts#updateRxPrintSettings"],
+  // V2-12A 12A-04: the appointment-reminder switch and windows.
+  "clinic_settings.reminders": ["features/settings/actions.ts#updateReminderSettings"],
   "clinic_settings.profile": [
     "features/clinics/profile.ts#updateClinicProfile",
     "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction",
@@ -59,7 +64,9 @@ export const SENSITIVE_ACTIONS = {
   "account.password.change": ["features/auth/actions.ts#changePasswordAction"],
   "account.password.reset": ["features/auth/actions.ts#setNewPasswordAction"],
   // Any call to an external AI provider (every AI gateway entry point).
-  "ai.soap.generate": ["features/ai/actions.ts#generateSoapAction"],
+  "ai.scribe.generate": ["features/ai/scribe-action.ts#generateScribeDraft"],
+  // V2-12B 12B-02: the owner's AI opt-in and opt-out (consent to the AI terms).
+  "ai.opt_in": ["features/ai/opt-in-action.ts#setAiOptIn"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type SensitiveAction = keyof typeof SENSITIVE_ACTIONS;

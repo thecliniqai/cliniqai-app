@@ -98,7 +98,8 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
     ],
     voidResult: true,
   },
-  "features/ai/actions.ts#generateSoapAction": { args: () => [{ shorthand: "Synthetic shorthand" }] },
+  "features/ai/scribe-action.ts#generateScribeDraft": { args: (a) => [{ visitId: a.visit, shorthand: "Synthetic shorthand" }] },
+  "features/ai/opt-in-action.ts#setAiOptIn": { args: () => [{ enabled: false }] },
   // V2-10 10-03: the line commands take the invoice version the screen shows (the world's fresh invoice: issued, one line, no payment).
   "features/billing/actions.ts#addInvoiceItem": {
     args: (a) => [{
@@ -223,9 +224,14 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   },
   "features/patients/actions.ts#registerPatient": { args: (a) => [{ ...patientInput(), ...acting(a) }, randomUUID()] },
   "features/patients/actions.ts#updatePatient": { args: (a) => [a.patient, { ...patientInput(), ...acting(a) }] },
+  "features/patients/actions.ts#setPatientAiObjection": { args: (a) => [{ patientId: a.patient, objected: false }] },
   // V2-09c 09C-04: the printing settings; the values are the defaults (A4, blank paper, margins of 110 and 60 points) so the shared world's later legs are unchanged.
   "features/settings/actions.ts#updateRxPrintSettings": {
     args: (a) => [{ rx_paper_size: "A4", rx_letterhead_mode: "blank_paper", letterhead_top_margin_mm: 38.8, letterhead_bottom_margin_mm: 21.2, ...acting(a) }],
+  },
+  // V2-12A 12A-04: the reminder switch and windows; the values are the defaults (on, 24 h and 2 h), so the shared world's later legs are unchanged.
+  "features/settings/actions.ts#updateReminderSettings": {
+    args: (a) => [{ reminders_enabled: true, first_window_h: 24, second_window_h: 2, ...acting(a) }],
   },
   "features/patients/dedup.ts#findPotentialDuplicates": { args: () => [{ phone: syntheticPhone(), fullName: "Synthetic Guard" }] },
   // V2-09c 09C-01: the Rx command takes the visit and the changes; the acting fields are forged at the top level of the input and must be ignored.
@@ -382,6 +388,8 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/waitlist/actions.ts#addToWaitlist": {
     args: (a) => [{ patient_id: a.patient, doctor_id: a.ownerUser, target_date: dateAhead(4), priority: 0, notes: "Synthetic note", ...acting(a) }, randomUUID()],
   },
+  // V2-12A 12A-05 (D-11): a new key needs its scopes.
+  "features/api-keys/actions.ts#createApiKey": { args: () => ["Synthetic Guard Key", ["slots:read"]] },
   "features/webhooks/actions.ts#createWebhookSubscription": {
     // No acting fields: the endpoint check resolves the host, which the test lane's network guard refuses, so this
     // action has no reference to forge and no control (its cross-tenant leg stays the all-B one).

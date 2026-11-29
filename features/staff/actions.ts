@@ -15,11 +15,12 @@ import { errorTag, log, logWord } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
 import { markAction } from "@/lib/observability/db-timing";
+import { enforce } from "@/lib/rate-limit/limit";
 
 const inviteStaffSchema = z.object({
   email: z.string().email("Please enter a valid email address."),
   role: z.enum(["admin", "doctor", "receptionist", "nurse"] as const, {
-    errorMap: () => ({ message: "Please select a valid role." }),
+    error: "Please select a valid role.",
   }),
 });
 
@@ -38,6 +39,12 @@ export type InviteStaffOutcome = "sent" | "replaced" | "already_pending";
 export type InviteStaffResult =
   | { success: true; inviteId: string; outcome: InviteStaffOutcome; role?: UserRole; previousRole?: UserRole }
   | { success: false; error: string };
+
+/**
+ * V2-12A 12A-02 (D-14): invitation sends (invite and resend) are limited per clinic, 20 per hour (`invite.tenant`); the
+ * clinic is the session's, derived by the database. Refused before anything is written or enqueued.
+ */
+const INVITE_RATE_LIMITED_MESSAGE = "This clinic has sent too many invitations in the last hour. Try again later.";
 
 const STAFF_ROLES: readonly UserRole[] = ["owner", "admin", "doctor", "receptionist", "nurse"];
 
@@ -79,6 +86,9 @@ export async function inviteStaff(
     if (role === "admin" && session.role !== "owner") {
       return { success: false, error: "Only a clinic owner can invite an admin." };
     }
+
+    const limit = await enforce(supabase, "invite.tenant");
+    if (!limit.ok) return { success: false, error: INVITE_RATE_LIMITED_MESSAGE };
 
     // 2. V2-05 05-07a (AUTH-06): invitations are created only by the invite_staff RPC (the INSERT privilege is revoked).
     // The clinic is the session's (ctx.tenantId); the database accepts it only if the caller holds staff:invite there
@@ -169,7 +179,7 @@ const INVITATION_MANAGE_MESSAGES: DbErrorMessages = {
   INTERNAL: "Unable to update the invitation. Please try again.",
 };
 
-const invitationIdSchema = z.object({ invitationId: z.string().uuid("Invalid invitation.") });
+const invitationIdSchema = z.object({ invitationId: z.string().guid("Invalid invitation.") });
 
 type InvitationRpc = (
   name: "resend_invitation" | "revoke_invitation",
@@ -187,6 +197,11 @@ async function manageInvitation(
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const parsed = invitationIdSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid invitation." };
+
+  if (fn === "resend_invitation") {
+    const limit = await enforce(resolved.ctx.db, "invite.tenant");
+    if (!limit.ok) return { ok: false, error: INVITE_RATE_LIMITED_MESSAGE };
+  }
 
   // The RPC re-derives the clinic from the invitation row and binds it to the active clinic (05-07a); the session's
   // role there must hold staff:invite, and owner/admin invitations need an owner. A resend mints nothing here: it bumps
