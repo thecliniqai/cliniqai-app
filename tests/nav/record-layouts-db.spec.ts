@@ -6,8 +6,8 @@
  * - the record exists in the caller's clinic → rendered;
  * - another clinic's record, an unknown id, a malformed id → 404 (journey-09's clinic isolation is unchanged);
  * - a failing lookup (503, network error) → an error for the route error boundary (Retry, reported), never a 404.
- * Real session and rows on the local stack; the failure is injected on the `/rest/v1/visits` and `/rest/v1/patients`
- * requests only (`tests/helpers/blip-client.ts`; postgrest-js retries a network error or a 503 for about 14 s before
+ * Real session and rows on the local stack; the failure is injected on the `/rest/v1/visits` and `/rest/v1/rpc/patient_profile`
+ * (11-02: the record's one read) requests only (`tests/helpers/blip-client.ts`; postgrest-js retries a network error or a 503 for about 14 s before
  * it gives up, so the slow modes are limited to one). Synthetic data only.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -78,7 +78,8 @@ describe("record layouts: not found vs a failed lookup (local stack)", () => {
     const stranger = await seedTenantWithOwner(`Synthetic Layout Other ${tag}`);
     own = await seedRecord(owner, tag);
     other = await seedRecord(stranger, `${tag}-b`);
-    blip = await blipClient(owner.userEmail, ["/rest/v1/visits", "/rest/v1/patients"]);
+    // 11-02: the patient record reads through ONE call, `public.patient_profile` (no `/rest/v1/patients` request any more).
+    blip = await blipClient(owner.userEmail, ["/rest/v1/visits", "/rest/v1/rpc/patient_profile"]);
     state.client = blip.client;
   });
 

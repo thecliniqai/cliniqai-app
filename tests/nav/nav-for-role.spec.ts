@@ -96,7 +96,8 @@ describe("navForRole: the IA §3.2 table restricted to the v1 URLs", () => {
     it(`${role}: the BottomBar takes at most four primary destinations, the home screen first`, () => {
       const model = navForRole(role);
       expect(model.bottom.length).toBeLessThanOrEqual(4);
-      expect(model.bottom.length).toBe(Math.min(4, model.primary.length));
+      // Every primary destination that may sit on the bar fills it, up to four (Collections never does: 11-CI E-43).
+      expect(model.bottom.length).toBe(Math.min(4, model.primary.filter((d) => d.id !== "collections").length));
       for (const id of model.bottom) expect(model.primary.some((d) => d.id === id)).toBe(true);
       expect(model.home).toBe(model.primary[0].href);
       expect(model.bottom).toContain(model.primary[0].id);
@@ -119,7 +120,8 @@ describe("navForRole: the IA §3.2 table restricted to the v1 URLs", () => {
       const hrefs = flat(navForRole(role)).map((d) => d.href);
       expect(hrefs.includes("/billing/collections"), role).toBe(hasPerm(role, "billing:view"));
     }
-    expect(navForRole("receptionist").bottom).toEqual(["today", "schedule", "patients", "collections"]);
+    // 11-CI E-43: never on the phone BottomBar (an 11-character caption in a 72 px cell); a phone reaches it from More.
+    expect(navForRole("receptionist").bottom).toEqual(["today", "schedule", "patients"]);
     expect(navForRole("owner").bottom).toEqual(["today", "schedule", "patients", "billing"]);
     const noBilling = ROLE_PERMISSIONS.receptionist.filter((p) => p !== "billing:view") as Permission[];
     expect(flat(navForRole("receptionist", noBilling)).map((d) => d.href)).not.toContain("/billing/collections");

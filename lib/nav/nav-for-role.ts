@@ -73,6 +73,11 @@ interface DestinationSpec extends Omit<NavDestination, "group" | "label"> {
   audience: Partial<Record<UserRole, NavGroup>>;
   /** Lower first when choosing the BottomBar's four. */
   bottomRank: number;
+  /**
+   * false: never on the phone BottomBar (More holds it), for a name with no whole word of at most 9 characters to caption it
+   * in a 72 px cell (M3, label in name).
+   */
+  onBottomBar?: false;
 }
 
 const ALL_PRIMARY = { owner: "primary", admin: "primary", doctor: "primary", receptionist: "primary", nurse: "primary" } as const;
@@ -120,8 +125,9 @@ const DESTINATIONS: readonly DestinationSpec[] = [
     audience: { owner: "primary", admin: "primary" },
     bottomRank: 6,
   },
-  // Collections (IA §3.2; V2-10 10-05 register, CTO 10-P4 in V2-11 11-03): every role holding billing:view (front desk, admin, owner). Ranked after
-  // Billing & Reports, so an owner's and an admin's BottomBar is unchanged and the front desk's fourth item is Collections.
+  // Collections (IA §3.2; V2-10 10-05 register, CTO 10-P4 in V2-11 11-03): every role holding billing:view (front desk, admin, owner). Primary in the
+  // sidebar and rail; never on the phone BottomBar (11-CI E-43): "Collections" is 11 characters and has no shorter whole word, so the 72 px cell would
+  // truncate it (M3). On a phone it sits in More; every role's BottomBar is unchanged from before 11-03.
   {
     id: "collections",
     href: "/billing/collections",
@@ -130,6 +136,7 @@ const DESTINATIONS: readonly DestinationSpec[] = [
     permission: "billing:view",
     audience: { owner: "primary", admin: "primary", receptionist: "primary" },
     bottomRank: 7,
+    onBottomBar: false,
   },
   // Records (secondary for everyone, IA §3.3).
   {
@@ -178,7 +185,7 @@ function labelFor(spec: DestinationSpec, role: UserRole): string {
 }
 
 export function navForRole(role: UserRole, permissions: readonly Permission[] = ROLE_PERMISSIONS[role] ?? []): NavModel {
-  const offered: Array<NavDestination & { bottomRank: number }> = [];
+  const offered: Array<NavDestination & { bottomRank: number; onBottomBar: boolean }> = [];
   for (const spec of DESTINATIONS) {
     const group = spec.audience[role];
     if (!group || !holds(permissions, spec.permission)) continue;
@@ -190,9 +197,10 @@ export function navForRole(role: UserRole, permissions: readonly Permission[] = 
       group,
       permission: spec.permission,
       bottomRank: spec.bottomRank,
+      onBottomBar: spec.onBottomBar !== false,
     });
   }
-  const strip = (d: NavDestination & { bottomRank: number }): NavDestination => ({
+  const strip = (d: NavDestination & { bottomRank: number; onBottomBar: boolean }): NavDestination => ({
     id: d.id,
     href: d.href,
     label: d.label,
@@ -203,6 +211,7 @@ export function navForRole(role: UserRole, permissions: readonly Permission[] = 
   const primaryRanked = offered.filter((d) => d.group === "primary");
   const bottomIds = new Set(
     [...primaryRanked]
+      .filter((d) => d.onBottomBar)
       .sort((a, b) => a.bottomRank - b.bottomRank)
       .slice(0, BOTTOM_BAR_MAX)
       .map((d) => d.id),

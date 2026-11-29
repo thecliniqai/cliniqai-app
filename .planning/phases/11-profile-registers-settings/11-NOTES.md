@@ -49,11 +49,15 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-40 | (11-03) The v1 staff page and its components (`staff-list`, `edit-staff-modal`, `invite-staff-form`) are deleted; "Change role" is a V2-06 dialog (name and role) over the existing `updateStaffMember`; medical credentials stay editable by the member (My Profile) and the owner (unchanged service). Invitations re-read the page once after a new invite (`reloadTeamPageAction`: the expiry is the database's); every other change applies the command's answer. | No v1 dialog on the rebuilt page; one action instead of revalidatePath. |
 | E-41 | (11-03) Schedules page = every doctor's existing `DoctorAvailabilityCard` (weekly hours, slot length, schedule blocks through the existing commands); the card and the clinic form got aria-labels on their unlabeled checkbox, time and select controls (axe serious `label`, `select-name` on /settings/clinic). Not rebuilt on V2-06 parts (11-06 palette/v1 sweep). | 08 hand-off with the existing commands; axe clean at three widths. |
 | E-42 | (11-03) Journey 2 grants the clinic's trial with the test helper `seedTenantSubscription` after `/clinic/new` lands on `/onboarding/billing` (the trial checkout is V2-13b). | The only missing UI step is out of this phase's scope. |
+| E-43 | (11-CI) Collections stays primary (sidebar, rail, owner/admin/receptionist) but is never on the phone BottomBar (`onBottomBar: false` in `lib/nav/nav-for-role.ts`); on a phone it is in More. The receptionist's bar is Today, Schedule, Patients again (as before 11-03). | "Collections" (11 characters) has no whole word of at most 9 to caption it in a 72 px cell (`tests/design/design-review-09e.spec.ts`, M3 + label in name); the assertion is kept. A short caption needs a label change (IA wording): PO may choose one later. |
+| E-44 | (11-CI) `redirectRefusedPage(err)` in `lib/auth/page.ts` for the register pages' permission catch (patients, visits, referrals, collections, reports): locked clinic -> its locked page; missing session, Auth unavailable and ended membership rethrown to `withPageAuth`; only a plain refusal -> Today. | 11-01 / 10-05 folded every error into `redirect("/today")`, so a removed member on a client navigation got Today instead of `MembershipEnded` (`active-clinic-removed-db.spec.ts`). |
+| E-45 | (11-CI) Profile components that catch a thrown action (`edit-patient-sheet.tsx`, `documents-tab.tsx` view/share) hand the error to `noteAppError` and show their own message only when it is not a skew. | The 11-02 sheet swallowed the unknown-Server-Action error, so the shell's skew notice never showed (`pwa/06-update` @golden skew). |
+| E-46 | (11-CI) L1-R5: the profile's AI-objection card copy moved into the existing AI-02 labelled file `components/clinical/ai-objection-field.tsx` (exported constants); wording aligned with registration ("AI-assisted features"). No rule, file-set or allowlist change. | Compliant wording over a waiver (AI_STRATEGY §5.3). |
 
 ## Forward-fix items
 
 - 11-00 FF-1 (low): `live_dropped` RUM count semantics, see "## 11-00", Forward-fix items.
-- 11-03 FF-8 (low), FF-9 (low), FF-10 (low): see "## 11-03".
+- 11-03 FF-8 (low), FF-9 (low): see "## 11-03". FF-10 fixed in 11-CI fix pass 1.
 - 11-01 FF-2 (medium): `visits_page` p95 over 80 ms on a 47-day range of 50,000 visits; FF-3, FF-4 (low): see "## 11-01".
 
 ## 11-00 V2-10 carry-overs
@@ -431,3 +435,37 @@ command and one session_bootstrap, the same shape as `save.O.refund` (ceiling 5/
 REQUIRED_FILES; Vitest REQUIRED_FILES + `tests/staff/staff-lifecycle-db.spec.ts`; `lib/db/errors.ts` +3 reasons; guard manifest +4; sensitive actions +3; command
 catalog asserted in the new Vitest spec; no grant change on existing objects (`grants.test.sql` green). New e2e files under `tests/e2e/settings/`,
 `tests/e2e/auth/`, `tests/e2e/journeys/` (desktop-chrome, pixel-7; iphone-15 for `@golden`).
+
+## 11-CI fix pass 1
+
+Input: CI run 46249983591 (draft PR #27 at 959a284d) failures, plus everything red after 11-03 (5187d97c). Start: `npx supabase db reset --local`. Decisions E-43..E-46.
+
+### Failures, root cause, fix
+| Item | Root cause | Fix |
+|---|---|---|
+| static `ci:ai-l1` L1-R5 `overview-tab.tsx:51,111,117,121` | 11-02 wrote "AI" copy in a file that is not an AI-02 labelled file | E-46: copy from `ai-objection-field.tsx` constants. `npm run ci:ai-l1`: `ai-l1: PASS` |
+| `tests/nav/record-layouts-db.spec.ts` (500, network) | 11-02 regression in the TEST's injection: the patient layout now reads through one `rpc/patient_profile` call, but the blip still failed only `/rest/v1/patients`, so the patient lookup never failed (blipped 1 < 2; `rendered`). Layout behaviour is correct (a failed profile read is `RecordLookupError`) | blip paths `/rest/v1/visits` + `/rest/v1/rpc/patient_profile`; assertions unchanged |
+| `tests/auth/active-clinic-removed-db.spec.ts` (wrapped page) | 11-01's rebuilt patients page caught every `requireServiceContext` error and redirected to /today (`NEXT_REDIRECT`), hiding `ActiveClinicMembershipEndedError` from `withPageAuth`; same pattern in visits, referrals, collections (10-05), reports | E-44 `redirectRefusedPage` on all five |
+| `tests/setup/teardown.spec.ts` FK coverage | 000152 added `patient_documents.voided_by` (NO ACTION to auth.users) | listed in `NO_ACTION_USER_REFS` |
+| `tests/observability/{client,server}-routes.spec.ts` | stale at 959a284d; 11-03 regenerated them | `--write` again: no diff (fresh) |
+| NEW after 11-03: `tests/design/design-review-09e.spec.ts` BottomBar caption <= 9 | 11-03 put "Collections" (11 chars) on the receptionist's BottomBar | E-43; `tests/nav/nav-for-role.spec.ts` expectations updated (bar of 3 for the receptionist; the "fills up to four" rule excludes Collections) |
+| e2e `pwa/06-update.spec.ts:171` @golden skew (3 projects) | 11-02's `EditPatientSheet` wrapped `updatePatient` in `try/catch` and showed "could not be saved", so the unknown-Server-Action rejection never reached the skew guard (`unhandledrejection`); screenshot showed the inline error and no update toast | E-45 `noteAppError` in the catch (also `documents-tab` view/share) |
+| local only: `tests/ops/{backup-roundtrip-db,restore-guards}.spec.ts` | `age` not installed on this VM (CI installs it in "Backup tools") | `ops/bin/install-age.sh` (pinned, sha256 verified): `Tests 57 passed (57)` |
+| FF-10 pgTAP fixtures | prescriptions seeded from `public.visits` by id suffix across the whole DB | scoped to the file's tenant in `clinical_review_fixes`, `prescription_seal`, `rx_pdf_write_once` |
+
+### Commands and counts (tool output)
+- Static (as ci.yml): `npm run typecheck` clean; `npm run lint` `0 errors, 349 warnings`; `npm run inventory` `0 flagged, 9 noted`; `npm run ci:ai-l1` PASS;
+  `npm run ci:ui-policy` PASS; `assert-no-doc-grep-tests` PASS (706 files); `env-example --check`, `check-auth-config` (41 settings), `workflow-policy` (7) PASS.
+  `assert-no-env-files` fails locally only on git-ignored `.claude/worktrees/*/.env.*` (agent worktrees; not in a CI checkout).
+- Vitest full (`npx vitest run`, fresh reset, before the fixes landed in the loaded modules): `Test Files 6 failed | 444 passed (450)`, `Tests 5 failed | 8922 passed (8927)`
+  (the 5 + 2 suites above). `assert-vitest-report.mjs`: floor 6455, 340 required files present apart from the two `age` suites. After the fixes, the affected set
+  (`tests/auth/{page-revoked-session,auth-outage-db,active-clinic-removed-db}`, `tests/subscriptions/locked-redirects`, `tests/nav`, `tests/design`, `tests/setup/teardown`, `tests/ci`):
+  `Test Files 54 passed (54)`, `Tests 1140 passed (1140)`; `tests/ops` two suites `57 passed`.
+- pgTAP after a fresh reset (`npm run test:pgtap`, then `assert-pgtap-report.mjs`): `files=91 tests=10465 passed=10465 failed=0 skipped/todo=0 floor=10465 required=91`, `PASS`.
+- e2e (`npm run e2e:build`): `pwa/06-update.spec.ts` desktop-chrome + pixel-7 + iphone-15 `--retries=0`: first `1 failed, 8 passed` (desktop, skew), after E-45 `25 passed (1.9m)`.
+  Changed-route / nav specs (`shell/{nav-per-role,design-review-09e,ui-checks}`, `pwa/08-layout`, `billing/collections`, `registers/*`, `patients/profile`, `settings/*`,
+  `auth/{j-a2-invite,j-a6-remove}`), three projects `--retries=0`: `132 passed (11.0m)`, `99 skipped`, 0 failed.
+
+### Security-sensitive files
+`lib/auth/page.ts` (`redirectRefusedPage`), the five register pages, `lib/nav/nav-for-role.ts`.
+

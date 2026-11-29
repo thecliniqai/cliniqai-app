@@ -58,7 +58,7 @@ insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, st
 update public.clinical_notes set clinical_notes = 'Synthetic note' where tenant_id = 'c1090000-0000-4000-8000-00000000000a';
 insert into public.prescriptions (id, tenant_id, visit_id, patient_id, doctor_id)
   select ('c1090000-0000-4000-8000-0000000030' || right(v.id::text, 2))::uuid, v.tenant_id, v.id, v.patient_id, v.doctor_id
-    from public.visits v where right(v.id::text, 2) in ('01', '02', '03', '04', '05', '06');
+    from public.visits v where v.tenant_id = 'c1090000-0000-4000-8000-00000000000a' and right(v.id::text, 2) in ('01', '02', '03', '04', '05', '06');
 insert into public.prescription_items (prescription_id, medicine_name, dosage, duration)
   select p.id, 'Synthetic medicine', '1-0-1', '5 days' from public.prescriptions p where p.tenant_id = 'c1090000-0000-4000-8000-00000000000a';
 

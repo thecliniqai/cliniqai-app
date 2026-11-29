@@ -10,6 +10,7 @@ import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from "@/comp
 import { notify } from "@/components/ui/toast";
 import { updatePatient } from "@/features/patients/actions";
 import type { PatientInput } from "@/features/patients/schema";
+import { noteAppError } from "@/lib/pwa/skew";
 import { extractTenDigits } from "@/lib/utils/phone";
 import { useProfile } from "./profile-context";
 
@@ -83,8 +84,10 @@ function EditBody({ onDone }: { onDone: () => void }) {
       });
       notify.success("Details saved");
       onDone();
-    } catch {
-      setError("The details could not be saved. Try again.");
+    } catch (err) {
+      // 11-CI E-45: a thrown action (a Server Action the new deployment no longer has, a network failure) goes to the skew guard, which shows
+      // "This app was updated" and never reloads; the typed text stays. Only a non-skew failure is this sheet's own error.
+      if (noteAppError(err) !== "skew") setError("The details could not be saved. Try again.");
     } finally {
       setSaving(false);
     }

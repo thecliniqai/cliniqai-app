@@ -1,7 +1,6 @@
 import React from "react";
-import { redirect } from "next/navigation";
 import { requireServiceContext } from "@/lib/auth/context";
-import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
+import { redirectRefusedPage, withPageAuth } from "@/lib/auth/page";
 import { hasPerm } from "@/lib/permissions";
 import { readUrlFilters } from "@/lib/pagination/url-filters";
 import { decodeCursor } from "@/lib/pagination/keyset";
@@ -28,8 +27,7 @@ async function VisitsPage(props: VisitsPageProps) {
   try {
     ctx = await requireServiceContext("appointments:view");
   } catch (err) {
-    await redirectIfTenantLocked(err);
-    redirect("/today");
+    return redirectRefusedPage(err);
   }
   const params = await props.searchParams;
   const filters = readUrlFilters(VISIT_FILTER_SPEC, params);

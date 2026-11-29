@@ -7,6 +7,13 @@ import { Switch } from "@/components/ui/switch";
 import { notify } from "@/components/ui/toast";
 import { AllergyBanner } from "@/components/clinical/allergy-banner";
 import { AllergyEditor } from "@/components/clinical/allergy-editor";
+import {
+  AI_OBJECTION_CARD_TITLE,
+  AI_OBJECTION_CLEARED,
+  AI_OBJECTION_LABEL,
+  AI_OBJECTION_OFF_NOTE,
+  AI_OBJECTION_RECORDED,
+} from "@/components/clinical/ai-objection-field";
 import { reloadPatientProfile, setPatientAiObjectionAction } from "@/features/patients/profile-actions";
 import { clinicDateText } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
@@ -48,7 +55,7 @@ export function OverviewTab() {
     onValue: (value) => {
       setAiError(null);
       setPatient({ aiObjected: value.aiObjected, aiObjectedAt: value.aiObjectedAt });
-      notify.success(value.aiObjected ? "Objection to AI-assisted processing recorded" : "Objection to AI-assisted processing cleared");
+      notify.success(value.aiObjected ? AI_OBJECTION_RECORDED : AI_OBJECTION_CLEARED);
     },
     onFailure: (error) => setAiError(error.message),
   });
@@ -108,17 +115,17 @@ export function OverviewTab() {
 
       <Card className="lg:col-span-2">
         <CardHeader>
-          <CardTitle>AI-assisted processing</CardTitle>
+          <CardTitle>{AI_OBJECTION_CARD_TITLE}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p id="ai-objection-label" className="text-body text-fg">
-                Patient objects to AI-assisted processing
+                {AI_OBJECTION_LABEL}
               </p>
               <p className="text-body-sm text-fg-muted">
                 {p.aiObjected
-                  ? `Recorded${p.aiObjectedAt ? ` on ${clinicDateText(p.aiObjectedAt, timeZone)}` : ""}. AI features stay off for this patient.`
+                  ? `Recorded${p.aiObjectedAt ? ` on ${clinicDateText(p.aiObjectedAt, timeZone)}` : ""}. ${AI_OBJECTION_OFF_NOTE}`
                   : "No objection recorded."}
                 {p.aiObjected && !canClearObjection ? " Only a doctor, the front desk or the clinic owner can clear it." : ""}
               </p>

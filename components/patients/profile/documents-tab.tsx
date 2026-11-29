@@ -29,6 +29,7 @@ import { useClinicTimeZone } from "@/lib/datetime/client";
 import { prepareImageForUpload } from "@/lib/files/compress-image";
 import { encodeCursor } from "@/lib/pagination/keyset";
 import { hasPerm } from "@/lib/permissions";
+import { noteAppError } from "@/lib/pwa/skew";
 import { useConfirmedCommand } from "@/lib/query/mutations";
 import { useProfile } from "./profile-context";
 
@@ -162,8 +163,8 @@ function DocumentItem({ doc, canVoid, onVoid }: { doc: PatientDocumentRow; canVo
       const res = await getDocumentSignedUrl(doc.id);
       if (res.success && res.signedUrl) window.open(res.signedUrl, "_blank", "noopener,noreferrer");
       else notify.error(res.error || "The document could not be opened.");
-    } catch {
-      notify.error("The document could not be opened.");
+    } catch (err) {
+      if (noteAppError(err) !== "skew") notify.error("The document could not be opened.");
     } finally {
       setOpening(false);
     }
@@ -179,8 +180,8 @@ function DocumentItem({ doc, canVoid, onVoid }: { doc: PatientDocumentRow; canVo
       }
       await navigator.clipboard.writeText(`${window.location.origin}${res.shareUrl}`);
       notify.success("Share link copied. It works for 7 days.");
-    } catch {
-      notify.error("The share link could not be copied.");
+    } catch (err) {
+      if (noteAppError(err) !== "skew") notify.error("The share link could not be copied.");
     } finally {
       setSharing(false);
     }
