@@ -201,6 +201,12 @@
  *  10765 — V2-12A 12A-06a (000164 review_fixes_12a): 10722 + review_fixes_12a 43 (new file, required); rate_limits 33 -> 33, consent_v2
  *           32 -> 32, actor_bindings_audit 34 -> 34, review_fixes_05b 42 -> 42, api_v1 80 -> 80 and authz_matrix (consent INSERT now
  *           rpc_only: same case count) rewritten in place = 10765 (94 files; measured).
+ *  10544 — V2-12B 12B-01/12B-03/12B-05a (on its branch, built in parallel from 10398) (000165 ai_gateway, 000166 scribe_provenance, 000169 review_fixes_12b): 10398 + ai_calls 26 + scribe_provenance 24 (new files, both
+ *           required; consult_draft_save keeps its count (the catalogue checks name the new six-argument signature), definer_functions keeps its
+ *           106 (its lists gained ai_record_call, save_consultation_draft_core and ai_feature_on)) = 10448
+ *           + authz_matrix 96 (6720 -> 6816: ai_calls x 4 ops x 24 principal legs, 000169's owner-or-admin read) = 10544 (93 files).
+ *  10911 — V2-12B merged with V2-12A: 10765 + ai_calls 26 + scribe_provenance 24 + authz_matrix 96 (6912 -> 7008: the ai_calls row, generated)
+ *           = 10911 (96 files; measured). definer_functions, access_lock_rls and authz_completeness keep their counts (lists united, regenerated).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -212,7 +218,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10765;
+export const FLOOR = 10911;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -375,6 +381,9 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/api_v1.test.sql",
   // V2-12A 12A-06a (000164)
   "supabase/tests/database/review_fixes_12a.test.sql",
+  // V2-12B 12B-01 (000165), 12B-03 (000166)
+  "supabase/tests/database/ai_calls.test.sql",
+  "supabase/tests/database/scribe_provenance.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

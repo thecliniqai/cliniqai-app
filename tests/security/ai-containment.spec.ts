@@ -4,18 +4,14 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { requirePermissionMock, createClientMock, getSystemDbMock } = vi.hoisted(() => ({
-  requirePermissionMock: vi.fn(),
-  createClientMock: vi.fn(),
-  getSystemDbMock: vi.fn(),
+const { resolveServiceContextMock, rpcMock } = vi.hoisted(() => ({
+  resolveServiceContextMock: vi.fn(),
+  rpcMock: vi.fn(),
 }));
 
-vi.mock("@/lib/permissions/guards", () => ({ requirePermission: requirePermissionMock }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: createClientMock }));
-vi.mock("@/lib/supabase/system", () => ({ getSystemDb: getSystemDbMock }));
+vi.mock("@/lib/auth/context", () => ({ resolveServiceContext: resolveServiceContextMock }));
 
-import * as aiLib from "@/lib/ai";
-import { generateSoapAction } from "@/features/ai/actions";
+import { generateScribeDraft } from "@/features/ai/scribe-action";
 
 /**
  * The App Router's route and page modules, as the bundler resolves them (lazy: nothing is imported). A request
@@ -40,11 +36,14 @@ function routeMatcher(file: string): RegExp {
   return new RegExp(`^${pattern || "/"}$`);
 }
 
-const SESSION = {
+const CTX = {
   tenantId: "00000000-0000-0000-0000-000000000001",
   userId: "00000000-0000-0000-0000-000000000002",
   role: "doctor",
+  actorType: "user",
+  db: { rpc: rpcMock, from: () => { throw new Error("no table read expected"); } },
 };
+const VISIT = "00000000-0000-4000-8000-0000000000b1";
 
 const RETIRED_MOCK_STRINGS = ["Acute Upper Respiratory Tract Infection", "Ramesh Sharma", "Azithromycin"];
 
@@ -76,32 +75,31 @@ describe("AI-01 containment", () => {
       }
     );
 
-    it("the AI library no longer exports the mock provider, the AI SDK model or the regex extractor", () => {
-      const exported = Object.keys(aiLib);
-      for (const name of [
-        "MockAiProvider",
-        "getAiGatewayModel",
-        "geminiFetchInterceptor",
-        "extractStructuredSoap",
-        "parseShorthandLocally",
-      ]) {
-        expect(exported).not.toContain(name);
+    it.each(["@/lib/ai", "@/lib/ai/client", "@/lib/ai/soap-generator", "@/features/ai/actions"])(
+      "12B-01 (D-1): the multi-provider client %s is gone",
+      async (specifier) => {
+        await expect(import(/* @vite-ignore */ specifier)).rejects.toThrow();
       }
-    });
+    );
   });
 
-  describe("scribe and catch-up fail closed without a provider", () => {
+  it("the Preview note of the chip and of the AI terms are the same words (AI §5.3)", async () => {
+    const chip = await import("@/components/clinical/ai-preview-chip");
+    const terms = await import("@/lib/integrations/ai/terms");
+    expect(chip.AI_PREVIEW_NOTE).toBe(terms.AI_PREVIEW_NOTE);
+    const field = await import("@/components/clinical/ai-objection-field");
+    expect(field.AI_OBJECTION_LABEL).toBe(terms.AI_OBJECTION_LABEL);
+    expect(field.AI_OBJECTION_NOTICE).toBe(terms.AI_PATIENT_NOTICE);
+  });
+
+  describe("12B-01: the scribe fails closed when AI is off for the deploy", () => {
     let fetchSpy: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
-      requirePermissionMock.mockReset().mockResolvedValue(SESSION);
-      createClientMock.mockReset();
-      getSystemDbMock.mockReset();
-      fetchSpy = vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), { status: 200 })
-      );
+      resolveServiceContextMock.mockReset().mockResolvedValue({ ok: true, ctx: CTX });
+      rpcMock.mockReset();
+      fetchSpy = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
       vi.stubGlobal("fetch", fetchSpy);
-      vi.spyOn(console, "error").mockImplementation(() => {});
     });
 
     afterEach(() => {
@@ -110,66 +108,37 @@ describe("AI-01 containment", () => {
       vi.restoreAllMocks();
     });
 
-    const unconfigured: Array<[string, Record<string, string>]> = [
-      ["the test lane defaults (AI_PROVIDER=mock, AI_ENABLED unset)", {}],
-      ["AI_ENABLED=true with AI_PROVIDER=mock", { AI_ENABLED: "true", AI_PROVIDER: "mock", AI_MODEL_NAME: "m" }],
-      ["AI_ENABLED=true with an incomplete config", { AI_ENABLED: "true", AI_PROVIDER: "openai", AI_MODEL_NAME: "m" }],
+    const off: Array<[string, Record<string, string>]> = [
+      ["the test lane defaults (AI_ENABLED unset)", {}],
+      ["AI_ENABLED=false with a full config", { AI_ENABLED: "false", AI_PROVIDER: "vertex", GOOGLE_VERTEX_PROJECT: "synthetic-proj", GOOGLE_VERTEX_LOCATION: "asia-south1", AI_MODEL_ID: "gemini-3.5-flash-lite", AI_VERTEX_BASE_URL: "http://127.0.0.1:9" }],
+      ["AI_ENABLED=true with an incomplete config", { AI_ENABLED: "true", AI_PROVIDER: "vertex", AI_MODEL_ID: "gemini-3.5-flash-lite" }],
     ];
 
-    it.each(unconfigured)("generateSoapAction returns AI unavailable and calls nothing: %s", async (_label, env) => {
+    it.each(off)("generateScribeDraft answers killed and calls nothing: %s", async (_label, env) => {
       for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
 
-      const result = await generateSoapAction({ shorthand: "c/o fever 3d, o/e throat congested, adv steam" });
+      const result = await generateScribeDraft({ visitId: VISIT, shorthand: "c/o fever 3d, o/e throat congested, adv steam" });
 
-      expect(result).toEqual({
-        success: false,
-        code: "AI_UNAVAILABLE",
-        reason: "not_configured",
-        error: "AI unavailable",
-      });
-      expect(result).not.toHaveProperty("draft");
+      expect(result).toEqual({ ok: false, code: "killed", message: "AI drafting is switched off right now. Your notes are unchanged." });
       expect(fetchSpy).not.toHaveBeenCalled();
+      expect(rpcMock).not.toHaveBeenCalled();
       // 09D-01a (ruling R-S): the AI entry point names its sensitive action (fresh liveness, membership and level).
-      expect(requirePermissionMock).toHaveBeenCalledWith(undefined, "consultations:edit", "full", { sensitive: "ai.soap.generate" });
+      expect(resolveServiceContextMock).toHaveBeenCalledWith("consultations:edit", "full", { sensitive: "ai.scribe.generate" });
       for (const s of RETIRED_MOCK_STRINGS) expect(JSON.stringify(result)).not.toContain(s);
     });
 
-    it("control: with a complete config the scribe does reach the provider (so the no-call assertions are live)", async () => {
-      vi.stubEnv("AI_ENABLED", "true");
-      vi.stubEnv("AI_PROVIDER", "openai");
-      vi.stubEnv("AI_API_KEY", "x");
-      vi.stubEnv("AI_MODEL_NAME", "m");
-      vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:9/v1");
-
-      const result = await generateSoapAction({ shorthand: "c/o fever 3d" });
-
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(fetchSpy.mock.calls[0][0]).toBe("http://127.0.0.1:9/v1/chat/completions");
-      expect(result).toEqual({ success: true, draft: expect.objectContaining({ chief_complaints: [] }) });
-    });
-
-    it("a provider error produces AI unavailable with no draft", async () => {
-      vi.stubEnv("AI_ENABLED", "true");
-      vi.stubEnv("AI_PROVIDER", "openai");
-      vi.stubEnv("AI_API_KEY", "x");
-      vi.stubEnv("AI_MODEL_NAME", "m");
-      vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:9/v1");
-      fetchSpy.mockResolvedValue(new Response("upstream down", { status: 503 }));
-
-      const result = await generateSoapAction({ shorthand: "c/o fever 3d" });
-
-      expect(result).toEqual({
-        success: false,
-        code: "AI_UNAVAILABLE",
-        reason: "provider_error",
-        error: "AI unavailable",
-      });
+    it("a field other than visitId and shorthand is refused before any AI work", async () => {
+      const result = await generateScribeDraft({ visitId: VISIT, shorthand: "c/o fever", patientContext: { name: "x" } });
+      expect(result).toMatchObject({ ok: false, code: "could_not_draft" });
+      expect(rpcMock).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it("a permission failure is reported before any AI work", async () => {
-      requirePermissionMock.mockRejectedValue(new Error("Forbidden"));
-      const result = await generateSoapAction({ shorthand: "c/o fever 3d" });
-      expect(result).toEqual({ success: false, code: "ERROR", error: "Failed to generate clinical notes." });
+      resolveServiceContextMock.mockResolvedValue({ ok: false, error: "Forbidden", reason: "forbidden" });
+      const result = await generateScribeDraft({ visitId: VISIT, shorthand: "c/o fever 3d" });
+      expect(result).toMatchObject({ ok: false, code: "forbidden" });
+      expect(rpcMock).not.toHaveBeenCalled();
       expect(fetchSpy).not.toHaveBeenCalled();
     });
   });

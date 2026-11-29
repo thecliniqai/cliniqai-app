@@ -207,6 +207,8 @@ const FINAL_DELETE: Record<string, string> = {
   "public.tenant_api_settings": "rpc_only",
   "public.ai_usage_monthly": "rpc_only",
   "public.ai_quota_reservations": "rpc_only",
+  // V2-12B (000165, 000169): AI call metadata; written only by ai_record_call.
+  "public.ai_calls": "rpc_only",
   "public.cdci_brands": "rpc_only",
   "public.cdci_drug_forms": "rpc_only",
   "public.cdci_generics": "rpc_only",

@@ -121,7 +121,8 @@ const READONLY_ONLY_FILES = new Set(["ops-report.yml", "ops-report.yaml"]);
 /** 04-06: a staging job's `if:` must start with this conjunct (feature/v2 only). */
 const FEATURE_V2_GUARD = /^github\.ref\s*==\s*'refs\/heads\/feature\/v2'\s*(?:&&([\s\S]*))?$/;
 /** 04-07c (M-1): the repository's GitHub Environments, the only names a job may use (lower case, literal). */
-const KNOWN_ENVIRONMENTS = new Set(["staging", "staging-readonly", "staging-backup"]);
+// V2-12B 12B-04: `ai-eval` holds the PO's budget-capped eval key (ai-eval.yml only; PO action 12B-P3 creates it with the PO as reviewer).
+const KNOWN_ENVIRONMENTS = new Set(["staging", "staging-readonly", "staging-backup", "ai-eval"]);
 /** 04-07c (M-1): `secrets` read by a literal name only. */
 const LITERAL_SECRET_AT = /^secrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*'[A-Za-z_][A-Za-z0-9_]*'\s*\]|\[\s*"[A-Za-z_][A-Za-z0-9_]*"\s*\])/;
 /** 04-07c (L-3): the case-sensitive ref check every staging job runs first. */

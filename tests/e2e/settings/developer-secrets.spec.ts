@@ -15,6 +15,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { storageStatePath } from "../support/run-data";
+import { settleAnimations } from "../support/settle";
 import { psql } from "../../helpers/sql";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
@@ -37,6 +38,9 @@ async function axeClean(page: Page, testInfo: TestInfo, name: string, selector: 
 async function atEveryWidth(page: Page, testInfo: TestInfo, name: string, selectors: string[]): Promise<void> {
   for (const size of WIDTHS) {
     await page.setViewportSize(size);
+    // V2-12B forward-fix (CI 46281846299, pixel-7): a width change moves the dialog between its sheet and centred forms with a transition;
+    // axe read the colours mid-fade (color-contrast on the dialog's text and button). Measure once nothing is animating.
+    await settleAnimations(page);
     for (const sel of selectors) await axeClean(page, testInfo, `${name}-${testInfo.project.name}-${size.width}-${sel.replace(/\W/g, "")}`, sel);
     await testInfo.attach(`screenshot-${name}-${testInfo.project.name}-${size.width}.png`, {
       body: await page.screenshot({ fullPage: true }),

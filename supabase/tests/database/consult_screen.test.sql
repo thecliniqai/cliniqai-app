@@ -162,16 +162,16 @@ select is((select coalesce(public.consult_screen('c1240000-0000-4000-8000-000000
 
 -- 3. The role x part matrix -------------------------------------------------------------------------------------------------
 select is(pg_temp.keys('102', '2001'),
-  'allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
+  'ai_scribe,allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
   'the visit''s doctor on a draft: every part');
 select is(pg_temp.keys('101', '2001'),
-  'allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
+  'ai_scribe,allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
   'the owner on a draft: every part');
 select is(pg_temp.keys('106', '2001'),
-  'allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
+  'ai_scribe,allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
   'another doctor of the clinic on a draft: every part (the read is clinic-wide, only the lists and macros are the caller''s own)');
 select is(pg_temp.keys('104', '2001'),
-  'allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,notes,patient,prescription,snapshot,token_number,upcoming,visit',
+  'ai_scribe,allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,notes,patient,prescription,snapshot,token_number,upcoming,visit',
   'a nurse: no assist_context, macros or my_lists (consultations:edit and prescriptions:edit are missing); the labs part stays (labs:view)');
 select is(jsonb_array_length(pg_temp.part('104', '2001', '{upcoming}')::jsonb), 1, 'the nurse gets the upcoming part too (the page read it for anyone with consultations:view on an editable record)');
 select is(pg_temp.part('104', '2001', '{my_lists}'), 'absent', 'a nurse has no my_lists');
@@ -183,16 +183,16 @@ select is(pg_temp.part('104', '2001', '{notes,clinical_notes}'), 'Synthetic draf
 
 -- 4. Record states -----------------------------------------------------------------------------------------------------------
 select is(pg_temp.keys('102', '2002'),
-  'allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,snapshot,token_number,visit',
+  'ai_scribe,allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,snapshot,token_number,visit',
   'a sealed record: no learned order, no macros, no upcoming; snapshot (any record), lists, documents and history stay');
 select is(pg_temp.keys('102', '2004'),
-  'allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,snapshot,token_number,visit',
+  'ai_scribe,allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,snapshot,token_number,visit',
   'an unsigned completed record: not editable, so no learned order, macros or upcoming');
 select is(pg_temp.keys('102', '2005'),
-  'allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,snapshot,token_number,visit',
+  'ai_scribe,allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,snapshot,token_number,visit',
   'a cancelled record: not editable');
 select is(pg_temp.keys('102', '2003'),
-  'allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
+  'ai_scribe,allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,macros,my_lists,notes,patient,prescription,snapshot,token_number,upcoming,visit',
   'an amending record: editable again, every part');
 select is(pg_temp.part('102', '2003', '{amendment,reason}'), 'Synthetic amendment reason', 'an amending record carries the reason of its latest revision');
 select isnt(pg_temp.part('102', '2003', '{amendment,opened_at}'), 'absent', 'and when it was opened');
@@ -234,14 +234,14 @@ insert into public.tenant_entitlement_overrides (tenant_id, key, enabled, reason
   ('c1240000-0000-4000-8000-00000000000a', 'assist.followup', false, 'Synthetic override');
 select is(pg_temp.part('102', '2001', '{entitlements,assist.shorthand}'), 'false', 'an override turns assist.shorthand off');
 select is(pg_temp.keys('102', '2001'),
-  'allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,token_number,visit',
+  'ai_scribe,allergy_context,amendment,assist_context,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,token_number,visit',
   'with shorthand, snapshot and follow-up off the macros, snapshot and upcoming parts are absent');
 update public.tenant_entitlement_overrides set enabled = false where tenant_id = 'c1240000-0000-4000-8000-00000000000a' and key in ('assist.shorthand', 'assist.snapshot', 'assist.followup');
 insert into public.tenant_entitlement_overrides (tenant_id, key, enabled, reason) values
   ('c1240000-0000-4000-8000-00000000000a', 'assist.terminology', false, 'Synthetic override'),
   ('c1240000-0000-4000-8000-00000000000a', 'assist.frequent_rx', false, 'Synthetic override');
 select is(pg_temp.keys('102', '2001'),
-  'allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,token_number,visit',
+  'ai_scribe,allergy_context,amendment,diagnoses,documents,entitlements,follow_up,history,my_lists,notes,patient,prescription,token_number,visit',
   'with terminology and frequent_rx off as well, the learned order is absent too');
 delete from public.tenant_entitlement_overrides where tenant_id = 'c1240000-0000-4000-8000-00000000000a';
 -- Clinic C is not full (onboarding, no subscription window): consultations:view is not held there (the permission helpers only count full clinics), so the read is NULL.

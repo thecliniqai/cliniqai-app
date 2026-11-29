@@ -79,7 +79,7 @@ const openVisit = (over: Parameters<typeof seedClinicalVisit>[1] = {}) =>
 
 describe("save_consultation_draft: catalog", () => {
   it("is DEFINER with the pinned settings, EXECUTE for authenticated only, and a required p_client_request_id", () => {
-    expectCommandCatalog({ signature: "public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid)", definer: true });
+    expectCommandCatalog({ signature: "public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid, jsonb)", definer: true });
   });
 });
 

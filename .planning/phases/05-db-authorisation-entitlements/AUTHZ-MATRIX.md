@@ -248,6 +248,10 @@ Principals:
 | `public.ai_quota_reservations` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.ai_quota_reservations` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.ai_quota_reservations` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.ai_calls` | S | billing AND full | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `public.ai_calls` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.ai_calls` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.ai_calls` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.platform_admins` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.platform_admins` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.platform_admins` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -379,6 +383,7 @@ Notes:
 - `public.clinic_versions`: one version per clinic and domain (09E-04, R-18): SELECT for every active member of the clinic (no PHI); raised only by private.clinic_bump from statement triggers; no API role writes; rows created by the tenants trigger
 - `public.ai_usage_monthly`: AI units per clinic, period and feature (05-10c): no tenant access; written only by ai_reserve/ai_commit (definer)
 - `public.ai_quota_reservations`: in-flight AI calls (05-10c): no tenant access; written only by ai_reserve/ai_commit/ai_release (definer)
+- `public.ai_calls`: AI call metadata (12B-01): SELECT owner or admin of the active, full clinic (000169); no tenant DML, written only by ai_record_call (definer)
 - `public.platform_admins`: platform admins (SUB §9.2, 05-09b): not a tenant role; no API-role access (granted and revoked in SQL, audited by trigger); read through is_platform_admin()
 - `public.platform_audit_log`: platform audit trail (SUB §9.2, 05-09b): append-only by grants, written only by the platform.* RPCs and the platform_admins trigger; no API-role access
 - `public.cdci_brands`: global reference data: SELECT for every signed-in user

@@ -15,6 +15,8 @@
 -- Synthetic data only; every probe and the file roll back.
 begin;
 select plan(106);
+-- 000166 (12B, D-4) ships ai.scribe killed; the gate legs below need it on (rolled back with the file).
+update public.platform_settings set ai_features = ai_features || '{"ai.scribe": true}'::jsonb where id;
 
 -- Fixtures (synthetic, inlined: pg_prove mounts only the test directory) -----------------------------------------
 -- Clinic A: owner, admin, doctor, second doctor, nurse, receptionist. Clinic B: owner, doctor.
@@ -215,6 +217,7 @@ insert into c2c_definer values
   ('public.ai_commit', 'bound', 'the caller''s own reservation in the active clinic, consultations:edit there (000091, 05-10c); system path = service-role session (000092, 05-12)'),
   ('public.ai_release', 'bound', 'the caller''s own reservation in the active clinic, consultations:edit there (000091, 05-10c); system path = service-role session (000092, 05-12)'),
   ('public.set_ai_opt_in', 'bound', 'owner of the active, full clinic (000091, 05-10c, R-33)'),
+  ('public.ai_record_call', 'bound', 'the caller''s own reservation in the active clinic, consultations:edit there, for the same visit and feature; the row''s tenant, user and visit come from the reservation (000165, 12B-01, D-7)'),
   -- the member helper
   ('public.current_user_tenant_ids', 'member', 'every clinic of the caller (switcher); no policy or function uses it'),
   ('public.my_tenant_access', 'member', 'SUB §6.2 wrapper: the access level of one of the caller''s own clinics, else null (000083, 05-09a)'),
@@ -230,6 +233,7 @@ insert into c2c_definer values
   ('public.get_reschedule_slots', 'exempt', 'anon, patient reschedule token (000103, 08-04a, R-16)'),
   ('public.resolve_share_token', 'exempt', 'anon, share-link token'),
   ('public.readiness_probe', 'exempt', 'anon readiness probe: booleans only'),
+  ('private.ai_feature_on', 'exempt', 'signed in: one platform kill-switch boolean (no tenant data), for consult_screen (000166, 12B-03)'),
   ('public.rate_limit_hit', 'exempt', 'anon + signed in: one hit of a closed-list policy; user/tenant keys from the session, ip keys hashed (000160, 12A-02, D-14)'),
   ('public.ops_ingest_error', 'exempt', 'error ingest: ingest key, no tenant data returned'),
   ('public.ops_ingest_rum', 'exempt', 'real-user timing ingest (000122, 09E-02): signed in, closed-list samples only, stores no tenant or user'),
@@ -298,6 +302,7 @@ insert into c2c_definer values
   ('private.cv_invoice_refunds', 'internal', 'statement trigger: invoice_refunds insert -> billing (000143, 10-04)'),
   ('public.record_patient_allergies', 'bound', 'p_tenant_id = active clinic with patients:edit AND consultations:view (the front desk cannot); the patient is locked in that clinic only (an erased or deleted one is not found); the list is validated and de-duplicated; a stored list other than p_expected is refused (000118, 09C-02, R-8; 000120, A-8, S-6)'),
   ('public.repeat_visit_plan', 'bound', 'p_tenant_id = active clinic with prescriptions:edit AND consultations:edit; the target visit is locked in that clinic only and refused when sealed, completed or cancelled; the source must be a completed signed visit of the same patient in that clinic; every read and write filters on the tenant (000119, 09C-03, R-10)'),
+  ('private.save_consultation_draft_core', 'internal', 'the 000116 body of save_consultation_draft, moved unchanged; called only by public.save_consultation_draft, no API grant (000166, 12B-03)'),
   ('private.step_start_consultation', 'internal', 'step: the start-consultation body (check-in, in_consultation, audit); called by start_consultation and save_consultation_draft after their guard block, no API grant (000112, 09B-01)'),
   ('private.step_check_in', 'internal', 'step: the check-in body (token, waiting status, audit); called by check_in_visit after its guard block, no API grant (000097, 07-01)'),
   ('private.visits_status_transition_guard', 'internal', 'trigger: refuses a visits.status change the state machine does not list; definer because it calls the private transition function (000100, 08-01b, R-7)'),
@@ -439,7 +444,8 @@ select set_eq(
     'public.webhook_secret_rotate:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
     'private.api_act_end:', 'private.api_v1_finish:', 'private.api_v1_claim:', 'private.api_v1_appointment_exists:',
     'private.api_v1_appointment_data:', 'private.memberships_revoke_api_keys:',
-    'public.record_patient_reply_opt_out_by_number:service_role', 'private.patient_reply_opt_out_apply:'
+    'public.record_patient_reply_opt_out_by_number:service_role', 'private.patient_reply_opt_out_apply:',
+    'public.ai_record_call:authenticated', 'private.save_consultation_draft_core:', 'private.ai_feature_on:authenticated'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -626,6 +632,8 @@ insert into c2c_access values
   ('public.ai_preflight', 'refuses'), ('public.ai_reserve', 'refuses'), ('public.set_ai_opt_in', 'refuses'),
   -- 05-10c: a call reserved before a lock is still metered or released (no tenant data is read).
   ('public.ai_commit', 'neutral'), ('public.ai_release', 'neutral'),
+  -- 12B-01: a call reserved before a lock is still recorded (and its reservation ended).
+  ('public.ai_record_call', 'neutral'), ('private.ai_feature_on', 'neutral'),
   ('public.log_audit', 'neutral'), ('public.current_user_tenant_ids', 'neutral'), ('public.my_tenant_access', 'neutral'),
   ('public.my_entitlements', 'neutral'), ('public.consume_invitation', 'neutral'), ('public.peek_invitation', 'neutral'),
   ('public.create_clinic_with_owner', 'neutral'), ('public.readiness_probe', 'neutral'), ('public.ops_ingest_error', 'neutral'), ('public.ops_ingest_rum', 'neutral'),

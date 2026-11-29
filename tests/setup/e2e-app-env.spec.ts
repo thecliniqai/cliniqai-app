@@ -58,11 +58,15 @@ describe("buildAppServerEnv", () => {
       NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${54321 + lanePortOffset()}`,
       SUPABASE_URL: `http://127.0.0.1:${54321 + lanePortOffset()}`,
       NEXT_PUBLIC_APP_URL: E2E_BASE_URL,
-      AI_ENABLED: "false",
-      AI_PROVIDER: "mock",
+      // 12B-03 (D-5): the gateway runs against the loopback Vertex stub only (no key; the shell's AI_ENABLED never reaches the server).
+      AI_ENABLED: "true",
+      AI_PROVIDER: "vertex",
+      AI_VERTEX_BASE_URL: `http://127.0.0.1:${3103 + lanePortOffset()}`,
+      GOOGLE_VERTEX_PROJECT: "synthetic-e2e-project",
       MESSAGING_PROVIDER: "sink",
       API_V1_ENABLED: "false",
     });
+    expect(env.GOOGLE_VERTEX_CREDENTIALS).toBeUndefined();
     expect(E2E_BASE_URL).toBe(`http://127.0.0.1:${3100 + lanePortOffset()}`);
     expect(env.NODE_OPTIONS).toContain(SERVER_NET_GUARD);
     expect(env.NODE_OPTIONS).toContain(SERVER_AUTH_FAULTS);

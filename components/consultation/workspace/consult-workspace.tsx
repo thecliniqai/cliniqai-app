@@ -72,6 +72,10 @@ import { MacroList } from "./macro-list";
 import { BookFollowUp, FollowUpSuggestion } from "./follow-up-suggestion";
 import { findFollowUpPhrase, type FollowUpPhrase, type ShorthandResult } from "@/features/consultation/shorthand";
 import { applyShorthand, followUpFromDuration } from "@/features/consultation/shorthand-apply";
+import { ScribePanel, type AcceptedSections } from "@/components/consultation/scribe-panel";
+import { AiObjectionToggle } from "@/components/consultation/ai-objection-toggle";
+import type { AiProvenance } from "@/features/consultation/schema";
+import { AI_ACCEPT_NOTICE, AI_ACCEPT_REFUSED } from "@/lib/integrations/ai/terms";
 import type { PatientSnapshot } from "@/features/consultation/snapshot";
 import type { ConsultQueryData } from "@/features/consultation/screen";
 import { ConsultQueryProvider, useConsultQuery } from "./consult-query";
@@ -178,6 +182,13 @@ export interface ConsultWorkspaceProps {
   documents?: ConsultDocument[] | null;
   /** The role holds `labs:edit`: the upload is offered (else the drop zone is disabled with the reason). */
   canUpload?: boolean;
+  /**
+   * V2-12B 12B-03: the AI Scribe's entry point on this visit (the database's consult_screen part and the deploy switch, decided on the server). Absent or
+   * `available: false`: no entry point (not entitled, killed, the patient objected, a role without consultations:edit, a closed record).
+   */
+  scribe?: { available: boolean; optedIn: boolean; viewerIsOwner: boolean };
+  /** 12B-02 (D-10): the patient's AI objection switch, for a role with patients:edit while AI is offered to the clinic; absent: not drawn. */
+  aiObjection?: { objected: boolean };
 }
 
 const EMPTY_QUERY_DATA: ConsultQueryData = { lists: null, macros: [], assistContext: null, rxAssistContext: null };
@@ -249,6 +260,8 @@ export function ConsultWorkspace({
   canBook = false,
   documents: initialDocuments = null,
   canUpload = false,
+  scribe,
+  aiObjection,
 }: ConsultWorkspaceProps) {
   const router = useRouter();
   const timeZone = useClinicTimeZone();
@@ -634,6 +647,46 @@ export function ConsultWorkspace({
     }
   };
 
+  /**
+   * The scribe's Accept (12B-03, Rule H1): the accepted texts land in Complaints, the notes (examination as "O/E:" lines, as the shorthand bar
+   * keeps o/e) and Advice in one change, and that save carries the provenance. Only this click writes AI text; nothing happens on draft arrival.
+   */
+  const handleAcceptAi = async (accepted: AcceptedSections, provenance: AiProvenance): Promise<{ ok: boolean; message?: string }> => {
+    const prior = { complaints: chiefComplaints, notes: clinicalNotes, advice: adviceList };
+    const next = applyShorthand(
+      {
+        complaints: (accepted.complaints ?? []).map((symptom) => ({ symptom: symptom.slice(0, 200) })),
+        notes: accepted.examination && accepted.examination.length > 0 ? [`O/E: ${accepted.examination.join("; ")}`] : [],
+        advice: (accepted.advice ?? []).map((line) => line.slice(0, 500)),
+        followUp: null,
+        macrosUsed: [],
+      },
+      { complaints: chiefComplaints, clinicalNotes, advice: adviceList, followUpNotes },
+      clinicToday,
+      newShorthandId,
+    );
+    setChiefComplaints(next.complaints);
+    setClinicalNotes(next.clinicalNotes);
+    setAdviceList(next.advice);
+    editedRef.current = true;
+    const result = await consultDraft.acceptAi(
+      { ...currentFields, chief_complaints: next.complaints, clinical_notes: next.clinicalNotes, advice: next.advice },
+      provenance,
+    );
+    if (result.ok) return { ok: true };
+    // 12B-05a (adversarial M-3, review 3): a definite refusal (the call is no longer acceptable, or the record is sealed) takes the accepted text
+    // back off the screen and out of the draft, so it is never saved without its provenance. Offline, an unknown outcome or a conflict keeps it:
+    // the provenance stays with that save (a conflict resolved as "the other version" drops both).
+    if (result.reason === "locked" || result.error?.reason === "AI_PROVENANCE_INVALID") {
+      setChiefComplaints(prior.complaints);
+      setClinicalNotes(prior.notes);
+      setAdviceList(prior.advice);
+      consultDraft.update({ ...currentFields, chief_complaints: prior.complaints, clinical_notes: prior.notes, advice: prior.advice });
+      return { ok: false, message: result.error?.message ?? AI_ACCEPT_REFUSED };
+    }
+    return { ok: true, message: AI_ACCEPT_NOTICE[result.reason] ?? AI_ACCEPT_NOTICE.pending };
+  };
+
   // The follow-up proposal (R-15): a follow-up the advice or the notes already say, offered as a chip until the doctor taps it or the follow-up already is it.
   const suggestedPhrase = followUpOn ? findFollowUpPhrase([...adviceList, clinicalNotes]) : null;
   const suggestion =
@@ -948,6 +1001,14 @@ export function ConsultWorkspace({
               shortcut={1}
               summary={chiefComplaints.length > 0 ? plural(chiefComplaints.length, "complaint", "complaints") : "None added"}
             >
+              {(scribe?.available && !readOnly) || aiObjection ? (
+                <div className="mb-3 flex flex-col gap-2">
+                  {aiObjection ? <AiObjectionToggle patientId={patient.id} objected={aiObjection.objected} /> : null}
+                  {scribe?.available && !readOnly ? (
+                    <ScribePanel visitId={visit.id} optedIn={scribe.optedIn} viewerIsOwner={scribe.viewerIsOwner} onAccept={handleAcceptAi} />
+                  ) : null}
+                </div>
+              ) : null}
               <ComplaintsSection
                 complaints={chiefComplaints}
                 clinicalNotes={clinicalNotes}

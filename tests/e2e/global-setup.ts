@@ -17,7 +17,7 @@
  */
 import fs from "node:fs";
 import { randomInt, randomUUID } from "node:crypto";
-import { E2E_PWNED_RANGE_PORT, E2E_TURNSTILE_VERIFY_PORT, assertLocalTestEnv } from "../setup/test-env";
+import { E2E_PWNED_RANGE_PORT, E2E_TURNSTILE_VERIFY_PORT, E2E_VERTEX_STUB_PORT, assertLocalTestEnv } from "../setup/test-env";
 import { ensureLocalErrorIngestKey } from "../setup/error-sink-key";
 import { pauseCronJobs, resumeCronJobs } from "../setup/cron-pause";
 import { releaseRunLock, startRun, teardownRun, type RunMarker } from "../setup/teardown";
@@ -32,6 +32,7 @@ import { getAdminClient } from "../helpers/supabase-admin";
 import { deletePerfCatalogue } from "./support/perf-catalogue";
 import { ROOT } from "./support/app-env";
 import { startPwnedRangeServer, type PwnedRangeServer } from "./support/pwned-range-server";
+import { startVertexStubServer, type VertexStubServer } from "./support/vertex-stub-server";
 import { startTurnstileVerifyServer, type TurnstileVerifyServer } from "./support/turnstile-verify-server";
 import { LATENCY_RULE_FILE } from "./support/latency";
 import { AUTH_DIR, RUN_FILE, RUN_PASSWORD_VAR, type RunData, type RunTenant } from "./support/run-data";
@@ -158,12 +159,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const marker = await startRun(ROOT);
   let range: PwnedRangeServer | null = null;
   let siteverify: TurnstileVerifyServer | null = null;
+  let vertex: VertexStubServer | null = null;
   const stop = async () => {
     try {
       await finish(marker);
     } finally {
       await range?.close();
       await siteverify?.close();
+      await vertex?.close();
     }
   };
   try {
@@ -173,6 +176,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     range = await startPwnedRangeServer({ port: E2E_PWNED_RANGE_PORT });
     // V2-05 05-07b (R-46): the e2e server's Turnstile siteverify for invite acceptance (TURNSTILE_VERIFY_URL).
     siteverify = await startTurnstileVerifyServer({ port: E2E_TURNSTILE_VERIFY_PORT, hostname: "127.0.0.1" });
+    // V2-12B 12B-03 (D-5): the e2e server's Vertex AI stub (AI_VERTEX_BASE_URL); loopback only, synthetic answers.
+    vertex = await startVertexStubServer({ port: E2E_VERTEX_STUB_PORT });
     const run = await seed(randomUUID().slice(0, 8));
     fs.mkdirSync(AUTH_DIR, { recursive: true });
     // V2-09e 09E-01: a latency rule file left by a run that did not finish would delay this run's server calls.

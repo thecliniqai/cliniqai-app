@@ -434,9 +434,9 @@ test("QuickRegisterForm: errors focus the first field, duplicate hint, valid sub
   await phone.fill("9000000999");
   await expect(form.getByRole("status").filter({ hasText: "Same mobile" })).toHaveCount(0);
   // The AI-objection checkbox and its interim notice are part of the form (R-12).
-  const objection = form.getByRole("checkbox", { name: "Patient objects to AI-assisted features" });
+  const objection = form.getByRole("checkbox", { name: "Patient does not want AI used on their records" });
   await expect(objection).not.toBeChecked();
-  await expect(objection).toHaveAccessibleDescription(/Interim wording/);
+  await expect(objection).toHaveAccessibleDescription(/You can ask the clinic not to use AI for your records/);
   await objection.check();
   await form.getByRole("textbox", { name: "Full name" }).fill("Synthetic Patient 09");
   await form.getByRole("textbox", { name: "Age" }).fill("42");
