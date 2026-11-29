@@ -19,6 +19,7 @@ import type { TeamInvitation, TeamMember, TeamPage } from "@/features/staff/sche
 import { clinicDateText } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
 import { useConfirmedCommand } from "@/lib/query/mutations";
+import { useRecentAuth } from "@/components/auth/reauth-dialog";
 import { InviteSheet } from "./invite-sheet";
 
 type Role = TeamMember["role"];
@@ -414,8 +415,10 @@ function TransferDialog({
 }) {
   const [stepDown, setStepDown] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // D-11 (11-04): the server asks for recent authentication; the dialog proves it and the same request is sent once more.
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
   const command = useConfirmedCommand<{ membershipId: string; stepDown: boolean }, { membershipId: string; callerRole: "owner" | "admin" }>({
-    call: (vars, id) => transferOwnershipAction(vars, id),
+    call: (vars, id) => guarded(() => transferOwnershipAction(vars, id)),
     keyOf: (vars) => `${vars.membershipId}:${vars.stepDown}`,
     onValue: (value) => {
       setError(null);
@@ -459,6 +462,7 @@ function TransferDialog({
             Make owner
           </Button>
         </DialogFooter>
+        {reauthDialog}
       </DialogContent>
     </Dialog>
   );
@@ -499,19 +503,23 @@ function RoleForm({
   const [fullName, setFullName] = useState(member.full_name ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
   // Owner and admin are granted only by an owner (P0-02); ownership itself moves through "Make owner".
   const choices: Role[] = viewerRole === "owner" ? ["admin", "doctor", "nurse", "receptionist"] : ["doctor", "nurse", "receptionist"];
   if (!choices.includes(member.role)) choices.unshift(member.role);
   const submit = async () => {
     setBusy(true);
     try {
-      const res = await updateStaffMember({
-        membership_id: member.id,
-        full_name: fullName.trim(),
-        phone: member.phone,
-        role,
-        default_specialty: member.default_specialty ?? "general_physician",
-      });
+      // D-11 (11-04): an admin grant asks for recent authentication (the dialog, then the same save once more).
+      const res = await guarded(() =>
+        updateStaffMember({
+          membership_id: member.id,
+          full_name: fullName.trim(),
+          phone: member.phone,
+          role,
+          default_specialty: member.default_specialty ?? "general_physician",
+        }),
+      );
       if (res.success) {
         onDone(member.id, role, fullName.trim());
         notify.success("Saved.");
@@ -560,6 +568,7 @@ function RoleForm({
           </Button>
         </DialogFooter>
       </form>
+      {reauthDialog}
     </>
   );
 }

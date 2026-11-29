@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { resolveServiceContext } from "@/lib/auth/context";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
 import * as webhooksService from "./service";
 import { markAction } from "@/lib/observability/db-timing";
 
@@ -34,6 +35,9 @@ export async function createWebhookSubscription(data: {
   await markAction("webhooks.create_webhook_subscription");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "webhooks.create" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 (V2-11 11-04): recent authentication.
+  const recent = await requireRecentAuth("webhooks.create", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await webhooksService.createWebhookSubscription(resolved.ctx, data);
   if (result.success) revalidate();
   return result;
@@ -45,6 +49,9 @@ export async function deleteWebhookSubscription(
   await markAction("webhooks.delete_webhook_subscription");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "webhooks.delete" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 (V2-11 11-04): recent authentication.
+  const recent = await requireRecentAuth("webhooks.delete", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await webhooksService.deleteWebhookSubscription(resolved.ctx, subscriptionId);
   if (result.success) revalidate();
   return result;

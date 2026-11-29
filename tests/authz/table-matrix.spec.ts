@@ -217,6 +217,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.reference_catalogues": "rpc_only",
   "ops.jobs": "rpc_only",
   "ops.error_events": "rpc_only",
+  "ops.auth_events": "rpc_only",
 };
 
 describe("the DELETE column (final since 05-04)", () => {

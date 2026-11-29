@@ -3833,6 +3833,17 @@ export type Database = {
         };
         Returns: number;
       };
+      log_auth_event: {
+        Args: {
+          p_aal?: string;
+          p_event: string;
+          p_method?: string;
+          p_tenant_id?: string;
+          p_ua_class?: string;
+          p_user_id: string;
+        };
+        Returns: boolean;
+      };
       mark_no_show: {
         Args: {
           p_client_request_id: string;
@@ -3842,6 +3853,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      my_account_security: { Args: Record<PropertyKey, never>; Returns: Json };
       my_entitlements: {
         Args: { p_tenant: string };
         Returns: {
@@ -3851,6 +3863,7 @@ export type Database = {
         }[];
       };
       my_tenant_access: { Args: { p_tenant: string }; Returns: string };
+      my_totp_enrolled: { Args: Record<PropertyKey, never>; Returns: boolean };
       normalize_indian_phone_e164: {
         Args: { raw_phone: string };
         Returns: string;

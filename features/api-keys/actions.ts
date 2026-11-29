@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { resolveServiceContext } from "@/lib/auth/context";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
 import * as apiKeysService from "./service";
 import type { CreateApiKeyResult, ListApiKeysResult } from "./service";
 import { markAction } from "@/lib/observability/db-timing";
@@ -30,6 +31,9 @@ export async function createApiKey(name: string): Promise<CreateApiKeyResult> {
   await markAction("api_keys.create_api_key");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "api_keys.create" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 (V2-11 11-04): recent authentication.
+  const recent = await requireRecentAuth("api_keys.create", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await apiKeysService.createApiKey(resolved.ctx, name);
   if (result.success) revalidate();
   return result;
@@ -39,6 +43,8 @@ export async function revokeApiKey(keyId: string): Promise<{ success: boolean; e
   await markAction("api_keys.revoke_api_key");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "api_keys.revoke" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  const recent = await requireRecentAuth("api_keys.revoke", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await apiKeysService.revokeApiKey(resolved.ctx, keyId);
   if (result.success) revalidate();
   return result;

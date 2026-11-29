@@ -53,12 +53,24 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-44 | (11-CI) `redirectRefusedPage(err)` in `lib/auth/page.ts` for the register pages' permission catch (patients, visits, referrals, collections, reports): locked clinic -> its locked page; missing session, Auth unavailable and ended membership rethrown to `withPageAuth`; only a plain refusal -> Today. | 11-01 / 10-05 folded every error into `redirect("/today")`, so a removed member on a client navigation got Today instead of `MembershipEnded` (`active-clinic-removed-db.spec.ts`). |
 | E-45 | (11-CI) Profile components that catch a thrown action (`edit-patient-sheet.tsx`, `documents-tab.tsx` view/share) hand the error to `noteAppError` and show their own message only when it is not a skew. | The 11-02 sheet swallowed the unknown-Server-Action error, so the shell's skew notice never showed (`pwa/06-update` @golden skew). |
 | E-46 | (11-CI) L1-R5: the profile's AI-objection card copy moved into the existing AI-02 labelled file `components/clinical/ai-objection-field.tsx` (exported constants); wording aligned with registration ("AI-assisted features"). No rule, file-set or allowlist change. | Compliant wording over a waiver (AI_STRATEGY §5.3). |
+| E-47 | (11-04) Migration is `000154_session_policy_auth_events.sql` (E-9 shift). The plan's `my_last_sign_in()` is `public.my_account_security()` (DEFINER, own row only): last sign-in AND the newest verified TOTP factor (id, since) in one call, so Profile > Security is 1 call after the session (lane row 1/1); `public.my_totp_enrolled()` (boolean) is the gate's own fact. | One call per screen (09E budgets); the factor id is needed to turn TOTP off. |
+| E-48 | (11-04) "Recent" for a TOTP user = aal2 AND a `totp` amr entry at most 10 min old (not aal2 alone, which would last the whole session); a TOTP user cannot re-auth with the password (it would lower the session to aal1). Users without a factor: `password` amr at most 10 min; an emailed code never counts. 30 s clock skew tolerated. | AUTH §3.5 "aal2, or a fresh TOTP challenge for the action"; a recent-auth gate must be recent. |
+| E-49 | (11-04) Re-auth runs in a server action (`reauthenticateAction`): TOTP through the cookie client's `mfa.challengeAndVerify` (same session, aal2); password through `signInWithPassword` on the cookie client (new session in the cookies) and the replaced session is ended at GoTrue by its own access token (`/logout?scope=local`), so no orphan session stays live. | One server path, events written server-side. GoTrue's per-IP sign-in limit then counts the app server's IP for re-auth (FF-11). |
+| E-50 | (11-04) The `auth.email_changed` audit is the `ops.auth_events` row (D-10's auth audit store): `log_audit` reserves the `auth.` prefix for the system path. The two email-change codes are verified on a cookie-less client (`createPublicClient`) whose new emailed-code session is ended at once; this device keeps its password session (refreshed so its claims carry the new address). | No `audit_logs` allowlist change; the device is not turned into a 10-minute mailbox session (03-13a). |
+| E-51 | (11-04) `lib/auth/recent-auth-site.ts` (E-37) is folded into `lib/auth/recent-auth.ts` (`requireRecentAuth(action, level)`); the D-11 list is `RECENT_AUTH_ACTIONS` in `lib/auth/sensitive-actions.ts` (+ `account.email_change`, `account.mfa_unenrol`); every listed entry has a runtime case in `tests/auth/recent-auth-db.spec.ts`. Refusal: fixed text per method (`RECENT_AUTH_MESSAGES`) + reason `RECENT_AUTH_REQUIRED` in each action's own result shape (AppError, `{ success, error }`, the route's 403 JSON, the account actions' `code`); `useRecentAuth().guarded(call)` opens the dialog and retries once. | One list, one gate, one dialog. |
+| E-52 | (11-04) The owner TOTP prompt is a non-blocking notice in the shell (`components/shell/totp-prompt.tsx`): `recordSignInAction` answers `promptTotp` (owner of an active clinic, no verified factor, not dismissed in 30 days via user metadata `totp_prompt_dismissed_at`) and the login page sets a sessionStorage flag (cleared by every sign-out's purge). Not a separate "after onboarding" prompt: the next sign-in shows it. | A blocking step would change every owner sign-in in every e2e spec; sessionStorage holds a boolean, no PHI. |
+| E-53 | (11-04) Account actions (`features/auth/security-actions.ts`) are guard kind `member` (`resolveServiceContext()` with no permission, `billing` access through a typed constant), the two D-11 ones with `{ sensitive }` (three fresh checks) then `requireRecentAuth`; `recordSignInAction` / `dismissTotpPromptAction` are kind `authenticated` (session only: a user of several clinics or none signs in too). Leg-3 positive controls exempted for the four that need secrets (reasons in the manifest). | Matches the guard engine's categories without a new kind. |
+| E-54 | (11-04) `log_auth_event(p_user_id, ...)` takes the user id and refuses any id but `auth.uid()` (the plan's "refuses another user's id"); a clinic is stored only for the caller's active membership, else NULL. Caps: 200,000 rows (count bounded by the cap) and 50 events per user per rolling day; the rest increments `ops.auth_events_overflow` per UTC day. UA class closed shape `Browser on OS` (`lib/auth/ua-class.ts`), no IP. | A signed-in user cannot fill the table; FT-07 within Free. |
+| E-55 | (11-04) Proxy: a token WITHOUT `sess_iat` is not ended (minted before 000154; the hook refuses its next refresh, at most one 15-min token later). Hook: a session row it cannot find keeps the 000030 behaviour (no claim). | No mass sign-out at deploy. |
+| E-56 | (11-04) PHI cover on `visibilitychange` = `document.documentElement.style.visibility = hidden` set synchronously (restored on return), not a React overlay (a state update may paint after the OS snapshot). Idle screens: `/consultation/*` (the Rx editor is inside it) and `/patients/<uuid>*`. | PWA R14. |
+| E-57 | (11-04) `components/patients/dpdp-export-actions.tsx` touched for the re-auth dialog, so its v1 bits went too (raw palette, `alert()` -> toast). | Touched-file rule. |
 
 ## Forward-fix items
 
 - 11-00 FF-1 (low): `live_dropped` RUM count semantics, see "## 11-00", Forward-fix items.
 - 11-03 FF-8 (low), FF-9 (low): see "## 11-03". FF-10 fixed in 11-CI fix pass 1.
 - 11-01 FF-2 (medium): `visits_page` p95 over 80 ms on a 47-day range of 50,000 visits; FF-3, FF-4 (low): see "## 11-01".
+- 11-04 FF-11 (low), FF-12 (low), FF-13 (low): see "## 11-04".
 
 ## 11-00 V2-10 carry-overs
 
@@ -469,3 +481,114 @@ Input: CI run 46249983591 (draft PR #27 at 959a284d) failures, plus everything r
 ### Security-sensitive files
 `lib/auth/page.ts` (`redirectRefusedPage`), the five register pages, `lib/nav/nav-for-role.ts`.
 
+
+## 11-04 Owner TOTP, recent auth, session policy, auth events
+
+Scope: AUTH-08 clinic side, AUTH-09, FT-06, FT-07; D-8 to D-12, D-16; J-A7, J-A11. All six steps built (no split). Decisions E-47..E-57.
+
+### Changes
+- `supabase/migrations/000154_session_policy_auth_events.sql` (E-9): `private.session_age_token_hook` replaced from its 000030 body (amr rule kept)
+  + the 14-day time-box and 7-day inactivity refusals from `auth.sessions` (GoTrue v2.197.0 calls the hook BEFORE it moves `refreshed_at`: probed on
+  the local stack, the hook sees the previous refresh) + `sess_iat` claim; constants `private.session_policy_{max_age,idle}_seconds()`;
+  `ops.auth_events` + `ops.auth_events_overflow` (RLS on, no policy, no API grant), `ops.auth_events_cap()` 200,000, `ops.auth_events_user_daily_cap()` 50;
+  `public.log_auth_event` (DEFINER, closed lists, actor auth.uid(), E-54); `public.my_account_security()` / `public.my_totp_enrolled()` (E-47);
+  `ops.cleanup()` (000122 body) + auth events and overflow 180 days.
+- Gate: `lib/auth/recent-auth-rules.ts` (pure rule, refusal reader), `lib/auth/recent-auth.ts` (`requireRecentAuth`, `callerHasTotp`),
+  `lib/auth/sensitive-actions.ts` (`RECENT_AUTH_ACTIONS`, + `account.email_change`, `account.mfa_unenrol`); `lib/auth/recent-auth-site.ts` deleted (E-51).
+  Guard added to `updateStaffMember` (owner/admin grant), `transferOwnershipAction`, `createApiKey`, `revokeApiKey`, `createWebhookSubscription`,
+  `deleteWebhookSubscription`, `GET /api/patients/[id]/export` (403 `{ error, reason }`), `unenrolTotpAction`, `requestEmailChangeAction`.
+- Account: `features/auth/security.ts` + `security-actions.ts` (8 actions: record sign-in, dismiss prompt, re-auth, TOTP start/verify/unenrol, email
+  change request/confirm), events at sign-in, re-auth, enrol, unenrol, email change; `features/auth/service.ts` events at password change / reset
+  completion; `app/auth/signout/route.ts` `auth.sign_out_all` before a global sign-out. Notices (D-16): `lib/email/templates/account-notice.ts`
+  (tag `account-notice`) for factor added/removed and email changed.
+- Session policy app side: `lib/auth/session-policy.ts`; `proxy.ts` ends a session past 14 days from `sess_iat` (E-55); `lib/auth/auth-failure.ts`
+  treats the hook's 403 refusal (`code: unknown`, the hook's fixed message `TOKEN_HOOK_REFUSAL_MESSAGE`) as definitive (found by the session-policy
+  e2e: without it the proxy kept the refused session as "Auth unavailable" and never reached /login; also true of the 03-13e refusal before).
+- Idle (D-9): `lib/auth/idle.ts`, `components/shell/idle-guard.tsx` (in the app shell), `hardSignOut("idle", deps, { email })` -> `/login?email=`;
+  the login page prefills it (E-56).
+- UI: `app/(dashboard)/profile/security/{page,loading}.tsx`, `components/profile/security/security-view.tsx` (TOTP enrol with QR and key, turn off
+  behind recent auth, owner email change with both codes, staff re-invite copy, last sign-in, Sign out of all devices); link on `/profile`;
+  `components/auth/reauth-dialog.tsx` (`useRecentAuth`) wired into the Team page (role grant, transfer), Integrations (keys, webhooks) and the DPDP
+  export (E-57); login: the TOTP code step after the password when a verified factor exists, `recordSignInAction`, owner prompt flag;
+  `components/shell/totp-prompt.tsx` (E-52).
+- Tests helpers: `tests/helpers/totp.ts` (D-12, RFC 6238 vector 94287082 checked), `tests/helpers/session-time-travel.ts` (psql into the local
+  container only).
+
+### Deviations
+- E-47 (`my_account_security` for `my_last_sign_in`), E-48 (TOTP freshness), E-50 (email-change audit in ops.auth_events), E-52 (non-blocking prompt;
+  no separate post-onboarding prompt), the auth-failure classification change above (needed for D-8 to sign out at all).
+
+### Affected-test discovery
+`grep -rln "recentAuthCheckpoint\|recent-auth-site\|session_age_token_hook\|ops.cleanup\|hardSignOut\|dpdp-export-actions\|DeveloperSettingsView\|auth/signout\|changePassword" tests scripts`:
+`tests/auth/sensitive-actions-db.spec.ts` (2 new cases; the password control now also sees `rpc:log_auth_event` and checks the event row),
+`tests/security/guard-manifest.ts` (+8 actions, +4 LEG3 exemptions), `supabase/tests/database/definer_functions.test.sql` (3 functions classified),
+`tests/authz/table-matrix.ts` (+ `ops.auth_events` row; `npm run authz:gen`), `tests/authz/table-matrix.spec.ts` (DELETE column `rpc_only`), `tests/ops/ops-cleanup-db.spec.ts` (two new count keys), `tests/auth/session-age-token-hook-db.spec.ts`,
+`tests/integration/auth/session-age-token-hook.spec.ts`, `tests/ops/ops-cleanup-db.spec.ts`, `tests/pwa/hard-sign-out.spec.ts` (unchanged, green),
+e2e `auth/*`, `settings/*`, `patients/profile`, `a11y/v2-01-screens`.
+
+### Tests
+- pgTAP `session_policy.test.sql` (new, 24), `auth_events.test.sql` (new, 34): first run of session_policy `Bad plan. You planned 24 tests but ran 20`
+  (`permission denied to set role "supabase_auth_admin"`: replaced by privilege checks), then `Files=2, Tests=58 ... PASS`. definer_functions first
+  `Failed tests: 1-2` (unclassified), fixed. Full (`npx supabase db reset --local`, `npm run test:pgtap`, `assert-pgtap-report.mjs`): first
+  `Files=93, Tests=10523` with `authz_completeness` 2 failing (`Extra records: (ops.auth_events)`), matrix row added, then
+  `pgtap-report-gate: files=93 tests=10619 passed=10619 failed=0 ... floor=10619 required=93`, `PASS`.
+- Fails-without (High T-11-04: an expired session keeps working): the 000030 hook body re-created at the top of a copy of session_policy.test.sql
+  (rolled back): `Failed 6/24`, e.g. `Failed test 7: "a session created 14 days + 1 s ago is refused (403)"`, `Failed test 24: "the same session moved
+  15 days back is refused"` (also 8, 11, 13, 18). Restored; green.
+- Fails-without (High T-11-05: sensitive action without re-auth): the `requireRecentAuth` call in `transferOwnershipAction` replaced by `{ ok: true }`
+  (local edit, restored): `tests/auth/recent-auth-db.spec.ts` `Tests 1 failed | 24 passed (25)`, `× password 11 minutes old:
+  'features/staff/actions.ts#transferOwn…' ('most-sensitive') is refused with RECENT_AUTH_REQUIRED` (`returned ... MEMBER_NOT_FOUND`: the body ran).
+- Vitest new: `tests/auth/recent-auth.spec.ts` (matrix: aal1 with factor refused, aal2 fresh allowed / 11 min refused, no factor password 9 min
+  allowed / 11 min refused, 600 s boundary, emailed code never counts, most-sensitive dead session refused; refusal reader; D-11 list on the sensitive
+  list; constants equal the SQL ones; proxy time-box; idle paths and target; UA class; hook refusal definitive) and `tests/auth/recent-auth-db.spec.ts`
+  (every RECENT_AUTH entry refused with an 11-minute-old password and nothing of its body run, control passes; password re-auth replaces the session
+  (old row gone) and the call passes; TOTP enrol through the actions, aal1 refused and asked for the code, TOTP re-auth passes, 11-minute-old code
+  refused, unenrol behind the fresh code; sign-in event and prompt flag; GoTrue refuses the refresh of a 15-day / 8-idle-day session, sess_iat
+  equals the session creation). First run `2 failed | 23 passed (25)` (the account actions' refusal shape not read by `recentAuthRefusal`: fixed in the
+  reader), then `Tests 42 passed (42)` for both files.
+- Affected Vitest (`tests/auth tests/security tests/setup tests/observability tests/nav tests/pwa/hard-sign-out.spec.ts`): first `Test Files 2 failed |
+  94 passed (96)`, `Tests 14 failed | 3085 passed (3099)`: guard static kind (a `"billing"` literal read as a permission: typed constant, E-53), four
+  leg-3 positive controls (exempted with reasons), P1-34 (a `@supabase/supabase-js` value import in security.ts: replaced by `createPublicClient`).
+  Rerun of the failing files + the two auth specs: `Test Files 4 passed (4)`, `Tests 1041 passed (1041)`. Then `tests/authz tests/ops/ops-cleanup-db
+  tests/api/readiness-probe-db tests/ci tests/auth/{recent-auth,recent-auth-db,sensitive-actions-db,password-service} tests/integration/auth
+  tests/pwa/hard-sign-out tests/setup`: `Test Files 2 failed | 60 passed (62)` (matrix DELETE column and the cleanup's count keys: new ops table), fixed,
+  `Tests 42 passed (42)` for the two files.
+- e2e new (`tests/e2e/auth/{j-a7-idle,j-a11-owner-totp,session-policy,email-change,security-page}.spec.ts`), desktop first run `6 failed, 12 passed`
+  (session counts: the seed helper's own API session; J-A11 an ambiguous "Role" label and an empty name; session-policy never reached /login: the hook
+  refusal classified as "unavailable", fixed in auth-failure.ts), then all green. Final, three projects `--retries=0`
+  (`tests/e2e/auth tests/e2e/settings tests/e2e/patients/profile.spec.ts tests/e2e/a11y/v2-01-screens.spec.ts`): `113 passed (10.0m)`, `9 skipped`, 0 failed.
+- `npm run typecheck` clean; `npx eslint .` `0 errors, 349 warnings` (349 before; autoFocus kept off the new fields); `npm run inventory`
+  `0 flagged, 9 noted`; `npm run ci:ui-policy` PASS (raw-palette 1324, window-dialog 5); `npm run ci:ai-l1` PASS.
+
+### Lane rows (`npm run perf:latency -- --grep "O\.profile-security|in-app\.O\.team|in-app\.R\.patient "`, 300 ms; evidence `evidence/11-04/lane-rows-300ms.{json,md}`; `12 passed (2.9m)`)
+| Row | Calls median/max | Depth median/max | ms median/max |
+|---|---|---|---|
+| in-app.O.profile-security (new) | 1 / 1 | 1 / 1 | 371 / 401 |
+| full.O.profile-security (new) | 4 / 4 | 3 / 3 | 587 / 851 |
+| in-app.O.team (`@budget`, unchanged) | 1 / 1 | 1 / 1 | 369 / 388 |
+| in-app.R.patient (`@budget`, unchanged; the idle guard adds no call) | 1 / 1 | 1 / 1 | 401 / 409 |
+Ceilings added for the two new rows only; none raised. The proxy check reads claims only (no call): the unchanged `@budget` rows above.
+
+### Forward-fix items (11-04)
+- FF-11 (low): the password re-entry signs in from the app server, so GoTrue's per-IP sign-in limit counts the server's IP for re-auth (E-49);
+  hosted `sign_in_sign_ups` limit to be watched (re-auth is rare); a client-IP forward or a browser-side re-entry is the alternative.
+- FF-12 (low): no separate owner TOTP prompt right after clinic onboarding (the next sign-in shows it, E-52).
+- FF-13 (low): API keys / webhooks dialogs are v1 modals; the re-auth dialog opens over them (not covered by an e2e; the gate itself is covered in
+  Vitest). 11-06 rebuilds them.
+
+### PO / staging
+- At the 11-P1 staging migrate: 000154 replaces the hook body; the hook stays enabled (03-E3); nothing to switch. 11-P3 already covers TOTP and secure
+  email change.
+
+### Security-sensitive files
+`supabase/migrations/000154_session_policy_auth_events.sql`, `supabase/tests/database/{session_policy,auth_events,definer_functions,authz_*}.test.sql`,
+`proxy.ts`, `lib/auth/{recent-auth,recent-auth-rules,sensitive-actions,session-policy,auth-failure,hard-sign-out,idle,ua-class}.ts`,
+`features/auth/{security,security-actions,service}.ts`, `app/auth/signout/route.ts`, `app/api/patients/[id]/export/route.ts`,
+`features/{staff,settings,api-keys,webhooks}/actions.ts`, `app/(auth)/login/page.tsx`, `components/auth/reauth-dialog.tsx`,
+`tests/security/guard-manifest.ts`, `tests/helpers/{totp,session-time-travel}.ts`.
+
+### Registries
+`expected-migration.ts` 000153 -> 000154; schema snapshot `--write` 3164 lines, `--check` PASS; `npm run db:types`; pgTAP FLOOR 10465 -> 10619 +
+REQUIRED_FILES (2); Vitest REQUIRED_FILES + `tests/auth/recent-auth{,-db}.spec.ts`; guard manifest +8; `lib/observability/{client,server}-routes.ts`
+regenerated (+ /profile/security); authz matrix + AUTHZ-MATRIX.md regenerated; no new P0001 reason in `lib/db/errors.ts` (the function's
+UNAUTHENTICATED/FORBIDDEN/INPUT_INVALID exist); no command (no catalog entry); no grant change on existing objects.

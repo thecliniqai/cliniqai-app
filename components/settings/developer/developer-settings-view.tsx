@@ -18,6 +18,7 @@ import { WebhookSubscriptionList } from "./webhook-subscription-list";
 import { CreateWebhookModal } from "./create-webhook-modal";
 import { WebhookDeliveryLogsDrawer } from "./webhook-delivery-logs-drawer";
 import { reportClientError } from "@/lib/log/client";
+import { useRecentAuth } from "@/components/auth/reauth-dialog";
 
 export interface DeveloperSettingsViewProps {
   initialKeys: ApiKeyItem[];
@@ -28,6 +29,9 @@ export function DeveloperSettingsView({
   initialKeys,
   initialSubscriptions,
 }: DeveloperSettingsViewProps) {
+  // D-11 (V2-11 11-04): key and webhook changes ask for recent authentication; the dialog proves it and the call runs once more.
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
+
   // State: API Keys
   const [keys, setKeys] = useState<ApiKeyItem[]>(initialKeys);
   const [isCreateKeyOpen, setIsCreateKeyOpen] = useState(false);
@@ -53,7 +57,7 @@ export function DeveloperSettingsView({
   const handleGenerateKey = async (name: string) => {
     setIsKeyActionLoading(true);
     try {
-      const res = await createApiKey(name);
+      const res = await guarded(() => createApiKey(name));
       if (!res.success || !res.key) {
         throw new Error(res.error || "Failed to create API key.");
       }
@@ -88,7 +92,7 @@ export function DeveloperSettingsView({
   const handleConfirmRevokeKey = async (keyId: string) => {
     setIsKeyActionLoading(true);
     try {
-      const res = await revokeApiKey(keyId);
+      const res = await guarded(() => revokeApiKey(keyId));
       if (!res.success) {
         throw new Error(res.error || "Failed to revoke API key.");
       }
@@ -108,7 +112,7 @@ export function DeveloperSettingsView({
   const handleSaveWebhook = async (data: { endpointUrl: string; eventTypes: string[] }) => {
     setIsWebhookActionLoading(true);
     try {
-      const res = await createWebhookSubscription(data);
+      const res = await guarded(() => createWebhookSubscription(data));
       if (!res.success || !res.subscription) {
         throw new Error(res.error || "Failed to save webhook subscription.");
       }
@@ -126,7 +130,7 @@ export function DeveloperSettingsView({
     }
 
     try {
-      const res = await deleteWebhookSubscription(sub.id);
+      const res = await guarded(() => deleteWebhookSubscription(sub.id));
       if (res.success) {
         setSubscriptions((prev) => prev.filter((s) => s.id !== sub.id));
       }
@@ -220,6 +224,8 @@ export function DeveloperSettingsView({
         logs={drawerLogs}
         isLoading={isDrawerLoading}
       />
+
+      {reauthDialog}
     </div>
   );
 }

@@ -220,6 +220,15 @@ export const PAGE_ROWS: readonly PageRowDef[] = [
     data: () => ({ selector: "[data-member-row]" }),
   },
   {
+    // V2-11 11-04: Profile > Security from its link on My Profile; the first data is the last sign-in (my_account_security).
+    id: "in-app.O.profile-security",
+    role: "owner",
+    from: () => "/profile",
+    to: () => "/profile/security",
+    click: inMain("/profile/security"),
+    data: () => ({ selector: "[data-last-sign-in]" }),
+  },
+  {
     id: "in-app.O.billing-reports",
     role: "owner",
     from: () => "/today",

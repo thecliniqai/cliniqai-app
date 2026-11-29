@@ -17,7 +17,7 @@ import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
 import { markAction } from "@/lib/observability/db-timing";
 import { contextFailureToAppError } from "@/lib/commands/context-error";
 import { appError, type Result } from "@/lib/errors/app-error";
-import { recentAuthCheckpoint } from "@/lib/auth/recent-auth-site";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
 
 const inviteStaffSchema = z.object({
   email: z.string().email("Please enter a valid email address."),
@@ -327,8 +327,9 @@ export async function transferOwnershipAction(
   await markAction("staff.transfer_ownership");
   const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.owner_transfer" });
   if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
-  const recent = await recentAuthCheckpoint("staff.owner_transfer", "most-sensitive");
-  if (!recent.ok) return { ok: false, error: appError("FORBIDDEN", { message: recent.error, reason: recent.reason }) };
+  // D-11 (11-04): recent authentication at the most-sensitive level, before any input is used.
+  const recent = await requireRecentAuth("staff.owner_transfer", "most-sensitive");
+  if (!recent.ok) return { ok: false, error: appError(recent.reason === "UNAVAILABLE" ? "DEPENDENCY_FAILED" : recent.reason === "UNAUTHENTICATED" ? "UNAUTHENTICATED" : "FORBIDDEN", { message: recent.error, reason: recent.reason }) };
   const result = await staffService.transferOwnership(resolved.ctx, input ?? ({} as never), clientRequestId);
   // The caller's own role may have changed (step down): this device's session context is read again.
   if (result.ok) await forgetSessionContext();

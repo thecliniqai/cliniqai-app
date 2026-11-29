@@ -155,6 +155,8 @@ async function within<T>(work: () => Promise<T>, ms: number): Promise<T | typeof
 
 interface RunState {
   reason: SignOutReason;
+  /** V2-11 11-04 (D-9): where an idle sign-out lands (`/login?email=` prefilled on this device). */
+  target: string;
   /** Set when "everywhere" is asked for, at the start or during the run (A L-3). */
   wantsGlobal: boolean;
   /** The scope actually sent to the server, once sent. */
@@ -250,19 +252,29 @@ async function run(state: RunState, deps: HardSignOutDeps): Promise<void> {
       reportClientError("auth.hard_sign_out_purge", new Error(`purge failed: ${purged.failed.join(",")}`));
     }
     const partial = outcome === "partial" || (state.wantsGlobal && outcome !== "done");
-    if (state.reason !== "recovery") deps.replace(partial ? PARTIAL_SIGN_OUT_TARGET : SIGN_OUT_TARGET);
+    if (state.reason !== "recovery") deps.replace(partial ? PARTIAL_SIGN_OUT_TARGET : state.target);
   }
 }
 
 let current: { state: RunState; promise: Promise<void> } | null = null;
 
-export function hardSignOut(reason: SignOutReason, deps: HardSignOutDeps = browserDeps()): Promise<void> {
+/** V2-11 11-04 (D-9, AUTH §3.6): the idle sign-out's target, the email prefilled on this device only. */
+export function idleSignOutTarget(email: string | null | undefined): string {
+  return email ? `${SIGN_OUT_TARGET}?email=${encodeURIComponent(email)}` : SIGN_OUT_TARGET;
+}
+
+export function hardSignOut(
+  reason: SignOutReason,
+  deps: HardSignOutDeps = browserDeps(),
+  options: { email?: string | null } = {},
+): Promise<void> {
   if (!SIGN_OUT_REASONS.includes(reason)) throw new Error("unknown sign-out reason");
   if (current) {
     if (reason === "everywhere") current.state.wantsGlobal = true;
     return current.promise;
   }
-  const state: RunState = { reason, wantsGlobal: reason === "everywhere", sentScope: null, over: false };
+  const target = reason === "idle" ? idleSignOutTarget(options.email) : SIGN_OUT_TARGET;
+  const state: RunState = { reason, target, wantsGlobal: reason === "everywhere", sentScope: null, over: false };
   const promise = run(state, deps).finally(() => {
     current = null;
   });

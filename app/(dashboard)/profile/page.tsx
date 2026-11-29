@@ -2,6 +2,7 @@ import { getMyProfile } from "@/features/settings/actions";
 import { UserProfileForm } from "@/components/profile/user-profile-form";
 import { ChangePasswordForm } from "@/components/profile/change-password-form";
 import { withPageAuth } from "@/lib/auth/page";
+import Link from "next/link";
 
 export const metadata = {
   title: "My Profile",
@@ -22,6 +23,11 @@ async function ProfilePage() {
           Manage your account identity, mobile number, medical council registration, and degrees.
         </p>
       </div>
+
+      {/* V2-11 11-04: two-step sign-in, the sign-in email, last sign-in and "Sign out of all devices". */}
+      <Link href="/profile/security" className="inline-flex text-body-sm font-semibold text-accent hover:underline" data-security-link="">
+        Sign-in and security
+      </Link>
 
       <UserProfileForm
         user={user}

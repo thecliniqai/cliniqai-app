@@ -89,6 +89,7 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "in-app.O.settings-clinic", kind: "page-in-app", budget: "B-1", label: "Owner: Settings, clinic (nav link)", ...ONE_SECOND, owner: "09E-06" },
   // V2-11 11-03: the Team page (moved from /staff, D-15) is one read (public.team_page: members, last sign-in, invitations, versions).
   { id: "in-app.O.team", kind: "page-in-app", budget: "B-1", label: "Owner: Settings, team (nav link)", ...ONE_SECOND, owner: "11-03", pr: true },
+  { id: "in-app.O.profile-security", kind: "page-in-app", budget: "B-1", label: "Owner: Profile, sign-in and security (link)", ...ONE_SECOND, owner: "11-04" },
   { id: "in-app.O.billing-reports", kind: "page-in-app", budget: "B-1", label: "Owner: Billing reports (nav link; the receptionist has the permission but no link)", ...ONE_SECOND, owner: "09E-06" },
   // V2-10 10-05 (D-13): the collections register, one read (public.billing_collections: rows, totals and versions of one statement).
   { id: "in-app.O.collections", kind: "page-in-app", budget: "B-1", label: "Owner: Collections register (the link on Billing & Reports)", ...ONE_SECOND, owner: "10-05", pr: true },
@@ -110,6 +111,7 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "full.D.patient", kind: "page-full", budget: "B-3", label: "Doctor: a patient, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.O.settings-clinic", kind: "page-full", budget: "B-3", label: "Owner: Settings, clinic, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.O.team", kind: "page-full", budget: "B-3", label: "Owner: Settings, team, full load", ...FULL_LOAD, owner: "11-03" },
+  { id: "full.O.profile-security", kind: "page-full", budget: "B-3", label: "Owner: Profile, sign-in and security, full load", ...FULL_LOAD, owner: "11-04" },
 
   // B-4, B-5: typeahead (the last keystroke to the first option)
   { id: "type.D.medicine", kind: "typeahead", budget: "B-4", label: "Doctor: medicine search (Rx field, on the device, full-size synthetic catalogue)", ...TYPEAHEAD, owner: "09E-11", pr: true },

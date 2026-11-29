@@ -24,6 +24,16 @@ column ops.alerts.resolved_at timestamp with time zone not_null=f default=- iden
 column ops.alerts.rule text not_null=t default=- identity=- generated=-
 column ops.alerts.severity text not_null=t default=- identity=- generated=-
 column ops.alerts.status text not_null=t default='open'::text identity=- generated=-
+column ops.auth_events.aal text not_null=f default=- identity=- generated=-
+column ops.auth_events.at timestamp with time zone not_null=t default=now() identity=- generated=-
+column ops.auth_events.event text not_null=t default=- identity=- generated=-
+column ops.auth_events.id bigint not_null=t default=- identity=a generated=-
+column ops.auth_events.method text not_null=f default=- identity=- generated=-
+column ops.auth_events.tenant_id uuid not_null=f default=- identity=- generated=-
+column ops.auth_events.ua_class text not_null=f default=- identity=- generated=-
+column ops.auth_events.user_id uuid not_null=t default=- identity=- generated=-
+column ops.auth_events_overflow.day date not_null=t default=- identity=- generated=-
+column ops.auth_events_overflow.dropped bigint not_null=t default=0 identity=- generated=-
 column ops.backup_runs.archive_bytes bigint not_null=f default=- identity=- generated=-
 column ops.backup_runs.archive_sha256 text not_null=f default=- identity=- generated=-
 column ops.backup_runs.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
@@ -832,6 +842,14 @@ constraint ops.alerts.alerts_resolved_has_time CHECK (((status = 'resolved'::tex
 constraint ops.alerts.alerts_rule_fkey FOREIGN KEY (rule) REFERENCES ops.alert_rules(rule) ON UPDATE CASCADE
 constraint ops.alerts.alerts_severity_check CHECK ((severity = ANY (ARRAY['critical'::text, 'warn'::text, 'info'::text])))
 constraint ops.alerts.alerts_status_check CHECK ((status = ANY (ARRAY['open'::text, 'resolved'::text])))
+constraint ops.auth_events.auth_events_aal_check CHECK (((aal IS NULL) OR (aal = ANY (ARRAY['aal1'::text, 'aal2'::text]))))
+constraint ops.auth_events.auth_events_event_check CHECK ((event = ANY (ARRAY['auth.sign_in'::text, 'auth.sign_out_all'::text, 'auth.password_changed'::text, 'auth.password_reset_completed'::text, 'auth.reauthenticated'::text, 'auth.email_changed'::text, 'auth.mfa_enrolled'::text, 'auth.mfa_unenrolled'::text])))
+constraint ops.auth_events.auth_events_method_check CHECK (((method IS NULL) OR (method = ANY (ARRAY['password'::text, 'totp'::text, 'email_code'::text]))))
+constraint ops.auth_events.auth_events_pkey PRIMARY KEY (id)
+constraint ops.auth_events.auth_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL
+constraint ops.auth_events.auth_events_ua_check CHECK (((ua_class IS NULL) OR (ua_class ~ '^[A-Za-z]{1,20}( on [A-Za-z ]{1,20})?$'::text)))
+constraint ops.auth_events.auth_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+constraint ops.auth_events_overflow.auth_events_overflow_pkey PRIMARY KEY (day)
 constraint ops.backup_runs.backup_runs_archive_bytes_check CHECK ((archive_bytes >= 0))
 constraint ops.backup_runs.backup_runs_archive_sha256_check CHECK ((archive_sha256 ~ '^[0-9a-f]{64}$'::text))
 constraint ops.backup_runs.backup_runs_duration_s_check CHECK ((duration_s >= 0))
@@ -1398,9 +1416,11 @@ function ops.alert_rule_quota_critical(p_params jsonb) returns TABLE(firing bool
 function ops.alert_rule_quota_upgrade_trigger(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=198614f8e121bbb05754270ac8c6cb3f
 function ops.alert_rule_quota_weekly_summary(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=7e0f726da351711239db1f43f9e1162c
 function ops.alert_rule_runner_stale(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=4d19f3f0217d5868f464963cfa0c6727
+function ops.auth_events_cap() returns integer lang=sql security_definer=f volatility=i config=search_path="" body_md5=bae0c085893223410d35b0adacae308b
+function ops.auth_events_user_daily_cap() returns integer lang=sql security_definer=f volatility=i config=search_path="" body_md5=a3825ea8ad3dc94e081594f1c64d061f
 function ops.backfill_delivery_jobs() returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=ef4f996cd2cb1cc86acedcd710f1a30b
 function ops.backup_runner_stale() returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=9a8d5274788a81a84161ee59019a023f
-function ops.cleanup() returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=629013ca4178a9fbe06f2eeb6979609c
+function ops.cleanup() returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=5e5febb48d226a07d161387c0e7add07
 function ops.communication_queue_apply_early_dlr() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=b95506dc9d65cfb02c46ce95260b7dbd
 function ops.communication_queue_enqueue_job() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=96fd89c9a82aded58b07cbfc8c491453
 function ops.delivery_job_cancelled() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2286f3f7cb1f7eac76d8ae5754c7e66d
@@ -1536,7 +1556,9 @@ function private.rx_allergy_matches(p_allergies text[], p_substance_ids text[], 
 function private.rx_line_substance_ids(p_cdci_brand_id text, p_generic_name text) returns text[] lang=sql security_definer=f volatility=s config=search_path="" body_md5=351b8f43e59c374ddcb2be9b594bdd39
 function private.session_age_fresh_seconds() returns integer lang=sql security_definer=f volatility=i config=search_path="" body_md5=c24ae58647ff07129cfb1f22e8a2d93d
 function private.session_age_non_mailbox_methods() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=e87c54c10462bf2088aa50f3d398b3a2
-function private.session_age_token_hook(event jsonb) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=3c2be7b2ca884766fb76799d75601c71
+function private.session_age_token_hook(event jsonb) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=45145ef4d2ffa2055273090819b83476
+function private.session_policy_idle_seconds() returns integer lang=sql security_definer=f volatility=i config=search_path="" body_md5=2f9355d0e97a924588f7232632c811e6
+function private.session_policy_max_age_seconds() returns integer lang=sql security_definer=f volatility=i config=search_path="" body_md5=4d078707816532a58fc225cf189b1d69
 function private.share_invoice_allowed(p_tenant uuid, p_invoice uuid) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=0d7decea17a88bcad93da79e0b7cea6b
 function private.share_token_document_live() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=17383f97a691211c7cbde16711af928a
 function private.slot_conflicts(p_tenant_id uuid, p_doctor_id uuid, p_start timestamp with time zone, p_duration_minutes integer, p_timezone text, p_exclude_visit_id uuid) returns text[] lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=8cf5a282838c28bc57c79c1e93c5ed9e
@@ -1632,10 +1654,13 @@ function public.issue_queue_token(p_visit_id uuid, p_priority text) returns TABL
 function public.jobs_runner_begin(p_worker text, p_source text) returns bigint lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=de6a32d34452a6867bf2e9fe1b2a39ba
 function public.jobs_runner_end(p_run_id bigint, p_claimed integer, p_done integer, p_retried integer, p_dead integer, p_ok boolean, p_error_code text) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=7555a20bdb505e6274917ef194da5e12
 function public.log_audit(p_tenant uuid, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) returns bigint lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=3fadacafab6447a1128d99ff61f3ba4b
+function public.log_auth_event(p_user_id uuid, p_event text, p_method text, p_aal text, p_ua_class text, p_tenant_id uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=99af462a7a89d7e103fad7eb26cd5873
 function public.mark_no_show(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=fcbbfda45bd21777e3bf3abada4d7e22
 function public.memberships_profile_update_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=51a190e31251f3d6b271c6761b80e297
+function public.my_account_security() returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=3a86bee83999d70e49f965ba3f01b5aa
 function public.my_entitlements(p_tenant uuid) returns TABLE(key text, enabled boolean, limit_value bigint) lang=sql security_definer=t volatility=s config=search_path="" body_md5=b47c81184d11c8adf99f09f76520ff32
 function public.my_tenant_access(p_tenant uuid) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=a31ab21d762791e16d6784402fbb25a9
+function public.my_totp_enrolled() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=68c2e6657632ba3f75bb7dea66b90fe0
 function public.normalize_indian_phone_e164(raw_phone text) returns text lang=plpgsql security_definer=f volatility=i config=- body_md5=498b95e13d2569704d35dd5d0a6569ed
 function public.ops_alert_notified(p_alert_id uuid, p_provider_message_id text, p_seq integer) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=298e7bdd6c125b654f910a39def7cfc6
 function public.ops_alert_payload(p_alert_id uuid) returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=8d54f08aef54ac1a27cd288c2f95d33f
@@ -1881,10 +1906,13 @@ grant function public.issue_queue_token(p_visit_id uuid, p_priority text) EXECUT
 grant function public.jobs_runner_begin(p_worker text, p_source text) EXECUTE to service_role
 grant function public.jobs_runner_end(p_run_id bigint, p_claimed integer, p_done integer, p_retried integer, p_dead integer, p_ok boolean, p_error_code text) EXECUTE to service_role
 grant function public.log_audit(p_tenant uuid, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) EXECUTE to authenticated
+grant function public.log_auth_event(p_user_id uuid, p_event text, p_method text, p_aal text, p_ua_class text, p_tenant_id uuid) EXECUTE to authenticated
 grant function public.mark_no_show(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.memberships_profile_update_guard() EXECUTE to service_role
+grant function public.my_account_security() EXECUTE to authenticated
 grant function public.my_entitlements(p_tenant uuid) EXECUTE to authenticated
 grant function public.my_tenant_access(p_tenant uuid) EXECUTE to authenticated
+grant function public.my_totp_enrolled() EXECUTE to authenticated
 grant function public.normalize_indian_phone_e164(raw_phone text) EXECUTE to PUBLIC
 grant function public.normalize_indian_phone_e164(raw_phone text) EXECUTE to anon
 grant function public.normalize_indian_phone_e164(raw_phone text) EXECUTE to authenticated
@@ -2517,6 +2545,8 @@ index ops.alerts_one_open_per_rule CREATE UNIQUE INDEX alerts_one_open_per_rule 
 index ops.alerts_open_severity CREATE INDEX alerts_open_severity ON ops.alerts USING btree (severity) WHERE (status = 'open'::text)
 index ops.alerts_pkey CREATE UNIQUE INDEX alerts_pkey ON ops.alerts USING btree (id)
 index ops.alerts_rule CREATE INDEX alerts_rule ON ops.alerts USING btree (rule)
+index ops.auth_events_overflow_pkey CREATE UNIQUE INDEX auth_events_overflow_pkey ON ops.auth_events_overflow USING btree (day)
+index ops.auth_events_pkey CREATE UNIQUE INDEX auth_events_pkey ON ops.auth_events USING btree (id)
 index ops.backup_runs_created_at CREATE INDEX backup_runs_created_at ON ops.backup_runs USING btree (created_at)
 index ops.backup_runs_environment_started_at CREATE INDEX backup_runs_environment_started_at ON ops.backup_runs USING btree (environment, started_at DESC)
 index ops.backup_runs_pkey CREATE UNIQUE INDEX backup_runs_pkey ON ops.backup_runs USING btree (id)
@@ -2530,6 +2560,9 @@ index ops.error_events_pkey CREATE UNIQUE INDEX error_events_pkey ON ops.error_e
 index ops.error_events_request_id CREATE INDEX error_events_request_id ON ops.error_events USING btree (request_id) WHERE (request_id IS NOT NULL)
 index ops.heartbeats_at CREATE INDEX heartbeats_at ON ops.heartbeats USING btree (at)
 index ops.heartbeats_pkey CREATE UNIQUE INDEX heartbeats_pkey ON ops.heartbeats USING btree (id)
+index ops.idx_auth_events_at CREATE INDEX idx_auth_events_at ON ops.auth_events USING btree (at)
+index ops.idx_auth_events_tenant CREATE INDEX idx_auth_events_tenant ON ops.auth_events USING btree (tenant_id)
+index ops.idx_auth_events_user_at CREATE INDEX idx_auth_events_user_at ON ops.auth_events USING btree (user_id, at DESC)
 index ops.inbound_webhook_events_pkey CREATE UNIQUE INDEX inbound_webhook_events_pkey ON ops.inbound_webhook_events USING btree (id)
 index ops.inbound_webhook_events_provider_key CREATE UNIQUE INDEX inbound_webhook_events_provider_key ON ops.inbound_webhook_events USING btree (provider, dedupe_key)
 index ops.inbound_webhook_events_received_at CREATE INDEX inbound_webhook_events_received_at ON ops.inbound_webhook_events USING btree (received_at)
@@ -2937,6 +2970,9 @@ policy storage.objects.prescriptions_rx_insert cmd=a permissive=t roles=authenti
 policy storage.objects.prescriptions_rx_select cmd=r permissive=t roles=authenticated using=((bucket_id = 'prescriptions'::text) AND (name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/rx_v[0-9]{1,9}\.pdf$'::text) AND (split_part(name, '/'::text, 1) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('prescriptions:view'::text) t(t)))) check=-
 relation ops.alert_rules kind=r rls=t force_rls=f
 relation ops.alerts kind=r rls=t force_rls=f
+relation ops.auth_events kind=r rls=t force_rls=f
+relation ops.auth_events_id_seq kind=S rls=f force_rls=f
+relation ops.auth_events_overflow kind=r rls=t force_rls=f
 relation ops.backup_runs kind=r rls=t force_rls=f
 relation ops.backup_runs_id_seq kind=S rls=f force_rls=f
 relation ops.early_delivery_reports kind=r rls=t force_rls=f

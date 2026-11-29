@@ -118,9 +118,11 @@ import {
 } from "@/features/billing/actions";
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateSoapAction } from "@/features/ai/actions";
+import { requestEmailChangeAction, unenrolTotpAction } from "@/features/auth/security-actions";
 import { checkInVisit } from "@/features/queue/actions";
 import { publicEnv } from "@/lib/env";
 import { getAdminClient } from "../helpers/supabase-admin";
+import { psql } from "../helpers/sql";
 import { addMemberToTenant, seededUserPassword, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { seedBookedVisit, seedPatient } from "../helpers/front-desk-commands";
 
@@ -182,6 +184,9 @@ const CASES: Record<string, Call> = {
   "features/auth/actions.ts#changePasswordAction": () => changePasswordAction({ currentPassword: seededUserPassword(), newPassword: NEW_PASSWORD }),
   "features/auth/actions.ts#setNewPasswordAction": () => setNewPasswordAction({ newPassword: NEW_PASSWORD }),
   "features/ai/actions.ts#generateSoapAction": () => generateSoapAction({ shorthand: "Synthetic shorthand" }),
+  // V2-11 11-04 (D-11): membership guard with the three checks, then requireRecentAuth.
+  "features/auth/security-actions.ts#requestEmailChangeAction": () => requestEmailChangeAction({ newEmail: `sensitive-${randomUUID().slice(0, 8)}@example.com` }),
+  "features/auth/security-actions.ts#unenrolTotpAction": () => unenrolTotpAction({ factorId: randomUUID() }),
 };
 
 const ENTRIES = sensitiveEntryPoints();
@@ -328,7 +333,9 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
     request(changer.client);
     const changed = await outcome(CASES["features/auth/actions.ts#changePasswordAction"]!);
     expect(changed.text, changed.text).toContain('"ok":true');
-    expect(state.calls).toEqual(["rpc:session_is_live", "auth:updateUser"]);
+    // V2-11 11-04 (D-10): then the auth.password_changed event, written with this session.
+    expect(state.calls).toEqual(["rpc:session_is_live", "auth:updateUser", "rpc:log_auth_event"]);
+    expect(psql(`select count(*) from ops.auth_events where user_id = '${changer.userId}' and event = 'auth.password_changed' and method = 'password'`)).toEqual(["1"]);
 
     // The reset completion needs an emailed-code session made minutes ago; a live password session gets past the
     // liveness check and is then refused by that freshness rule (A00-5), never as signed out, and nothing is written.

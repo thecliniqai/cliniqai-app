@@ -69,6 +69,7 @@ export const SERVER_ROUTE_PATTERNS = [
   "/patients/[id]/documents",
   "/patients/[id]/visits",
   "/profile",
+  "/profile/security",
   "/r/[token]",
   "/referrals",
   "/reports/view",

@@ -1331,6 +1331,17 @@ export const TARGETS: readonly Target[] = [
     note: "no API role holds USAGE on schema ops",
   },
   {
+    kind: "table",
+    schema: "ops",
+    table: "auth_events",
+    key: ["user_id", "event"],
+    fixture: { user_id: q(FX.users.ownerA), tenant_id: A, event: "'auth.mfa_enrolled'", method: "'totp'", aal: "'aal2'" },
+    insert: { user_id: q(FX.users.ownerA), tenant_id: A, event: "'auth.mfa_unenrolled'", method: "'totp'", aal: "'aal2'" },
+    update: "event",
+    rules: opsRules,
+    note: "V2-11 11-04 (D-10): written only by public.log_auth_event (definer, actor auth.uid()); no API role holds USAGE on schema ops",
+  },
+  {
     kind: "storage",
     bucket: "prescriptions",
     pathClass: "rx",

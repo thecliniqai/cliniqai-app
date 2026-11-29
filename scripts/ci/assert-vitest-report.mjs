@@ -572,6 +572,8 @@ const REQUIRED_FILES = [
   // V2-11 11-02
   "tests/patients/patient-profile-db.spec.ts",
   "tests/staff/staff-lifecycle-db.spec.ts",
+  "tests/auth/recent-auth.spec.ts",
+  "tests/auth/recent-auth-db.spec.ts",
   "tests/live/tenant-zone-and-versions.spec.ts",
   // V2-09e 09E-08: saves by risk class (the board's own writes, the Rx overlay, the consult's custom lists).
   "tests/today/optimistic-moves.spec.ts",

@@ -23,6 +23,8 @@ import { RumReporter } from "./rum-reporter";
 import { Sidebar } from "./sidebar";
 import { ShellToaster } from "./toaster";
 import { TopBar } from "./top-bar";
+import { IdleGuard } from "./idle-guard";
+import { TotpPrompt } from "./totp-prompt";
 import type { ShellUser } from "./shell-user";
 import type { ClinicOption } from "./clinic-switcher";
 
@@ -156,6 +158,8 @@ export function AppShell({
             !focusMode && "max-md:pb-[calc(var(--spacing-bottom-bar)+env(safe-area-inset-bottom,0px)+1rem)]",
           )}
         >
+          {/* V2-11 11-04: the owner TOTP prompt after sign-in (non-blocking, AUTH §4.6). */}
+          <TotpPrompt pathname={pathname} />
           {children}
         </main>
       </div>
@@ -172,6 +176,8 @@ export function AppShell({
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} model={model} />
       <PwaRuntime swEnabled={swEnabled} shellClinic={shellClinic} />
       <RumReporter />
+      {/* V2-11 11-04 (D-9): idle local sign-out on the consultation and patient-record screens. */}
+      <IdleGuard pathname={pathname} email={user.email} />
       <ShellToaster aboveBottomBar={bottomBarShown} />
     </div>
   );

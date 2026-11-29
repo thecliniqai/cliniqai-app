@@ -20,7 +20,7 @@ import type {
   UpdateDoctorSlotDurationResult,
 } from "./service";
 import { markAction } from "@/lib/observability/db-timing";
-import { recentAuthCheckpoint } from "@/lib/auth/recent-auth-site";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
 
 export type {
   UpdateClinicSettingsResult,
@@ -91,9 +91,9 @@ export async function updateStaffMember(input: StaffEditInput): Promise<UpdateSt
   await markAction("settings.update_staff_member");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "staff.role_edit" });
   if (!resolved.ok) return { success: false, error: resolved.error };
-  // D-11 (V2-11 11-03 -> 11-04): an owner or admin grant needs recent authentication; the one call site 11-04 fills.
+  // D-11 (V2-11 11-04): an owner or admin grant needs recent authentication (lib/auth/recent-auth.ts).
   if (input?.role === "owner" || input?.role === "admin") {
-    const recent = await recentAuthCheckpoint("staff.role_grant", "sensitive");
+    const recent = await requireRecentAuth("staff.role_edit", "sensitive");
     if (!recent.ok) return { success: false, error: recent.error };
   }
   const result = await settingsService.updateStaffMember(resolved.ctx, input);

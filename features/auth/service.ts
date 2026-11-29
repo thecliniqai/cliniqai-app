@@ -12,6 +12,7 @@ import { en } from "@/messages/en";
 import { AUTH_ERROR_MESSAGES, authErrorCodeOf, type AuthErrorCode } from "./errors";
 import type { SetPasswordResult } from "./password-flows";
 import { changePasswordSchema, setNewPasswordSchema } from "./schemas";
+import { recordAuthEvent } from "./security";
 
 /**
  * Password changes on the session user's own account (V2-03 03-12a: AUTH-04b change password, FT-05, A00-5, R-5).
@@ -130,6 +131,12 @@ async function updatePassword(
     log.warn({ event: "auth.password.update_failed", action: op, code: errorTag(err), requestId: await getRequestId() });
     return fail("unknown");
   }
+
+  // V2-11 11-04 (D-10, AUTH §4.5): the auth event, written with this session before it (reset) or the others (change) end.
+  await recordAuthEvent(op === "set_new_password" ? "auth.password_reset_completed" : "auth.password_changed", {
+    userId,
+    method: op === "set_new_password" ? "email_code" : "password",
+  }, db as never);
 
   if (op === "set_new_password") return endRecoverySession(db, userId);
 
