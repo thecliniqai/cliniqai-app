@@ -44,7 +44,8 @@ async function sendRxLink(patientId: string): Promise<{ id: string | null; statu
     p_channel: "whatsapp",
     p_message_type: "prescription_ready",
     p_template_id: "prescription_ready",
-    p_template_params: { patient_name: "Synthetic", document_url: "https://app.example.test/r/synthetic-token" },
+    // 12A-06a M-5: a link must be a share link the caller minted for this patient; governance is what this spec is about, so none.
+    p_template_params: { patient_name: "Synthetic" },
     p_recipient_phone: null as unknown as string,
     p_recipient_user_id: null as unknown as string,
     p_metadata: {},
@@ -116,6 +117,29 @@ describe("message governance at enqueue and at send (12A-03)", () => {
       await runMessages(onlyFor(c.phone, provider), `${WORKER}-stop`);
       expect(provider.calls).toHaveLength(0);
       expect(queueState((pending as { id: string }).id)).toMatchObject({ status: "cancelled", error: "governance:OPTED_OUT" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("12A-06a M-7: a plain STOP (no replyMsgId) opts out by the sender's number: every patient messaged there, with a withdrawn patient_reply record", async () => {
+    useWebhookSecret();
+    try {
+      const c = await seedConversation("plainstop", owner);
+      // A STOP without the country code is refused (never read as another number); nothing changes.
+      expect((await postMsg91({ uuid: randomUUID(), customerNumber: c.phone.slice(-10), text: "STOP" })).status).toBe(200);
+      expect(psql(`select whatsapp_opt_out from public.patients where id = '${c.patientId}'`)).toEqual(["f"]);
+
+      expect((await postMsg91({ uuid: randomUUID(), customerNumber: senderOf(c.phone), text: "STOP" })).status).toBe(200);
+      expect(psql(`select whatsapp_opt_out from public.patients where id = '${c.patientId}'`)).toEqual(["t"]);
+      expect(
+        psql(
+          `select status || '|' || evidence || '|' || coalesce(recorded_by::text, 'null') from public.consent_records ` +
+            `where patient_id = '${c.patientId}' and consent_type = 'appointment_communications'`
+        )
+      ).toEqual(["withdrawn|patient_reply|null"]);
+      // No reply is queued to a patient who just opted out.
+      expect(psql(`select count(*) from public.communication_queue where patient_id = '${c.patientId}' and status = 'pending'`)).toEqual(["0"]);
     } finally {
       vi.unstubAllEnvs();
     }

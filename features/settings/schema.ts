@@ -196,3 +196,36 @@ export const staffEditSchema = z.object({
 });
 
 export type StaffEditInput = z.infer<typeof staffEditSchema>;
+
+/**
+ * Appointment reminders (V2-12A 12A-04, D-7, PO-8): the clinic's switch and its one or two reminder windows, each 1 to 48 hours before the
+ * appointment and different from the other. The database CHECKs the same rule (tenant_messaging_config_reminder_windows_check, 000161).
+ */
+export const REMINDER_WINDOW_MIN_HOURS = 1;
+export const REMINDER_WINDOW_MAX_HOURS = 48;
+export const DEFAULT_REMINDER_WINDOWS_H: readonly number[] = [24, 2];
+
+const reminderWindowHours = z.coerce
+  .number({ message: "Enter the hours before the appointment." })
+  .int("Use whole hours.")
+  .min(REMINDER_WINDOW_MIN_HOURS, `A reminder can be at least ${REMINDER_WINDOW_MIN_HOURS} hour before the appointment.`)
+  .max(REMINDER_WINDOW_MAX_HOURS, `A reminder can be at most ${REMINDER_WINDOW_MAX_HOURS} hours before the appointment.`);
+
+export const reminderSettingsSchema = z
+  .object({
+    reminders_enabled: z.boolean(),
+    first_window_h: reminderWindowHours,
+    second_window_h: reminderWindowHours.nullable(),
+  })
+  .refine((v) => v.second_window_h === null || v.second_window_h !== v.first_window_h, {
+    message: "The two reminders need different times.",
+    path: ["second_window_h"],
+  });
+
+export type ReminderSettingsInput = z.input<typeof reminderSettingsSchema>;
+
+/** The stored windows, largest first (the order the producer does not depend on, but the card shows). */
+export function reminderWindows(input: { first_window_h: number; second_window_h: number | null }): number[] {
+  const windows = input.second_window_h === null ? [input.first_window_h] : [input.first_window_h, input.second_window_h];
+  return windows.sort((a, b) => b - a);
+}

@@ -1,6 +1,9 @@
 /**
  * The fixed reasons `private.message_governance` (migration 000161, V2-12A 12A-03, D-3) gives for a message it blocks or defers, and the
  * staff-facing copy for each. The rule itself lives only in SQL (no TypeScript twin): this file maps its answer to words.
+ * 12A-04 (000162) adds the reminder's send-time reasons of `private.message_claim_check`: VISIT_CHANGED (the visit is no longer booked or
+ * confirmed at the reminder's time) and REMINDERS_OFF (the clinic switched reminders off after the reminder was queued); 12A-06a (000164)
+ * adds TOO_LATE (the reminder would go out less than 30 min before the appointment).
  */
 export const MESSAGE_BLOCK_REASONS = [
   "OPTED_OUT",
@@ -10,6 +13,11 @@ export const MESSAGE_BLOCK_REASONS = [
   "CLINIC_LOCKED",
   "QUOTA_EXCEEDED",
   "TYPE_UNKNOWN",
+  // V2-12A 12A-04 (000162): send-time reminder checks in private.message_claim_check.
+  "VISIT_CHANGED",
+  "REMINDERS_OFF",
+  // V2-12A 12A-06a M-6 (000164): a reminder later than 30 min before its appointment is not sent.
+  "TOO_LATE",
 ] as const;
 
 export type MessageBlockReason = (typeof MESSAGE_BLOCK_REASONS)[number];
@@ -23,6 +31,9 @@ export const MESSAGE_BLOCK_COPY: Record<MessageBlockReason, string> = {
   CLINIC_LOCKED: "Messaging is paused while the clinic's subscription is inactive. Nothing was sent.",
   QUOTA_EXCEEDED: "This month's message limit is reached, so automated messages are paused.",
   TYPE_UNKNOWN: "This message cannot be sent. Nothing was sent.",
+  VISIT_CHANGED: "The appointment was rescheduled, cancelled or missed, so its reminder was not sent.",
+  REMINDERS_OFF: "Appointment reminders are switched off for this clinic, so the reminder was not sent.",
+  TOO_LATE: "The reminder could not go out in time before the appointment, so it was not sent.",
 };
 
 /** A deferred message (automated, inside the clinic's quiet hours): it is queued for the end of quiet hours. */

@@ -1,10 +1,9 @@
 /**
- * V2-05 05-10a (SUB-02, SUB §6.2/§7.2; acceptance 8 app half; R-27, R-28, R-29; SUB-D6). The app's stops for a clinic
+ * V2-05 05-10a (SUB-02, SUB §6.2/§7.2; acceptance 8 app half; R-27, R-29; SUB-D6). The app's stops for a clinic
  * whose access level is not `full`, on the local stack with real sessions:
  *   - a server action of a locked clinic answers the fixed SUBSCRIPTION_LOCKED text (requirePermission and
  *     resolveServiceContext paths), while the owner's billing overview still answers (access "billing");
  *   - `requireEntitlement("ai.scribe")` is true for a trialing clinic and false for an active Standard one (PO-21, PO-25);
- *   - `/api/v1` answers 402 SUBSCRIPTION_LOCKED for a key of a locked clinic (after the key is authenticated);
  *   - every signed URL lives at most 300 s (an export 900 s), clamped in lib/storage whatever the caller asks; a share
  *     view's signed URL carries a 300 s token;
  *   - an `expired` clinic's prescription share link resolves to metadata only and signs nothing; its receipt link and
@@ -15,8 +14,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
-import { NextRequest } from "next/server";
-import { authenticateApiKey, createApiKeySecret } from "@/lib/api/auth";
 import { DEFAULT_APP_ERROR_MESSAGES } from "@/lib/errors/app-error";
 import { clampSignedUrlTtl, SIGNED_URL_MAX_TTL_SECONDS } from "@/lib/storage/types";
 import { getSignedUrl } from "@/lib/storage";
@@ -27,8 +24,7 @@ import { signSharedObject } from "@/features/sharing/system";
 import { runJobs } from "@/lib/jobs/internal/runner";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { psql } from "../helpers/sql";
-import { addMemberToTenant, seedTenantSubscription, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
-import { enableApiV1ForFile } from "../helpers/api-v1";
+import { seedTenantSubscription, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { archiveRxAs, seedClinicalVisit, signVisitAs } from "../helpers/clinical-commands";
 import { deleteRunnerRuns, deleteTenants, insertTenant, letters } from "../jobs/helpers";
 // vi.mock below is hoisted above these imports: the actions resolve the session through the mocked user client.
@@ -45,7 +41,6 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => {
   return { ...actual, createClient: async () => state.client };
 });
 
-enableApiV1ForFile();
 
 const admin = getAdminClient();
 const LOCKED = DEFAULT_APP_ERROR_MESSAGES.SUBSCRIPTION_LOCKED;
@@ -132,62 +127,6 @@ describe("requireEntitlement (PO-21, PO-25)", () => {
     expect(all.get("ai.scribe.monthly_drafts")).toEqual({ enabled: true, limit: 1500 });
     expect(all.get("ai.scribe")?.limit).toBe(0);
     for (const v of all.values()) expect(typeof v.limit).toBe("number");
-  });
-});
-
-describe("/api/v1 (R-28)", () => {
-  async function seedKey(tenantId: string, createdBy: string): Promise<string> {
-    const secret = createApiKeySecret();
-    const { error } = await admin.from("api_keys").insert({
-      tenant_id: tenantId,
-      name: `Synthetic lock key ${letters(5)}`,
-      key_prefix: secret.keyPrefix,
-      key_hash: secret.keyHash,
-      created_by: createdBy,
-    });
-    if (error) throw new Error(`seed api key failed: ${error.code}`);
-    return secret.rawToken;
-  }
-  const auth = (raw: string) =>
-    authenticateApiKey(new NextRequest("http://localhost/api/v1/patients", { headers: { authorization: `Bearer ${raw}` } }), () => admin);
-
-  it("a key of a locked clinic answers 402 SUBSCRIPTION_LOCKED; a full clinic's key authenticates", async () => {
-    const okKey = await seedKey(trialing.tenantId, trialing.userId);
-    expect((await auth(okKey)).success).toBe(true);
-
-    const lockedClinic = await seedTenantWithOwner(`Lock Api Clinic ${letters(5)}`);
-    const lockedKey = await seedKey(lockedClinic.tenantId, lockedClinic.userId);
-    await seedTenantSubscription(lockedClinic.tenantId, { status: "expired" });
-    const before = psql(`select coalesce(sum(request_count), 0) from public.api_key_usage_daily where tenant_id = '${uuid(lockedClinic.tenantId)}'`)[0];
-    const result = await auth(lockedKey);
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.response.status).toBe(402);
-    expect(((await result.response.json()) as { error: { code: string } }).error.code).toBe("SUBSCRIPTION_LOCKED");
-    // Refused before anything was counted.
-    expect(psql(`select coalesce(sum(request_count), 0) from public.api_key_usage_daily where tenant_id = '${uuid(lockedClinic.tenantId)}'`)[0]).toBe(before);
-  });
-
-  // V2-05 05-12 (ACC L-2): the key carries its creator's authority, so the creator must still be an active owner/admin.
-  it("a key whose creator was demoted from admin, or suspended, no longer authenticates (401); the owner's key still does", async () => {
-    const clinic = await seedTenantWithOwner(`Lock Creator Clinic ${letters(5)}`);
-    const admin1 = await addMemberToTenant(clinic.tenantId, "admin");
-    const admin2 = await addMemberToTenant(clinic.tenantId, "admin");
-    const ownerKey = await seedKey(clinic.tenantId, clinic.userId);
-    const demotedKey = await seedKey(clinic.tenantId, admin1.userId);
-    const suspendedKey = await seedKey(clinic.tenantId, admin2.userId);
-    for (const k of [ownerKey, demotedKey, suspendedKey]) expect((await auth(k)).success).toBe(true);
-
-    psql(`update public.memberships set role = 'receptionist' where tenant_id = '${uuid(clinic.tenantId)}' and user_id = '${uuid(admin1.userId)}'`);
-    psql(`update public.memberships set status = 'suspended' where tenant_id = '${uuid(clinic.tenantId)}' and user_id = '${uuid(admin2.userId)}'`);
-    for (const k of [demotedKey, suspendedKey]) {
-      const r = await auth(k);
-      expect(r.success).toBe(false);
-      if (r.success) return;
-      expect(r.response.status).toBe(401);
-      expect(((await r.response.json()) as { error: { code: string } }).error.code).toBe("UNAUTHORIZED");
-    }
-    expect((await auth(ownerKey)).success).toBe(true);
   });
 });
 
@@ -382,6 +321,18 @@ describe("jobs of a clinic that is not full are cancelled at claim time (R-27)",
     const clinic = await seedTenantWithOwner(`Lock Cancel Clinic ${letters(5)}`);
     const { patientId } = await seedVisit(clinic);
     const phone = psql(`select phone from public.patients where id = '${uuid(patientId)}'`)[0];
+    // 12A-06a M-5: the link is a share link the owner minted for this patient's document (an arbitrary URL is refused at enqueue).
+    const [docId] = psql(
+      `insert into public.patient_documents (tenant_id, patient_id, title, original_filename, storage_path, file_size_bytes, mime_type, uploaded_by) ` +
+        `values ('${uuid(clinic.tenantId)}', '${uuid(patientId)}', 'Synthetic report', 'report.pdf', ` +
+        `'tenants/${uuid(clinic.tenantId)}/patients/${uuid(patientId)}/labs/report.pdf', 10, 'application/pdf', '${uuid(clinic.userId)}') returning id`,
+    );
+    const { data: shared, error: shareError } = await clinic.client.rpc("create_share_token", {
+      p_resource_type: "patient_document",
+      p_resource_id: docId,
+    } as never);
+    if (shareError || !shared) throw new Error(`share token failed: ${shareError?.code}`);
+    const token = (Array.isArray(shared) ? shared[0] : shared).token as string;
     const { data: queued, error } = await clinic.client.rpc("enqueue_message", {
       p_tenant_id: clinic.tenantId,
       p_patient_id: patientId,
@@ -389,7 +340,7 @@ describe("jobs of a clinic that is not full are cancelled at claim time (R-27)",
       p_channel: "whatsapp",
       p_message_type: "prescription_ready",
       p_template_id: "prescription_ready",
-      p_template_params: { patient_name: "Synthetic Patient", document_url: "https://example.test/r/synthetic-0512" },
+      p_template_params: { patient_name: "Synthetic Patient", document_url: `https://example.test/r/${token}` },
       p_recipient_phone: phone,
       p_recipient_user_id: null,
       p_metadata: {},

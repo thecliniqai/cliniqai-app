@@ -221,8 +221,10 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/ai/opt-in-action.ts#setAiOptIn":
     { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited)." },
   "features/api-keys/actions.ts#createApiKey": "clinic:manage",
+  "features/api-keys/actions.ts#getApiAccess": "clinic:manage",
   "features/api-keys/actions.ts#listApiKeys": "clinic:manage",
   "features/api-keys/actions.ts#revokeApiKey": "clinic:manage",
+  "features/api-keys/actions.ts#setApiEnabled": "clinic:manage",
   "features/auth/actions.ts#acceptInviteWithPasswordAction":
     { publicToken: "V2-05 05-07b (AUTH-06): a new invitee sets a password from the /join link; no session exists. The invitation token (64 hex, stored as SHA-256) is the authorisation, after server-side Turnstile, the password policy and FT-05; the account is created only for the invited address." },
   "features/auth/actions.ts#changePasswordAction":
@@ -335,6 +337,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/settings/actions.ts#updateStaffMember": "clinic:manage",
   "features/settings/actions.ts#updateStatutorySettings": "clinic:manage",
   "features/settings/actions.ts#updateRxPrintSettings": "clinic:manage",
+  "features/settings/actions.ts#getReminderSettings": "clinic:manage",
+  "features/settings/actions.ts#updateReminderSettings": "clinic:manage",
   "features/settings/actions.ts#updateUserProfile":
     { member: "A member edits their own profile." },
   "features/staff/actions.ts#acceptInvite":
@@ -379,6 +383,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/webhooks/actions.ts#deleteWebhookSubscription": "clinic:manage",
   "features/webhooks/actions.ts#listDeliveryLogs": "clinic:manage",
   "features/webhooks/actions.ts#listWebhookSubscriptions": "clinic:manage",
+  "features/webhooks/actions.ts#rotateWebhookSecret": "clinic:manage",
   "features/webhooks/actions.ts#testPingWebhook": "clinic:manage",
 };
 
@@ -526,31 +531,13 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   "app/api/webhooks/messaging/[provider]/route.ts#PATCH": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#DELETE": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#OPTIONS": WEBHOOK_OTHER_METHOD,
-  "app/api/v1/appointments/[id]/route.ts#GET": V1_KEY,
+  // V2-12A 12A-05 (D-9): the voice-bot surface only; each handler is one anon-granted RPC (the key is the credential, its
+  // limit api.key / api.tenant runs inside the RPC: tests/api/v1-voice-bot-db.spec.ts).
   "app/api/v1/appointments/[id]/route.ts#PATCH": V1_KEY,
-  "app/api/v1/appointments/[id]/route.ts#DELETE": V1_KEY,
   "app/api/v1/appointments/route.ts#GET": V1_KEY,
   "app/api/v1/appointments/route.ts#POST": V1_KEY,
   "app/api/v1/docs/route.ts#GET": V1_PUBLIC_DOCS,
   "app/api/v1/openapi.json/route.ts#GET": V1_PUBLIC_DOCS,
-  "app/api/v1/lab-orders/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/lab-orders/route.ts#GET": V1_KEY,
-  "app/api/v1/lab-orders/route.ts#POST": V1_KEY,
-  "app/api/v1/patients/[id]/export/route.ts#GET": V1_KEY,
-  "app/api/v1/patients/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/patients/[id]/route.ts#PUT": V1_KEY,
-  "app/api/v1/patients/[id]/route.ts#DELETE": V1_KEY,
-  "app/api/v1/patients/route.ts#GET": V1_KEY,
-  "app/api/v1/patients/route.ts#POST": V1_KEY,
-  "app/api/v1/prescriptions/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/prescriptions/route.ts#GET": V1_KEY,
-  "app/api/v1/prescriptions/route.ts#POST": V1_KEY,
-  "app/api/v1/referrals/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/referrals/[id]/route.ts#PATCH": V1_KEY,
-  "app/api/v1/referrals/route.ts#GET": V1_KEY,
-  "app/api/v1/referrals/route.ts#POST": V1_KEY,
-  "app/api/v1/visits/[id]/route.ts#GET": V1_KEY,
-  "app/api/v1/visits/[id]/route.ts#PATCH": V1_KEY,
-  "app/api/v1/visits/route.ts#GET": V1_KEY,
-  "app/api/v1/visits/route.ts#POST": V1_KEY,
+  "app/api/v1/patients/lookup/route.ts#POST": V1_KEY,
+  "app/api/v1/slots/route.ts#GET": V1_KEY,
 };

@@ -97,9 +97,9 @@ import { CONTEXT_COOKIE } from "@/lib/auth/context-cookie";
 import { GET as sessionStatus } from "@/app/api/session-status/route";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
 import { inviteStaff, removeStaff, resendInvite, revokeInvite } from "@/features/staff/actions";
-import { updateClinicSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
-import { createApiKey, listApiKeys, revokeApiKey } from "@/features/api-keys/actions";
-import { createWebhookSubscription, deleteWebhookSubscription } from "@/features/webhooks/actions";
+import { updateClinicSettings, updateReminderSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
+import { createApiKey, listApiKeys, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
+import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
 import { updateClinicProfile } from "@/features/clinics/profile";
 import { updateClinicProfileAction } from "@/app/(dashboard)/settings/clinic/actions";
 import {
@@ -146,11 +146,13 @@ const CASES: Record<string, Call> = {
   "features/staff/actions.ts#removeStaff": () => removeStaff({ membershipId: randomUUID(), reason: "Synthetic removal" }),
   "features/settings/actions.ts#updateStaffMember": () =>
     updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", role: "doctor", default_specialty: "general_physician" } as never),
-  "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic sensitive key"),
+  "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic sensitive key", ["slots:read"]),
   "features/api-keys/actions.ts#revokeApiKey": () => revokeApiKey(randomUUID()),
+  "features/api-keys/actions.ts#setApiEnabled": () => setApiEnabled(true),
   "features/webhooks/actions.ts#createWebhookSubscription": () =>
     createWebhookSubscription({ endpointUrl: "https://hooks.example.com/synthetic", eventTypes: ["patient.created"] }),
   "features/webhooks/actions.ts#deleteWebhookSubscription": () => deleteWebhookSubscription(randomUUID()),
+  "features/webhooks/actions.ts#rotateWebhookSecret": () => rotateWebhookSecret(randomUUID()),
   "app/api/patients/[id]/export/route.ts#GET": () => {
     const id = randomUUID();
     return dpdpExport(new NextRequest(`http://127.0.0.1:3000/api/patients/${id}/export`), { params: Promise.resolve({ id }) });
@@ -158,6 +160,7 @@ const CASES: Record<string, Call> = {
   "features/settings/actions.ts#updateClinicSettings": () => updateClinicSettings({} as never),
   "features/settings/actions.ts#updateStatutorySettings": () => updateStatutorySettings({} as never),
   "features/settings/actions.ts#updateRxPrintSettings": () => updateRxPrintSettings({} as never),
+  "features/settings/actions.ts#updateReminderSettings": () => updateReminderSettings({} as never),
   "features/clinics/profile.ts#updateClinicProfile": () =>
     updateClinicProfile({ name: "Synthetic Sensitive Clinic", address: null, specialties: ["general_physician"], timezone: "Asia/Kolkata", working_hours: {} }),
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": () =>
@@ -342,7 +345,7 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
     expect(error).toBeNull();
 
     request(admin.client, cookies);
-    const refused = await createApiKey("Synthetic demoted key");
+    const refused = await createApiKey("Synthetic demoted key", ["slots:read"]);
     expect(refused).toMatchObject({ success: false });
     expect(state.calls).toEqual(["from:memberships"]); // the fresh role is refused before anything else
     const { data: keys } = await getAdminClient().from("api_keys").select("id").eq("tenant_id", owner.tenantId).eq("name", "Synthetic demoted key");

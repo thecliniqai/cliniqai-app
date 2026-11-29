@@ -109,6 +109,12 @@ describe("Webhook SSRF Protection & Signature Engine (Task 1)", () => {
       expect(signature).toBe(expectedSig);
     });
 
+    it("12A-06a L8: a malformed v1 value before the valid one does not stop verification", () => {
+      const currentTimestamp = Math.floor(Date.now() / 1000);
+      const { signature } = generateWebhookSignature(testPayload, testSecret, currentTimestamp);
+      expect(verifyWebhookSignature(testPayload, `t=${currentTimestamp},v1=not-hex,v1=${signature}`, testSecret, 300)).toEqual({ valid: true });
+    });
+
     it("verifies authentic signatures within tolerance window", () => {
       const currentTimestamp = Math.floor(Date.now() / 1000);
       const { header } = generateWebhookSignature(testPayload, testSecret, currentTimestamp);

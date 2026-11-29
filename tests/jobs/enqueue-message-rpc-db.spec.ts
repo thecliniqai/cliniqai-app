@@ -487,9 +487,9 @@ describe("04-07a: public.enqueue_message permission per template and bounded inp
       { p_template_params: { patient_name: { nested: true } } },
       { p_template_params: { patient_name: ["a"] } },
       { p_template_params: { patient_name: "x".repeat(257) } },
-      // 12A-03 (04 L-B): the template's own rules: a name over its max (200) and a link inside a name are refused.
-      { p_template_params: { patient_name: "x".repeat(201) } },
-      { p_template_params: { patient_name: "see https://evil.example.test" } },
+      // 12A-06a M-5: a link parameter must be a share link the caller minted for this patient (the names a member sends are not used:
+      // patient_name, clinic_name and doctor_name are filled from the records, see below).
+      { p_template_params: { document_url: "https://app.example.test/r/x" } },
       { p_message_type: "appointment_reminder" },
     ]) {
       const { error } = await enqueue(nurseA.client, ownerA.tenantId, { ...lab, ...over });
@@ -498,9 +498,14 @@ describe("04-07a: public.enqueue_message permission per template and bounded inp
     expect(rowsFor(patientA.patientId)).toHaveLength(before);
     const ok = await enqueue(nurseA.client, ownerA.tenantId, {
       ...lab,
-      p_template_params: { patient_name: "x".repeat(200), clinic_name: "C", document_url: "https://app.example.test/r/x", test_name: 7 },
+      p_template_params: { patient_name: "see https://evil.example.test", clinic_name: "C", test_name: 7 },
     });
     expect(ok.error).toBeNull();
+    // 12A-06a M-5: the caller's names are replaced by the patient's and the clinic's own.
+    const id = (ok.data as { id: string }).id;
+    expect(psql(`select (q.template_params ->> 'patient_name' = p.full_name and q.template_params ->> 'clinic_name' = t.name)::text
+                   from public.communication_queue q join public.patients p on p.id = q.patient_id join public.tenants t on t.id = q.tenant_id
+                  where q.id = '${id}'`)).toEqual(["true"]);
   });
 
   it("metadata: only subject ids and up to three buttons; visit_id must be the message's visit; run_at at most 90 days ahead", async () => {
@@ -528,7 +533,8 @@ describe("04-07a: public.enqueue_message permission per template and bounded inp
         visit_id: patientA.visitId,
         document_id: patientA.patientId,
         invoice_id: null,
-        buttons: [{ id: "btn_view", text: "View", url: "https://app.example.test/r/x" }],
+        // 12A-06a M-5: a button url must be a share link the caller minted for this patient; a button without one is fine.
+        buttons: [{ id: "btn_view", text: "View" }],
       },
     });
     expect(ok.error).toBeNull();

@@ -5,8 +5,9 @@
  * Two concurrent writes of overlapping slots can each find the other's not-yet-committed index entry while checking the
  * `visits_no_double_booking` exclusion constraint; PostgreSQL then aborts one of them as a deadlock (SQLSTATE 40P01)
  * instead of answering 23P01. The survivor commits, so one retry of the aborted write answers definitively (23P01 → the
- * slot is taken). `retryOnDeadlock` (lib/db/retry.ts) is that one retry, shared by `POST /api/v1/visits`,
- * `POST /api/v1/appointments`, `PATCH /api/v1/appointments/:id` and the patient reschedule link.
+ * slot is taken). `retryOnDeadlock` (lib/db/retry.ts) is that one retry, used by the patient reschedule link (the
+ * `/api/v1` visit, appointment create and appointment move writers it also served were replaced in 12A-05; the new
+ * appointments routes are covered by their own specs).
  *
  * The deadlock is forced, not hoped for. A superuser session ("holder") inserts visit X and waits, inside its open
  * transaction, until a backend is blocked on its transaction id: the writer under test (R), whose slot overlaps X. The
@@ -17,28 +18,20 @@
  * transaction (SET LOCAL, superuser) so its check can never run first: with both at 1 s the two checks are only a few
  * milliseconds apart and scheduling jitter decided the victim (1 run in ~6 aborted the holder; root-caused, 05-11c).
  * The holder's insert then goes through and it commits. If R were not the victim the holder's session would fail
- * with the deadlock instead, and the test fails (asserted). Without the retry, R's 40P01 surfaced as 500 (v1 routes)
- * or 404 (reschedule link). Synthetic data only; the holder's SQL carries only the seeded ids.
+ * with the deadlock instead, and the test fails (asserted). Without the retry, R's 40P01 surfaced as
+ * 404 (reschedule link). Synthetic data only; the holder's SQL carries only the seeded ids.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { POST as postVisit } from "@/app/api/v1/visits/route";
-import { POST as postAppointment } from "@/app/api/v1/appointments/route";
-import { PATCH as patchAppointment } from "@/app/api/v1/appointments/[id]/route";
 import { POST as postRescheduleRoute } from "@/app/api/reschedule/[token]/route";
 import { generateRescheduleToken } from "@/features/appointments/system";
-import { createApiKeySecret } from "@/lib/api/auth";
 import { publicEnv } from "@/lib/env";
 import * as enqueueModule from "@/lib/jobs/enqueue";
-import { enableApiV1ForFile } from "../helpers/api-v1";
 import { psql, psqlAsync } from "../helpers/sql";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { publicTokenRequest } from "../helpers/rate-limit";
-
-enableApiV1ForFile();
 
 const ALL_DAY = { enabled: true, shifts: [{ start: "00:00", end: "23:59" }] };
 const ALL_WEEK = Object.fromEntries(
@@ -58,7 +51,6 @@ describe("slot writers under a forced deadlock: the loser gets the taken slot (0
   const admin = getAdminClient();
   let owner: SeededTenant;
   let doctor: SeededTenant;
-  let rawKey: string;
   let patientId: string;
 
   beforeAll(async () => {
@@ -71,17 +63,6 @@ describe("slot writers under a forced deadlock: the loser gets the taken slot (0
       .eq("tenant_id", owner.tenantId)
       .eq("user_id", doctor.userId);
     if (shiftErr) throw new Error(`Failed to set the shifts: ${shiftErr.code}`);
-
-    const secret = createApiKeySecret();
-    const { error: keyErr } = await admin.from("api_keys").insert({
-      tenant_id: owner.tenantId,
-      name: "Synthetic deadlock key",
-      key_prefix: secret.keyPrefix,
-      key_hash: secret.keyHash,
-      created_by: owner.userId,
-    });
-    if (keyErr) throw new Error(`Failed to seed the API key: ${keyErr.code}`);
-    rawKey = secret.rawToken;
 
     const { data: patient, error: pErr } = await admin
       .from("patients")
@@ -137,17 +118,6 @@ describe("slot writers under a forced deadlock: the loser gets the taken slot (0
     return result;
   }
 
-  async function visitsAt(scheduledAt: string): Promise<number> {
-    const { count, error } = await admin
-      .from("visits")
-      .select("id", { count: "exact", head: true })
-      .eq("tenant_id", owner.tenantId)
-      .eq("doctor_id", doctor.userId)
-      .eq("scheduled_at", scheduledAt);
-    if (error) throw new Error(error.code);
-    return count ?? 0;
-  }
-
   async function seedVisit(scheduledAt: string, minutes: number): Promise<string> {
     const { data, error } = await admin
       .from("visits")
@@ -166,69 +136,6 @@ describe("slot writers under a forced deadlock: the loser gets the taken slot (0
     if (error || !data) throw new Error(`Failed to seed the visit: ${error?.code}`);
     return data.id;
   }
-
-  function apiRequest(path: string, method: string, body: unknown): NextRequest {
-    return new NextRequest(`http://localhost:3000${path}`, {
-      method,
-      headers: { authorization: `Bearer ${rawKey}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  }
-
-  it("POST /api/v1/visits: the deadlock victim → 409 SLOT_CONFLICT (before: 500)", async () => {
-    const at = istAt(30, 10, 0);
-    const target = plusMinutes(at, 10);
-    const res = await raceAgainstHolder(at, () =>
-      postVisit(
-        apiRequest("/api/v1/visits", "POST", {
-          patient_id: patientId,
-          doctor_id: doctor.userId,
-          origin_type: "scheduled",
-          scheduled_at: target,
-          estimated_duration_minutes: 15,
-        })
-      )
-    );
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("SLOT_CONFLICT");
-    expect(await visitsAt(target)).toBe(0);
-    expect(await visitsAt(at)).toBe(1);
-    expect(await visitsAt(plusMinutes(at, 20))).toBe(1);
-  });
-
-  it("POST /api/v1/appointments: the deadlock victim → 409 SLOT_CONFLICT (before: 500)", async () => {
-    const at = istAt(31, 10, 0);
-    const target = plusMinutes(at, 10);
-    const res = await raceAgainstHolder(at, () =>
-      postAppointment(
-        apiRequest("/api/v1/appointments", "POST", {
-          patient_id: patientId,
-          doctor_id: doctor.userId,
-          scheduled_at: target,
-          estimated_duration_minutes: 15,
-        })
-      )
-    );
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("SLOT_CONFLICT");
-    expect(await visitsAt(target)).toBe(0);
-  });
-
-  it("PATCH /api/v1/appointments/:id: the deadlock victim → 409 SLOT_CONFLICT, the visit keeps its time (before: 500)", async () => {
-    const at = istAt(32, 10, 0);
-    const original = istAt(33, 9, 0);
-    const visitId = await seedVisit(original, 15);
-    const target = plusMinutes(at, 10);
-    const res = await raceAgainstHolder(at, () =>
-      patchAppointment(apiRequest(`/api/v1/appointments/${visitId}`, "PATCH", { scheduled_at: target }), {
-        params: Promise.resolve({ id: visitId }),
-      })
-    );
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("SLOT_CONFLICT");
-    const { data } = await admin.from("visits").select("scheduled_at").eq("id", visitId).single();
-    expect(new Date(data!.scheduled_at as string).toISOString()).toBe(original);
-  });
 
   it("patient reschedule link: the deadlock victim → 409 slot taken, the link stays usable (before: 404 not found)", async () => {
     vi.spyOn(enqueueModule, "enqueueMessageAsSystem").mockResolvedValue({ id: "msg-syn" } as never);

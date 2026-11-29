@@ -1,13 +1,12 @@
 /**
- * Both DPDP export routes (in-app `GET /api/patients/:id/export` and `GET /api/v1/patients/:id/export`) write exactly
+ * The DPDP export route (in-app `GET /api/patients/:id/export`; the `/api/v1` export was removed in 12A-05) writes exactly
  * one `dpdp.data_export` audit row per export and none for a failed one (V2-05 05a review INT L-1; plan 05-11c).
  * Before, the PDF path wrote two rows (the service audited, then the route audited again), and an export whose section
  * query failed answered 200 with a partial archive and a "completed" row.
  *
  * Local stack, real routes and real audit rows. The in-app route reads with the owner's own JWT client (the
- * `createClient()` of `@/lib/supabase/server` is replaced by it, as in tests/security/dpdp-export-route.spec.ts); the
- * v1 route reads with the real system client. A failed section is injected by wrapping that client so one table's
- * query answers an error; everything else is real. Synthetic data only.
+ * `createClient()` of `@/lib/supabase/server` is replaced by it, as in tests/security/dpdp-export-route.spec.ts). A failed
+ * section is injected by wrapping that client so one table's query answers an error; everything else is real. Synthetic data only.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -46,39 +45,17 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => {
   return { ...actual, createClient: async () => withFault(mockState.client as object) };
 });
 
-vi.mock("@/lib/supabase/system", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/supabase/system")>();
-  return { ...actual, getSystemDb: (reason: Parameters<typeof actual.getSystemDb>[0]) => withFault(actual.getSystemDb(reason)) };
-});
-
 import { GET as appExport } from "@/app/api/patients/[id]/export/route";
-import { GET as v1Export } from "@/app/api/v1/patients/[id]/export/route";
-import { createApiKeySecret } from "@/lib/api/auth";
-import { enableApiV1ForFile } from "../helpers/api-v1";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
-
-enableApiV1ForFile();
 
 const admin = getAdminClient();
 
 describe("DPDP export routes: one audit row per export, none for a failed one (05-11c, INT L-1)", () => {
   let A: SeededTenant;
-  let rawKey: string;
 
   beforeAll(async () => {
     A = await seedTenantWithOwner(`Synthetic Export Audit ${randomUUID().slice(0, 8)}`);
-    const secret = createApiKeySecret();
-    const { error } = await admin.from("api_keys").insert({
-      tenant_id: A.tenantId,
-      name: "Synthetic export audit key",
-      key_prefix: secret.keyPrefix,
-      key_hash: secret.keyHash,
-      created_by: A.userId,
-      scopes: ["exports:create"],
-    });
-    if (error) throw new Error(`seed api key failed: ${error.code}`);
-    rawKey = secret.rawToken;
   }, 60_000);
 
   afterEach(() => {
@@ -124,16 +101,6 @@ describe("DPDP export routes: one audit row per export, none for a failed one (0
         });
       },
     ],
-    [
-      "v1 route (scoped API key)",
-      (id: string, format: string) =>
-        v1Export(
-          new NextRequest(`http://localhost/api/v1/patients/${id}/export?format=${format}`, {
-            headers: { authorization: `Bearer ${rawKey}` },
-          }),
-          { params: Promise.resolve({ id }) }
-        ),
-    ],
   ] as const;
 
   describe.each(ROUTES)("%s", (_name, exportAs) => {
@@ -162,8 +129,7 @@ describe("DPDP export routes: one audit row per export, none for a failed one (0
           const res = await exportAs(patientId, format);
           expect(res.status, format).toBe(500);
           const text = await res.text();
-          // The in-app route's fixed text, or the v1 envelope's (it replaces any 5xx text with a fixed one).
-          expect(text).toMatch(/Export failed\. Please try again\.|An internal database error occurred\./);
+          expect(text).toMatch(/Export failed\. Please try again\./);
           expect(text).not.toContain("SENTINEL");
           expect(text).not.toContain("Synthetic Export Audit Patient");
         }

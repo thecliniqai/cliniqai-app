@@ -161,6 +161,35 @@ bootstrap SQL); the others can start now.
   can take up to about 12 s to appear instead of under 1 s. Have the live client rejoin when a heartbeat check finds a change it was never
   told about (a small change to the shared live client, planned in V2-14)?
 
+## 8. V2-12A: messaging, reminders, rate limiting and API v1 (after the V2-12A merge)
+
+- [ ] **12A-P1 MSG91 `appointment_reminder` template.** Register it in MSG91 and get Meta approval, then tell Claude the
+  template id. Until then `MESSAGING_PROVIDER=sink` on staging (no reminder reaches a patient). Text (category UTILITY,
+  language en, name `appointment_reminder`):
+  - Header: `Appointment Reminder`
+  - Body: `Hello {{1}}, this is a reminder of your appointment at {{2}} on {{3}} at {{4}} with {{5}}. Please confirm if you will be attending, or choose Reschedule or Cancel below.`
+  - Footer: `Reply STOP to opt out`
+  - Quick-reply buttons: `Confirm`, `Cancel`, `Reschedule`
+  - Samples: {{1}} Rahul, {{2}} Pune Care Clinic, {{3}} 3 Dec 2026, {{4}} 10:30 am, {{5}} Dr. Aditi Rao
+- [ ] **12A-P2 Meta re-approval of changed templates.** The footer of every WhatsApp template changed to
+  `Reply STOP to opt out` (the old ClinicQ brand footer is gone). Re-submit through the PO-run msg91 template sync:
+  appointment_booked, appointment_rescheduled, appointment_cancelled, prescription_ready, receipt_issued,
+  lab_report_uploaded, referral_letter_issued, consultation_documents, appointment_reminder, follow_up_due,
+  pediatric_vaccine_due, balance_due_reminder (the 12 entries of `lib/messaging/templates/whatsapp-templates.json`).
+- [ ] **12A-P3 MSG91 webhook header.** Send the secret as the `x-webhook-secret` header (already listed in section 5;
+  STOP replies arrive on this webhook, so it is needed before WhatsApp is switched on anywhere).
+- [ ] **12A-P4 `RATE_LIMIT_KEY_SECRET` (before deploying 12A).** Set it on staging and on production, each with its own
+  value (`openssl rand -hex 32`), in the Vercel environment only. The app refuses to boot in staging or production
+  without it, and the value must not equal any other secret.
+- [ ] **12A-P5 API v1 stays off (nothing to do now).** To enable it in one environment, all three are needed: SQL
+  `update public.platform_settings set api_v1_enabled = true where id;`, the env `API_V1_ENABLED=true`, and the clinic
+  owner's switch on the developer settings page. Every API key created before 12A was revoked (their hashes could not
+  be re-hashed); issue new ones, which need a scope and an expiry of at most 730 days.
+- [ ] **12A-P6 Voice-bot vendor.** DPA and India data-residency confirmation before any production API key is issued
+  (VERIFICATION_LOG 2026-11-15).
+- [ ] **12A-P7 FYI, no action: webhook header rename.** `X-ClinicQ-Signature` and `ClinicQ-Webhook/1.0` keep their names
+  (wire contract, no external consumer). The rename with a dual-header period is planned in V2-14.
+
 ## 9. V2-12B: AI Scribe (Preview) — the scribe ships switched off (both switches)
 
 - [ ] **12B-P1 Google Cloud projects (AI-17).** Create a dedicated production AI project and a separate eval project. In both:

@@ -123,7 +123,17 @@ function dlrFailedCopy(reasonCode: string): string {
  * cancelled when the sender claims them. No reply is queued (the patient just opted out). An unmatched STOP changes nothing.
  */
 async function applyOptOutReply(supabase: SystemDb, event: Extract<Msg91WebhookEvent, { type: "inbound" }>): Promise<Outcome> {
-  if (!event.replyMsgId) return "ignored";
+  if (!event.replyMsgId) {
+    // 12A-06a M-7: a plain "STOP" (not a reply to a message) is honoured by the sender's number: every patient whose own or
+    // guardian number it is and who was sent a WhatsApp message there is opted out (any clinic). No reply, no number in logs.
+    const sender = toIndianMobileE164FromInternational(event.from);
+    if (!sender) return "ignored";
+    const { data, error: rpcError } = await (supabase as unknown as {
+      rpc: (n: "record_patient_reply_opt_out_by_number", a: { p_system_actor: string; p_sender: string }) => Promise<{ data: unknown; error: unknown }>;
+    }).rpc("record_patient_reply_opt_out_by_number", { p_system_actor: "system:messaging_webhook", p_sender: sender });
+    if (rpcError) throw rpcError;
+    return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
+  }
   const { data: row, error } = await supabase
     .from("communication_queue")
     .select("id, recipient_phone")

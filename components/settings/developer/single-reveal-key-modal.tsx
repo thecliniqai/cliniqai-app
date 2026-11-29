@@ -6,20 +6,30 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { reportClientError } from "@/lib/log/client";
 
+/**
+ * Shows a secret exactly once (an API key at create, a webhook signing secret at create or rotate; 12A-05, D-16): the
+ * value lives only in this dialog's props and is gone when it closes; no list or detail shows it again.
+ */
 export interface SingleRevealKeyModalProps {
   isOpen: boolean;
   onClose: () => void;
   keyDetails: {
     name: string;
-    prefix: string;
     rawKey: string;
   } | null;
+  title?: string;
+  secretLabel?: string;
+  /** Extra line under the warning (e.g. how long a rotated-out secret stays valid). */
+  note?: string;
 }
 
 export function SingleRevealKeyModal({
   isOpen,
   onClose,
   keyDetails,
+  title = "API key created",
+  secretLabel = "API key",
+  note,
 }: SingleRevealKeyModalProps) {
   const [copied, setCopied] = useState(false);
 
@@ -41,8 +51,8 @@ export function SingleRevealKeyModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="API Key Generated Successfully"
-      description={`Authentication credential for "${keyDetails.name}".`}
+      title={title}
+      description={`For "${keyDetails.name}".`}
       maxWidth="lg"
     >
       <div className="space-y-6">
@@ -50,17 +60,16 @@ export function SingleRevealKeyModal({
         <div className="bg-warning-bg border border-warning-border rounded-xl p-4 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-warning-fg shrink-0 mt-0.5" />
           <div className="text-sm text-warning-fg leading-relaxed">
-            <span className="font-semibold block mb-0.5">Save this secret key now:</span>
-            For security reasons, this raw API key will never be displayed again. If you lose this key, you will need to generate a new one.
+            <span className="font-semibold block mb-0.5">Copy it now: it is shown only once.</span>
+            It will never be displayed again. If you lose it, create a new one.
+            {note ? <span className="block mt-1">{note}</span> : null}
           </div>
         </div>
 
         {/* Secret Key Display Box */}
         <div className="space-y-2">
-          <label className="text-xs font-semibold text-gray-700 uppercase tracking-wider block">
-            Bearer Secret Key
-          </label>
-          <div className="relative font-mono text-xs font-semibold bg-gray-50 border border-gray-300 rounded-xl p-4 select-all overflow-x-auto break-all text-gray-900 tabular-nums">
+          <p className="text-xs font-semibold text-gray-700 uppercase tracking-wider block">{secretLabel}</p>
+          <div data-testid="revealed-secret" className="relative font-mono text-xs font-semibold bg-gray-50 border border-gray-300 rounded-xl p-4 select-all overflow-x-auto break-all text-gray-900 tabular-nums">
             {keyDetails.rawKey}
           </div>
         </div>
@@ -74,9 +83,9 @@ export function SingleRevealKeyModal({
             onClick={handleCopy}
             className={copied ? "border-emerald-300 bg-emerald-50 text-emerald-700 w-full" : "w-full"}
             startIcon={copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-            aria-label="Copy raw API key to clipboard"
+            aria-label={`Copy the ${secretLabel.toLowerCase()} to the clipboard`}
           >
-            {copied ? "✓ Copied to Clipboard" : "Copy Secret Key"}
+            {copied ? "Copied" : "Copy"}
           </Button>
         </div>
 
@@ -89,7 +98,7 @@ export function SingleRevealKeyModal({
             onClick={onClose}
             className="w-full sm:w-auto"
           >
-            Done, I Have Saved My Key
+            Done, I have saved it
           </Button>
         </div>
       </div>

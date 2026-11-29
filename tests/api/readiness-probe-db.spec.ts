@@ -27,6 +27,13 @@ const ROOT = path.resolve(__dirname, "../..");
 
 /** Every public SECURITY DEFINER function anon may execute, with the plan that opened it. */
 const ANON_DEFINER_ALLOWLIST = [
+  // V2-12A 12A-05 (000163): the voice-bot API RPCs, authorised by the API key hash inside each (private.api_principal).
+  "api_v1_appointments_list",
+  "api_v1_book",
+  "api_v1_cancel",
+  "api_v1_patient_lookup",
+  "api_v1_reschedule",
+  "api_v1_slots",
   "consume_reschedule_token", // V2-01 (000020/000023): token-scoped reschedule
   "get_reschedule_context", // V2-01: token-scoped reschedule
   "get_reschedule_slots", // V2-08 08-04a (000103): token-scoped slot list of the patient's reschedule link

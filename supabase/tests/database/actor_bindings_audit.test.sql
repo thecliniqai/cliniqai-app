@@ -97,18 +97,19 @@ create function pg_temp.audit_sql(p_action text, p_metadata text default null) r
       'b11b0000-0000-4000-8000-000000004001', %s)$q$, p_action, coalesce(quote_literal(p_metadata) || '::jsonb', 'null'))
 $f$;
 
--- 1. consent_records: recorded_by is the caller (M-ACTOR; since 12A-03 000161 forced from the session, not refused) ----------
+-- 1. consent_records: recorded_by is the caller (M-ACTOR; 12A-03 forces it; since 12A-06a 000164 members have no direct INSERT) ----
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000404', 'b11b0000-0000-4000-8000-00000000040a',
   $$insert into public.consent_records (id, tenant_id, patient_id, consent_type, status, recorded_by)
     values ('b11b0000-0000-4000-8000-00000000c001', 'b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001',
             'treatment', 'granted', 'b11b0000-0000-4000-8000-000000000401')$$,
   $$select recorded_by::text from public.consent_records where id = 'b11b0000-0000-4000-8000-00000000c001'$$),
-  'b11b0000-0000-4000-8000-000000000404', 'a receptionist naming the owner as recorder is recorded as themselves (RLS M-3 repro, 12A-03 forced)');
+  'denied:permission denied for table consent_records',
+  'a receptionist naming the owner as recorder cannot write the row (12A-06a L-6: no direct INSERT; record_consent forces the recorder)');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000404', 'b11b0000-0000-4000-8000-00000000040a',
   $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
     values ('b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001', 'treatment', 'granted',
             'b11b0000-0000-4000-8000-000000000404')$$),
-  '1', 'in their own name it is recorded (the app''s write)');
+  'denied:permission denied for table consent_records', 'in their own name neither (the app writes through public.record_consent)');
 select lives_ok(
   $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
     values ('b11b0000-0000-4000-8000-00000000040a', 'b11b0000-0000-4000-8000-000000004001', 'treatment', 'granted',

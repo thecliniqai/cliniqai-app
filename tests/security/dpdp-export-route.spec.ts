@@ -13,7 +13,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env";
 import { hasPerm, PermissionDeniedError } from "@/lib/permissions";
-import { dpdpExportPermission, exportPatientDpdpArchive } from "@/features/dpdp/export";
+import { DPDP_EXPORT_PERMISSION, exportPatientDpdpArchive } from "@/features/dpdp/export";
 import { seedTenantWithOwner, addMemberToTenant, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { ctxFor } from "../helpers/context";
@@ -49,7 +49,7 @@ function call(id: string, format = "json") {
   });
 }
 
-describe("DPDP export app route (session cookie, independent of /api/v1)", () => {
+describe("DPDP export app route (session cookie, the only DPDP export since 12A-05)", () => {
   let A: SeededTenant;
   let B: SeededTenant;
   let receptionist: SeededTenant;
@@ -129,7 +129,7 @@ describe("DPDP export app route (session cookie, independent of /api/v1)", () =>
     );
     const bundle = await exportPatientDpdpArchive(ctxFor(A), patientA, { skipAudit: true });
     expect(bundle.patient.id).toBe(patientA);
-    expect(dpdpExportPermission({ actorType: "user" })).toBe("exports:create");
+    expect(DPDP_EXPORT_PERMISSION).toBe("exports:create");
     expect(hasPerm("owner", "exports:create")).toBe(true);
     for (const role of ["admin", "doctor", "receptionist", "nurse"] as const) {
       expect(hasPerm(role, "exports:create"), role).toBe(false);

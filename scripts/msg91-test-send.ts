@@ -21,7 +21,7 @@ import { TEMPLATE_POSITIONAL_MAP } from "../lib/messaging/templates/mapping";
 const SAMPLE_DATA: Record<string, string> = {
   patient_name: "Test Patient",
   doctor_name: "Dr. Aditi Rao",
-  clinic_name: "ClinicQ Care",
+  clinic_name: "Synthetic Care Clinic",
   appointment_time: "Today at 4:30 PM",
   new_appointment_time: "Tomorrow at 11:00 AM",
   cancellation_reason: "Doctor unavailable",
@@ -53,7 +53,7 @@ async function main() {
   const templateName = getArg("--template") || "appointment_booked";
 
   console.log("==================================================================");
-  console.log("  ClinicQ — MSG91 WhatsApp Outbound Test Dispatcher");
+  console.log("  MSG91 WhatsApp Outbound Test Dispatcher");
   console.log("==================================================================\n");
 
   if (!to) {

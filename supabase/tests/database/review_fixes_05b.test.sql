@@ -274,10 +274,17 @@ select is(pg_temp.seq('postgres', $$ select string_agg(key || '>' || quota_key, 
   'IND L-2: the quota keys of the catalogue');
 
 -- 4. M-CANCEL ----------------------------------------------------------------------------------------------------------
+-- 12A-06a M-5: the link is a share link the owner minted for this patient's document (an arbitrary URL is refused at enqueue).
+insert into public.patient_documents (id, tenant_id, patient_id, title, original_filename, storage_path, file_size_bytes, mime_type, uploaded_by) values
+  ('c5120000-0000-4000-8000-000000009001', 'c5120000-0000-4000-8000-00000000000c', 'c5120000-0000-4000-8000-000000003001', 'Synthetic report',
+   'report.pdf', 'tenants/c5120000-0000-4000-8000-00000000000c/patients/c5120000-0000-4000-8000-000000003001/labs/report.pdf', 10,
+   'application/pdf', 'c5120000-0000-4000-8000-000000000301');
 select is(pg_temp.seq(
     'c5120000-0000-4000-8000-000000000301', $$ select set_config('c512.qid', public.enqueue_message('c5120000-0000-4000-8000-00000000000c',
         'c5120000-0000-4000-8000-000000003001', null, 'whatsapp', 'prescription_ready', 'prescription_ready',
-        '{"patient_name": "Synthetic Patient C", "document_url": "https://example.test/r/synthetic"}'::jsonb, '+919000005123', null, null) ->> 'id', true) $$,
+        jsonb_build_object('patient_name', 'Synthetic Patient C', 'document_url', 'https://example.test/r/'
+            || (select t.token from public.create_share_token('patient_document', 'c5120000-0000-4000-8000-000000009001') t)),
+        '+919000005123', null, null) ->> 'id', true) $$,
     'postgres', pg_temp.lock_c(),
     'postgres', $$ select count(*)::text from public.claim_jobs(array['message.send'], 100, 60, 'pgtap-c512', 100) $$,
     'postgres', $$ select j.status || '|' || j.last_error || '|' || q.status || '|' || coalesce(q.error_message, '-') || '|' || (q.template_params ->> 'document_url')

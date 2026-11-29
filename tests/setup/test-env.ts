@@ -58,6 +58,11 @@ export const E2E_APP_ENV = "e2e";
 export const LOCAL_ERROR_INGEST_KEY = "not-real-ingest-key-".repeat(2);
 /** V2-09d: the synthetic session-context cookie key of the test lanes (e2e server; Vitest specs stub it explicitly). */
 export const LOCAL_SESSION_CONTEXT_SECRET = "not-real-session-context-key-".repeat(2);
+/**
+ * V2-12A 12A-06a (M-2): the synthetic HMAC key of the per-address rate-limit keys (built at run time). The e2e server runs
+ * with it; Vitest leaves the name unset and the app falls back to the same local key (lib/rate-limit/limit.ts).
+ */
+export const LOCAL_RATE_LIMIT_KEY_SECRET = "not-real-rate-limit-key-".repeat(2);
 
 /**
  * V2-03 03-11b: the synthetic Send Email hook secret of every local lane (`v1,whsec_<base64>` of a 32-byte placeholder,
@@ -438,6 +443,10 @@ export function findTestEnvProblems(env: EnvMap, options: TestEnvRuleOptions = {
   // V2-09d: same rule for the session-context cookie key.
   if (env.SESSION_CONTEXT_SECRET && env.SESSION_CONTEXT_SECRET !== LOCAL_SESSION_CONTEXT_SECRET) {
     problems.push("SESSION_CONTEXT_SECRET must be unset or the local synthetic key (LOCAL_SESSION_CONTEXT_SECRET) in the test lane");
+  }
+  // 12A-06a: same rule for the rate-limit address key.
+  if (env.RATE_LIMIT_KEY_SECRET && env.RATE_LIMIT_KEY_SECRET !== LOCAL_RATE_LIMIT_KEY_SECRET) {
+    problems.push("RATE_LIMIT_KEY_SECRET must be unset or the local synthetic key (LOCAL_RATE_LIMIT_KEY_SECRET) in the test lane");
   }
   // 05-07b (R-46): the Turnstile secret is unset or one of Cloudflare's test secrets; the value is never echoed.
   if (env.TURNSTILE_SECRET_KEY && !TURNSTILE_TEST_SECRET_KEYS.includes(env.TURNSTILE_SECRET_KEY)) {

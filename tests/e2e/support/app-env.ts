@@ -23,6 +23,7 @@ import {
   E2E_VERTEX_STUB_URL,
   LOCAL_ERROR_INGEST_KEY,
   LOCAL_SESSION_CONTEXT_SECRET,
+  LOCAL_RATE_LIMIT_KEY_SECRET,
   LOCAL_JOBS_RUNNER_SECRET,
   LOCAL_MAILPIT_API_URL,
   LOCAL_SUPABASE_API_URL,
@@ -122,6 +123,8 @@ export function buildAppServerEnv(options: AppServerEnvOptions = {}): EnvMap {
     DIAG_ERROR_ROUTE_ENABLED: "true",
     // V2-09d: the signed session-context cookie is on (synthetic key), as on staging and production.
     SESSION_CONTEXT_SECRET: LOCAL_SESSION_CONTEXT_SECRET,
+    // V2-12A 12A-06a (M-2): the per-address rate-limit keys are HMACs under the local synthetic key.
+    RATE_LIMIT_KEY_SECRET: LOCAL_RATE_LIMIT_KEY_SECRET,
     // V2-04 04-02: the job runner route answers the synthetic bearer and runs the drill kinds
     // (tests/e2e/jobs/run-route.spec.ts; scripts/ops/scheduler-local-e2e.ts drives it from pg_cron on macOS).
     JOBS_RUNNER_SECRET: E2E_JOBS_RUNNER_SECRET,

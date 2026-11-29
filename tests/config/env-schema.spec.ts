@@ -78,6 +78,8 @@ const PRODUCTION: EnvSource = {
   // 03-09b: production must report its errors to the sink.
   ERROR_INGEST_KEY: "MARKER-error-ingest-key-value-0123456789",
   SESSION_CONTEXT_SECRET: "MARKER-session-context-key-0123456789abcdef",
+  // 12A-06a (M-2): the HMAC key of the per-address rate-limit keys (required in staging and production).
+  RATE_LIMIT_KEY_SECRET: "MARKER-rate-limit-key-value-0123456789abcdef",
   // 03-11b: production sends auth email through SES and verifies the Send Email hook.
   EMAIL_PROVIDER: "ses",
   EMAIL_FROM: "no-reply@auth.synthetic-clinic.example.org",
@@ -247,7 +249,6 @@ describe("env schema: staging and production are fail-closed", () => {
       ["an http app URL", { NEXT_PUBLIC_APP_URL: "http://app.synthetic.example.org" }, "NEXT_PUBLIC_APP_URL"],
       ["no cron secret", { CRON_SECRET: undefined }, "CRON_SECRET"],
       ["a short cron secret", { CRON_SECRET: "MARKER-short" }, "CRON_SECRET"],
-      ["the public API on", { API_V1_ENABLED: "true" }, "API_V1_ENABLED"],
       ["a stale R2 key", { R2_ACCOUNT_ID: "MARKER-r2-account" }, "R2_ACCOUNT_ID"],
       ["a stale R2 secret", { R2_SECRET_ACCESS_KEY: "MARKER-r2-secret" }, "R2_SECRET_ACCESS_KEY"],
       ["a stale storage switch", { STORAGE_PROVIDER: "r2" }, "STORAGE_PROVIDER"],
@@ -261,6 +262,11 @@ describe("env schema: staging and production are fail-closed", () => {
     ])("refuses %s", (_label, override, key) => {
       expectRejected({ ...profile, ...override }, key);
     });
+  });
+
+  it("V2-12A 12A-05 (C-3): production and staging accept the voice-bot API switch on (each clinic keeps its own switch)", () => {
+    expect(parseEnv({ ...PRODUCTION, API_V1_ENABLED: "true" }).API_V1_ENABLED).toBe(true);
+    expect(parseEnv(PRODUCTION).API_V1_ENABLED).toBe(false);
   });
 
   it("production refuses the disabled messaging provider (staging allows it)", () => {
@@ -547,6 +553,17 @@ describe("env schema: error sink and diagnostic route (03-09b, R-7, R-18)", () =
       expect(issues).toContain(`SESSION_CONTEXT_SECRET: must differ from ${other} (its own value)`);
       expect(issues.join("\n")).not.toContain(String(value));
     }
+  });
+
+  it("12A-06a M-2: RATE_LIMIT_KEY_SECRET is required in staging and production, at least 32 characters, never a placeholder or another secret's value", () => {
+    expectRejected({ ...PRODUCTION, RATE_LIMIT_KEY_SECRET: undefined }, "RATE_LIMIT_KEY_SECRET");
+    expectRejected({ ...STAGING, RATE_LIMIT_KEY_SECRET: undefined }, "RATE_LIMIT_KEY_SECRET");
+    expectRejected({ ...PRODUCTION, RATE_LIMIT_KEY_SECRET: "MARKER-short-rate-key" }, "RATE_LIMIT_KEY_SECRET");
+    expectRejected({ ...STAGING, RATE_LIMIT_KEY_SECRET: "not-real-rate-limit-key-".repeat(2) }, "RATE_LIMIT_KEY_SECRET");
+    const issues = expectRejected({ ...PRODUCTION, RATE_LIMIT_KEY_SECRET: PRODUCTION.CRON_SECRET }, "RATE_LIMIT_KEY_SECRET");
+    expect(issues).toContain("RATE_LIMIT_KEY_SECRET: must differ from CRON_SECRET (its own value)");
+    expect(parseEnv(CI_BUILD).RATE_LIMIT_KEY_SECRET).toBeUndefined();
+    expect(parseEnv(PRODUCTION).RATE_LIMIT_KEY_SECRET).toBe(PRODUCTION.RATE_LIMIT_KEY_SECRET);
   });
 
   it("a SESSION_CONTEXT_SECRET of its own parses (control)", () => {

@@ -277,7 +277,7 @@ describe("proxy: probes bypass the session refresh (T-06-19)", () => {
 
   it("bypasses Supabase auth session refresh for /api/v1 routes when the API is on", async () => {
     vi.stubEnv("API_V1_ENABLED", "true");
-    const res = await proxy(new NextRequest("http://localhost:3000/api/v1/patients"));
+    const res = await proxy(new NextRequest("http://localhost:3000/api/v1/slots"));
     expect(res.status).toBe(200);
   });
 

@@ -17,7 +17,7 @@
 -- 4. `ops.ai_usage_platform_monthly(period, feature, model, calls, tokens, cost_paise)` (AI §4.7 platform aggregate, no tenant or user id) and
 --    `ops.ai_housekeeping()` (D-11): deletes reservations expired for more than a minute (they stopped counting at expires_at, AI §4.6) and rolls
 --    `ai_calls` rows older than 90 days into the aggregate, deleting them in the same statement. Idempotent; pg_cron `ai-housekeeping` every
---    10 minutes; `ops.ensure_schedules` (000042) knows the tenth schedule.
+--    10 minutes; `ops.ensure_schedules` (000042, 000162) knows the eleventh schedule.
 -- 5. `ops.ai_weekly` (V2-13c hand-off; AI §4.7 weekly ops view): calls, acceptance and edit counts, fabrication drops, PII blocks, p95 latency
 --    and cost by clinic and IST week. ops schema, no API grant.
 -- 6. `public.readiness_probe` (body of 000043) also answers `ai_scribe_on`: whether the platform kill switch has `ai.scribe` on (/api/ready
@@ -285,7 +285,7 @@ COMMENT ON FUNCTION ops.ai_housekeeping() IS
 
 SELECT cron.schedule('ai-housekeeping', '*/10 * * * *', 'select ops.ai_housekeeping()');
 
--- ops.ensure_schedules (000042): the tenth schedule.
+-- ops.ensure_schedules (000042, 000162): the eleventh schedule.
 CREATE OR REPLACE FUNCTION ops.ensure_schedules(p_activate_kick BOOLEAN DEFAULT false)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -306,7 +306,7 @@ BEGIN
         RAISE EXCEPTION 'pg_cron_missing' USING ERRCODE = '55000';
     END IF;
 
-    -- The schedules of migrations 000033, 000035, 000039, 000040 and 000165, verbatim (name-keyed: cron.schedule with an
+    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162 and 000165, verbatim (name-keyed: cron.schedule with an
     -- existing name updates that row instead of adding one).
     FOR r IN
         SELECT s.name, s.schedule, s.command
@@ -321,6 +321,7 @@ BEGIN
               ('ops-quota-snapshot', '30 21 * * *', 'select ops.quota_snapshot()'),
               ('ops-quota-weekly-summary', '30 3 * * 1', 'select ops.enqueue_quota_weekly_summary()'),
               ('ops-cleanup', '45 21 * * *', 'select ops.cleanup()'),
+              ('reminder-scan', '*/5 * * * *', 'select ops.enqueue_reminder_scan()'),
               ('ai-housekeeping', '*/10 * * * *', 'select ops.ai_housekeeping()')
           ) AS s(name, schedule, command)
     LOOP
@@ -360,7 +361,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION ops.ensure_schedules(BOOLEAN) IS
-    'V2-04 04-07c (M-RESTORE), 12B-01: idempotently (re-)creates the ten pg_cron schedules of the migrations, e.g. after a '
+    'V2-04 04-07c (M-RESTORE), 12B-01: idempotently (re-)creates the eleven pg_cron schedules of the migrations (reminder-scan since 000162, ai-housekeeping since 000165), e.g. after a '
     'restore (cron.job is not in the dump). A newly created jobs-kick stays inactive unless p_activate_kick; '
     'ensure_schedules(true) activates it after the pending-jobs review. Returns the names expected/created/updated/'
     'inactive/activated. postgres only (SQL editor, restore runbook §8).';

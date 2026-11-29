@@ -556,10 +556,67 @@ async function main(): Promise<void> {
     // bucket again and again (the update path); and the status poll's combined hit + access-level read.
     const latencyRun = randomUUID().slice(0, 4);
     await measure("rate_limit_hit (new bucket)", "command", async (i) => () =>
-      owner.client.rpc("rate_limit_hit", { p_policy: "public.token_ip", p_key: `2001:db8:${latencyRun}::${(i + 1).toString(16)}` }),
+      owner.client.rpc("rate_limit_hit", { p_policy: "public.token_ip", // 12A-06a (M-2): the app sends the address as its 64-hex HMAC; a fresh synthetic one per call.
+        p_key: createHash("sha256").update(`2001:db8:${latencyRun}::${(i + 1).toString(16)}`).digest("hex") }),
     );
     await measure("rate_limit_hit (same bucket)", "command", async () => () => owner.client.rpc("rate_limit_hit", { p_policy: "search.patients" }));
     await measure("session_status_check", "command", async () => () => owner.client.rpc("session_status_check", { p_tenant: t.tenantId }));
+    // V2-12A 12A-04 (000162): one reminder.scan batch as the job runs it (service role, the runner's clock; the lane's clinic has no due
+    // window at this instant, so this is the scan's selection cost over the lane's booked visits).
+    await measure("reminder_scan_system (one batch)", "command", async () => () =>
+      admin.rpc("reminder_scan_system", { p_now: new Date().toISOString(), p_limit: 200 }),
+    );
+    // V2-12A 12A-05 (D-10): the voice-bot API RPCs as the route calls them (anon, the key hash): key + scope + access + switch + both
+    // limits + the usage upsert + the work in one call. A fresh key per row (120 a minute each); a refusal counts as an error.
+    {
+      const { createClient } = await import("@supabase/supabase-js");
+      const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+      // 12A-06a (M-1): the platform switch (local lane; set as the deploy runbook does, by the database owner).
+      const platform = await admin.from("platform_settings").update({ api_v1_enabled: true }).eq("id", true);
+      if (platform.error) throw new Error(`platform_settings: ${platform.error.message}`);
+      const switched = await owner.client.rpc("api_v1_set_enabled", { p_tenant_id: t.tenantId, p_enabled: true });
+      if (switched.error) throw new Error(`api_v1_set_enabled: ${switched.error.message}`);
+      const { data: apiPatient } = await admin
+        .from("patients")
+        .insert({ tenant_id: t.tenantId, full_name: "Synthetic Latency Caller", phone: "+919000016499", created_by: t.userId })
+        .select("id")
+        .single();
+      const apiKeyHash = async (): Promise<string> => {
+        const raw = `clq_live_${randomUUID().replace(/-/g, "")}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+        const hash = createHash("sha256").update(raw).digest("hex");
+        // 12A-06a (H-1): the table stores the digest of the hash the request presents.
+        const stored = createHash("sha256").update(hash).digest("hex");
+        const { error } = await owner.client.from("api_keys").insert({
+          tenant_id: t.tenantId, name: "Synthetic latency key", key_prefix: raw.slice(0, 16), key_hash: stored, created_by: t.userId,
+          scopes: ["slots:read", "appointments:read", "appointments:write", "patients:lookup"], last4: raw.slice(-4),
+        });
+        if (error) throw new Error(`api key: ${error.message}`);
+        return hash;
+      };
+      const answered = (p: PromiseLike<{ data: unknown; error: { message: string } | null }>) =>
+        Promise.resolve(p).then(({ data, error }) => {
+          const a = data as { ok?: boolean; code?: string } | null;
+          return { error: error ?? (a?.ok ? null : { message: `api_v1 refused: ${a?.code}` }) };
+        });
+      const slotsKey = await apiKeyHash();
+      await measure("read: api_v1_slots (1 day, all clinicians)", "read", async () => () =>
+        answered(anon.rpc("api_v1_slots", { p_key_hash: slotsKey, p_doctor_id: null as unknown as string, p_from: ymd(7), p_to: ymd(7) })),
+      );
+      const lookupKey = await apiKeyHash();
+      await measure("read: api_v1_patient_lookup", "read", async () => () =>
+        answered(anon.rpc("api_v1_patient_lookup", { p_key_hash: lookupKey, p_mobile: "9000016499" })),
+      );
+      const bookKey = await apiKeyHash();
+      await measure("api_v1_book", "command", async () => {
+        const at = nextFreeSlot();
+        const idem = randomUUID();
+        return () =>
+          answered(anon.rpc("api_v1_book", {
+            p_key_hash: bookKey, p_idempotency_key: idem, p_doctor_id: t.userId, p_scheduled_at: at, p_duration_minutes: 15,
+            p_patient_id: apiPatient!.id, p_new_patient: null as unknown as string,
+          }));
+      });
+    }
     // V2-09e H-1 (000129, R-16): the medicine shards the device downloads, on the full-size synthetic catalogue (93,911 brands, 10,305 generics; the lane's
     // perf-* rows, deleted in `finally`). The first brand shard and the last one (OFFSET 84,000: the shard that timed out under 000128).
     const { upsertPerfCatalogue } = await import("../../tests/e2e/support/perf-catalogue");
