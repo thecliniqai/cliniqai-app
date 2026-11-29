@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 5,
+      "moderate": 1,
+      "high": 1,
+      "critical": 0,
+      "total": 7
+    },
+    "dependencies": {
+      "prod": 223,
+      "dev": 876,
+      "optional": 159,
+      "peer": 2,
+      "peerOptional": 0,
+      "total": 1135
+    }
+  },
+  "vulnerabilities": {
+    "@ai-sdk/google": "low",
+    "@ai-sdk/openai": "low",
+    "@ai-sdk/provider-utils": "low",
+    "@ai-sdk/react": "low",
+    "@ai-sdk/ui-utils": "low",
+    "ai": "moderate",
+    "jsondiffpatch": "high"
+  }
+}
