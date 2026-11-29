@@ -93,10 +93,25 @@ create function pg_temp.claim(p_queue uuid) returns text language plpgsql as $f$
 declare
   v_claimed text;
   v_row text;
+  v_qs time;
+  v_qe time;
 begin
+  -- V2-12B forward-fix (CI 46281846299): the claim runs at the wall clock, so between 21:00 and 08:00 IST the default quiet hours deferred it
+  -- and these send-time cases failed by time of day. The clinic's quiet hours are off for the claim only (start = end), then put back.
+  select c.quiet_hours_start, c.quiet_hours_end into v_qs, v_qe
+    from public.tenant_messaging_config c where c.tenant_id = (select q.tenant_id from public.communication_queue q where q.id = p_queue);
+  insert into public.tenant_messaging_config (tenant_id, quiet_hours_start, quiet_hours_end)
+  select q.tenant_id, time '00:00', time '00:00' from public.communication_queue q where q.id = p_queue
+  on conflict (tenant_id) do update set quiet_hours_start = time '00:00', quiet_hours_end = time '00:00';
   update public.communication_queue set next_retry_at = now() - interval '1 minute' where id = p_queue;
   select c.status into v_claimed from public.communication_queue_claim(p_queue) c;
   select q.status || ':' || coalesce(q.error_message, '-') into v_row from public.communication_queue q where q.id = p_queue;
+  if v_qs is null then
+    delete from public.tenant_messaging_config c where c.tenant_id = (select q.tenant_id from public.communication_queue q where q.id = p_queue);
+  else
+    update public.tenant_messaging_config c set quiet_hours_start = v_qs, quiet_hours_end = v_qe
+     where c.tenant_id = (select q.tenant_id from public.communication_queue q where q.id = p_queue);
+  end if;
   return coalesce(v_claimed, 'none') || '|' || v_row;
 end;
 $f$;
