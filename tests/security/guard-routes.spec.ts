@@ -58,6 +58,7 @@ import {
   sessionRouteCrossTenantLeg,
   sessionRouteDenialLegs,
   sessionBoardRouteLegs,
+  sessionCsvRouteLegs,
   sessionSearchRouteLegs,
   sessionDiagnosisSearchRouteLegs,
   sessionMedicineSearchRouteLegs,
@@ -144,6 +145,11 @@ describe("P0-13: every route handler is in the guard manifest and guarded", () =
       });
 
       it.each(ofKind("session-board"))("session-board denial: %s", async (_k, c, guard) => {
+        const violations = await sessionRouteDenialLegs(slot, c, guard, world, world.b.patient);
+        expect(violations, report(violations)).toEqual([]);
+      });
+
+      it.each(ofKind("session-csv"))("session-csv denial: %s", async (_k, c, guard) => {
         const violations = await sessionRouteDenialLegs(slot, c, guard, world, world.b.patient);
         expect(violations, report(violations)).toEqual([]);
       });
@@ -313,6 +319,12 @@ describe("P0-13: every route handler is in the guard manifest and guarded", () =
       // Today's board (09E-03): exactly the guard's keys, no-store, a forged tenant parameter changes nothing.
       it.each(ofKind("session-board"))("session-board: %s", async (_k, c: RouteCase, guard) => {
         const violations = await sessionBoardRouteLegs(slot, c, guard, world);
+        expect(violations, report(violations)).toEqual([]);
+      });
+
+      // The collections CSV (10-05): text/csv, private no-store, a forged tenant parameter changes nothing, over 92 days refused, a locked clinic refused.
+      it.each(ofKind("session-csv"))("session-csv: %s", async (_k, c: RouteCase, guard) => {
+        const violations = await sessionCsvRouteLegs(slot, c, guard, world);
         expect(violations, report(violations)).toEqual([]);
       });
 

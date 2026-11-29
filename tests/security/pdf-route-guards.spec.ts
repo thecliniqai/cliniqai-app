@@ -139,6 +139,46 @@ describe("PDF route guards (F1, F3)", () => {
     }
   });
 
+  it("V2-10 10-06 (L-4(b)): every refusal of the receipt PDF is private and no-store", async () => {
+    const noStore = (res: Response) => (res.headers.get("cache-control") ?? "").split(",").map((d) => d.trim());
+    mockState.client = createClient(publicEnv.NEXT_PUBLIC_SUPABASE_URL, publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const anonymous = await call(getReceiptPdf, MISSING_ID);
+    mockState.client = receptionist.client;
+    const missing = await call(getReceiptPdf, MISSING_ID);
+    const malformed = await call(getReceiptPdf, "not-a-uuid");
+    expect([anonymous.status, missing.status, malformed.status]).toEqual([401, 404, 404]);
+    for (const res of [anonymous, missing, malformed]) expect(noStore(res)).toEqual(expect.arrayContaining(["private", "no-store"]));
+  });
+
+  it("V2-10 10-06 (L-4(c), D-12): serving a receipt PDF renders it on demand and stores no copy in Storage", async () => {
+    const admin = getAdminClient();
+    const { data: patient } = await admin
+      .from("patients")
+      .insert({ tenant_id: owner.tenantId, full_name: "Synthetic NoArchive Patient", phone: "+919876543211", created_by: owner.userId })
+      .select("id")
+      .single();
+    const { data: visit } = await admin
+      .from("visits")
+      .insert({ tenant_id: owner.tenantId, patient_id: patient!.id, doctor_id: doctor.userId, origin_type: "walk_in", status: "completed", created_by: owner.userId })
+      .select("id")
+      .single();
+    const { data: invoice, error } = await admin
+      .from("invoices")
+      .insert({ tenant_id: owner.tenantId, visit_id: visit!.id, patient_id: patient!.id, invoice_number: `INV-NOARCH-${Date.now()}`, subtotal: 300, total_amount: 300, status: "issued" })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    mockState.client = receptionist.client;
+    const res = await call(getReceiptPdf, invoice!.id);
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    const { data: listed, error: listError } = await admin.storage.from("prescriptions").list(`${owner.tenantId}/receipts`, { search: `inv_${invoice!.id}` });
+    expect(listError).toBeNull();
+    expect(listed ?? []).toEqual([]);
+  });
+
   it("answers 404 for a receipt id that is not a UUID, including a filter-injection attempt", async () => {
     mockState.client = owner.client;
     expect((await call(getReceiptPdf, "not-a-uuid")).status).toBe(404);

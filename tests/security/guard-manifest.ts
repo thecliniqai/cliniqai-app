@@ -123,6 +123,12 @@ export type RouteGuard =
    */
   | { kind: "session-substance-search"; permission: Permission; keys: readonly string[] }
   /**
+   * V2-10 10-05 (T-10-04, T-10-06): a CSV export of the session's clinic `GET /api/billing/collections/csv?from=&to=…`. The denial legs of session(P); the
+   * least-privileged holder of the permission answers 200 `text/csv` with `Cache-Control: private, no-store` and nothing of tenant B, also when the query
+   * names tenant B (`tenant`, `tenantId`: not filters); a locked clinic 403.
+   */
+  | { kind: "session-csv"; permission: Permission }
+  /**
    * V2-09e 09E-02 (T-09E-14, T-09E-15): the real-user timing ingest `POST /api/rum`. A cross-origin call 403 before any session work; no session 401; a
    * signed-in user with no membership 403 (membership lookup only); a member's valid batch answers 204 with `no-store`, no body and no cookie, and its only
    * data access is the one `ops_ingest_rum` call; a body naming a tenant or any other key (a forged `tenantId`, a uuid as the screen), a malformed one and an
@@ -179,15 +185,27 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/auth/actions.ts#setNewPasswordAction":
     { self: "Forgot-password final step on the session user's own fresh recovery session (A00-5); FT-05 applies." },
   "features/billing/actions.ts#addInvoiceItem": "billing:collect",
+  // V2-10 10-04 (migration 000143): bill corrections (cancel: the desk; refund and void: owner and admin) and the invoice sheet's read.
+  "features/billing/actions.ts#cancelInvoice": "billing:collect",
   "features/billing/actions.ts#collectPayment": "billing:collect",
   "features/billing/actions.ts#completeAndBillConsultation": "consultations:edit",
   "features/billing/actions.ts#createInvoice": "billing:collect",
-  "features/billing/actions.ts#deleteInvoiceItem": "billing:collect",
   "features/billing/actions.ts#getInvoiceReceiptPdfSignedUrl": "appointments:view",
+  // V2-10 10-05: the receipt's words for the in-app view and its print copy (the PDF route's permission).
+  "features/billing/actions.ts#getReceiptView": "appointments:view",
+  "features/billing/actions.ts#getInvoiceSheet": "billing:view",
+  // V2-10 10-02 (D-10): Sign & Bill's one read on open (public.sign_and_bill_context, INVOKER; the database also requires the visit's own doctor).
+  "features/billing/actions.ts#getSignAndBillContext": "consultations:edit",
   "features/billing/actions.ts#getVisitBillingDetails": "appointments:view",
   "features/billing/actions.ts#recordPayment": "billing:collect",
+  "features/billing/actions.ts#refundPayment": "billing:refund",
+  // V2-10 10-03 (migration 000142): the invoice line commands (definer; the direct invoice_items writes and deleteInvoiceItem are gone).
+  "features/billing/actions.ts#removeInvoiceItem": "billing:collect",
   "features/billing/actions.ts#sendConsolidatedConsultationWhatsApp": "prescriptions:view",
+  "features/billing/actions.ts#setInvoiceDiscount": "billing:collect",
   "features/billing/actions.ts#shareReceiptViaWhatsApp": "billing:view",
+  "features/billing/actions.ts#updateInvoiceItem": "billing:collect",
+  "features/billing/actions.ts#voidInvoice": "billing:refund",
   "features/billing/reports-actions.ts#getDailyCollectionReport": "billing:view",
   "features/billing/subscription.ts#getSubscriptionOverview": "clinic:manage",
   "features/clinics/actions.ts#createClinic":
@@ -323,6 +341,12 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/billing/actions.ts#cancelInvoice":
+    "V2-10 10-04: a successful control would cancel the world's one fresh invoice, which the line-command and payment controls use afterwards. The success path, the stale refusal, the money-held refusal and the other clinic are covered by supabase/tests/database/cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run (B's ids: not found).",
+  "features/billing/actions.ts#refundPayment":
+    "V2-10 10-04: the world's fresh invoice has no payment, so a refund cannot succeed (REFUND_EXCEEDS_PAID), and paying it first would lock its lines for the line-command controls. Covered by cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts (including 20 parallel refunds). The forged-id variants still run.",
+  "features/billing/actions.ts#voidInvoice":
+    "V2-10 10-04: a successful control would void the world's one fresh invoice, which the other billing controls use afterwards. Covered by cancel_void_refund.test.sql and tests/billing/cancel-void-refund-db.spec.ts. The forged-id variants still run.",
   "features/auth/actions.ts#acceptInviteWithPasswordAction":
     "V2-05 05-07b: public, token-gated; a successful control needs a freshly minted invitation token, a Turnstile pass and a new account, and would create a membership in the shared world. The success paths are covered by tests/integration/auth/accept-invite.spec.ts; the forged variants still run.",
   "features/staff/actions.ts#resendInvite":
@@ -337,6 +361,8 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-09b 09B-04b: a macro belongs to its doctor (RLS: doctor_id = auth.uid()) and the world holds none for the leg's caller, who differs per leg; a success needs the caller's own macro. The success path, the refusal of another doctor's macro and of another clinic's, and the shape rules are covered by tests/consultation/macros.spec.ts and supabase/tests/database/doctor_text_macros.test.sql. The forged-id variants still run (B's id: not found).",
   "features/consultation/macros-actions.ts#deleteDoctorMacro":
     "V2-09b 09B-04b: as updateDoctorMacro: the world holds no macro of the leg's caller; the success path and the refusals are covered by tests/consultation/macros.spec.ts and supabase/tests/database/doctor_text_macros.test.sql. The forged-id variants still run (B's id: not found).",
+  "features/billing/actions.ts#removeInvoiceItem":
+    "V2-10 10-03: the world's fresh invoice has one line, and remove_invoice_item keeps the last line of a bill (ITEM_COUNT_INVALID: cancel the bill instead), so a control cannot succeed without a second line. The success path, the stale refusal, the lock after payment and the other clinic are covered by supabase/tests/database/invoice_item_commands.test.sql and tests/billing/invoice-item-commands-db.spec.ts. The forged-id variants still run (B's ids: not found).",
   "features/staff/actions.ts#removeStaff":
     "V2-05 05-05: the world's tenant-A membership is the caller's own, which remove_member refuses (SELF_REMOVAL), and removing any other member of the shared world would change the later legs; the successful path is covered by supabase/tests/database/remove_member.test.sql and tests/integration/auth/remove-member.spec.ts. The forged-id variants still run (B's membership: not found).",
 };
@@ -395,6 +421,8 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     access: ["rpc:readiness_probe"],
   },
   "app/api/invoices/[id]/receipt-pdf/route.ts#GET": SESSION_RECEIPT,
+  // V2-10 10-05: the collections register's CSV of the current filter (billing:view; the rows of public.billing_collections, page by page).
+  "app/api/billing/collections/csv/route.ts#GET": { kind: "session-csv", permission: "billing:view" },
   "app/api/patients/[id]/export/route.ts#GET": { kind: "session", permission: "exports:create", resource: "patient" },
   "app/api/patients/search/route.ts#GET": {
     kind: "session-search",

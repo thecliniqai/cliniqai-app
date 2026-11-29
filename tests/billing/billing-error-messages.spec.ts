@@ -8,7 +8,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { mockCtx } from "../helpers/context";
 import {
-  deleteInvoiceItem,
   getInvoiceReceiptPdfSignedUrl,
   getVisitBillingDetails,
   shareReceiptViaWhatsApp,
@@ -31,7 +30,6 @@ describe("features/billing: no raw error text in a service result (M-ERRMSG)", (
 
   it.each<[string, () => Promise<{ success: boolean; error?: string }>]>([
     ["getVisitBillingDetails", () => getVisitBillingDetails(mockCtx(throwingDb()), ID)],
-    ["deleteInvoiceItem", () => deleteInvoiceItem(mockCtx(throwingDb()), ID)],
     ["getInvoiceReceiptPdfSignedUrl", () => getInvoiceReceiptPdfSignedUrl(mockCtx(throwingDb()), ID)],
     ["shareReceiptViaWhatsApp", () => shareReceiptViaWhatsApp(mockCtx(throwingDb()), ID)],
     ["getDailyCollectionReport", () => getDailyCollectionReport(mockCtx(throwingDb()), "2026-11-01", "2026-11-02")],

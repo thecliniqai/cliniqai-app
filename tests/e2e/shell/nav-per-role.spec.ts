@@ -23,7 +23,8 @@ const NOT_IN_NAV: Record<string, string> = {
   "/patients/[id]": "a patient row on Patients, the palette's Patients group",
   "/consultation/[id]": "Open consult / Call in on a Today row",
   "/profile": "the account menu (My Profile)",
-  "/billing/register": "a v1 redirect to /billing/reports (IA §1 row 12)",
+  "/billing/register": "a v1 redirect, to /billing/collections since V2-10 10-05 (IA §1 row 12)",
+  "/billing/collections": "V2-10 10-05: the Collections register link on Billing & Reports (a nav entry is an IA change, E-48)",
   "/diag/client-error": "an e2e/staging diagnostic page, off in production",
   "/": "a redirect to /today (V2-08 R-14); the PWA start URL and old bookmarks land on it",
 };

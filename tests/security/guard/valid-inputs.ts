@@ -51,6 +51,20 @@ const week = () => {
   return { monday: d, tuesday: d, wednesday: d, thursday: d, friday: d, saturday: d, sunday: { enabled: false, shifts: [] } };
 };
 
+/** The visit's row_version right now (superuser read of the local stack; 0 when the id is not a visit, e.g. a forged variant's B id). */
+function visitVersion(visitId: string): number {
+  if (!/^[0-9a-f-]{36}$/.test(visitId)) throw new Error("not a uuid");
+  const [row] = psql(`select row_version from public.visits where id = '${visitId}'`);
+  return row === undefined ? 0 : Number(row);
+}
+
+/** The invoice's row_version right now (V2-10 10-03; 0 when the id is not an invoice, e.g. a forged variant's B id). */
+function invoiceVersion(invoiceId: string): number {
+  if (!/^[0-9a-f-]{36}$/.test(invoiceId)) throw new Error("not a uuid");
+  const [row] = psql(`select row_version from public.invoices where id = '${invoiceId}'`);
+  return row === undefined ? 0 : Number(row);
+}
+
 /** The patient's stored allergy list right now (superuser read of the local stack; the id is a uuid the world created). */
 function storedAllergies(patientId: string): string[] | null {
   if (!/^[0-9a-f-]{36}$/.test(patientId)) throw new Error("not a uuid");
@@ -85,8 +99,40 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
     voidResult: true,
   },
   "features/ai/actions.ts#generateSoapAction": { args: () => [{ shorthand: "Synthetic shorthand" }] },
+  // V2-10 10-03: the line commands take the invoice version the screen shows (the world's fresh invoice: issued, one line, no payment).
   "features/billing/actions.ts#addInvoiceItem": {
-    args: (a) => [{ invoice_id: a.invoice, item_type: "procedure", description: "Synthetic procedure", unit_price: 100, quantity: 1, ...acting(a) }],
+    args: (a) => [{
+      invoice_id: a.invoice, item_type: "procedure", description: "Synthetic procedure", unit_price: 100, quantity: 1,
+      client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a),
+    }],
+  },
+  "features/billing/actions.ts#updateInvoiceItem": {
+    args: (a) => [{
+      invoice_id: a.invoice, item_id: a.invoiceItem, changes: { quantity: 2 },
+      client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a),
+    }],
+  },
+  "features/billing/actions.ts#removeInvoiceItem": {
+    args: (a) => [{ invoice_id: a.invoice, item_id: a.invoiceItem, client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a) }],
+  },
+  "features/billing/actions.ts#setInvoiceDiscount": {
+    args: (a) => [{ invoice_id: a.invoice, discount: 50, client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a) }],
+  },
+  // V2-10 10-04: the corrections take a reason code and the invoice version the sheet shows (their controls are exempt: LEG3_CONTROL_EXEMPT).
+  "features/billing/actions.ts#cancelInvoice": {
+    args: (a) => [{ invoice_id: a.invoice, reason: "billing_error", client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a) }],
+  },
+  "features/billing/actions.ts#refundPayment": {
+    args: (a) => [{
+      invoice_id: a.invoice, amount: 10, payment_method: "cash", reason: "billing_error",
+      client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a),
+    }],
+  },
+  "features/billing/actions.ts#voidInvoice": {
+    args: (a) => [{
+      invoice_id: a.invoice, payment_method: "cash", reason: "billing_error",
+      client_request_id: randomUUID(), expected_version: invoiceVersion(a.invoice), ...acting(a),
+    }],
   },
   "features/billing/actions.ts#completeAndBillConsultation": {
     args: (a) => [{
@@ -102,6 +148,8 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
       payment_method: "cash",
       reference_number: null,
       client_request_id: randomUUID(),
+      // V2-10 10-02: the action requires the visit version the screen shows (the waiting visit's current one: the control signs it).
+      expected_version: visitVersion(a.waitingVisit),
       ...acting(a),
     }],
   },

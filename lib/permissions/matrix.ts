@@ -14,6 +14,7 @@ export const PERMISSION_KEYS = [
   "staff:view",
   "billing:view",
   "billing:collect",
+  "billing:refund",
   "patients:view",
   "patients:edit",
   "appointments:view",
@@ -41,6 +42,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "staff:view",
     "billing:view",
     "billing:collect",
+    // V2-10 10-04 (D-5, migration 000143): refund and void (money leaving the clinic): owner (every key) and admin only.
+    "billing:refund",
     "patients:view",
     "patients:edit",
     "appointments:view",

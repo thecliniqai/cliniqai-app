@@ -13,7 +13,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { changeRxAs } from "../helpers/rx-lines";
 import { removeConsultationDiagnosis } from "@/features/terminology/service";
-import { deleteInvoiceItem } from "@/features/billing/service";
+import { randomUUID } from "node:crypto";
+import { removeInvoiceItem } from "@/features/billing/service";
 import { saveLegacyDraft as saveConsultationDraft } from "../helpers/consult-draft";
 import { DEFAULT_APP_ERROR_MESSAGES } from "@/lib/errors/app-error";
 import type { ServiceContext } from "@/lib/auth/context";
@@ -125,7 +126,7 @@ describe("delete paths: no silent no-ops (05-04)", () => {
 
     const { data: invoice, error: iErr } = await admin
       .from("invoices")
-      .insert({ tenant_id: owner.tenantId, visit_id: visitId, patient_id: patientId, invoice_number: `DEL-${Date.now()}` })
+      .insert({ tenant_id: owner.tenantId, visit_id: visitId, patient_id: patientId, invoice_number: `DEL-${Date.now()}`, status: "issued" })
       .select("id")
       .single();
     if (iErr || !invoice) throw new Error(`invoice: ${iErr?.message}`);
@@ -150,11 +151,19 @@ describe("delete paths: no silent no-ops (05-04)", () => {
     expect(await auditCount("diagnosis.remove", diagnosisId)).toBe(1);
   });
 
-  it("a receptionist deletes an invoice item: the row is gone and the totals follow (was: success, row kept)", async () => {
+  // V2-10 10-03 (000142): the line goes through public.remove_invoice_item (the DELETE privilege is revoked); the command answers the new totals.
+  const versionOfInvoice = async () => Number((await admin.from("invoices").select("row_version").eq("id", invoiceId).single()).data?.row_version);
+
+  it("a receptionist removes an invoice item: the row is gone and the totals follow (was: success, row kept)", async () => {
     const keep = await invoiceItem();
     const itemId = await invoiceItem();
-    const res = await deleteInvoiceItem(ctxFor(receptionist), itemId);
-    expect(res.success).toBe(true);
+    const res = await removeInvoiceItem(ctxFor(receptionist), {
+      invoice_id: invoiceId,
+      item_id: itemId,
+      client_request_id: randomUUID(),
+      expected_version: await versionOfInvoice(),
+    });
+    expect(res).toMatchObject({ ok: true, value: { subtotal: 100, itemsCount: 1 } });
     expect(await exists("invoice_items", itemId)).toBe(false);
     expect(await exists("invoice_items", keep)).toBe(true);
     const { data: inv } = await admin.from("invoices").select("subtotal").eq("id", invoiceId).single();
@@ -186,11 +195,16 @@ describe("delete paths: no silent no-ops (05-04)", () => {
     expect(await auditCount("prescription.lines_change", prescriptionId)).toBe(before);
   });
 
-  it("a doctor past the service guard but refused by RLS (invoice item, billing:collect) gets FORBIDDEN: row kept, no audit, totals untouched", async () => {
+  it("a doctor is refused an invoice item removal (billing:collect) with FORBIDDEN: row kept, no audit, totals untouched", async () => {
     const itemId = await invoiceItem();
     const { data: invBefore } = await admin.from("invoices").select("subtotal, updated_at").eq("id", invoiceId).single();
-    const res = await deleteInvoiceItem(ctxFor(doctor), itemId);
-    expect(res).toEqual({ success: false, error: FORBIDDEN });
+    const res = await removeInvoiceItem(ctxFor(doctor), {
+      invoice_id: invoiceId,
+      item_id: itemId,
+      client_request_id: randomUUID(),
+      expected_version: await versionOfInvoice(),
+    });
+    expect(res).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
     expect(await exists("invoice_items", itemId)).toBe(true);
     const { data: invAfter } = await admin.from("invoices").select("subtotal, updated_at").eq("id", invoiceId).single();
     expect(invAfter).toEqual(invBefore);

@@ -66,7 +66,11 @@ const visitSchema = z.object({
   has_allergy: z.boolean().nullable(),
   token: z.object({ token_number: z.number(), priority: z.string(), created_at: z.string() }).nullable(),
   vitals: z.unknown().optional(),
-  invoice: z.object({ total_amount: numeric, paid: numeric, row_version: z.number().int().nonnegative() }).nullable().optional(),
+  // V2-10 10-04 (000143): `paid` is net of refunds (private.invoice_balance) and the invoice's id comes with it (the bill chip opens the invoice sheet).
+  invoice: z
+    .object({ id: z.string().uuid().optional(), total_amount: numeric, paid: numeric, row_version: z.number().int().nonnegative() })
+    .nullable()
+    .optional(),
   follow_up: z.object({ date: z.string(), booked: z.boolean() }).nullable().optional(),
 });
 
@@ -162,6 +166,7 @@ export function buildTodayBoard(raw: unknown, role: UserRole, options: { now?: D
       followUp: hasPerm(role, "appointments:edit") ? (v.follow_up ?? null) : null,
       rowVersion: v.row_version,
       invoiceVersion: sees.billing && completed ? (invoice?.row_version ?? null) : null,
+      invoiceId: sees.billing && completed ? (invoice?.id ?? null) : null,
     });
   }
 

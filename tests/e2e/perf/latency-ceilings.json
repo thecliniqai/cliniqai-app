@@ -38,9 +38,9 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.O.staff"
     },
     "full.R.billing-reports": {
-      "maxCalls": 6,
+      "maxCalls": 4,
       "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.billing-reports"
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.R.billing-reports"
     },
     "full.R.patient": {
       "maxCalls": 14,
@@ -93,9 +93,9 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.today"
     },
     "in-app.O.billing-reports": {
-      "maxCalls": 3,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.O.billing-reports"
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.billing-reports"
     },
     "in-app.O.settings-clinic": {
       "maxCalls": 3,
@@ -147,6 +147,11 @@
       "maxDepth": 2,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#live.today.refresh"
     },
+    "open.D.sign-and-bill": {
+      "maxCalls": 2,
+      "maxDepth": 2,
+      "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#open.D.sign-and-bill"
+    },
     "save.D.add-diagnosis": {
       "maxCalls": 4,
       "maxDepth": 4,
@@ -171,6 +176,11 @@
       "maxCalls": 1,
       "maxDepth": 1,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.D.edit-rx-line"
+    },
+    "save.D.sign-and-bill": {
+      "maxCalls": 57,
+      "maxDepth": 33,
+      "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#save.D.sign-and-bill"
     },
     "save.D.sign-finish": {
       "maxCalls": 58,
@@ -236,6 +246,46 @@
       "maxCalls": 1,
       "maxDepth": 1,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#type.R.patient-today"
+    },
+    "save.R.add-item": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-03/lane-rows-300ms.json#save.R.add-item"
+    },
+    "save.R.remove-item": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-03/lane-rows-300ms.json#save.R.remove-item"
+    },
+    "save.O.refund": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.O.refund"
+    },
+    "save.R.cancel-invoice": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.R.cancel-invoice"
+    },
+    "in-app.O.collections": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections"
+    },
+    "in-app.O.collections-next-page": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections-next-page"
+    },
+    "full.O.collections": {
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.O.collections"
+    },
+    "open.R.receipt": {
+      "maxCalls": 2,
+      "maxDepth": 2,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#open.R.receipt"
     }
   }
 }

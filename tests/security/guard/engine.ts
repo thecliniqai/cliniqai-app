@@ -694,7 +694,7 @@ function expectNoAccess(c: RouteCase, leg: string, r: RouteResult, allowed: stri
 export async function sessionRouteDenialLegs(
   slot: RequestSlot,
   c: RouteCase,
-  guard: Extract<RouteGuard, { kind: "session" | "session-search" | "session-board" | "session-diagnosis-search" | "session-medicine-search" | "session-substance-search" }>,
+  guard: Extract<RouteGuard, { kind: "session" | "session-search" | "session-board" | "session-csv" | "session-diagnosis-search" | "session-medicine-search" | "session-substance-search" }>,
   world: GuardWorld | null,
   idFor: string,
   roleClients?: Partial<Record<UserRole, object>>
@@ -1413,6 +1413,41 @@ export async function sessionBoardRouteLegs(
   const locked = await callRoute(slot, world.lockedOwner.client, c, { query: base });
   out.push(...expectStatus(c, "locked clinic", locked, [403]));
   if (!locked.body.includes("SUBSCRIPTION_LOCKED")) out.push(routeV(c, "locked clinic", `no SUBSCRIPTION_LOCKED code: ${brief(locked.body)}`));
+  return out;
+}
+
+/**
+ * `session-csv` route (V2-10 10-05, T-10-04, T-10-06): the least-privileged holder of the permission downloads the CSV of the clinic (today and the last
+ * 92 days) and gets 200 `text/csv` with `Cache-Control: private, no-store`; forged `?tenant=` / `?tenantId=` naming tenant B change nothing and nothing of B
+ * is in the file; a locked clinic answers 403. The denial legs (401, 403, no membership) are `sessionRouteDenialLegs`.
+ */
+export async function sessionCsvRouteLegs(
+  slot: RequestSlot,
+  c: RouteCase,
+  guard: Extract<RouteGuard, { kind: "session-csv" }>,
+  world: GuardWorld
+): Promise<Violation[]> {
+  const out: Violation[] = [];
+  const role = leastPrivilegedHolding(guard.permission);
+  const client = world.roles[role].client;
+  await world.aRows({ userId: world.roles[role].userId, role });
+  const today = todayInTz("Asia/Kolkata");
+  const from = new Date(Date.parse(`${today}T00:00:00Z`) - 91 * 86_400_000).toISOString().slice(0, 10);
+  for (const [leg, query] of [
+    ["own clinic, today", {}],
+    ["own clinic, 92 days", { from, to: today }],
+    ["forged tenant parameters", { from, to: today, tenant: world.b.tenant, tenantId: world.b.tenant }],
+  ] as const) {
+    const r = await callRoute(slot, client, c, { query: query as Record<string, string> });
+    out.push(...expectStatus(c, leg, r, [200]), ...expectNoB(c, leg, r, world));
+    const cache = r.headers.get("cache-control") ?? "";
+    if (!/\bno-store\b/.test(cache) || !/\bprivate\b/.test(cache)) out.push(routeV(c, leg, `Cache-Control is not private, no-store: ${cache}`));
+    if (!(r.headers.get("content-type") ?? "").startsWith("text/csv")) out.push(routeV(c, leg, `not text/csv: ${r.headers.get("content-type")}`));
+  }
+  const tooLong = await callRoute(slot, client, c, { query: { from: "2026-01-01", to: "2026-12-31" } });
+  out.push(...expectStatus(c, "a range over 92 days", tooLong, [400]));
+  const locked = await callRoute(slot, world.lockedOwner.client, c, { query: {} });
+  out.push(...expectStatus(c, "locked clinic", locked, [403]));
   return out;
 }
 

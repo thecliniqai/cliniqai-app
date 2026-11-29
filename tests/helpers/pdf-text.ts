@@ -3,6 +3,9 @@
  * node:zlib, and the strings of the text-showing operators (`Tj`, `TJ`) are decoded. @react-pdf/renderer (pdfkit) writes the standard fonts as hex
  * strings of their WinAnsi codes, split by kerning numbers inside a TJ array; the segments of one array are joined, so a line reads as typed.
  * Good enough for the Latin text this app prints; not a general PDF parser.
+ *
+ * V2-10 10-05 (F-1): an embedded font (the receipt's IBM Plex Sans, for ₹ and U+2212) is a Type0 font with Identity-H codes (two bytes per glyph); its
+ * `/ToUnicode` CMap is read and the codes of a run drawn in that font (`/Fn size Tf`) are mapped back to text. Standard fonts keep the WinAnsi decoding.
  */
 import { inflateSync } from "node:zlib";
 
@@ -20,24 +23,121 @@ function decodeHex(hex: string): string {
   return out;
 }
 
-/** The decoded strings of one content stream, one entry per Tj / TJ operator. */
-function showText(content: string): string[] {
+type CMap = Map<number, string>;
+/** The text state carried across a content stream: the font of the runs (`Tf`). */
+interface FontState {
+  font: string | null;
+}
+
+function decodeCid(hex: string, cmap: CMap): string {
+  const clean = hex.replace(/\s+/g, "");
+  let out = "";
+  for (let i = 0; i + 3 < clean.length; i += 4) out += cmap.get(parseInt(clean.slice(i, i + 4), 16)) ?? "\uFFFD";
+  return out;
+}
+
+/**
+ * The decoded strings of one content stream, one entry per Tj / TJ operator. `fonts` maps a font resource name (`F2`) to its ToUnicode CMap (embedded
+ * fonts only); `state` carries the current font from one call to the next.
+ */
+function showText(content: string, fonts: ReadonlyMap<string, CMap> = new Map(), state: FontState = { font: null }): string[] {
   const lines: string[] = [];
-  const op = /\[((?:[^\]\\]|\\.)*)\]\s*TJ|(<[0-9A-Fa-f\s]*>|\((?:[^()\\]|\\.)*\))\s*Tj/g;
+  const op = /\/([A-Za-z0-9_.+-]+)\s+[-\d.]+\s+Tf|\[((?:[^\]\\]|\\.)*)\]\s*TJ|(<[0-9A-Fa-f\s]*>|\((?:[^()\\]|\\.)*\))\s*Tj/g;
   for (const m of content.matchAll(op)) {
-    const body = m[1] ?? m[2] ?? "";
+    if (m[1] !== undefined) {
+      state.font = m[1];
+      continue;
+    }
+    const cmap = state.font ? fonts.get(state.font) : undefined;
+    const body = m[2] ?? m[3] ?? "";
     let text = "";
     for (const part of body.matchAll(/<([0-9A-Fa-f\s]*)>|\(((?:[^()\\]|\\.)*)\)/g)) {
-      text += part[1] !== undefined ? decodeHex(part[1]) : decodeLiteral(part[2] ?? "");
+      if (part[1] !== undefined) text += cmap ? decodeCid(part[1], cmap) : decodeHex(part[1]);
+      else text += decodeLiteral(part[2] ?? "");
     }
     lines.push(text);
   }
   return lines;
 }
 
+/** The objects of a PDF: number → dictionary text and (inflated) stream text. Enough for the font resources pdfkit writes. */
+function pdfObjects(pdf: Buffer): Map<number, { dict: string; stream: string | null }> {
+  const raw = pdf.toString("latin1");
+  const out = new Map<number, { dict: string; stream: string | null }>();
+  for (const m of raw.matchAll(/(?:^|\n)(\d+) 0 obj\b/g)) {
+    const start = (m.index ?? 0) + m[0].length;
+    const end = raw.indexOf("endobj", start);
+    if (end < 0) continue;
+    const body = raw.slice(start, end);
+    const streamAt = body.search(/stream\r?\n/);
+    if (streamAt < 0) {
+      out.set(Number(m[1]), { dict: body, stream: null });
+      continue;
+    }
+    const dataStart = start + streamAt + (body.slice(streamAt).startsWith("stream\r\n") ? 8 : 7);
+    const dataEnd = raw.indexOf("endstream", dataStart);
+    const bytes = pdf.subarray(dataStart, dataEnd);
+    let stream: string;
+    try {
+      stream = inflateSync(bytes).toString("latin1");
+    } catch {
+      stream = bytes.toString("latin1");
+    }
+    out.set(Number(m[1]), { dict: body.slice(0, streamAt), stream });
+  }
+  return out;
+}
+
+/** A ToUnicode CMap (`bfchar` and `bfrange`, both forms) as code → text. */
+function parseCMap(text: string): CMap {
+  const map: CMap = new Map();
+  const utf16 = (hex: string) => {
+    const clean = hex.replace(/\s+/g, "");
+    let out = "";
+    for (let i = 0; i + 3 < clean.length; i += 4) out += String.fromCharCode(parseInt(clean.slice(i, i + 4), 16));
+    return out;
+  };
+  for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+    for (const e of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) map.set(parseInt(e[1], 16), utf16(e[2]));
+  }
+  for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+    for (const e of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(\[[^\]]*\]|<[0-9A-Fa-f]+>)/g)) {
+      const lo = parseInt(e[1], 16);
+      const hi = parseInt(e[2], 16);
+      if (e[3].startsWith("[")) {
+        // An empty entry (`<>`) is a glyph the writer gave no text (pdfkit does so for a few substituted glyphs): it reads as nothing, not as unknown.
+        const items = [...e[3].matchAll(/<([0-9A-Fa-f]*)>/g)].map((x) => utf16(x[1]));
+        for (let c = lo; c <= hi && c - lo < items.length; c++) map.set(c, items[c - lo]);
+      } else {
+        const base = parseInt(e[3].slice(1, -1), 16);
+        for (let c = lo; c <= hi; c++) map.set(c, String.fromCharCode(base + c - lo));
+      }
+    }
+  }
+  return map;
+}
+
+/** Font resource name → ToUnicode CMap, for every embedded (Type0) font of the PDF. */
+function embeddedFonts(pdf: Buffer): Map<string, CMap> {
+  const objects = pdfObjects(pdf);
+  const out = new Map<string, CMap>();
+  for (const { dict } of objects.values()) {
+    const fontDict = /\/Font\s*<<([\s\S]*?)>>/.exec(dict);
+    if (!fontDict) continue;
+    for (const ref of fontDict[1].matchAll(/\/([A-Za-z0-9_.+-]+)\s+(\d+)\s+0\s+R/g)) {
+      const font = objects.get(Number(ref[2]));
+      const toUnicode = font && /\/Subtype\s*\/Type0/.test(font.dict) ? /\/ToUnicode\s+(\d+)\s+0\s+R/.exec(font.dict) : null;
+      const cmap = toUnicode ? objects.get(Number(toUnicode[1]))?.stream : null;
+      if (cmap) out.set(ref[1], parseCMap(cmap));
+    }
+  }
+  return out;
+}
+
 /** Every text line drawn in the PDF, in stream order. */
 export function pdfTextLines(pdf: Buffer): string[] {
   const raw = pdf.toString("latin1");
+  const fonts = embeddedFonts(pdf);
   const lines: string[] = [];
   for (const m of raw.matchAll(/stream\r?\n/g)) {
     const start = (m.index ?? 0) + m[0].length;
@@ -50,7 +150,8 @@ export function pdfTextLines(pdf: Buffer): string[] {
     } catch {
       content = bytes.toString("latin1");
     }
-    lines.push(...showText(content));
+    if (/begincmap/.test(content)) continue;
+    lines.push(...showText(content, fonts, { font: null }));
   }
   return lines;
 }
@@ -103,6 +204,7 @@ export interface PdfTextPosition {
 export function pdfTextPositions(pdf: Buffer): PdfTextPosition[] {
   const sizes = pdfPageSizes(pdf);
   const raw = pdf.toString("latin1");
+  const fonts = embeddedFonts(pdf);
   const out: PdfTextPosition[] = [];
   let page = 0;
   for (const m of raw.matchAll(/stream\r?\n/g)) {
@@ -119,6 +221,7 @@ export function pdfTextPositions(pdf: Buffer): PdfTextPosition[] {
     if (!/\bBT\b/.test(content)) continue;
     page += 1;
     const height = sizes[page - 1]?.height ?? sizes[0]?.height ?? 0;
+    const state: FontState = { font: null };
     const stack: Matrix[] = [];
     let ctm: Matrix = IDENTITY;
     let tm: Matrix = IDENTITY;
@@ -138,8 +241,10 @@ export function pdfTextPositions(pdf: Buffer): PdfTextPosition[] {
       } else if (inText && t.endsWith(" Tm")) {
         const n = t.slice(0, -3).trim().split(/\s+/).map(Number);
         if (n.length === 6) tm = n as Matrix;
+      } else if (t.endsWith(" Tf")) {
+        showText(t, fonts, state);
       } else if (inText && (t.endsWith(" TJ") || t.endsWith(" Tj"))) {
-        blockText += showText(t).join("");
+        blockText += showText(t, fonts, state).join("");
       } else if (t === "ET") {
         inText = false;
         const device = multiply(tm, ctm);

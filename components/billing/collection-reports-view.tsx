@@ -1,5 +1,6 @@
 "use client";
 
+import { formatINR, toPaise } from "@/lib/money";
 import React, { useState, useTransition } from "react";
 import {
   IndianRupee,
@@ -14,15 +15,16 @@ import {
   RefreshCw,
   AlertCircle,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { Button, buttonClassName } from "@/components/ui/button";
 import {
   CollectionReportData,
   getDailyCollectionReport,
 } from "@/features/billing/reports-actions";
-import { formatCollectionReportCsv } from "@/features/billing/csv-utils";
 import { ReceiptModal } from "./receipt-modal";
 import { addDaysYmd, startOfMonthYmd, todayInTz } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
+import { formatCount } from "@/lib/datetime/format";
 
 export interface CollectionReportsViewProps {
   initialData: CollectionReportData;
@@ -31,8 +33,8 @@ export interface CollectionReportsViewProps {
 export function CollectionReportsView({ initialData }: CollectionReportsViewProps) {
   const timeZone = useClinicTimeZone();
   const [data, setData] = useState<CollectionReportData>(initialData);
-  const [startDate, setStartDate] = useState<string>(initialData.dateRange.start);
-  const [endDate, setEndDate] = useState<string>(initialData.dateRange.end);
+  const [startDate, setStartDate] = useState<string>(initialData.dateRange.start || todayInTz(timeZone));
+  const [endDate, setEndDate] = useState<string>(initialData.dateRange.end || todayInTz(timeZone));
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [methodFilter, setMethodFilter] = useState<"all" | "cash" | "upi" | "card">("all");
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
@@ -72,16 +74,12 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
     });
   };
 
-  const handleExportCsv = () => {
-    const csvContent = formatCollectionReportCsv(data);
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Collections_${data.dateRange.start}_to_${data.dateRange.end}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  // V2-10 10-06 (independent review 2, adversarial L-1): the CSV is the server's export of EVERY row of the range (and the method chosen), through the same
+  // database read as the register (`/api/billing/collections/csv`: CSV-injection-safe cells, `private, no-store`, audited), never a file built here from
+  // the listed page (at most 1,000 rows).
+  const csvParams = new URLSearchParams({ from: data.dateRange.start, to: data.dateRange.end });
+  if (methodFilter !== "all") csvParams.set("method", methodFilter);
+  const csvHref = `/api/billing/collections/csv?${csvParams.toString()}`;
 
   const handlePrint = () => {
     window.print();
@@ -94,8 +92,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
     return (
       p.patient_name.toLowerCase().includes(q) ||
       p.invoice_number.toLowerCase().includes(q) ||
-      (p.reference_number && p.reference_number.toLowerCase().includes(q)) ||
-      (p.patient_phone && p.patient_phone.includes(q))
+      (p.reference_number && p.reference_number.toLowerCase().includes(q))
     );
   });
 
@@ -113,15 +110,18 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            className="gap-1.5 text-xs font-medium text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
+          <Link href="/billing/collections" className={buttonClassName({ variant: "secondary", size: "sm" })}>
+            Collections register
+          </Link>
+          <a
+            href={csvHref}
+            download
+            data-collections-csv=""
+            className={buttonClassName({ variant: "outline", size: "sm", className: "gap-1.5 text-xs font-medium text-slate-700 bg-white border-slate-200 hover:bg-slate-50" })}
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
             <span>Export CSV</span>
-          </Button>
+          </a>
 
           <Button
             variant="outline"
@@ -224,16 +224,16 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
         {/* Total Collections */}
         <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
           <div className="flex items-center justify-between text-slate-500 mb-2">
-            <span className="text-xs font-medium uppercase tracking-wider">Total Collection</span>
+            <span className="text-xs font-medium uppercase tracking-wider">Net Collection</span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
               <IndianRupee className="w-4 h-4" />
             </div>
           </div>
           <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{data.summary.totalCollection.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            {formatINR(toPaise(data.summary.totalCollection))}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {data.summary.paymentsCount} payments across {data.summary.invoicesCount} invoices
+            {data.summary.paymentsCount} payments and refunds · {data.summary.invoicesCount} bills created
           </p>
         </div>
 
@@ -246,7 +246,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             </div>
           </div>
           <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{data.summary.cashTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            {formatINR(toPaise(data.summary.cashTotal))}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
             {data.summary.totalCollection > 0
@@ -264,7 +264,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             </div>
           </div>
           <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{data.summary.upiTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            {formatINR(toPaise(data.summary.upiTotal))}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">Direct bank settlements</p>
         </div>
@@ -278,7 +278,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             </div>
           </div>
           <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{data.summary.cardTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            {formatINR(toPaise(data.summary.cardTotal))}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">POS swipe / chip</p>
         </div>
@@ -290,7 +290,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
           <div>
             <span className="text-xs font-medium text-slate-500">Average Invoice Value</span>
             <p className="text-lg font-bold text-slate-900">
-              ₹{data.summary.averageInvoiceValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              {formatINR(toPaise(data.summary.averageInvoiceValue))}
             </p>
           </div>
           <span className="text-xs text-slate-500">Per patient consultation</span>
@@ -300,7 +300,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
           <div>
             <span className="text-xs font-medium text-amber-800">Outstanding Balance Due</span>
             <p className="text-lg font-bold text-amber-900">
-              ₹{data.summary.outstandingReceivables.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              {formatINR(toPaise(data.summary.outstandingReceivables))}
             </p>
           </div>
           <span className="text-xs text-amber-700">Pending front desk settlement</span>
@@ -345,6 +345,17 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
           </div>
         </div>
 
+        {/* 10-06: the list is the newest 1,000 of a long range; the search and the method filter apply to the listed rows only, and say so. */}
+        {data.listing.truncated && (
+          <p role="status" data-collections-truncated="" className="px-4 py-2.5 text-xs text-amber-800 bg-amber-50 border-b border-amber-200 print:hidden">
+            Showing the newest {formatCount(data.listing.listed)} of {formatCount(data.listing.total)} payments and refunds; search and
+            the method filter look at these only. The totals above cover the whole range, and Export CSV has every row.{" "}
+            <Link href="/billing/collections" className="font-semibold underline">
+              Open the Collections register
+            </Link>
+          </p>
+        )}
+
         {/* Table Body */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -385,9 +396,6 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-medium text-slate-900">{p.patient_name}</div>
-                      {p.patient_phone && (
-                        <div className="text-[11px] text-slate-400">{p.patient_phone}</div>
-                      )}
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -399,14 +407,14 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                               : "bg-indigo-50 text-indigo-700 border border-indigo-200"
                         }`}
                       >
-                        {p.payment_method}
+                        {p.kind === "payment" ? p.payment_method : `${p.kind === "void" ? "void refund" : "refund"} · ${p.payment_method}`}
                       </span>
                     </td>
                     <td className="py-3 px-4 tabular-nums text-[11px] text-slate-500">
                       {p.reference_number || "—"}
                     </td>
                     <td className="py-3 px-4 text-right font-semibold text-slate-900">
-                      ₹{p.amount.toFixed(2)}
+                      {formatINR(toPaise(p.amount))}
                     </td>
                     <td className="py-3 px-4 text-center print:hidden">
                       <Button

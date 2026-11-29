@@ -1,14 +1,17 @@
 "use client";
 
 import React, { useState, useEffect, useTransition } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createInvoice,
   collectPayment,
   getVisitBillingDetails,
   addInvoiceItem,
-  deleteInvoiceItem,
+  removeInvoiceItem,
+  setInvoiceDiscount,
   shareReceiptViaWhatsApp,
   GetVisitBillingResult,
+  type InvoiceLinesValue,
 } from "@/features/billing/actions";
 import { completeVisit } from "@/features/queue/actions";
 import { Button } from "@/components/ui/button";
@@ -34,9 +37,20 @@ import {
 import { cn } from "@/lib/utils";
 import { reportClientError } from "@/lib/log/client";
 import { isOutcomeUnknownCode, useCommand } from "@/lib/commands/use-command";
-import { useConfirmedCall } from "@/lib/query/mutations";
+import { useConfirmedCall, useConfirmedCommand } from "@/lib/query/mutations";
+import { queryKeys } from "@/lib/query/keys";
+import type { InvoiceItem } from "@/lib/db/types";
 import { invoiceItemFieldErrors } from "@/features/billing/schema";
 import { useRowChanged } from "@/lib/live/use-row-changed";
+import { isRowChanged } from "@/lib/errors/row-changed";
+import { saveStatusProps } from "@/lib/commands/save-state";
+import { formatINR, fromPaise, toPaise } from "@/lib/money";
+import { MoneyInput } from "@/components/ui/money-input";
+import { ChipGroup } from "@/components/ui/chip-group";
+import { SaveStatus } from "@/components/clinical/save-status";
+
+/** A rupee amount as the drawer shows it (lib/money, V2-10 10-02): `₹1,25,000`, `₹499.50`. */
+const inr = (rupees: number): string => formatINR(toPaise(rupees));
 
 /**
  * What the drawer needs of a visit (V2-08 08-03b: the v1 queue card's `QueueItem` left with that screen). Today's To-bill row
@@ -51,11 +65,12 @@ export interface CheckoutTarget {
 }
 
 interface CheckoutDrawerProps {
+  /** The active clinic (the drawer's query key starts with it, 09E R-14). */
+  tenantId: string;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
   queueItem: CheckoutTarget | null;
-  defaultFee?: number;
 }
 
 const QUICK_SERVICES = [
@@ -66,15 +81,72 @@ const QUICK_SERVICES = [
   { description: "Blood Sugar (GRBS)", fee: 80 },
 ];
 
+/**
+ * A line change on the drawer's invoice (V2-10 10-03): what the command needs, with the invoice and the version the drawer shows when the person pressed.
+ */
+type LineChange =
+  | { kind: "add"; invoiceId: string; expectedVersion: number; description: string; unitPrice: number }
+  | { kind: "remove"; invoiceId: string; expectedVersion: number; itemId: string }
+  | { kind: "discount"; invoiceId: string; expectedVersion: number; discount: number };
+
+/** The command's answer applied to the drawer's bill (no read-back): the header and totals from the database, the line added or removed. */
+function withLineChange(old: GetVisitBillingResult | undefined, value: InvoiceLinesValue, change: LineChange): GetVisitBillingResult | undefined {
+  if (!old || !old.success || !old.invoice || old.invoice.id !== value.invoiceId) return old;
+  let items = old.items;
+  if (change.kind === "add" && value.item) {
+    const added: InvoiceItem = {
+      id: value.item.id,
+      tenant_id: old.invoice.tenant_id,
+      invoice_id: value.invoiceId,
+      item_type: value.item.itemType ?? "procedure",
+      description: change.description,
+      unit_price: value.item.unitPrice ?? change.unitPrice,
+      quantity: value.item.quantity ?? 1,
+      total_price: value.item.totalPrice ?? change.unitPrice,
+      created_at: new Date().toISOString(),
+    } as InvoiceItem;
+    items = [...items.filter((i) => i.id !== added.id), added];
+  } else if (change.kind === "remove") {
+    items = items.filter((i) => i.id !== change.itemId);
+  }
+  return {
+    ...old,
+    items,
+    totalPaid: value.paidTotal,
+    balanceDue: value.balanceDue,
+    invoice: {
+      ...old.invoice,
+      subtotal: value.subtotal,
+      discount: value.discount,
+      tax: value.tax,
+      total_amount: value.totalAmount,
+      status: value.status as typeof old.invoice.status,
+      row_version: value.rowVersion,
+    },
+  };
+}
+
 export function CheckoutDrawer({
+  tenantId,
   isOpen,
   onClose,
   onSuccess,
   queueItem,
-  defaultFee = 500,
 }: CheckoutDrawerProps) {
   const [isPending, startTransition] = useTransition();
-  const [billingData, setBillingData] = useState<GetVisitBillingResult | null>(null);
+  const queryClient = useQueryClient();
+  // V2-10 10-03: the bill lives in the drawer's query (`[tenant, "checkout", visit]`): read when the drawer opens, written from each command's answer
+  // (`setQueryData`), dropped when the drawer closes. Never refetched on its own (no focus or reconnect re-read; `billing` is a changed-elsewhere domain, D-14).
+  const billingKey = queryKeys.checkout(tenantId, queueItem?.visit.id ?? "");
+  const { data: billingQueryData } = useQuery({
+    queryKey: billingKey,
+    queryFn: () => getVisitBillingDetails(queueItem?.visit.id ?? ""),
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const billingData: GetVisitBillingResult | null = billingQueryData ?? null;
+  const setBillingData = (next: GetVisitBillingResult) => queryClient.setQueryData(billingKey, next);
   const [loadingBilling, setLoadingBilling] = useState(false);
   // PR 2 review N-3: the bill's details (with the clinic's fee for a new bill) could not be read: nothing can be collected until a re-read succeeds.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -83,20 +155,27 @@ export function CheckoutDrawer({
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [isCompleted, setIsCompleted] = useState(false);
 
-  // New Invoice Form state (if no invoice exists in DB yet)
-  const [consultationFee, setConsultationFee] = useState<number>(defaultFee);
+  // New Invoice Form state (if no invoice exists in DB yet). V2-10 10-02 (D-11): rupees, starting from the clinic's fee read with the bill; null (the clinic set
+  // none) is an empty field the desk fills, never a made-up amount.
+  const [consultationFee, setConsultationFee] = useState<number | null>(null);
   const [additionalItems, setAdditionalItems] = useState<
     { description: string; unit_price: number; quantity: number }[]
   >([]);
   const [discount, setDiscount] = useState<number>(0);
 
-  // Add Procedure / Service state (for both new and existing invoices)
+  // Add Procedure / Service state (for both new and existing invoices). The fee is rupees from a MoneyInput (null: empty).
   const [procedureDescription, setProcedureDescription] = useState("");
-  const [procedureFee, setProcedureFee] = useState<number | "">("");
-  const [isAddingItem, setIsAddingItem] = useState(false);
+  const [procedureFee, setProcedureFee] = useState<number | null>(null);
+  // An issued invoice's discount as the desk is typing it (rupees; null: the invoice's own).
+  const [discountDraft, setDiscountDraft] = useState<number | null>(null);
 
   // Payment Recording state
-  const [amountToPay, setAmountToPay] = useState<number>(defaultFee);
+  const [amountToPay, setAmountToPay] = useState<number>(0);
+  // V2-10 10-06 (item 5): an amount or discount that was typed but is not accepted (above the balance, not an amount) is never read as ₹0: the field keeps
+  // it, marked, with its reason, and Collect / Apply stay disabled until it is corrected.
+  const [amountInvalid, setAmountInvalid] = useState(false);
+  const [discountInvalid, setDiscountInvalid] = useState(false);
+  const [discountDraftInvalid, setDiscountDraftInvalid] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "upi" | "card">("cash");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
@@ -109,9 +188,59 @@ export function CheckoutDrawer({
   const confirmedPayment = useConfirmedCall();
   const { run: runCommand } = confirmedPayment;
   const { reset: resetCommand, settle: settleCommand, startOver: startOverCommand } = confirmedPayment.command;
+  const paymentFormRef = React.useRef<HTMLFormElement>(null);
+  // PWA-06b: the payment's state (Saving…, Couldn't save · Retry, Offline); Retry sends the same checkout again (the same request id). A stale-invoice refusal
+  // offers no Retry: the drawer shows the latest bill first.
+  const paymentStatus = {
+    ...saveStatusProps(confirmedPayment.command),
+    onRetry:
+      confirmedPayment.command.saveState === "error" && !isRowChanged(confirmedPayment.command.error)
+        ? () => paymentFormRef.current?.requestSubmit()
+        : undefined,
+  };
   // Desk completion of the visit (its own id per submit: a different command from the invoice and payment above).
   const completeCommand = useCommand();
   const rowChanged = useRowChanged();
+
+  // V2-10 10-03: every change to the invoice's lines or discount is one confirmed command (09E-08): a pending state only, the answer applied with
+  // setQueryData; a stale screen (ROW_CHANGED) shows the fixed text and the bill as it is now; a bill with money taken is read-only (INVOICE_LOCKED).
+  // The bill as the database has it now (after a refusal): the fixed message stays, the next change carries the new version.
+  const reloadBill = async (): Promise<void> => {
+    const visitId = queueItem?.visit.id;
+    if (!visitId) return;
+    try {
+      const updated = await getVisitBillingDetails(visitId);
+      setBillingData(updated);
+      if (updated.success && updated.invoice) setAmountToPay(updated.balanceDue);
+    } catch (err: unknown) {
+      reportClientError("billing.visit_billing_reload.failed", err);
+    }
+  };
+  const lineCommand = useConfirmedCommand<LineChange, InvoiceLinesValue>({
+    call: (change, clientRequestId) => {
+      const base = { invoice_id: change.invoiceId, expected_version: change.expectedVersion, client_request_id: clientRequestId };
+      if (change.kind === "add") {
+        return addInvoiceItem({ ...base, item_type: "procedure", description: change.description, unit_price: change.unitPrice, quantity: 1 });
+      }
+      if (change.kind === "remove") return removeInvoiceItem({ ...base, item_id: change.itemId });
+      return setInvoiceDiscount({ ...base, discount: change.discount });
+    },
+    keyOf: (change) => JSON.stringify(change),
+    onValue: (value, change, qc) => {
+      qc.setQueryData<GetVisitBillingResult>(billingKey, (old) => withLineChange(old, value, change));
+      setAmountToPay(value.balanceDue);
+      if (change.kind === "add") {
+        setProcedureDescription("");
+        setProcedureFee(null);
+      }
+      if (change.kind === "discount") setDiscountDraft(null);
+    },
+    onFailure: (failure) => {
+      setError(failure.message || "The bill could not be updated.");
+      if (rowChanged(failure) || failure.reason === "INVOICE_LOCKED") void reloadBill();
+    },
+  });
+  const isAddingItem = lineCommand.pending;
 
   // WhatsApp receipt dispatch state
   const [whatsAppSending, setWhatsAppSending] = useState(false);
@@ -133,9 +262,9 @@ export function CheckoutDrawer({
       setLoadingBilling(true);
       setLoadFailed(false);
 
-      getVisitBillingDetails(visit.id)
+      queryClient
+        .fetchQuery({ queryKey: queryKeys.checkout(tenantId, visit.id), queryFn: () => getVisitBillingDetails(visit.id), staleTime: 0 })
         .then((res) => {
-          setBillingData(res);
           if (!res.success) {
             // Never a made-up amount (the old ₹500 default): the drawer says why and offers Try again.
             setLoadFailed(true);
@@ -148,10 +277,11 @@ export function CheckoutDrawer({
               setIsCompleted(true);
             }
           } else {
-            // V2-09e 09E-13 (R-13): a new bill starts from the clinic's fee as the database has it now (read with the bill, never held).
-            const fee = typeof res.clinicFee === "number" ? res.clinicFee : defaultFee;
+            // V2-09e 09E-13 (R-13): a new bill starts from the clinic's fee as the database has it now (read with the bill, never held). V2-10 10-02: none set
+            // is an empty fee field (no default amount).
+            const fee = typeof res.clinicFee === "number" ? res.clinicFee : null;
             setConsultationFee(fee);
-            setAmountToPay(fee);
+            setAmountToPay(fee ?? 0);
           }
         })
         .catch((err) => {
@@ -163,7 +293,7 @@ export function CheckoutDrawer({
           setLoadingBilling(false);
         });
     }
-  }, [isOpen, visit?.id, defaultFee, startOverCommand, reloads]);
+  }, [isOpen, visit?.id, startOverCommand, reloads, queryClient, tenantId]);
 
   // A changed bill or payment after an error is a new request, not a retry of the failed one.
   useEffect(() => {
@@ -175,10 +305,20 @@ export function CheckoutDrawer({
   const payments = billingData?.success ? billingData.payments : [];
   const totalPaid = billingData?.success ? billingData.totalPaid : 0;
   const serverBalanceDue = billingData?.success ? billingData.balanceDue : 0;
+  // D-11: the fee chips are the clinic's consultation and follow-up fee (read with the bill), never hard-coded amounts.
+  const feeChips = billingData?.success
+    ? [
+        { label: "Consultation", fee: billingData.clinicFee ?? null },
+        { label: "Follow-up", fee: billingData.clinicFollowupFee ?? null },
+      ]
+        .filter((c): c is { label: string; fee: number } => c.fee !== null)
+        .filter((c, i, all) => all.findIndex((o) => o.fee === c.fee) === i)
+        .map((c) => ({ value: String(c.fee), label: c.label, meta: inr(c.fee) }))
+    : [];
 
   // Calculate totals for new invoice draft
   const draftSubtotal =
-    consultationFee +
+    (consultationFee ?? 0) +
     additionalItems.reduce((acc, curr) => acc + curr.unit_price * curr.quantity, 0);
   const draftNetPayable = Math.max(0, draftSubtotal - discount);
 
@@ -189,92 +329,55 @@ export function CheckoutDrawer({
   useEffect(() => {
     if (!invoice) {
       setAmountToPay(draftNetPayable);
+      setAmountInvalid(false);
     }
   }, [invoice, draftNetPayable]);
 
   if (!isOpen || !visit || !patient) return null;
 
   // Field errors of the custom charge, shown only for what the user has typed (an untouched row is not an error).
-  const chargeFieldErrors = invoiceItemFieldErrors({ description: procedureDescription, unit_price: procedureFee, quantity: 1 });
+  const chargeFieldErrors = invoiceItemFieldErrors({ description: procedureDescription, unit_price: procedureFee ?? "", quantity: 1 });
   const chargeErrors = {
     description: procedureDescription !== "" ? chargeFieldErrors.description : undefined,
-    unit_price: procedureFee !== "" ? chargeFieldErrors.unit_price : undefined,
+    unit_price: procedureFee !== null ? chargeFieldErrors.unit_price : undefined,
   };
 
-  // Handler for adding charge item
-  const handleAddProcedure = async (desc?: string, fee?: number) => {
-    const finalDesc = (desc || procedureDescription).trim();
-    const finalFee = fee ?? (typeof procedureFee === "number" ? procedureFee : 0);
+  // Lines lock once money was taken (D-4): the bill is shown read-only; refund or void (10-04) to change it.
+  const linesLocked = !!invoice && (invoice.status !== "issued" || payments.length > 0);
 
+  // Handler for adding a charge: a command on an existing invoice, a local line on a new bill's draft.
+  const handleAddProcedure = (desc?: string, fee?: number) => {
+    const finalDesc = (desc || procedureDescription).trim();
+    const finalFee = fee ?? procedureFee ?? 0;
     if (!finalDesc || finalFee <= 0) return;
 
     if (invoice) {
-      // Direct server-side addition to existing invoice
-      setIsAddingItem(true);
+      if (linesLocked || typeof invoice.row_version !== "number") return;
       setError(null);
-      try {
-        const res = await addInvoiceItem({
-          invoice_id: invoice.id,
-          item_type: "procedure",
-          description: finalDesc,
-          unit_price: finalFee,
-          quantity: 1,
-        });
-
-        if (!res.success) {
-          setError(res.error || "Failed to add charge.");
-          return;
-        }
-
-        setProcedureDescription("");
-        setProcedureFee("");
-
-        const updated = await getVisitBillingDetails(visit.id);
-        setBillingData(updated);
-        if (updated.success && updated.invoice) {
-          setAmountToPay(updated.balanceDue);
-        }
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to add charge.");
-      } finally {
-        setIsAddingItem(false);
-      }
+      void lineCommand.run({ kind: "add", invoiceId: invoice.id, expectedVersion: invoice.row_version, description: finalDesc, unitPrice: finalFee });
     } else {
-      // Local addition to pending draft invoice
-      setAdditionalItems((prev) => [
-        ...prev,
-        {
-          description: finalDesc,
-          unit_price: finalFee,
-          quantity: 1,
-        },
-      ]);
+      setAdditionalItems((prev) => [...prev, { description: finalDesc, unit_price: finalFee, quantity: 1 }]);
       setProcedureDescription("");
-      setProcedureFee("");
+      setProcedureFee(null);
     }
   };
 
-  // Handler for removing charge item
-  const handleRemoveItem = async (index: number, existingItemId?: string) => {
+  // Handler for removing a charge.
+  const handleRemoveItem = (index: number, existingItemId?: string) => {
     if (existingItemId && invoice) {
+      if (linesLocked || typeof invoice.row_version !== "number") return;
       setError(null);
-      try {
-        const res = await deleteInvoiceItem(existingItemId);
-        if (!res.success) {
-          setError(res.error || "Failed to remove item.");
-          return;
-        }
-        const updated = await getVisitBillingDetails(visit.id);
-        setBillingData(updated);
-        if (updated.success && updated.invoice) {
-          setAmountToPay(updated.balanceDue);
-        }
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to remove charge.");
-      }
+      void lineCommand.run({ kind: "remove", invoiceId: invoice.id, expectedVersion: invoice.row_version, itemId: existingItemId });
     } else {
       setAdditionalItems((prev) => prev.filter((_, i) => i !== index));
     }
+  };
+
+  // The issued invoice's discount (set_invoice_discount; never above the charges).
+  const handleApplyDiscount = () => {
+    if (!invoice || linesLocked || typeof invoice.row_version !== "number" || discountDraft === null) return;
+    setError(null);
+    void lineCommand.run({ kind: "discount", invoiceId: invoice.id, expectedVersion: invoice.row_version, discount: discountDraft });
   };
 
   // After a failure whose outcome is unknown the command may have committed: reload what the server holds, show it, and only
@@ -302,15 +405,7 @@ export function CheckoutDrawer({
 
   // A payment refused because the invoice moved on (another device added an item, 09E-07, R-19): nothing was written. The drawer shows the latest
   // invoice and its balance, the fixed message stays, and the next attempt carries the new version.
-  const showLatestInvoice = async (): Promise<void> => {
-    try {
-      const updated = await getVisitBillingDetails(visit.id);
-      setBillingData(updated);
-      if (updated.success && updated.invoice) setAmountToPay(updated.balanceDue);
-    } catch (err: unknown) {
-      reportClientError("billing.visit_billing_reload.failed", err);
-    }
-  };
+  const showLatestInvoice = reloadBill;
 
   // Handler for checkout and collecting payment
   const handleCheckoutAndPay = (e: React.FormEvent) => {
@@ -328,7 +423,7 @@ export function CheckoutDrawer({
               {
                 item_type: "consultation" as const,
                 description: "OPD Consultation Fee",
-                unit_price: consultationFee,
+                unit_price: consultationFee ?? 0,
                 quantity: 1,
               },
               ...additionalItems.map((item) => ({
@@ -394,13 +489,13 @@ export function CheckoutDrawer({
           // 09E-14a (L5): the payment is recorded but the visit was not marked completed (for one, because the visit changed on another device). Never show the
           // success text: say what is true, keep the drawer open and refresh the board.
           reportClientError("queue.checkout_transition.failed", null);
-          setError(`Payment of ₹${amountToPay} was recorded, but the visit was not marked completed: ${queueRes.error.message} Check the visit, then mark it completed.`);
+          setError(`Payment of ${inr(amountToPay)} was recorded, but the visit was not marked completed: ${queueRes.error.message} Check the visit, then mark it completed.`);
           onSuccess();
           return;
         }
         setIsCompleted(true);
         setSuccessNotice(
-          `Payment of ₹${amountToPay} recorded successfully (${paymentMethod.toUpperCase()}) & Patient visit completed.`
+          `Payment of ${inr(amountToPay)} recorded successfully (${paymentMethod.toUpperCase()}) & Patient visit completed.`
         );
         onSuccess();
       } catch (err: unknown) {
@@ -445,7 +540,7 @@ export function CheckoutDrawer({
       />
 
       {/* Slide-over Drawer Container */}
-      <div className="fixed inset-y-0 end-0 w-full max-w-xl bg-white border-s border-gray-200 shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200 font-sans">
+      <div data-checkout-drawer="" className="fixed inset-y-0 end-0 w-full max-w-xl bg-white border-s border-gray-200 shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200 font-sans">
         {/* Drawer Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50/80">
           <div className="flex items-center gap-3">
@@ -585,10 +680,10 @@ export function CheckoutDrawer({
                       <div>
                         <span className="font-semibold text-gray-800 block">{item.description}</span>
                         <span className="text-[11px] text-fg-subtle capitalize">
-                          {item.item_type} · Qty {item.quantity} × ₹{item.unit_price}
+                          {item.item_type} · Qty {item.quantity} × {inr(item.unit_price)}
                         </span>
                       </div>
-                      <span className="font-bold text-gray-900">₹{item.total_price}</span>
+                      <span className="font-bold text-gray-900">{inr(item.total_price)}</span>
                     </div>
                   ))}
                 </div>
@@ -597,15 +692,15 @@ export function CheckoutDrawer({
                 <div className="pt-3 border-t border-gray-100 space-y-1.5 text-xs">
                   <div className="flex justify-between text-gray-500">
                     <span>Total Billed:</span>
-                    <span className="font-semibold text-gray-900">₹{currentTotalAmount}</span>
+                    <span className="font-semibold text-gray-900">{inr(currentTotalAmount)}</span>
                   </div>
                   <div className="flex justify-between text-gray-500">
                     <span>Amount Collected:</span>
-                    <span className="font-semibold text-emerald-700">₹{totalPaid}</span>
+                    <span className="font-semibold text-emerald-700">{inr(totalPaid)}</span>
                   </div>
                   <div className="flex justify-between text-sm font-bold text-gray-900 pt-2 border-t border-gray-100">
                     <span>Balance Due:</span>
-                    <span className="text-emerald-700">₹0</span>
+                    <span className="text-emerald-700">{inr(0)}</span>
                   </div>
                 </div>
 
@@ -640,7 +735,7 @@ export function CheckoutDrawer({
                               )}
                             </div>
                           </div>
-                          <span className="font-bold text-emerald-700">₹{p.amount}</span>
+                          <span className="font-bold text-emerald-700">{inr(Number(p.amount))}</span>
                         </div>
                       ))}
                     </div>
@@ -723,39 +818,28 @@ export function CheckoutDrawer({
                 {/* Consultation Fee (Only editable when creating new invoice) */}
                 {!invoice && (
                   <div className="space-y-2">
-                    <Field label="OPD Consultation Fee (₹)" htmlFor="consultationFee" required>
-                      <div className="relative">
-                        <span className="absolute start-3 top-2.5 text-fg-subtle font-semibold text-sm">₹</span>
-                        <Input
-                          id="consultationFee"
-                          type="number"
-                          min="0"
-                          step="50"
-                          value={consultationFee}
-                          onChange={(e) => setConsultationFee(Math.max(0, Number(e.target.value)))}
-                          className="ps-7 font-bold text-gray-900 rounded-xl"
-                        />
-                      </div>
+                    <Field label="OPD Consultation Fee" htmlFor="consultationFee" required>
+                      <MoneyInput
+                        id="consultationFee"
+                        value={consultationFee === null ? null : toPaise(consultationFee)}
+                        placeholder="Enter the fee"
+                        onValueChange={(paise) => setConsultationFee(paise === null ? null : fromPaise(paise))}
+                        className="font-bold text-gray-900 rounded-xl"
+                      />
                     </Field>
 
-                    <div className="flex items-center gap-1.5 pt-1">
-                      <span className="text-[11px] text-fg-subtle font-medium">Quick fee:</span>
-                      {[300, 500, 800, 1000].map((fee) => (
-                        <button
-                          key={fee}
-                          type="button"
-                          onClick={() => setConsultationFee(fee)}
-                          className={cn(
-                            "px-2 py-0.5 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer",
-                            consultationFee === fee
-                              ? "bg-accent-subtle text-accent border-accent"
-                              : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
-                          )}
-                        >
-                          ₹{fee}
-                        </button>
-                      ))}
-                    </div>
+                    {feeChips.length > 0 && (
+                      <ChipGroup
+                        type="single"
+                        aria-label="Clinic fees"
+                        className="pt-1"
+                        items={feeChips}
+                        value={consultationFee === null ? "" : String(consultationFee)}
+                        onValueChange={(value) => {
+                          if (value) setConsultationFee(Number(value));
+                        }}
+                      />
+                    )}
                   </div>
                 )}
 
@@ -775,17 +859,19 @@ export function CheckoutDrawer({
                             <div>
                               <span className="font-semibold text-gray-900 block">{item.description}</span>
                               <span className="text-[11px] text-fg-subtle capitalize">
-                                {item.item_type} · Qty {item.quantity} × ₹{item.unit_price}
+                                {item.item_type} · Qty {item.quantity} × {inr(item.unit_price)}
                               </span>
                             </div>
                             <div className="flex items-center gap-2.5">
-                              <span className="font-bold text-gray-900">₹{item.total_price}</span>
-                              {invoice.status !== "paid" && (
+                              <span className="font-bold text-gray-900">{inr(item.total_price)}</span>
+                              {!linesLocked && (
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveItem(-1, item.id)}
+                                  disabled={lineCommand.pending}
                                   className="p-1 rounded-lg text-fg-subtle hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                                   title="Remove charge"
+                                  aria-label={`Remove ${item.description}`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -810,7 +896,7 @@ export function CheckoutDrawer({
                           >
                             <span className="font-medium text-gray-800">{item.description}</span>
                             <div className="flex items-center gap-2.5">
-                              <span className="font-bold text-gray-900">₹{item.unit_price}</span>
+                              <span className="font-bold text-gray-900">{inr(item.unit_price)}</span>
                               <button
                                 type="button"
                                 onClick={() => handleRemoveItem(idx)}
@@ -827,7 +913,15 @@ export function CheckoutDrawer({
                   )}
                 </div>
 
+                {/* D-4: once money was taken the lines are read-only. */}
+                {linesLocked && (
+                  <p className="text-body-sm text-fg-muted" data-lines-locked="">
+                    Money was already taken on this bill. Refund or void to change this bill.
+                  </p>
+                )}
+
                 {/* Add Additional Service / Procedure Section */}
+                {!linesLocked && (
                 <div className="p-4 rounded-xl bg-gray-50/80 border border-gray-200 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
@@ -848,7 +942,7 @@ export function CheckoutDrawer({
                       >
                         <Plus className="w-3 h-3 text-accent" />
                         <span>{qs.description}</span>
-                        <span className="text-fg-subtle font-semibold">(₹{qs.fee})</span>
+                        <span className="text-fg-subtle font-semibold">({inr(qs.fee)})</span>
                       </button>
                     ))}
                   </div>
@@ -867,22 +961,15 @@ export function CheckoutDrawer({
                       />
                     </div>
                     <div className="col-span-3">
-                      <div className="relative">
-                        <span className="absolute start-2.5 top-2.5 text-fg-subtle text-xs font-semibold">₹</span>
-                        <Input
-                          type="number"
-                          placeholder="Fee"
-                          aria-label="Fee"
-                          min="0"
-                          value={procedureFee}
-                          onChange={(e) =>
-                            setProcedureFee(e.target.value === "" ? "" : Number(e.target.value))
-                          }
-                          invalid={Boolean(chargeErrors.unit_price)}
-                          aria-describedby={chargeErrors.unit_price ? "custom-charge-fee-error" : undefined}
-                          className="ps-6 text-xs rounded-xl"
-                        />
-                      </div>
+                      <MoneyInput
+                        placeholder="Fee"
+                        aria-label="Fee"
+                        value={procedureFee === null ? null : toPaise(procedureFee)}
+                        onValueChange={(paise) => setProcedureFee(paise === null ? null : fromPaise(paise))}
+                        invalid={Boolean(chargeErrors.unit_price)}
+                        aria-describedby={chargeErrors.unit_price ? "custom-charge-fee-error" : undefined}
+                        className="text-xs rounded-xl"
+                      />
                     </div>
                     <div className="col-span-2">
                       <Button
@@ -915,20 +1002,43 @@ export function CheckoutDrawer({
                   </div>
                 </div>
 
-                {/* Discount (if draft invoice) */}
+                )}
+
+                {/* Discount: a new bill's draft discount, or an issued, unpaid invoice's (set_invoice_discount). */}
                 {!invoice && (
-                  <Field label="Special Discount (₹)" htmlFor="checkoutDiscount">
-                    <div className="relative">
-                      <span className="absolute start-3 top-2.5 text-fg-subtle font-semibold text-sm">₹</span>
-                      <Input
-                        id="checkoutDiscount"
-                        type="number"
-                        min="0"
-                        step="10"
-                        value={discount}
-                        onChange={(e) => setDiscount(Math.max(0, Number(e.target.value)))}
-                        className="ps-7 font-medium text-gray-900 rounded-xl"
+                  <Field label="Special Discount" htmlFor="checkoutDiscount">
+                    <MoneyInput
+                      id="checkoutDiscount"
+                      value={discountInvalid ? null : toPaise(discount)}
+                      onValueChange={(paise, { empty }) => {
+                        setDiscountInvalid(paise === null && !empty);
+                        if (paise !== null || empty) setDiscount(paise === null ? 0 : fromPaise(paise));
+                      }}
+                      className="font-medium text-gray-900 rounded-xl"
+                    />
+                  </Field>
+                )}
+                {invoice && !linesLocked && (
+                  <Field label="Special Discount" htmlFor="invoiceDiscount">
+                    <div className="flex items-center gap-2">
+                      <MoneyInput
+                        id="invoiceDiscount"
+                        value={discountDraftInvalid ? null : toPaise(discountDraft ?? invoice.discount)}
+                        onValueChange={(paise, { empty }) => {
+                          setDiscountDraftInvalid(paise === null && !empty);
+                          if (paise !== null || empty) setDiscountDraft(paise === null ? 0 : fromPaise(paise));
+                        }}
+                        className="font-medium text-gray-900 rounded-xl"
                       />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleApplyDiscount}
+                        disabled={lineCommand.pending || discountDraftInvalid || discountDraft === null || discountDraft === invoice.discount}
+                        className="h-11 px-4 text-xs font-semibold rounded-xl"
+                      >
+                        Apply
+                      </Button>
                     </div>
                   </Field>
                 )}
@@ -938,7 +1048,7 @@ export function CheckoutDrawer({
                   <div className="flex justify-between text-gray-600">
                     <span>Subtotal:</span>
                     <span className="font-semibold text-gray-900">
-                      ₹{invoice ? invoice.subtotal : draftSubtotal}
+                      {inr(invoice ? invoice.subtotal : draftSubtotal)}
                     </span>
                   </div>
 
@@ -946,27 +1056,27 @@ export function CheckoutDrawer({
                     <div className="flex justify-between text-emerald-700">
                       <span>Discount:</span>
                       <span className="font-semibold">
-                        -₹{invoice ? invoice.discount : discount}
+                        {formatINR(-toPaise(invoice ? invoice.discount : discount))}
                       </span>
                     </div>
                   )}
 
                   <div className="flex justify-between text-gray-900 font-semibold pt-1 border-t border-gray-200">
                     <span>Total Billed:</span>
-                    <span>₹{currentTotalAmount}</span>
+                    <span>{inr(currentTotalAmount)}</span>
                   </div>
 
                   {totalPaid > 0 && (
                     <div className="flex justify-between text-emerald-700 font-medium">
                       <span>Amount Already Paid:</span>
-                      <span>₹{totalPaid}</span>
+                      <span>{inr(totalPaid)}</span>
                     </div>
                   )}
 
                   <div className="flex justify-between text-sm font-bold pt-2 border-t border-gray-200">
                     <span className="text-gray-900">Balance Due:</span>
-                    <span className={balanceDue > 0 ? "text-rose-600" : "text-emerald-700"}>
-                      ₹{balanceDue}
+                    <span className={balanceDue > 0 ? "text-danger-fg" : "text-emerald-700"}>
+                      {inr(balanceDue)}
                     </span>
                   </div>
                 </div>
@@ -974,7 +1084,7 @@ export function CheckoutDrawer({
 
               {/* Payment Collection Form (When Balance Remains) */}
               {balanceDue > 0 ? (
-                <form onSubmit={handleCheckoutAndPay} className="space-y-4 pt-1">
+                <form ref={paymentFormRef} onSubmit={handleCheckoutAndPay} className="space-y-4 pt-1">
                   <div className="p-5 rounded-2xl border border-gray-200 bg-white space-y-4 shadow-2xs">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                       <div>
@@ -986,25 +1096,24 @@ export function CheckoutDrawer({
                         </p>
                       </div>
                       <span className="px-2.5 py-0.5 text-xs font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200">
-                        ₹{balanceDue} Pending
+                        {inr(balanceDue)} Pending
                       </span>
                     </div>
 
                     {/* Amount to Collect Input */}
-                    <Field label="Amount to Collect (₹)" htmlFor="collectAmount" required>
-                      <div className="relative">
-                        <span className="absolute start-3.5 top-3 text-gray-500 font-bold text-base">₹</span>
-                        <Input
-                          id="collectAmount"
-                          type="number"
-                          min="1"
-                          max={balanceDue}
-                          value={amountToPay}
-                          onChange={(e) => setAmountToPay(Math.max(0, Number(e.target.value)))}
-                          className="ps-8 font-bold text-lg text-gray-900 h-12 rounded-xl"
-                          required
-                        />
-                      </div>
+                    <Field label="Amount to Collect" htmlFor="collectAmount" required>
+                      <MoneyInput
+                        id="collectAmount"
+                        value={amountInvalid ? null : toPaise(amountToPay)}
+                        maxPaise={toPaise(balanceDue)}
+                        overMaxMessage="More than the balance"
+                        onValueChange={(paise) => {
+                          setAmountInvalid(paise === null);
+                          if (paise !== null) setAmountToPay(fromPaise(paise));
+                        }}
+                        className="font-bold text-lg text-gray-900 h-12 rounded-xl"
+                        required
+                      />
                     </Field>
 
                     {amountToPay !== balanceDue && (
@@ -1012,10 +1121,13 @@ export function CheckoutDrawer({
                         <span>Partial payment selected. Remaining balance will stay due.</span>
                         <button
                           type="button"
-                          onClick={() => setAmountToPay(balanceDue)}
+                          onClick={() => {
+                            setAmountInvalid(false);
+                            setAmountToPay(balanceDue);
+                          }}
                           className="font-bold underline cursor-pointer hover:text-amber-900"
                         >
-                          Reset to Full (₹{balanceDue})
+                          Reset to Full ({inr(balanceDue)})
                         </button>
                       </div>
                     )}
@@ -1101,7 +1213,8 @@ export function CheckoutDrawer({
                   </div>
 
                   {/* Primary Action Buttons */}
-                  <div className="pt-2 flex items-center justify-end gap-3">
+                  <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
+                    <SaveStatus {...paymentStatus} className="me-auto" />
                     <Button
                       type="button"
                       variant="outline"
@@ -1114,7 +1227,7 @@ export function CheckoutDrawer({
 
                     <Button
                       type="submit"
-                      disabled={isPending || amountToPay <= 0}
+                      disabled={isPending || amountInvalid || discountInvalid || amountToPay <= 0 || (!invoice && consultationFee === null)}
                       className="h-11 px-6 rounded-xl bg-accent text-white hover:bg-accent-hover font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
                     >
                       {isPending ? (
@@ -1125,7 +1238,7 @@ export function CheckoutDrawer({
                       ) : (
                         <>
                           <IndianRupee className="w-4 h-4" />
-                          <span>Collect ₹{amountToPay} & Checkout</span>
+                          <span>Collect {inr(amountToPay)} & Checkout</span>
                         </>
                       )}
                     </Button>

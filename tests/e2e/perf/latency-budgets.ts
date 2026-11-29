@@ -17,6 +17,7 @@ export type BudgetKind =
   | "page-full" // page.goto, first data element (B-3)
   | "typeahead" // last keystroke, first option (B-4, B-5)
   | "save" // click or Enter, pending, confirmed (B-6, B-7, B-8)
+  | "open" // a sheet's own read when it opens: click, the read's data on screen (V2-10 10-02; no RSC page request, as a save)
   | "live" // a change in another browser, visible here (B-11)
   | "background" // a request the shell makes on its own
   | "request-budget" // the PR lane's per-path ceilings (V2-09d)
@@ -83,6 +84,9 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "in-app.O.settings-clinic", kind: "page-in-app", budget: "B-1", label: "Owner: Settings, clinic (nav link)", ...ONE_SECOND, owner: "09E-06" },
   { id: "in-app.O.staff", kind: "page-in-app", budget: "B-1", label: "Owner: Staff (nav link)", ...ONE_SECOND, owner: "09E-06" },
   { id: "in-app.O.billing-reports", kind: "page-in-app", budget: "B-1", label: "Owner: Billing reports (nav link; the receptionist has the permission but no link)", ...ONE_SECOND, owner: "09E-06" },
+  // V2-10 10-05 (D-13): the collections register, one read (public.billing_collections: rows, totals and versions of one statement).
+  { id: "in-app.O.collections", kind: "page-in-app", budget: "B-1", label: "Owner: Collections register (the link on Billing & Reports)", ...ONE_SECOND, owner: "10-05", pr: true },
+  { id: "in-app.O.collections-next-page", kind: "page-in-app", budget: "B-1", label: "Owner: Collections register, the next page (keyset cursor in the URL)", ...ONE_SECOND, owner: "10-05" },
 
   // B-3: full load of the same pages
   { id: "full.R.today", kind: "page-full", budget: "B-3", label: "Receptionist: Today, full load", ...FULL_LOAD, owner: "09E-06" },
@@ -92,6 +96,7 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "full.R.patient", kind: "page-full", budget: "B-3", label: "Receptionist: a patient, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.R.visits", kind: "page-full", budget: "B-3", label: "Receptionist: Visits, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.R.billing-reports", kind: "page-full", budget: "B-3", label: "Receptionist: Billing reports, full load", ...FULL_LOAD, owner: "09E-06" },
+  { id: "full.O.collections", kind: "page-full", budget: "B-3", label: "Owner: Collections register, full load", ...FULL_LOAD, owner: "10-05" },
   { id: "full.D.today", kind: "page-full", budget: "B-3", label: "Doctor: Today, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.D.consult-draft", kind: "page-full", budget: "B-3", label: "Doctor: a consult in draft, full load", ...FULL_LOAD, owner: "09E-05" },
   { id: "full.D.consult-sealed", kind: "page-full", budget: "B-3", label: "Doctor: a sealed consult, full load", ...FULL_LOAD, owner: "09E-05" },
@@ -113,6 +118,12 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "save.R.reschedule", kind: "save", maxRsc: 1, budget: "B-7", label: "Receptionist: reschedule", ...SAVE_CONFIRMED, owner: "09E-08" },
   { id: "save.R.cancel", kind: "save", maxRsc: 1, budget: "B-7", label: "Receptionist: cancel", ...SAVE_CONFIRMED, owner: "09E-08" },
   { id: "save.R.collect", kind: "save", budget: "B-7", label: "Receptionist: collect payment", ...SAVE_CONFIRMED, owner: "09E-08" },
+  // V2-10 10-03: the invoice line commands from the checkout drawer (one command each, the answer applied with setQueryData, no RSC refresh).
+  { id: "save.R.add-item", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: add a charge to an issued bill", ...SAVE_CONFIRMED, owner: "10-03", pr: true },
+  { id: "save.R.remove-item", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: remove a charge from an issued bill", ...SAVE_CONFIRMED, owner: "10-03" },
+  // V2-10 10-04: the invoice sheet's corrections (one command each, the answer applied with setQueryData, no RSC refresh).
+  { id: "save.O.refund", kind: "save", maxRsc: 0, budget: "B-7", label: "Owner: refund part of a paid bill from the invoice sheet", ...SAVE_CONFIRMED, owner: "10-04", pr: true },
+  { id: "save.R.cancel-invoice", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: cancel an unpaid bill from the invoice sheet", ...SAVE_CONFIRMED, owner: "10-04" },
   { id: "save.D.start-consult", kind: "save", maxRsc: 2, budget: "B-7", label: "Doctor: start consult", ...SAVE_CONFIRMED, owner: "09E-08" },
   { id: "save.D.draft-autosave", kind: "save", budget: "B-6", label: "Doctor: draft autosave", ...SAVE_REVERSIBLE, owner: "09E-08" },
   { id: "save.D.add-diagnosis", kind: "save", budget: "B-6", label: "Doctor: add a diagnosis", ...SAVE_REVERSIBLE, owner: "09E-08" },
@@ -120,6 +131,11 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "save.D.edit-rx-line", kind: "save", budget: "B-6", label: "Doctor: edit an Rx line", ...SAVE_REVERSIBLE, owner: "09E-08" },
   { id: "save.D.allergies", kind: "save", budget: "B-7", label: "Doctor: record allergies", ...SAVE_CONFIRMED, owner: "09E-08" },
   { id: "save.D.sign-finish", kind: "save", maxRsc: 1, budget: "B-8", label: "Doctor: sign and finish", targetMs: 1_000, maxMs: 1_400, owner: "09E-08" },
+  // V2-10 10-02 (D-10): Sign & Bill opens with one context read (the clinic's fee, the visit's version), and signs at the clinic's fee with that version.
+  { id: "open.D.sign-and-bill", kind: "open", budget: "B-1", label: "Doctor: open Sign & Bill (its one context read, the clinic's fee on screen)", ...ONE_SECOND, owner: "10-02", pr: true },
+  // V2-10 10-05 (P2-10): the receipt sheet's one read (the payload the PDF is drawn from), from a collections register row.
+  { id: "open.R.receipt", kind: "open", budget: "B-1", label: "Receptionist: open a receipt from the collections register (its one read, the receipt on screen)", ...ONE_SECOND, owner: "10-05" },
+  { id: "save.D.sign-and-bill", kind: "save", maxRsc: 1, budget: "B-8", label: "Doctor: Sign & Bill at the clinic's fee, with the visit version", targetMs: 1_000, maxMs: 1_400, owner: "10-02" },
 
   // B-11: a change made in another browser
   { id: "live.R.check-in-elsewhere", kind: "live", budget: "B-11", label: "Receptionist: a check-in made in a second browser moves the row", targetMs: 2_000, maxMs: 3_000, owner: "09E-04" },

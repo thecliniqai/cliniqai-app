@@ -33,6 +33,7 @@ function row(over: Partial<TodayRow>): TodayRow {
     followUp: null,
     rowVersion: 4,
     invoiceVersion: null,
+    invoiceId: null,
     actions: ["check_in", "start", "record_vitals", "reschedule", "no_show", "cancel"],
     ...over,
   };

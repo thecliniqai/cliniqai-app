@@ -327,7 +327,8 @@ export interface OpdDiagnosis {
   synonyms: string[];
 }
 
-export type InvoiceStatus = "draft" | "issued" | "paid" | "cancelled";
+/** V2-10 10-01/10-04: `void` (every rupee returned) joins the statuses; `draft` stays for old rows and is never written. */
+export type InvoiceStatus = "draft" | "issued" | "paid" | "cancelled" | "void";
 export type InvoiceItemType = "consultation" | "procedure" | "medicine" | "other";
 export type PaymentMethod = "cash" | "upi" | "card";
 

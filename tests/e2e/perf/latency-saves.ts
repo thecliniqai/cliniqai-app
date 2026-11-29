@@ -11,7 +11,7 @@ import { expect } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { freeBookingDate, invoicesOf, istInstant, run, seedPatient, seedPrescription, seedQueueToken, seedVisit, testTag } from "../support/m0-data";
 import { seedBookedToday, seedWaitingToday, todayName } from "../support/today-data";
-import { filterToday, openBill, openToday, rowInLane } from "../support/today-page";
+import { filterToday, openBill, openToday, rowInLane, showLane } from "../support/today-page";
 import { appointmentOf, bookingSheet, moveSheet, openSchedule, slotsLoaded } from "../support/schedule-page";
 import { rxField } from "../support/rx-entry";
 import { PERF_FAMILY } from "../support/perf-catalogue";
@@ -174,6 +174,92 @@ async function seedBookedOn(date: string, time: string, label: string): Promise<
     scheduledAt: istInstant(date, time),
   });
   return { visitId, name };
+}
+
+/** A completed visit of clinic A with an issued, unpaid bill of two charges (₹500 + ₹200), its drawer open (V2-10 10-03 rows). */
+async function openIssuedBill(page: Page, label: string): Promise<{ drawer: Locator; description: string }> {
+  const { tenantA } = run();
+  const name = `E2E Synthetic ${label} ${testTag()}`;
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
+  const visitId = await seedVisit({
+    tenantId: tenantA.id,
+    patientId: patient.id,
+    doctorId: doctorId(),
+    createdBy: tenantA.users.receptionist.id,
+    status: "completed",
+    signedAt: new Date().toISOString(),
+  });
+  await seedQueueToken(tenantA.id, visitId);
+  const admin = getAdminClient();
+  const { data: invoice } = await admin
+    .from("invoices")
+    .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, invoice_number: `E2E-PERF-${testTag()}`, subtotal: 700, total_amount: 700, status: "issued" })
+    .select("id")
+    .single()
+    .throwOnError();
+  await admin
+    .from("invoice_items")
+    .insert([
+      { tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: 500, quantity: 1, total_price: 500 },
+      { tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "procedure", description: "Synthetic dressing", unit_price: 200, quantity: 1, total_price: 200 },
+    ])
+    .throwOnError();
+  await openToday(page);
+  await page.waitForLoadState("networkidle");
+  await openBill(page, name);
+  const drawer = page.getByRole("heading", { name: "Patient Checkout & Billing" }).locator("xpath=ancestor::div[contains(@class,'fixed')][1]");
+  await expect(drawer.getByRole("button", { name: "Remove Synthetic dressing" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  return { drawer, description: `Synthetic nebulization ${testTag().slice(-6)}` };
+}
+
+/**
+ * V2-10 10-04: a completed visit of clinic A with an issued ₹650 bill (`paid` collected in cash; a full payment makes it paid), and its invoice sheet open
+ * from the Today row's bill chip, with the correction `action` chosen.
+ */
+async function openInvoiceSheet(page: Page, label: string, paid: number, action: "Refund…" | "Cancel bill…"): Promise<Locator> {
+  const { tenantA } = run();
+  const name = `E2E Synthetic ${label} ${testTag()}`;
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
+  const visitId = await seedVisit({
+    tenantId: tenantA.id,
+    patientId: patient.id,
+    doctorId: doctorId(),
+    createdBy: tenantA.users.receptionist.id,
+    status: "completed",
+    signedAt: new Date().toISOString(),
+  });
+  await seedQueueToken(tenantA.id, visitId);
+  const admin = getAdminClient();
+  const { data: invoice } = await admin
+    .from("invoices")
+    .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, invoice_number: `E2E-PERF-${testTag()}`, subtotal: 650, total_amount: 650, status: "issued" })
+    .select("id")
+    .single()
+    .throwOnError();
+  await admin
+    .from("invoice_items")
+    .insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: 650, quantity: 1, total_price: 650 })
+    .throwOnError();
+  if (paid > 0) {
+    await admin.from("payments").insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, amount: paid, payment_method: "cash", recorded_by: tenantA.users.receptionist.id }).throwOnError();
+    if (paid >= 650) await admin.from("invoices").update({ status: "paid" }).eq("id", invoice!.id).throwOnError();
+  }
+  await openToday(page);
+  await page.waitForLoadState("networkidle");
+  await filterToday(page, name);
+  await showLane(page, "Done");
+  await rowInLaneAny(page, name).getByRole("button", { name: `View bill of ${name}` }).click();
+  const sheet = page.locator("[data-invoice-sheet]");
+  await expect(sheet.locator("[data-invoice-totals]")).toBeVisible();
+  await sheet.getByRole("button", { name: action }).click();
+  await page.waitForLoadState("networkidle");
+  return sheet;
+}
+
+/** The row of `name` in whichever lane is on screen. */
+function rowInLaneAny(page: Page, name: string): Locator {
+  return page.locator("[data-queue-row]").filter({ hasText: name });
 }
 
 // --- what the held-POST spec reads from the database -------------------------------------------------------------------------------
@@ -396,6 +482,102 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       });
     },
   },
+  // V2-10 10-03: a charge added to / removed from an issued, unpaid bill through the drawer (one line command each; the answer applied with setQueryData).
+  {
+    id: "save.R.add-item",
+    role: "receptionist",
+    prepare: async (page) => {
+      const { drawer, description } = await openIssuedBill(page, "PerfAddItem");
+      await drawer.getByRole("textbox", { name: "Custom procedure or service" }).fill(description);
+      await drawer.getByRole("textbox", { name: "Fee" }).fill("150");
+      return { drawer, description };
+    },
+    act: async (page, state) => {
+      const { drawer, description } = state as { drawer: Locator; description: string };
+      return clickSave(page, drawer.getByRole("button", { name: "Add", exact: true }), {
+        confirmed: { selector: `[aria-label="Remove ${description}"]` },
+      });
+    },
+  },
+  {
+    id: "save.R.remove-item",
+    role: "receptionist",
+    prepare: async (page) => {
+      const { drawer } = await openIssuedBill(page, "PerfRemoveItem");
+      return { drawer };
+    },
+    act: async (page, state) => {
+      const { drawer } = state as { drawer: Locator };
+      return clickSave(page, drawer.getByRole("button", { name: "Remove Synthetic dressing" }), {
+        confirmed: { selector: '[aria-label="Remove Synthetic dressing"]', absent: true },
+      });
+    },
+  },
+  // V2-10 10-04: the invoice sheet's corrections (one confirmed command each; the answer applied with setQueryData, no RSC refresh).
+  {
+    id: "save.O.refund",
+    role: "owner",
+    prepare: async (page) => {
+      const sheet = await openInvoiceSheet(page, "PerfRefund", 650, "Refund…");
+      await sheet.getByLabel(/^Amount to refund/).fill("100");
+      await sheet.getByRole("radio", { name: "Cash" }).click();
+      await sheet.getByRole("radio", { name: "Billing mistake" }).click();
+      return { sheet };
+    },
+    act: async (page, state) => {
+      const { sheet } = state as { sheet: Locator };
+      return clickSave(page, sheet.getByRole("button", { name: "Refund ₹100" }), {
+        confirmed: { selector: "[data-invoice-refunds]", text: "Refund · Cash · Billing mistake" },
+      });
+    },
+  },
+  {
+    // V2-10 10-05 (P2-10): a receipt opened from a collections register row: its one read (the payload the PDF is drawn from) to the receipt on screen.
+    id: "open.R.receipt",
+    role: "receptionist",
+    prepare: async (page) => {
+      const { tenantA } = run();
+      const name = `E2E Synthetic PerfReceipt ${testTag()}`;
+      const number = `E2E-PERF-RCPT-${testTag()}`;
+      const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
+      const visitId = await seedVisit({ tenantId: tenantA.id, patientId: patient.id, doctorId: doctorId(), createdBy: tenantA.users.receptionist.id, status: "completed" });
+      const admin = getAdminClient();
+      const { data: invoice } = await admin
+        .from("invoices")
+        .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, invoice_number: number, subtotal: 650, total_amount: 650, status: "issued" })
+        .select("id")
+        .single()
+        .throwOnError();
+      await admin
+        .from("invoice_items")
+        .insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, item_type: "consultation", description: "Synthetic consultation", unit_price: 650, quantity: 1, total_price: 650 })
+        .throwOnError();
+      await admin.from("payments").insert({ tenant_id: tenantA.id, invoice_id: invoice!.id, amount: 650, payment_method: "cash", recorded_by: tenantA.users.receptionist.id }).throwOnError();
+      await page.goto("/billing/collections");
+      await page.waitForLoadState("networkidle");
+      return { number };
+    },
+    act: async (page, state) => {
+      const { number } = state as { number: string };
+      const button = page.getByRole("button", { name: `Receipt of ${number}` }).filter({ visible: true }).first();
+      return clickSave(page, button, { confirmed: { selector: "[data-receipt-ready]" } });
+    },
+  },
+  {
+    id: "save.R.cancel-invoice",
+    role: "receptionist",
+    prepare: async (page) => {
+      const sheet = await openInvoiceSheet(page, "PerfCancelBill", 0, "Cancel bill…");
+      await sheet.getByRole("radio", { name: "Charged twice" }).click();
+      return { sheet };
+    },
+    act: async (page, state) => {
+      const { sheet } = state as { sheet: Locator };
+      return clickSave(page, sheet.getByRole("button", { name: "Cancel bill", exact: true }), {
+        confirmed: { selector: "[data-invoice-stamp]", text: "Cancelled" },
+      });
+    },
+  },
   {
     id: "save.D.start-consult",
     role: "doctor",
@@ -563,6 +745,8 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       await page.getByRole("button", { name: /Finish visit/ }).first().click();
       const dialog = page.getByRole("dialog", { name: "Complete & Sign Consultation" });
       await expect(dialog).toBeVisible();
+      // V2-10 10-02: the sheet's context read (the clinic's fee and the visit's version) has answered before the measured click.
+      await expect(dialog.locator("[data-sign-bill-ready]")).toBeVisible({ timeout: 20_000 });
       return { dialog, visitId };
     },
     act: async (page, state) => {
@@ -572,7 +756,48 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       });
     },
   },
+  {
+    // V2-10 10-02 (D-10): the click on Finish visit to the clinic's fee on screen: the sheet's one context read (`sign_and_bill_context`).
+    id: "open.D.sign-and-bill",
+    role: "doctor",
+    prepare: async (page) => {
+      const { visitId } = await seedSignable("PerfSignOpen");
+      await openConsult(page, visitId);
+      return null;
+    },
+    act: async (page) =>
+      clickSave(page, page.getByRole("button", { name: /Finish visit/ }).first(), { confirmed: { selector: "[data-sign-bill-ready]" } }),
+  },
+  {
+    // V2-10 10-02: Sign & Bill at the clinic's fee with the visit version the context answered (the same press as save.D.sign-finish, on the new path).
+    id: "save.D.sign-and-bill",
+    role: "doctor",
+    prepare: async (page) => {
+      const { visitId } = await seedSignable("PerfSignBill");
+      await openConsult(page, visitId);
+      await page.getByRole("button", { name: /Finish visit/ }).first().click();
+      const dialog = page.getByRole("dialog", { name: "Complete & Sign Consultation" });
+      await expect(dialog.locator("[data-sign-bill-ready]")).toBeVisible({ timeout: 20_000 });
+      return { dialog };
+    },
+    act: async (page, state) => {
+      const { dialog } = state as { dialog: Locator };
+      return clickSave(page, dialog.getByRole("button", { name: /Sign & Route to Reception/ }), {
+        confirmed: { selector: 'h1, h2, h3, h4, [role="heading"]', text: "Consultation Finalized & Signed" },
+      });
+    },
+  },
 ];
+
+/** A visit the doctor can sign (a note and one prescription), as save.D.sign-finish seeds it. */
+async function seedSignable(label: string): Promise<{ visitId: string }> {
+  const { tenantA } = run();
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, `E2E Synthetic ${label} ${testTag()}`);
+  const visitId = await seedVisit({ tenantId: tenantA.id, patientId: patient.id, doctorId: doctorId(), createdBy: tenantA.users.receptionist.id, status: "waiting" });
+  await getAdminClient().from("clinical_notes").update({ clinical_notes: "E2E synthetic note" }).eq("visit_id", visitId).throwOnError();
+  await seedPrescription({ tenantId: tenantA.id, visitId, patientId: patient.id, doctorId: doctorId(), medicineName: `${label}${testTag()}` });
+  return { visitId };
+}
 
 // --- the typeahead rows -------------------------------------------------------------------------------------------------------------
 

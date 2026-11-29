@@ -8,17 +8,12 @@
  * member updates invoices or inserts payments; the services' charge edits still move the totals and the status
  * (computed in the database), and paying still works through record_payment. 05-11d (N-3, migration 000075): line
  * totals are computed, a paid invoice's items are locked, and a bill with payments is never lowered to the amount
- * collected, so only record_payment settles an invoice. Synthetic data only.
+ * collected, so only record_payment settles an invoice. V2-10 10-03 (migration 000142, D-4): no member writes invoice_items at all; charges change
+ * only through the line commands, and not once any payment exists (INVOICE_LOCKED). Synthetic data only.
  */
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-  addInvoiceItem,
-  deleteInvoiceItem,
-  INVOICE_BELOW_COLLECTED_MESSAGE,
-  INVOICE_LOCKED_MESSAGE,
-  recordPayment,
-} from "@/features/billing/service";
+import { addInvoiceItem, INVOICE_LOCKED_MESSAGE, recordPayment, removeInvoiceItem } from "@/features/billing/service";
 import { ctxFor } from "../helpers/context";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { insertReturningId, type TestDb } from "../helpers/db";
@@ -158,8 +153,8 @@ describe("M-INVOICE: invoices and payments are not writable through the Data API
   });
 });
 
-describe("N-3 (05-11d): a doctor cannot settle or zero an invoice through its items (PostgREST, the re-verifier's probes)", () => {
-  it("MI5: after a part payment, the doctor's item edit down to the amount collected is refused; the invoice is not paid", async () => {
+describe("N-3 (05-11d) / 10-03: a doctor cannot settle or zero an invoice through its items (PostgREST, the re-verifier's probes)", () => {
+  it("MI5: after a part payment, the doctor's item edit is refused (no item write since 000142); the invoice is not paid", async () => {
     const { invoiceId, itemId } = await seedBilledVisit(500);
     expect(
       await recordPayment(ctxFor(receptionist), { invoice_id: invoiceId, amount: 100, payment_method: "cash" })
@@ -170,43 +165,36 @@ describe("N-3 (05-11d): a doctor cannot settle or zero an invoice through its it
       .eq("id", itemId)
       .select("id");
     expect(data).toBeNull();
-    expect(error).toMatchObject({ code: "42501", message: "INVOICE_BELOW_COLLECTED" });
+    expect(error).toMatchObject({ code: "42501", message: "permission denied for table invoice_items" });
     expect(await invoiceState(invoiceId)).toBe("500/500/issued");
   });
 
-  it("MI6/MI7: a negative charge is refused and a typed line total is replaced by price x quantity", async () => {
+  it("MI6/MI7: neither the doctor nor a collector inserts a line directly (a negative charge or a typed total never reaches the table)", async () => {
     const { invoiceId } = await seedBilledVisit(500);
-    const negative = await doctor.client.from("invoice_items").insert({
-      tenant_id: owner.tenantId,
-      invoice_id: invoiceId,
-      item_type: "other",
-      description: "Synthetic credit",
-      unit_price: -500,
-      quantity: 1,
-      total_price: -500,
-    });
-    expect(negative.error?.code).toBe("23514");
-    const typed = await doctor.client
-      .from("invoice_items")
-      .insert({
+    for (const member of [doctor, receptionist]) {
+      const { error } = await member.client.from("invoice_items").insert({
         tenant_id: owner.tenantId,
         invoice_id: invoiceId,
-        item_type: "procedure",
-        description: "Synthetic procedure",
-        unit_price: 500,
+        item_type: "other",
+        description: "Synthetic credit",
+        unit_price: -500,
         quantity: 1,
-        total_price: 1,
-      })
-      .select("total_price")
-      .single();
-    expect(typed.error).toBeNull();
-    expect(Number(typed.data?.total_price)).toBe(500);
-    expect(await invoiceState(invoiceId)).toBe("1000/1000/issued");
+        total_price: -500,
+      });
+      expect(error).toMatchObject({ code: "42501", message: "permission denied for table invoice_items" });
+    }
+    expect(await invoiceState(invoiceId)).toBe("500/500/issued");
   });
 });
 
+async function versionOf(invoiceId: string): Promise<number> {
+  const { data, error } = await admin.from("invoices").select("row_version").eq("id", invoiceId).single();
+  if (error || !data) throw new Error(`invoice version read: ${error?.message}`);
+  return Number(data.row_version);
+}
+
 describe("M-INVOICE: the app's billing paths still work", () => {
-  it("adding and removing charges moves the totals and the paid/issued status; paying goes through record_payment", async () => {
+  it("adding a charge moves the totals (the command); paying goes through record_payment; a paid invoice is locked", async () => {
     const { invoiceId } = await seedBilledVisit(500);
     const ctx = ctxFor(receptionist);
 
@@ -216,29 +204,31 @@ describe("M-INVOICE: the app's billing paths still work", () => {
       description: "Synthetic dressing",
       unit_price: 150,
       quantity: 2,
+      client_request_id: randomUUID(),
+      expected_version: await versionOf(invoiceId),
     });
-    expect(added.success).toBe(true);
+    expect(added).toMatchObject({ ok: true, value: { subtotal: 800, totalAmount: 800, itemsCount: 2, status: "issued" } });
     expect(await invoiceState(invoiceId)).toBe("800/800/issued");
 
     const paid = await recordPayment(ctx, { invoice_id: invoiceId, amount: 800, payment_method: "upi" });
     expect(paid).toMatchObject({ success: true, status: "paid", totalPaid: 800, balanceDue: 0 });
     expect(await invoiceState(invoiceId)).toBe("800/800/paid");
 
-    // 05-11d (N-3): a paid invoice's charges are locked (no adjustment or refund path before V2-10). Before, a later
-    // charge reopened the balance and removing it "settled" the invoice again without a payment.
     const extra = await addInvoiceItem(ctx, {
       invoice_id: invoiceId,
       item_type: "other",
       description: "Synthetic extra",
       unit_price: 100,
       quantity: 1,
+      client_request_id: randomUUID(),
+      expected_version: await versionOf(invoiceId),
     });
-    expect(extra).toEqual({ success: false, error: INVOICE_LOCKED_MESSAGE });
+    expect(extra).toMatchObject({ ok: false, error: { code: "CONFLICT", reason: "INVOICE_LOCKED", message: INVOICE_LOCKED_MESSAGE } });
     expect(await invoiceState(invoiceId)).toBe("800/800/paid");
     expect(await paymentCount(invoiceId)).toBe(1);
   });
 
-  it("checkout with an advance: a charge added after a part payment, a removal that leaves a balance, then the rest is collected (05-11d)", async () => {
+  it("checkout with an advance (D-4): after a part payment no charge is added or removed, then the rest is collected", async () => {
     const { invoiceId, itemId } = await seedBilledVisit(500);
     const ctx = ctxFor(receptionist);
 
@@ -251,16 +241,17 @@ describe("M-INVOICE: the app's billing paths still work", () => {
       description: "Synthetic dressing",
       unit_price: 150,
       quantity: 1,
+      client_request_id: randomUUID(),
+      expected_version: await versionOf(invoiceId),
     });
-    expect(dressing.success).toBe(true);
-    expect(await invoiceState(invoiceId)).toBe("650/650/issued");
-
-    // Removing the consultation fee would bring the bill (150) below the ₹200 already collected: refused.
-    expect(await deleteInvoiceItem(ctx, itemId)).toEqual({ success: false, error: INVOICE_BELOW_COLLECTED_MESSAGE });
-    expect(await invoiceState(invoiceId)).toBe("650/650/issued");
-
-    // Removing the dressing leaves ₹300 due: allowed.
-    expect(await deleteInvoiceItem(ctx, dressing.item!.id)).toEqual({ success: true });
+    expect(dressing).toMatchObject({ ok: false, error: { reason: "INVOICE_LOCKED" } });
+    const removed = await removeInvoiceItem(ctx, {
+      invoice_id: invoiceId,
+      item_id: itemId,
+      client_request_id: randomUUID(),
+      expected_version: await versionOf(invoiceId),
+    });
+    expect(removed).toMatchObject({ ok: false, error: { reason: "INVOICE_LOCKED" } });
     expect(await invoiceState(invoiceId)).toBe("500/500/issued");
 
     const rest = await recordPayment(ctx, { invoice_id: invoiceId, amount: 300, payment_method: "upi" });

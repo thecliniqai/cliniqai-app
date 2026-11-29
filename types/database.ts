@@ -1335,6 +1335,71 @@ export type Database = {
           },
         ];
       };
+      invoice_refunds: {
+        Row: {
+          amount: number;
+          command_id: string;
+          id: string;
+          invoice_id: string;
+          kind: string;
+          payment_id: string | null;
+          payment_method: string;
+          reason: string;
+          recorded_at: string;
+          recorded_by: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          command_id: string;
+          id?: string;
+          invoice_id: string;
+          kind: string;
+          payment_id?: string | null;
+          payment_method: string;
+          reason: string;
+          recorded_at?: string;
+          recorded_by: string;
+          tenant_id: string;
+        };
+        Update: {
+          amount?: number;
+          command_id?: string;
+          id?: string;
+          invoice_id?: string;
+          kind?: string;
+          payment_id?: string | null;
+          payment_method?: string;
+          reason?: string;
+          recorded_at?: string;
+          recorded_by?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "invoice_refunds_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "invoice_refunds_tenant_invoice_fkey";
+            columns: ["tenant_id", "invoice_id"];
+            isOneToOne: false;
+            referencedRelation: "invoices";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "invoice_refunds_tenant_payment_fkey";
+            columns: ["tenant_id", "payment_id"];
+            isOneToOne: false;
+            referencedRelation: "payments";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       invoices: {
         Row: {
           created_at: string;
@@ -3259,6 +3324,16 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      add_invoice_item: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_item: Json;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       add_to_waitlist: {
         Args: {
           p_client_request_id: string;
@@ -3292,6 +3367,27 @@ export type Database = {
           slot_end: string;
           slot_start: string;
         }[];
+      };
+      billing_collections: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_from: string;
+          p_limit?: number;
+          p_tenant_id: string;
+          p_to: string;
+        };
+        Returns: Json;
+      };
+      cancel_invoice: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_reason: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       cancel_visit: {
         Args: {
@@ -3639,10 +3735,6 @@ export type Database = {
           strength: string;
         }[];
       };
-      generate_tenant_invoice_number: {
-        Args: { p_tenant_id: string };
-        Returns: string;
-      };
       get_reschedule_context: {
         Args: { p_from: string; p_to: string; p_token: string };
         Returns: Json;
@@ -3685,6 +3777,10 @@ export type Database = {
       };
       invite_staff: {
         Args: { p_email: string; p_role: string; p_tenant: string };
+        Returns: Json;
+      };
+      invoice_sheet: {
+        Args: { p_invoice_id: string; p_tenant_id: string };
         Returns: Json;
       };
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
@@ -3842,6 +3938,18 @@ export type Database = {
           phone: string;
         }[];
       };
+      refund_payment: {
+        Args: {
+          p_amount: number;
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_method: string;
+          p_reason: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       register_and_book: {
         Args: {
           p_client_request_id: string;
@@ -3869,6 +3977,16 @@ export type Database = {
       release_job: {
         Args: { p_id: string; p_lease_token: string };
         Returns: boolean;
+      };
+      remove_invoice_item: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_item_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       remove_member: {
         Args: { p_membership_id: string; p_reason: string };
@@ -4009,6 +4127,16 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      set_invoice_discount: {
+        Args: {
+          p_client_request_id: string;
+          p_discount: number;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       share_object_path: {
         Args: {
           p_owner_id: string;
@@ -4034,6 +4162,10 @@ export type Database = {
       share_type_roles: { Args: { p_type: string }; Returns: string[] };
       show_limit: { Args: Record<PropertyKey, never>; Returns: number };
       show_trgm: { Args: { "": string }; Returns: string[] };
+      sign_and_bill_context: {
+        Args: { p_tenant_id: string; p_visit_id: string };
+        Returns: Json;
+      };
       sign_consultation: {
         Args: {
           p_client_request_id: string;
@@ -4077,11 +4209,33 @@ export type Database = {
         };
         Returns: Json;
       };
+      update_invoice_item: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_item: Json;
+          p_item_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       view_patient_record: {
         Args: { p_patient_id: string; p_tenant_id: string };
         Returns: Json;
       };
       visit_slot: { Args: { p_at: string; p_mins: number }; Returns: unknown };
+      void_invoice: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_version?: number;
+          p_invoice_id: string;
+          p_method: string;
+          p_reason: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       webhook_delivery_claim: {
         Args: { p_id: string };
         Returns: {

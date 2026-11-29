@@ -14,7 +14,7 @@ const VISIT = "00000000-0000-4000-8000-0000000000c1";
 function db(tenant: { data: unknown; error: unknown }) {
   const chain = (result: { data: unknown; error: unknown }) => {
     const c: Record<string, unknown> = {};
-    for (const k of ["select", "eq", "order", "limit"]) c[k] = () => c;
+    for (const k of ["select", "eq", "not", "order", "limit"]) c[k] = () => c;
     c.maybeSingle = async () => result;
     c.then = (resolve: (v: unknown) => void) => resolve(result);
     return c;

@@ -43,6 +43,7 @@ async function invoice(visitId: string, patientId: string, total: number, paid: 
     visit_id: visitId,
     patient_id: patientId,
     invoice_number: `PR-${Math.random().toString(36).slice(2, 9)}`,
+    subtotal: total,
     total_amount: total,
   });
   for (const amount of paid > 0 ? [paid / 2, paid / 2] : []) {
@@ -118,6 +119,7 @@ const strip = (rows: readonly Partial<TodayRow>[]) =>
       const copy: Partial<TodayRow> = { ...row };
       delete copy.rowVersion;
       delete copy.invoiceVersion;
+      delete copy.invoiceId;
       return { ...copy, doctorName: copy.doctorName?.replace(/^Doctor \(\d+\)$/, "Doctor (n)") };
     })
     .sort((a, b) => String(a.visitId).localeCompare(String(b.visitId)));

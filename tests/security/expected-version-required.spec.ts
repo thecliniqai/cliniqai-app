@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => mockState.cl
 
 import { checkInVisit, completeVisit, startConsultation } from "@/features/queue/actions";
 import { cancelVisit, confirmAppointment, markNoShow, rescheduleVisit } from "@/features/visits/scheduling";
-import { recordPayment } from "@/features/billing/actions";
+import { addInvoiceItem, recordPayment, removeInvoiceItem, setInvoiceDiscount, updateInvoiceItem } from "@/features/billing/actions";
 
 describe("expectedVersionError", () => {
   it.each([0, 1, 7, 2 ** 31])("accepts %s", (v) => expect(expectedVersionError(v)).toBeNull());
@@ -52,6 +52,15 @@ describe("the actions refuse a missing or malformed version before they touch an
       for (const r of calls) expect(r).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED", reason: "EXPECTED_VERSION_REQUIRED" } });
       const paid = await recordPayment({ visit_id: visitId, expected_invoice_version: v } as never);
       expect(paid).toMatchObject({ success: false });
+      // V2-10 10-03: the invoice line commands (any invoice id: the version is refused before anything is read).
+      const line = { invoice_id: randomUUID(), item_id: randomUUID(), client_request_id: randomUUID(), expected_version: v };
+      const lines = [
+        await addInvoiceItem({ ...line, description: "Synthetic", unit_price: 1 } as never),
+        await updateInvoiceItem({ ...line, changes: { quantity: 2 } } as never),
+        await removeInvoiceItem(line as never),
+        await setInvoiceDiscount({ ...line, discount: 1 } as never),
+      ];
+      for (const r of lines) expect(r).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED", reason: "EXPECTED_VERSION_REQUIRED" } });
     }
     const { data } = await owner.client.from("visits").select("status").eq("id", visitId).single();
     expect(data?.status).not.toBe("completed");

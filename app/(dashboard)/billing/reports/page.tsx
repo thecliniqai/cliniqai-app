@@ -4,10 +4,7 @@ import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/permissions/guards";
 import { getDailyCollectionReport } from "@/features/billing/reports-actions";
 import { CollectionReportsView } from "@/components/billing/collection-reports-view";
-import { createClient } from "@/lib/supabase/server";
-import { getTenantTimeZoneAndVersions } from "@/lib/datetime/server";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
-import { todayInTz } from "@/lib/datetime";
 import { ChangedElsewhere } from "@/components/shell/changed-elsewhere";
 
 export const metadata: Metadata = {
@@ -25,12 +22,12 @@ async function BillingReportsPage() {
     redirect("/today");
   }
 
-  // The clinic's day in its own zone (V2-03 03-05); the view reads the same zone from the layout.
-  // The clinic's day in its own zone (V2-03 03-05; the view reads the same zone from the layout) and the versions the report is read at (R-9, R-18), in one
-  // statement BEFORE the report is read: the versions are a lower bound of what it shows, and the report's own zone read finds the zone already known.
-  const { zone, versions: basis } = await getTenantTimeZoneAndVersions(await createClient(), session.tenantId);
-  const todayStr = todayInTz(zone);
-  const reportResult = await getDailyCollectionReport(todayStr, todayStr);
+  // V2-10 10-05: one read (public.billing_collections): the clinic's today (two empty dates: the database reads the clinic's zone), the rows, the totals
+  // and the clinic versions of the same statement, the exact basis of the changed-elsewhere notice (R-9, R-18).
+  void session;
+  const reportResult = await getDailyCollectionReport("", "");
+  const basis = reportResult.success ? reportResult.data.versions : null;
+  const todayStr = reportResult.success ? reportResult.data.dateRange.start : "";
 
   const initialData = reportResult.success
     ? reportResult.data
@@ -47,6 +44,7 @@ async function BillingReportsPage() {
           outstandingReceivables: 0,
         },
         payments: [],
+        listing: { listed: 0, total: 0, truncated: false },
       };
 
   return (
