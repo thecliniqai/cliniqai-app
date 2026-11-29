@@ -486,3 +486,12 @@ Runs (stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0
 - e2e (`npm run e2e:build`; tests/e2e/settings, tests/e2e/security, tests/e2e/pwa/04-offline on desktop-chrome + pixel-7): 77 passed,
   3 skipped (desktop-only by design), 0 failed (public-token-rate-limit exercises the HMAC ip key end to end).
 - typecheck clean; eslint 0 errors; inventory 0 flagged; ci:ui-policy PASS; ci:ai-l1 PASS; gen-openapi --check + openapi-breaking PASS.
+
+## Orchestrator decisions at the review round (CTO delegate)
+- M-1 platform kill switch (`platform_settings.api_v1_enabled`, default off) accepted in addition to C-3's env flag + clinic
+  switch: the anon RPCs are reachable through PostgREST, so the only global off switch that holds must live in the database.
+- Footer change ("Reply STOP to opt out", brand removed) kept on every template, with the plain-STOP fallback built so the footer
+  is true; Meta re-approval of the changed templates is a PO action (12A-P2).
+- `inbound-retry-db` CI failure (46244391137) root-caused to a 1-in-100 synthetic number collision, fixed in f3784e77; the
+  pixel-7 offline failure root-caused to the consent field pushing the sheet's submit below the fold (649d149b).
+- Vitest FLOOR stays 6455 (a floor; CI measures ~8990): re-measure is a V2-14 hygiene item.
