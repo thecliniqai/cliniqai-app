@@ -249,6 +249,9 @@ insert into c2c_definer values
   ('public.reschedule_token_visit', 'system', 'reschedule route (A1)'),
   ('public.enqueue_message_system', 'system', 'system message writer'),
   ('public.record_patient_reply_opt_out', 'system', 'inbound STOP reply: whatsapp_opt_out + withdrawn appointment_communications (patient_reply); service role + closed actor (000161, 12A-03)'),
+  ('public.reminder_scan_system', 'system', 'reminder.scan job: one producer batch at the runner''s clock; service role + no session (000162, 12A-04)'),
+  ('private.produce_appointment_reminders', 'internal', 'reminder producer behind reminder_scan_system: full clinics only, every read and write filtered by the visit''s tenant (000162, 12A-04)'),
+  ('private.appointment_reminders_follow_queue', 'internal', 'trigger: an appointment_reminder queue row''s outcome on its reminder (000162, 12A-04)'),
   ('public.enqueue_unmatched_reply_system', 'system', 'system message writer'),
   ('public.enqueue_webhook_event_system', 'system', 'system webhook writer'),
   ('public.get_tenant_table_rls_policies', 'system', 'RLS catalogue helper for tests'),
@@ -408,7 +411,8 @@ select set_eq(
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
     'private.tenants_create_default_location:', 'private.fill_default_location:',
     'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:',
-    'public.record_consent:authenticated', 'public.record_patient_reply_opt_out:service_role'
+    'public.record_consent:authenticated', 'public.record_patient_reply_opt_out:service_role',
+    'public.reminder_scan_system:service_role', 'private.produce_appointment_reminders:', 'private.appointment_reminders_follow_queue:'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -603,6 +607,8 @@ insert into c2c_access values
   ('public.rate_limit_hit', 'neutral'), ('public.session_status_check', 'neutral'),
   -- 000161 (12A-03): record_consent needs the active, full clinic; a patient's STOP reply is honoured at any level (it only withdraws).
   ('public.record_consent', 'refuses'), ('public.record_patient_reply_opt_out', 'neutral'),
+  -- 000162 (12A-04): the scan produces only for full clinics (a locked clinic gets no reminder; queued ones are cancelled at claim).
+  ('public.reminder_scan_system', 'claim'),
   ('public.consume_reschedule_token', 'token'), ('public.get_reschedule_context', 'token'), ('public.get_reschedule_slots', 'token'), ('public.resolve_share_token', 'token'),
   ('public.share_token_object', 'token'),
   ('public.claim_jobs', 'claim'), ('public.complete_job', 'claim'), ('public.defer_job', 'claim'), ('public.fail_job', 'claim'),

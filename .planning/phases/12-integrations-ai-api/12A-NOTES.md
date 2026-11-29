@@ -250,3 +250,78 @@ Runs (local stack clinicos12a, --retry=0 / --retries=0):
 Tests changed: actor_bindings_audit.test.sql (forced recorder), definer_functions.test.sql (registry), outbox-queue.spec.ts (governance.ts
 cases removed), enqueue-message-rpc-db.spec.ts (result shape, rule cases), backfill/replay-job/review3-fixes DB specs (narrow the result
 union), msg91-webhook.spec.ts (note without phone), two-way-bot.spec.ts (STOP parsing), dpdp-rights.spec.ts (v2 purposes).
+
+## 12A-04 Appointment reminders (000162_appointment_reminders)
+
+Built: `public.appointment_reminders` (unique `appointment_reminders_once (visit_id, window_h, scheduled_at)`, RLS select appointments:view, no
+tenant writes); `private.reminder_due_at` (D-7); `private.produce_appointment_reminders(p_now, p_limit)` + service-role entry
+`public.reminder_scan_system(p_now, p_limit)`; `ops.enqueue_reminder_scan()` + pg_cron `reminder-scan` `*/5 * * * *` (dedupe
+`reminder-scan:<YYYYMMDDTHHMI UTC>`), `ops.ensure_schedules()` now ten schedules; `private.message_claim_check` replaced (same signature):
+VISIT_CHANGED / REMINDERS_OFF for appointment_reminder; trigger `communication_queue_follow_reminder` mirrors the queue outcome on the
+reminder; `ops.message_templates` row `appointment_reminder` (five params, system template); `lib/jobs/internal/handlers/reminder-scan.ts`
+(registered); reminder card on /settings/clinic (owner/admin) with the D-8 quota notice.
+
+Decisions (one line each):
+- Windows come due only inside a 30 min lookback (`due_at in (p_now - 30 min, p_now]`): a window missed by more (runner down, or booked late)
+  is not sent late; the scan runs every 5 min, so six scans see each window.
+- A window is skipped when the visit was created after it came due (`created_at <= due_at`): no reminder minutes after the booking message.
+  A reschedule keeps created_at, so a reschedule inside a window's lookback can still get that window (accepted: rare, and correct time).
+- D-7 drop rule compares with the next window's nominal time and drops on equal (`>=`), so {4,2} never sends two reminders at 08:00.
+- Skipped rows are written for governance blocks (CONSENT_MISSING, OPTED_OUT, QUOTA_EXCEEDED, ...) and for NO_MOBILE (no usable Indian mobile)
+  and refused input (the enqueue's P0001/P0002 code, e.g. INPUT_INVALID for a clinic name with a link); a skipped window is never retried.
+  Locked clinics (access level not full) and clinics with reminders off get no row at all, as the plan says.
+- Status set gained `failed` (queue row dead-lettered: reason DELIVERY_FAILED) next to queued|sent|skipped|cancelled; `updated_at` added.
+- Outcome follows the queue row through an AFTER UPDATE OF status trigger (definer) instead of writing from the STABLE claim check, so a
+  governance cancel at claim (opted out after queueing) is mirrored too; reason = the `governance:<REASON>` code.
+- The claim check also refuses a reminder queue row with no reminder record (fail closed) and, new code, REMINDERS_OFF when the clinic
+  switched reminders off after queueing (a clinic that turns them off expects none to go).
+- ON CONFLICT DO NOTHING without a target: the unique constraint is the one control (a target would turn "constraint dropped" into an error,
+  not a duplicate), and the fails-without drops exactly it.
+- Concurrency proof is in Vitest (`tests/jobs/reminder-scan-db.spec.ts`, two psql sessions, A holds its transaction in pg_sleep until B has
+  started) because pgTAP runs in one transaction; pgTAP covers the sequential re-run.
+- Handler bound 20 s with an 18 s batch budget (not 25 s): the runner's pass is 25 s and starts a job only while bound + 1.5 s margins fit.
+- `reminder_scan_system` accepts p_now within -1 day..+3 days of now() (time travel for the specs, never an arbitrary instant); service role
+  only, `auth.uid()` must be null.
+- Params: first name = first word of full_name ("there" if empty), clinic = tenants.name ("your clinic"), date `FMDD Mon YYYY` and time
+  `FMHH12:MI am` in tenants.timezone, doctor = membership full_name with the booking message's "Dr." rule ("your doctor" if empty).
+- Message dedupe key `reminder:<reminder id>`; created_by NULL (system); run at due_at (the claim re-check governs the send time again).
+- Settings: direct upsert of tenant_messaging_config under its clinic:manage RLS (the 09C-04 Rx print pattern), audit
+  clinic.settings.update {fields_changed: [reminder_settings]}; sensitive-action entry clinic_settings.reminders; no definer command.
+- D-8 banner lives on the reminder card (owner/admin see it on /settings/clinic); the count is read through RLS with the same filter as
+  private.messages_sent_this_month (no new RPC). A shell-wide owner banner would add a read to every page: not done (latency lane).
+- Brand strings: every WhatsApp template footer "ClinicQ Health Services"/"ClinicQ Pediatrics" -> "Reply STOP to opt out" (STOP is honoured
+  since 12A-03); doc comments and msg91 script banners lose "ClinicQ". The webhook ping text "ClinicQ Developer Settings" lives in applied
+  migrations and the API v1 surface (12A-05, X-ClinicQ-Signature ruling): left to 12A-05.
+- Reminder template positional order: patient_name, clinic_name, appointment_date, appointment_time, doctor_name (mapping.ts and the DB row).
+- `appointment_reminders (tenant_id, visit_id) -> visits` is ON DELETE RESTRICT (P1-08, delete_rules.test.sql: no CASCADE of history; a tenant
+  delete still cascades, composite_fks case 6); `queue_id -> communication_queue` ON DELETE SET NULL with a full index (fk_indexes.test.sql
+  refuses a partial one).
+- Registries touched beyond the BRIEF list: tests/authz/table-matrix.ts (+ `npm run authz:gen`: authz_matrix, completeness, access_lock_rls,
+  AUTHZ-MATRIX.md), table-matrix.spec.ts DELETE list, composite_fks.test.sql (new tenant FK), sensitive-actions-db.spec.ts case,
+  guard valid-inputs entry, ensure-schedules spec + restore_drill_checks.sql + runbooks (ten schedules).
+
+MSG91 WhatsApp template draft (PO action 1; category UTILITY, language en, name `appointment_reminder`):
+- Header (text): `Appointment Reminder`
+- Body: `Hello {{1}}, this is a reminder of your appointment at {{2}} on {{3}} at {{4}} with {{5}}. Please confirm if you will be attending, or
+  choose Reschedule or Cancel below.`
+- Footer: `Reply STOP to opt out`
+- Buttons (quick reply): `Confirm`, `Cancel`, `Reschedule`
+- Sample values: {{1}} Rahul, {{2}} Pune Care Clinic, {{3}} 3 Dec 2026, {{4}} 10:30 am, {{5}} Dr. Aditi Rao
+- Parameters: 1 patient first name, 2 clinic name, 3 local date, 4 local time, 5 doctor display name (already "Dr. ..."; no "Dr." in the copy).
+  Kept in lib/messaging/templates/whatsapp-templates.json. Until approved and its id is given, MESSAGING_PROVIDER=sink everywhere.
+
+Fails-without (High: duplicate reminder), local DB only: `alter table public.appointment_reminders drop constraint appointment_reminders_once`
+-> `tests/jobs/reminder-scan-db.spec.ts -t concurrent`:
+`× two concurrent producers make one reminder per window (unique visit, window, time) — expected [ '24|queued|-', '24|queued|-' ] to deeply
+equal [ '24|queued|-' ]` (1 failed). Restored (`add constraint appointment_reminders_once unique (visit_id, window_h, scheduled_at)`), the
+spec passes 3/3; a later `db reset` re-applied 000162 for the evidence runs. (First attempt with a conflict target made the race an error
+instead of a duplicate; the producer now uses a target-less ON CONFLICT so the constraint is the only control.)
+
+Runs (local stack clinicos12a, CLINICOS_LANE_PORT_OFFSET=1000, --retry=0 / --retries=0, after a final `db reset`):
+- pgTAP lane: 92 files, 10546 tests PASS; `assert-pgtap-report.mjs` PASS (floor 10546, required 92). appointment_reminders 50/50.
+- Vitest tests/jobs tests/messaging + grep hits (readiness, health, sensitive-actions, authz matrix/drift, dpdp, remove-member,
+  notifications, ops ensure-schedules/heartbeat/report/quota/restore-drill, pwa sign-out, query cleanup, reschedule, security sweeps,
+  guard-actions, webhook-lockdown, storage, lock-enforcement): 63 files, 1964 tests PASS (first pass: 4 failures, all registries —
+  sensitive-actions case list, table-matrix DELETE list — fixed; guard-actions leg 3 needed the valid-inputs entry).
+- e2e (`npm run e2e:build`, then tests/e2e/settings on desktop-chrome): 3 passed (reminder-settings x2, developer-test-ping) + 8 setup.
+- typecheck clean; `npx eslint .` 0 errors; `npm run inventory` 0 flagged; ci:ui-policy and ci:ai-l1 PASS; schema snapshot --check PASS.

@@ -185,6 +185,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.doctor_prescription_templates": "perm(consultations:edit) AND self(doctor_id)",
   "public.doctor_text_macros": "perm(consultations:edit) AND self(doctor_id)", // V2-09b 000115: the owning doctor only, every operation
   "public.communication_queue": "rpc_only",
+  "public.appointment_reminders": "rpc_only", // V2-12A 000162: the reminder producer and the queue follow trigger are the only writers
   "public.in_app_notifications": "self(recipient_user_id) AND full",
   "public.tenant_messaging_config": "rpc_only",
   "public.audit_logs": "rpc_only",

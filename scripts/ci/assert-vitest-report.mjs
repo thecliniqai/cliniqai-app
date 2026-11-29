@@ -143,6 +143,8 @@
  *          (11, 1, 1, 1, 6) and tests/security/rate-limit-guard.spec.ts (17). The suite only grew.
  *   unchanged — V2-12A 12A-03: REQUIRED_FILES + tests/messaging/governance-db.spec.ts (2); tests/messaging/outbox-queue.spec.ts lost the cases of the
  *          deleted lib/messaging/governance.ts (now pgTAP message_governance.test.sql).
+ *   unchanged — V2-12A 12A-04: REQUIRED_FILES + tests/jobs/reminder-scan-db.spec.ts (3: tracer through the runner, concurrent producers
+ *          (fails-without target), MSG91 contract); tests/ops/ensure-schedules-db.spec.ts lists the tenth schedule. The suite only grew.
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -600,6 +602,8 @@ const REQUIRED_FILES = [
   "tests/security/rate-limit-guard.spec.ts",
   // V2-12A 12A-03: governance at enqueue and at claim through the real handler (tracer, fails-without target) and the MSG91 no-body contract.
   "tests/messaging/governance-db.spec.ts",
+  // V2-12A 12A-04: the reminder.scan job through the runner (tracer, time travel), concurrent producers (fails-without target), the MSG91 body.
+  "tests/jobs/reminder-scan-db.spec.ts",
 ];
 
 const file = process.argv[2];

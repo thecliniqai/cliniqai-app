@@ -227,6 +227,10 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/settings/actions.ts#updateRxPrintSettings": {
     args: (a) => [{ rx_paper_size: "A4", rx_letterhead_mode: "blank_paper", letterhead_top_margin_mm: 38.8, letterhead_bottom_margin_mm: 21.2, ...acting(a) }],
   },
+  // V2-12A 12A-04: the reminder switch and windows; the values are the defaults (on, 24 h and 2 h), so the shared world's later legs are unchanged.
+  "features/settings/actions.ts#updateReminderSettings": {
+    args: (a) => [{ reminders_enabled: true, first_window_h: 24, second_window_h: 2, ...acting(a) }],
+  },
   "features/patients/dedup.ts#findPotentialDuplicates": { args: () => [{ phone: syntheticPhone(), fullName: "Synthetic Guard" }] },
   // V2-09c 09C-01: the Rx command takes the visit and the changes; the acting fields are forged at the top level of the input and must be ignored.
   // V2-09c 09C-03: "Same as last visit" takes the visit being written, the signed visit of the same patient to copy from and the parts; only ids travel.

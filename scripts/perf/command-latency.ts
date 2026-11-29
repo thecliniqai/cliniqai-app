@@ -560,6 +560,11 @@ async function main(): Promise<void> {
     );
     await measure("rate_limit_hit (same bucket)", "command", async () => () => owner.client.rpc("rate_limit_hit", { p_policy: "search.patients" }));
     await measure("session_status_check", "command", async () => () => owner.client.rpc("session_status_check", { p_tenant: t.tenantId }));
+    // V2-12A 12A-04 (000162): one reminder.scan batch as the job runs it (service role, the runner's clock; the lane's clinic has no due
+    // window at this instant, so this is the scan's selection cost over the lane's booked visits).
+    await measure("reminder_scan_system (one batch)", "command", async () => () =>
+      admin.rpc("reminder_scan_system", { p_now: new Date().toISOString(), p_limit: 200 }),
+    );
     // V2-09e H-1 (000129, R-16): the medicine shards the device downloads, on the full-size synthetic catalogue (93,911 brands, 10,305 generics; the lane's
     // perf-* rows, deleted in `finally`). The first brand shard and the last one (OFFSET 84,000: the shard that timed out under 000128).
     const { upsertPerfCatalogue } = await import("../../tests/e2e/support/perf-catalogue");

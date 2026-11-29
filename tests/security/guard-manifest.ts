@@ -329,6 +329,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/settings/actions.ts#updateStaffMember": "clinic:manage",
   "features/settings/actions.ts#updateStatutorySettings": "clinic:manage",
   "features/settings/actions.ts#updateRxPrintSettings": "clinic:manage",
+  "features/settings/actions.ts#getReminderSettings": "clinic:manage",
+  "features/settings/actions.ts#updateReminderSettings": "clinic:manage",
   "features/settings/actions.ts#updateUserProfile":
     { member: "A member edits their own profile." },
   "features/staff/actions.ts#acceptInvite":

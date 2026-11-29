@@ -175,6 +175,71 @@ export type Database = {
           },
         ];
       };
+      appointment_reminders: {
+        Row: {
+          created_at: string;
+          due_at: string;
+          id: string;
+          queue_id: string | null;
+          reason: string | null;
+          scheduled_at: string;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+          visit_id: string;
+          window_h: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          due_at: string;
+          id?: string;
+          queue_id?: string | null;
+          reason?: string | null;
+          scheduled_at: string;
+          status?: string;
+          tenant_id: string;
+          updated_at?: string;
+          visit_id: string;
+          window_h: number;
+        };
+        Update: {
+          created_at?: string;
+          due_at?: string;
+          id?: string;
+          queue_id?: string | null;
+          reason?: string | null;
+          scheduled_at?: string;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          visit_id?: string;
+          window_h?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "appointment_reminders_queue_id_fkey";
+            columns: ["queue_id"];
+            isOneToOne: false;
+            referencedRelation: "communication_queue";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "appointment_reminders_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "appointment_reminders_tenant_visit_fkey";
+            columns: ["tenant_id", "visit_id"];
+            isOneToOne: false;
+            referencedRelation: "visits";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       audit_logs: {
         Row: {
           action: string;
@@ -4025,6 +4090,10 @@ export type Database = {
       release_job: {
         Args: { p_id: string; p_lease_token: string };
         Returns: boolean;
+      };
+      reminder_scan_system: {
+        Args: { p_limit: number; p_now: string };
+        Returns: Json;
       };
       remove_invoice_item: {
         Args: {

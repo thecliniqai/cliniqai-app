@@ -97,7 +97,7 @@ import { CONTEXT_COOKIE } from "@/lib/auth/context-cookie";
 import { GET as sessionStatus } from "@/app/api/session-status/route";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
 import { inviteStaff, removeStaff, resendInvite, revokeInvite } from "@/features/staff/actions";
-import { updateClinicSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
+import { updateClinicSettings, updateReminderSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
 import { createApiKey, listApiKeys, revokeApiKey } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription } from "@/features/webhooks/actions";
 import { updateClinicProfile } from "@/features/clinics/profile";
@@ -157,6 +157,7 @@ const CASES: Record<string, Call> = {
   "features/settings/actions.ts#updateClinicSettings": () => updateClinicSettings({} as never),
   "features/settings/actions.ts#updateStatutorySettings": () => updateStatutorySettings({} as never),
   "features/settings/actions.ts#updateRxPrintSettings": () => updateRxPrintSettings({} as never),
+  "features/settings/actions.ts#updateReminderSettings": () => updateReminderSettings({} as never),
   "features/clinics/profile.ts#updateClinicProfile": () =>
     updateClinicProfile({ name: "Synthetic Sensitive Clinic", address: null, specialties: ["general_physician"], timezone: "Asia/Kolkata", working_hours: {} }),
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": () =>

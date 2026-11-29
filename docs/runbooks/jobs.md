@@ -84,8 +84,8 @@ The env schema cannot compare values across deployments, so this is a setup rule
 every rotation record in `docs/ops/secret-rotation.md` confirm "staging and production runner secrets differ".
 
 **After a restore (FT-02):** Vault and `cron.job` are not in the dumps, and the restored migration history means no
-migration re-creates the schedules. `select ops.ensure_schedules();` (migration 000042, postgres) re-creates the nine
-schedules with `jobs-kick` **inactive**; review pending jobs, re-create both Vault secrets as above, then
+migration re-creates the schedules. `select ops.ensure_schedules();` (migration 000042, postgres) re-creates the ten
+schedules (`reminder-scan` since 000162) with `jobs-kick` **inactive**; review pending jobs, re-create both Vault secrets as above, then
 `select ops.ensure_schedules(true);` activates `jobs-kick` (docs/runbooks/backup-restore.md §8).
 
 ## 3. Rotating the runner secret

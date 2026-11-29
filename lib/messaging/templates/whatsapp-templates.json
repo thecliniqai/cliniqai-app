@@ -27,7 +27,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -76,7 +76,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -120,7 +120,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       }
     ]
   },
@@ -129,30 +129,31 @@
     "language": "en",
     "category": "UTILITY",
     "button_url": false,
-    "description": "Automated reminder dispatched 24 hours before the appointment (Event #4). Held during quiet hours.",
+    "description": "Automated reminder at the clinic's reminder windows (default 24 h and 2 h before the appointment; V2-12A 12A-04). Held during quiet hours; sent only with the patient's reminder consent. Parameters: patient first name, clinic name, local date, local time, doctor display name.",
     "components": [
       {
         "type": "HEADER",
         "format": "TEXT",
-        "text": "Upcoming Appointment Reminder"
+        "text": "Appointment Reminder"
       },
       {
         "type": "BODY",
-        "text": "Hello {{1}}, this is a friendly reminder for your upcoming appointment with Dr. {{2}} at {{3}} tomorrow at {{4}}. Please confirm if you will be attending.",
+        "text": "Hello {{1}}, this is a reminder of your appointment at {{2}} on {{3}} at {{4}} with {{5}}. Please confirm if you will be attending, or choose Reschedule or Cancel below.",
         "example": {
           "body_text": [
             [
-              "Rahul Sharma",
-              "Aditi Rao",
+              "Rahul",
               "Pune Care Clinic",
-              "10:30 AM"
+              "3 Dec 2026",
+              "10:30 am",
+              "Dr. Aditi Rao"
             ]
           ]
         }
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -200,7 +201,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -244,7 +245,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -289,7 +290,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -334,7 +335,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -380,7 +381,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       },
       {
         "type": "BUTTONS",
@@ -424,7 +425,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       }
     ]
   },
@@ -456,7 +457,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Pediatrics"
+        "text": "Reply STOP to opt out"
       }
     ]
   },
@@ -488,7 +489,7 @@
       },
       {
         "type": "FOOTER",
-        "text": "ClinicQ Health Services"
+        "text": "Reply STOP to opt out"
       }
     ]
   }

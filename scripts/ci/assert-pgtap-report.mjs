@@ -185,6 +185,10 @@
  *  10398 — V2-12A 12A-03 (000161 messaging_governance_consent): 10310 + message_governance 56 + consent_v2 32 (new files, every one required;
  *           actor_bindings_audit keeps its 34 (the forged-recorder case now asserts the forced value), definer_functions keeps its 106 (its
  *           lists gained record_consent and record_patient_reply_opt_out)) = 10398 (91 files).
+ *  10546 — V2-12A 12A-04 (000162 appointment_reminders): 10398 + appointment_reminders 50 (new file, required) + authz_matrix 96 (6720 -> 6816: the
+ *           appointment_reminders row, generated) + composite_fks 2 (117 -> 119: the reminder's tenant visit FK, refused + control) = 10546 (92 files);
+ *           access_lock_rls, authz_completeness and definer_functions keep their counts
+ *           (their lists gained the table and reminder_scan_system, produce_appointment_reminders, appointment_reminders_follow_queue).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -196,7 +200,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10398;
+export const FLOOR = 10546;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -353,6 +357,8 @@ export const REQUIRED_FILES = [
   // V2-12A 12A-03 (000161)
   "supabase/tests/database/message_governance.test.sql",
   "supabase/tests/database/consent_v2.test.sql",
+  // V2-12A 12A-04 (000162)
+  "supabase/tests/database/appointment_reminders.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

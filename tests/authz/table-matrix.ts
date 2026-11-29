@@ -959,6 +959,32 @@ export const TARGETS: readonly Target[] = [
   {
     kind: "table",
     schema: "public",
+    table: "appointment_reminders",
+    key: ["id"],
+    fixture: {
+      id: q(FX.row(81)),
+      tenant_id: A,
+      visit_id: q(FX.visit),
+      window_h: "24",
+      scheduled_at: "now() + interval '1 day'",
+      due_at: "now()",
+      status: "'queued'",
+    },
+    insert: {
+      id: q(FX.row(82)),
+      tenant_id: A,
+      visit_id: q(FX.visit),
+      window_h: "2",
+      scheduled_at: "now() + interval '1 day'",
+      due_at: "now() + interval '22 hours'",
+    },
+    update: "status",
+    rules: selectOnly(perm("appointments:view")),
+    note: "V2-12A 000162: written only by the reminder producer and the queue follow trigger (definer); members with appointments:view read",
+  },
+  {
+    kind: "table",
+    schema: "public",
     table: "in_app_notifications",
     key: ["id"],
     fixture: {
