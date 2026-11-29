@@ -57,3 +57,12 @@ export const AI_PATIENT_NOTICE =
 
 /** The label of the patient's objection (registration form and the consult's patient header). */
 export const AI_OBJECTION_LABEL = "Patient does not want AI used on their records";
+
+/** The AI settings page (12B-02, D-9): its title and the opt-in controls. */
+export const AI_SETTINGS_TITLE = "AI (Preview)";
+export const AI_OPT_IN_BUTTON = "I accept and turn on";
+export const AI_OPT_OUT_BUTTON = "Turn off";
+export const AI_STATUS_ON = "AI drafting is on for this clinic.";
+export const AI_STATUS_OFF = "AI drafting is off for this clinic.";
+export const AI_NOT_AVAILABLE = "AI drafting is not available for this clinic.";
+export const AI_OWNER_ONLY = "Only the clinic owner can turn AI drafting on or off.";

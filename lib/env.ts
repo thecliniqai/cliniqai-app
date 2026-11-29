@@ -227,7 +227,7 @@ const shapeSchema = z.object({
   GUPSHUP_APP_NAME: text.optional(),
   GUPSHUP_SRC_PHONE: text.optional(),
   AI_ENABLED: flag.optional(),
-  AI_PROVIDER: z.enum(AI_PROVIDERS).optional(),
+  AI_PROVIDER: z.enum([...AI_PROVIDERS, "mock"]).optional(),
   GOOGLE_VERTEX_PROJECT: text.regex(GCP_PROJECT_PATTERN).optional(),
   GOOGLE_VERTEX_LOCATION: z.literal(AI_VERTEX_LOCATION).optional(),
   AI_MODEL_ID: text.regex(AI_MODEL_ID_PATTERN).optional(),
@@ -275,7 +275,7 @@ export const ENV_SOURCE_NAMES: readonly string[] = [
  */
 export function isSecretEnvName(name: string): boolean {
   // 04-02: a rotation slot (`<NAME>_NEXT`, e.g. JOBS_RUNNER_SECRET_NEXT) is as secret as the name it rotates.
-  return !name.startsWith("NEXT_PUBLIC_") && /(?:_SECRET|_KEY|_TOKEN|_PASSWORD)(?:_NEXT)?$/.test(name);
+  return !name.startsWith("NEXT_PUBLIC_") && /(?:_SECRET|_KEY|_TOKEN|_PASSWORD|_CREDENTIALS)(?:_NEXT)?$/.test(name);
 }
 export const SECRET_ENV_NAMES: readonly EnvName[] = ENV_NAMES.filter(isSecretEnvName);
 
@@ -314,7 +314,8 @@ export interface Env {
   GUPSHUP_APP_NAME?: string;
   GUPSHUP_SRC_PHONE?: string;
   AI_ENABLED: boolean;
-  AI_PROVIDER?: AiProviderId;
+  /** `mock` is only the offline marker of the Vitest lane (refused in staging and production; never a provider). */
+  AI_PROVIDER?: AiProviderId | "mock";
   GOOGLE_VERTEX_PROJECT?: string;
   GOOGLE_VERTEX_LOCATION?: typeof AI_VERTEX_LOCATION;
   AI_MODEL_ID?: string;
@@ -588,7 +589,8 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
 
   // AI-06 L1 / AI_STRATEGY §4.6 failure mode (a), 12B-01: an enabled AI kill switch needs the complete Vertex configuration to build.
   if (raw.AI_ENABLED === "true" && (nodeProduction || deploy)) {
-    for (const key of ["AI_PROVIDER", "GOOGLE_VERTEX_PROJECT", "GOOGLE_VERTEX_LOCATION", "AI_MODEL_ID"]) {
+    if (raw.AI_PROVIDER !== "vertex") add("AI_PROVIDER", `required when AI_ENABLED=true (one of ${AI_PROVIDERS.join(" | ")})`);
+    for (const key of ["GOOGLE_VERTEX_PROJECT", "GOOGLE_VERTEX_LOCATION", "AI_MODEL_ID"]) {
       if (!present(raw[key])) add(key, "required when AI_ENABLED=true");
     }
     // A loopback stub (test lanes only) needs no key; everything else authenticates with the service account.
@@ -810,6 +812,7 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
     if (messaging === "twilio" && !present(raw.TWILIO_WHATSAPP_FROM)) {
       add("TWILIO_WHATSAPP_FROM", "required when MESSAGING_PROVIDER=twilio (no sandbox default)");
     }
+    if (raw.AI_PROVIDER === "mock") add("AI_PROVIDER", `must not be mock in ${tier}`);
 
     if (present(supabaseUrl) && (!isHttpsUrl(supabaseUrl) || isLoopbackUrl(supabaseUrl))) {
       add("NEXT_PUBLIC_SUPABASE_URL", `must be a non-loopback https URL in ${tier}`);
@@ -1120,7 +1123,7 @@ export const ENV_DOCS: Record<
   },
   AI_PROVIDER: {
     group: "AI",
-    notes: [`${AI_PROVIDERS.join(" | ")} (the only provider of v2.0, AI_STRATEGY §3.2).`],
+    notes: [`${AI_PROVIDERS.join(" | ")} (the only provider of v2.0, AI_STRATEGY §3.2); mock is the offline marker of the Vitest lane and is refused in staging/production.`],
     example: "vertex",
   },
   GOOGLE_VERTEX_PROJECT: {

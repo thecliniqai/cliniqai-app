@@ -166,11 +166,11 @@ select is((select (pg_get_indexdef(i.indexrelid) ~ 'UNIQUE.*\(tenant_id, visit_i
 
 -- 4. The command: catalog ---------------------------------------------------------------------------------------------------------
 select is((select prosecdef::text || ':' || (proconfig @> array['search_path=""'])::text || ':' || (proconfig @> array['lock_timeout=2s'])::text
-            from pg_proc where oid = 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid)'::regprocedure), 'true:true:true',
+            from pg_proc where oid = 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid, jsonb)'::regprocedure), 'true:true:true',
   'save_consultation_draft is SECURITY DEFINER with search_path and lock_timeout pinned');
-select is((select has_function_privilege('authenticated', 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid)', 'EXECUTE')::text || ','
-         || has_function_privilege('anon', 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid)', 'EXECUTE')::text || ','
-         || has_function_privilege('service_role', 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid)', 'EXECUTE')::text),
+select is((select has_function_privilege('authenticated', 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid, jsonb)', 'EXECUTE')::text || ','
+         || has_function_privilege('anon', 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid, jsonb)', 'EXECUTE')::text || ','
+         || has_function_privilege('service_role', 'public.save_consultation_draft(uuid, uuid, integer, jsonb, uuid, jsonb)', 'EXECUTE')::text),
   'true,false,false', 'EXECUTE for authenticated only (not anon, not service_role)');
 select is((select has_function_privilege('authenticated', 'private.step_start_consultation(uuid, uuid)', 'EXECUTE')::text || ','
          || has_function_privilege('service_role', 'private.step_start_consultation(uuid, uuid)', 'EXECUTE')::text), 'false,false',

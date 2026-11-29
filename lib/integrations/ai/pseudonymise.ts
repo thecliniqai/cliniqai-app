@@ -46,7 +46,7 @@ const TYPED: Array<{ label: string; re: RegExp }> = [
   // Aadhaar: 12 digits, 4-4-4 (first digit 2-9).
   { label: "AADHAAR", re: /\b[2-9]\d{3}[-\s]?\d{4}[-\s]?\d{4}\b/g },
   // Indian mobile: optional +91 / 91 / 0, then 6-9 and 9 digits (spacing 5-5, 3-3-4 or none).
-  { label: "PHONE", re: /(?:\+?91[-\s]?|\b0)?\b[6-9]\d{2}[-\s]?\d{2}[-\s]?\d{5}\b|(?:\+?91[-\s]?|\b0)?\b[6-9]\d{4}[-\s]?\d{5}\b|(?:\+?91[-\s]?|\b0)?\b[6-9]\d{2}[-\s]?\d{3}[-\s]?\d{4}\b/g },
+  { label: "PHONE", re: /(?<![\d+])(?:\+?91[-\s]?|0)?(?:[6-9]\d{4}[-\s]?\d{5}|[6-9]\d{2}[-\s]?\d{3}[-\s]?\d{4}|[6-9]\d{2}[-\s]?\d{2}[-\s]?\d{5})(?!\d)/g },
   // Landline with STD code: 0 + 2-4 digit code + 6-8 digit number.
   { label: "PHONE", re: /\b0\d{2,4}[-\s]\d{6,8}\b/g },
   // Dates in date-of-birth form: dd/mm/yyyy, dd-mm-yy, dd.mm.yyyy, yyyy-mm-dd, 12 Jan 1985, Jan 12, 1985.
@@ -113,29 +113,21 @@ export function transliterationPattern(token: string): string {
       i += t.startsWith("chh", i) ? 3 : 2;
       continue;
     }
+    // s/z are one sound in transliteration (Sunrise/Sunrize); a consonant may be doubled (Ramesh/Ramessh) and aspirated (t/th).
+    const cls = (ch: string) => (ch === "s" || ch === "z" ? "[sz]" : ch === "j" ? "[jz]" : escapeRe(ch));
     if (["sh", "th", "dh", "kh", "bh", "gh", "jh"].includes(two)) {
-      out += two[0] === "j" ? "(?:j|z)h?" : `${two[0]}h?`;
+      out += `${cls(two[0])}{1,2}h?`;
       i += 2;
       continue;
     }
-    if ("stdbg".includes(c)) {
-      out += `${c}h?`;
+    if ("stdbgjz".includes(c)) {
+      out += `${cls(c)}{1,2}h?`;
       i += t[i + 1] === c ? 2 : 1;
-      continue;
-    }
-    if (c === "j" || c === "z") {
-      out += "(?:j|z)h?";
-      i += 1;
       continue;
     }
     if (c === "c" || c === "k" || c === "q") {
       out += "(?:ck|k|c|q)h?";
       i += two === "ck" ? 2 : 1;
-      continue;
-    }
-    if (c === "v" || c === "w") {
-      out += "[vw]";
-      i += 1;
       continue;
     }
     // Doubled consonants match single and double.

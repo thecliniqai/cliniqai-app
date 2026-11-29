@@ -127,6 +127,23 @@ function expectRejected(source: EnvSource, key: string): string[] {
   return issues;
 }
 
+const SYNTHETIC_SA_KEY = Buffer.from(
+  JSON.stringify({
+    type: "service_account",
+    project_id: "synthetic-ai-project",
+    client_email: "scribe@synthetic-ai-project.iam.gserviceaccount.com",
+    private_key: ["-----BEGIN", "PRIVATE KEY-----\nMARKER-not-a-real-key\n-----END", "PRIVATE KEY-----\n"].join(" "),
+  }),
+).toString("base64");
+const VERTEX_COMPLETE = {
+  AI_ENABLED: "true",
+  AI_PROVIDER: "vertex",
+  GOOGLE_VERTEX_PROJECT: "synthetic-ai-project",
+  GOOGLE_VERTEX_LOCATION: "asia-south1",
+  AI_MODEL_ID: "gemini-3.5-flash-lite",
+  GOOGLE_VERTEX_CREDENTIALS: SYNTHETIC_SA_KEY,
+};
+
 describe("env schema: complete profiles pass", () => {
   it("a complete synthetic production profile parses, flags as booleans", () => {
     const env = parseEnv(PRODUCTION);
@@ -141,16 +158,10 @@ describe("env schema: complete profiles pass", () => {
     expect(parseEnv(STAGING).MESSAGING_PROVIDER).toBe("disabled");
   });
 
-  it("production with AI on and a complete provider configuration parses", () => {
-    const env = parseEnv({
-      ...PRODUCTION,
-      AI_ENABLED: "true",
-      AI_PROVIDER: "gemini",
-      AI_API_KEY: "MARKER-ai-key",
-      AI_MODEL_NAME: "synthetic-model",
-      AI_BASE_URL: "https://ai.synthetic.example.org/v1",
-    });
+  it("production with AI on and a complete Vertex configuration parses (12B-01)", () => {
+    const env = parseEnv({ ...PRODUCTION, ...VERTEX_COMPLETE });
     expect(env.AI_ENABLED).toBe(true);
+    expect(env.GOOGLE_VERTEX_LOCATION).toBe("asia-south1");
   });
 
   it("the ci build profile parses as tier ci (K-6)", () => {
@@ -243,7 +254,10 @@ describe("env schema: staging and production are fail-closed", () => {
       ["the old anon key name", { NEXT_PUBLIC_SUPABASE_ANON_KEY: "MARKER-old-anon" }, "NEXT_PUBLIC_SUPABASE_ANON_KEY"],
       ["the old service-role key name", { SUPABASE_SERVICE_ROLE_KEY: "MARKER-old-service" }, "SUPABASE_SERVICE_ROLE_KEY"],
       ["the C-3 webhook secret name", { MESSAGING_WEBHOOK_SECRET: "MARKER-old-webhook" }, "MESSAGING_WEBHOOK_SECRET"],
-      ["AI on without a key", { AI_ENABLED: "true", AI_PROVIDER: "openai", AI_MODEL_NAME: "m", AI_BASE_URL: "https://ai.example.org" }, "AI_API_KEY"],
+      ["AI on without the service-account key", { ...VERTEX_COMPLETE, GOOGLE_VERTEX_CREDENTIALS: undefined }, "GOOGLE_VERTEX_CREDENTIALS"],
+      ["a Vertex stub URL", { ...VERTEX_COMPLETE, AI_VERTEX_BASE_URL: "http://127.0.0.1:3103" }, "AI_VERTEX_BASE_URL"],
+      ["a Vertex API key (express mode)", { GOOGLE_VERTEX_API_KEY: "MARKER-vertex-key" }, "GOOGLE_VERTEX_API_KEY"],
+      ["the retired AI key name", { AI_API_KEY: "MARKER-ai-key" }, "AI_API_KEY"],
     ])("refuses %s", (_label, override, key) => {
       expectRejected({ ...profile, ...override }, key);
     });
@@ -784,17 +798,34 @@ describe("env schema: build tiers (ci, e2e, test) are loopback-only (K-6)", () =
 });
 
 describe("env schema: AI-06 L1 (AI_ENABLED=true needs a complete provider in a production build)", () => {
-  it.each(["AI_API_KEY", "AI_MODEL_NAME", "AI_BASE_URL"])("NODE_ENV=production + AI_ENABLED=true without %s throws", (key) => {
-    const complete = {
-      ...CI_BUILD,
-      AI_ENABLED: "true",
-      AI_PROVIDER: "openai",
-      AI_API_KEY: "MARKER-ai-key",
-      AI_MODEL_NAME: "synthetic-model",
-      AI_BASE_URL: "http://127.0.0.1:9/v1",
-    };
-    expect(parseEnv(complete).AI_ENABLED).toBe(true);
-    expectRejected({ ...complete, [key]: undefined }, key);
+  it.each(["AI_PROVIDER", "GOOGLE_VERTEX_PROJECT", "GOOGLE_VERTEX_LOCATION", "AI_MODEL_ID", "GOOGLE_VERTEX_CREDENTIALS"])(
+    "NODE_ENV=production + AI_ENABLED=true without %s throws (12B-01, AI §4.6 failure mode a)",
+    (key) => {
+      const complete = { ...CI_BUILD, ...VERTEX_COMPLETE };
+      expect(parseEnv(complete).AI_ENABLED).toBe(true);
+      expectRejected({ ...complete, [key]: undefined }, key);
+    },
+  );
+
+  it.each(["us-central1", "global", "asia-south2", "europe-west4"])("GOOGLE_VERTEX_LOCATION=%s is refused in every tier (India region only)", (location) => {
+    expectRejected({ ...CI_BUILD, ...VERTEX_COMPLETE, GOOGLE_VERTEX_LOCATION: location }, "GOOGLE_VERTEX_LOCATION");
+    expectRejected({ NODE_ENV: "test", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: LOCAL_ANON, GOOGLE_VERTEX_LOCATION: location }, "GOOGLE_VERTEX_LOCATION");
+  });
+
+  it("a credentials value that is not a service-account key JSON is refused (shape only, never echoed)", () => {
+    const issues = expectRejected({ ...CI_BUILD, ...VERTEX_COMPLETE, GOOGLE_VERTEX_CREDENTIALS: "LEAK-not-base64-json" }, "GOOGLE_VERTEX_CREDENTIALS");
+    expect(issues.join("\n")).not.toContain("LEAK");
+  });
+
+  it("a model alias or a non-Gemini id is refused (exact pin, 12B D-3)", () => {
+    expectRejected({ ...CI_BUILD, ...VERTEX_COMPLETE, AI_MODEL_ID: "latest" }, "AI_MODEL_ID");
+    expectRejected({ ...CI_BUILD, ...VERTEX_COMPLETE, AI_MODEL_ID: "gpt-4o" }, "AI_MODEL_ID");
+  });
+
+  it("the e2e tier may point AI at a loopback Vertex stub without a key; a non-loopback stub URL is refused", () => {
+    const stub = { ...VERTEX_COMPLETE, GOOGLE_VERTEX_CREDENTIALS: undefined, AI_VERTEX_BASE_URL: "http://127.0.0.1:3103" };
+    expect(parseEnv({ ...CI_BUILD, ...stub }).AI_VERTEX_BASE_URL).toBe("http://127.0.0.1:3103");
+    expectRejected({ ...CI_BUILD, ...stub, AI_VERTEX_BASE_URL: "https://vertex.synthetic.example.org" }, "AI_VERTEX_BASE_URL");
   });
 
   it("NODE_ENV=production + AI_ENABLED=true with the mock provider throws", () => {
@@ -1002,7 +1033,7 @@ describe("env schema: blank and padded secrets (04-00, review A L-1)", () => {
       "SES_SECRET_ACCESS_KEY",
       "TWILIO_AUTH_TOKEN",
       "GUPSHUP_API_KEY",
-      "AI_API_KEY",
+      "GOOGLE_VERTEX_CREDENTIALS",
     ]) {
       expect(SECRET_ENV_NAMES).toContain(key);
     }

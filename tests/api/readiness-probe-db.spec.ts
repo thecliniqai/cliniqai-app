@@ -58,6 +58,8 @@ const FLAGS = [
   "jobs_dead_24h",
   "runner_stale",
   "alerts_critical_open",
+  // 12B-01 (000165): the platform kill switch of the scribe
+  "ai_scribe_on",
 ];
 
 function client(key: string) {

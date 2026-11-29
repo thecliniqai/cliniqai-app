@@ -212,13 +212,22 @@ describe("GET /api/ready (readiness RPC, no service role)", () => {
 
     vi.stubEnv("MESSAGING_PROVIDER", "msg91");
     vi.stubEnv("MSG91_AUTH_KEY", "x");
+    // 12B-01: a complete Vertex configuration (a loopback stub URL, allowed in the test tier) with the platform kill switch off in the
+    // database (000166 ships ai.scribe killed, D-4) reads "killed"; with the switch on, "configured". No provider call either way.
     vi.stubEnv("AI_ENABLED", "true");
-    vi.stubEnv("AI_PROVIDER", "openai");
-    vi.stubEnv("AI_API_KEY", "x");
-    vi.stubEnv("AI_MODEL_NAME", "m");
-    vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:9/v1");
+    vi.stubEnv("AI_PROVIDER", "vertex");
+    vi.stubEnv("GOOGLE_VERTEX_PROJECT", "synthetic-ready-project");
+    vi.stubEnv("GOOGLE_VERTEX_LOCATION", "asia-south1");
+    vi.stubEnv("AI_MODEL_ID", "gemini-3.5-flash-lite");
+    vi.stubEnv("AI_VERTEX_BASE_URL", "http://127.0.0.1:9");
+    body = await (await getReady()).json();
+    expect(body.providers).toEqual({ ai: "killed", messaging: "configured", email: "configured" });
+    state.client = fakeProbe({ db: true, schema_current: true, ...FLAGS, ...JOB_FLAGS, ai_scribe_on: true }).client;
     body = await (await getReady()).json();
     expect(body.providers).toEqual({ ai: "configured", messaging: "configured", email: "configured" });
+    state.client = fakeProbe({ db: true, schema_current: true, ...FLAGS, ...JOB_FLAGS, ai_scribe_on: false }).client;
+    body = await (await getReady()).json();
+    expect(body.providers.ai).toBe("killed");
 
     const providerCalls = fetchSpy.mock.calls.filter(([url]) => String(url).startsWith("http://127.0.0.1:9"));
     expect(providerCalls).toEqual([]);

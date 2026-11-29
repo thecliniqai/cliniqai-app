@@ -558,6 +558,7 @@ export type Database = {
       clinical_notes: {
         Row: {
           advice: string[];
+          ai_provenance: Json | null;
           chief_complaints: NonNullable<Json>;
           clinical_notes: string | null;
           created_at: string;
@@ -572,6 +573,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           advice?: string[];
+          ai_provenance?: Json | null;
           chief_complaints?: NonNullable<Json>;
           clinical_notes?: string | null;
           created_at?: string;
@@ -585,6 +587,7 @@ export type Database = {
         };
         Update: {
           advice?: string[];
+          ai_provenance?: Json | null;
           chief_complaints?: NonNullable<Json>;
           clinical_notes?: string | null;
           created_at?: string;
@@ -4198,6 +4201,7 @@ export type Database = {
       };
       save_consultation_draft: {
         Args: {
+          p_ai_provenance?: Json;
           p_client_request_id: string;
           p_expected_version: number;
           p_patch: Json;

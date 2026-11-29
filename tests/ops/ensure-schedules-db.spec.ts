@@ -6,7 +6,7 @@
  *   - It describes the migrated stack exactly: its expected set equals every `cron.job` name, and on the live stack it
  *     creates and updates nothing (same schedule, same command). A later migration that adds a schedule without
  *     replacing this function fails here.
- *   - On a stack with no schedule (a restore) it creates all nine, `jobs-kick` inactive; a second call changes nothing
+ *   - On a stack with no schedule (a restore) it creates all ten, `jobs-kick` inactive; a second call changes nothing
  *     (no duplicate row); a drifted schedule or command is put back; `ensure_schedules(true)` activates `jobs-kick`.
  *   - postgres only: no API role executes it; it is not SECURITY DEFINER.
  *
@@ -37,7 +37,9 @@ function session(steps: string[]): Result {
   };
 }
 
+// 12B-01 (000165): the tenth schedule, ai-housekeeping (reservation cleanup and the ai_calls rollup).
 const NINE = [
+  "ai-housekeeping",
   "cron-history-cleanup",
   "delivery-reap",
   "jobs-kick",
@@ -59,7 +61,7 @@ describe("ops.ensure_schedules() (M-RESTORE)", () => {
     expect(jobs.map((j) => j.name)).toEqual(NINE);
   });
 
-  it("on a restored project (no schedule) creates all nine, jobs-kick inactive; a second call is a no-op", () => {
+  it("on a restored project (no schedule) creates all ten, jobs-kick inactive; a second call is a no-op", () => {
     const { calls, jobs } = session([UNSCHEDULE_ALL, ENSURE(), ENSURE()]);
     expect([...calls[0].created].sort()).toEqual(NINE);
     expect(calls[0].inactive).toEqual(["jobs-kick"]);

@@ -291,6 +291,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/patients/actions.ts#getPatients": "patients:view",
   "features/patients/actions.ts#getPatientVisitHistory": "patients:view",
   "features/patients/actions.ts#updatePatient": "patients:edit",
+  // V2-12B 12B-02 (D-10): the consult's AI objection switch (patient-update path, RLS; tenant from the session).
+  "features/patients/actions.ts#setPatientAiObjection": "patients:edit",
   "features/patients/consent.ts#getCurrentConsent": "patients:view",
   "features/patients/consent.ts#getReminderConsent": "patients:view",
   "features/patients/consent.ts#grantConsent": "patients:edit",
