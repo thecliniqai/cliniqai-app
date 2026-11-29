@@ -215,7 +215,11 @@ export const ACTION_RATE_LIMITS: Readonly<Record<string, AppRateLimitPolicyName>
 
 export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": "clinic:manage",
-  "features/ai/actions.ts#generateSoapAction": "consultations:edit",
+  // V2-12B: the scribe (consultations:edit; tenant and visit from the session, the database gate checks the visit's clinic) and the owner's
+  // AI opt-in (membership guard, then owner only in the body and in set_ai_opt_in, 42501 AI_OPT_IN_OWNER_ONLY).
+  "features/ai/scribe-action.ts#generateScribeDraft": "consultations:edit",
+  "features/ai/opt-in-action.ts#setAiOptIn":
+    { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited)." },
   "features/api-keys/actions.ts#createApiKey": "clinic:manage",
   "features/api-keys/actions.ts#listApiKeys": "clinic:manage",
   "features/api-keys/actions.ts#revokeApiKey": "clinic:manage",

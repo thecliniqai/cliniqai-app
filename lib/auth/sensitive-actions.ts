@@ -59,7 +59,9 @@ export const SENSITIVE_ACTIONS = {
   "account.password.change": ["features/auth/actions.ts#changePasswordAction"],
   "account.password.reset": ["features/auth/actions.ts#setNewPasswordAction"],
   // Any call to an external AI provider (every AI gateway entry point).
-  "ai.soap.generate": ["features/ai/actions.ts#generateSoapAction"],
+  "ai.scribe.generate": ["features/ai/scribe-action.ts#generateScribeDraft"],
+  // V2-12B 12B-02: the owner's AI opt-in and opt-out (consent to the AI terms).
+  "ai.opt_in": ["features/ai/opt-in-action.ts#setAiOptIn"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type SensitiveAction = keyof typeof SENSITIVE_ACTIONS;

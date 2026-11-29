@@ -98,7 +98,8 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
     ],
     voidResult: true,
   },
-  "features/ai/actions.ts#generateSoapAction": { args: () => [{ shorthand: "Synthetic shorthand" }] },
+  "features/ai/scribe-action.ts#generateScribeDraft": { args: (a) => [{ visitId: a.visit, shorthand: "Synthetic shorthand" }] },
+  "features/ai/opt-in-action.ts#setAiOptIn": { args: () => [{ enabled: false }] },
   // V2-10 10-03: the line commands take the invoice version the screen shows (the world's fresh invoice: issued, one line, no payment).
   "features/billing/actions.ts#addInvoiceItem": {
     args: (a) => [{
