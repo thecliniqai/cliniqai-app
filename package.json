@@ -92,6 +92,6 @@
     "tailwindcss": "^4.0.12",
     "tsx": "4.23.15",
     "typescript": "^5.8.2",
-    "vitest": "^3.0.8"
+    "vitest": "^5.1.2"
   }
 }
