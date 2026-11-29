@@ -542,10 +542,8 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
     }
   }
 
-  // PO-16 / ADR-0005 §17.1: the public REST API is never on in a production build until P1-37.
-  if (raw.API_V1_ENABLED === "true" && (nodeProduction || deploy)) {
-    add("API_V1_ENABLED", "must not be true in production or staging (P1-37)");
-  }
+  // V2-12A 12A-05 (C-3): API_V1_ENABLED may be true in production and staging (P1-37 done: no service role, per-key scopes, and each
+  // clinic's own switch); it stays false by default.
 
   // AI-06 L1 / AI_STRATEGY §4.6: an enabled AI kill switch needs a complete provider configuration to build.
   if (raw.AI_ENABLED === "true" && (nodeProduction || deploy)) {
@@ -989,7 +987,7 @@ export const ENV_DOCS: Record<
   },
   API_V1_ENABLED: {
     group: "App",
-    notes: ["true | false (default false). Public REST API switch; refused in production builds and staging (PO-16)."],
+    notes: ["true | false (default false). The voice-bot API v1 switch; allowed in every tier (12A-05, C-3); each clinic also has its own switch."],
     example: "false",
   },
   MESSAGING_PROVIDER: {

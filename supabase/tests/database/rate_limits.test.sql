@@ -78,7 +78,10 @@ select set_eq(
 select is(pg_temp.hit(null, 'search.anything', '198.51.100.1'), 'error:P0001:INPUT_INVALID', 'an unknown policy is refused (no bucket can be invented)');
 select is(pg_temp.hit('c1600000-0000-4000-8000-000000000101', 'api.key', 'some-key'), 'error:P0001:INPUT_INVALID',
   'an internal policy (api.key) is refused through the public function');
-select is((select count(*)::int from private.rate_limit_buckets where bucket in ('search.anything', 'api.key')), 0, 'the refused calls wrote nothing');
+-- 12A-05: scoped to the refused calls' own keys (the API RPCs write real api.key buckets on a stack that also ran other tests).
+select is((select count(*)::int from private.rate_limit_buckets
+            where bucket = 'search.anything'
+               or (bucket = 'api.key' and key_hash = private.rate_limit_key_hash('api.key', 'some-key'))), 0, 'the refused calls wrote nothing');
 
 -- 2. Counts on an ip policy --------------------------------------------------------------------------------------------------------------------
 select is(pg_temp.hit(null, 'public.token_ip', '198.51.100.7'), 'true:29', 'the first hit is allowed with 29 remaining');

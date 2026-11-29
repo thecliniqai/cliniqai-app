@@ -204,6 +204,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.platform_admins": "rpc_only",
   "public.platform_audit_log": "rpc_only",
   "public.tenant_ai_settings": "rpc_only",
+  "public.tenant_api_settings": "rpc_only",
   "public.ai_usage_monthly": "rpc_only",
   "public.ai_quota_reservations": "rpc_only",
   "public.cdci_brands": "rpc_only",

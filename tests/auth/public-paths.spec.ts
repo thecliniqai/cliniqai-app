@@ -239,7 +239,7 @@ describe("03-12b public paths (enumerated from app/)", () => {
   });
 
   it("Next internals and /api are passed through", () => {
-    for (const p of ["/_next/data/build/x.json", "/__nextjs_original-stack-frame", "/api", "/api/health", "/api/v1/patients"]) {
+    for (const p of ["/_next/data/build/x.json", "/__nextjs_original-stack-frame", "/api", "/api/health", "/api/v1/slots"]) {
       expect(pageNeedsSession(p), p).toBe(false);
     }
   });

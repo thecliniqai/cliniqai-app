@@ -189,6 +189,13 @@
  *           appointment_reminders row, generated) + composite_fks 2 (117 -> 119: the reminder's tenant visit FK, refused + control) = 10546 (92 files);
  *           access_lock_rls, authz_completeness and definer_functions keep their counts
  *           (their lists gained the table and reminder_scan_system, produce_appointment_reminders, appointment_reminders_follow_queue).
+ *  10479 — V2-12A 12A-05 (000163 api_v1_principal), built in parallel from 10310: 10310 + api_v1 73 (new file, every one required) +
+ *           authz_matrix 96 (6720 -> 6816: the generated rows of the new table tenant_api_settings) = 10479 (90 files on its branch;
+ *           definer_functions 106, access_lock_rls 26, authz_completeness 6, referrals_rules 48, api_keys_notices_columns 26 and
+ *           rate_limits 33 unchanged in count, updated for the D-11 scopes / the new table).
+ *  10715 — V2-12A integration (12A-05 merged onto 12A-03/04): 10546 + api_v1 73 + authz_matrix 96 (6816 -> 6912: appointment_reminders and
+ *           tenant_api_settings both generated) = 10715 (93 files; measured). access_lock_rls, authz_completeness and definer_functions keep
+ *           their counts (regenerated / both sides' lists united).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -200,7 +207,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10546;
+export const FLOOR = 10715;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -359,6 +366,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/consent_v2.test.sql",
   // V2-12A 12A-04 (000162)
   "supabase/tests/database/appointment_reminders.test.sql",
+  // V2-12A 12A-05 (000163)
+  "supabase/tests/database/api_v1.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

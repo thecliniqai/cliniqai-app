@@ -1052,7 +1052,11 @@ export const TARGETS: readonly Target[] = [
       key_hash: "repeat('b', 64)",
       created_by: U.ownerA,
     },
-    insert: { id: q(FX.row(45)), tenant_id: A, name: "'Synthetic key 2'", key_prefix: "'authz'", key_hash: "repeat('c', 64)", created_by: "auth.uid()" },
+    // 12A-05 (000163): a new key needs a scope of the D-11 list the creator's permission covers, and its last4.
+    insert: {
+      id: q(FX.row(45)), tenant_id: A, name: "'Synthetic key 2'", key_prefix: "'authz'", key_hash: "repeat('c', 64)", created_by: "auth.uid()",
+      scopes: "array['slots:read']", last4: "'cccc'",
+    },
     update: "name",
     rules: { select: perm("clinic:manage"), insert: perm("clinic:manage"), update: perm("clinic:manage"), delete: rpcOnly },
     note:
@@ -1230,6 +1234,18 @@ export const TARGETS: readonly Target[] = [
     update: "enabled",
     rules: selectOnly(perm("clinic:view")),
     note: "the owner's AI opt-in (05-10c): SELECT clinic:view of the active clinic; written only by set_ai_opt_in (owner of the active, full clinic, R-33)",
+  },
+  // V2-12A 12A-05 (C-3; migration 000163).
+  {
+    kind: "table",
+    schema: "public",
+    table: "tenant_api_settings",
+    key: ["tenant_id"],
+    fixture: { tenant_id: A, api_enabled: "false" },
+    insert: { tenant_id: q(FX.tenantB), api_enabled: "false" },
+    update: "api_enabled",
+    rules: selectOnly(perm("clinic:manage")),
+    note: "the clinic's API v1 switch (C-3): SELECT clinic:manage of the active clinic; written only by api_v1_set_enabled (owner of the active, full clinic)",
   },
   // V2-09e 09E-04 (R-18; migration 000123).
   {

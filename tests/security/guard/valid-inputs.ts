@@ -386,6 +386,8 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/waitlist/actions.ts#addToWaitlist": {
     args: (a) => [{ patient_id: a.patient, doctor_id: a.ownerUser, target_date: dateAhead(4), priority: 0, notes: "Synthetic note", ...acting(a) }, randomUUID()],
   },
+  // V2-12A 12A-05 (D-11): a new key needs its scopes.
+  "features/api-keys/actions.ts#createApiKey": { args: () => ["Synthetic Guard Key", ["slots:read"]] },
   "features/webhooks/actions.ts#createWebhookSubscription": {
     // No acting fields: the endpoint check resolves the host, which the test lane's network guard refuses, so this
     // action has no reference to forge and no control (its cross-tenant leg stays the all-B one).

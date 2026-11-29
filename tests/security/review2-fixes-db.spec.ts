@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env";
 import { seedTenantWithOwner, addMemberToTenant, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -17,8 +16,6 @@ import { completeAndSignConsultation } from "@/features/consultation/service";
 import { saveLegacyDraft as saveConsultationDraft } from "../helpers/consult-draft";
 import { completeAndBillConsultation, SIGN_AND_BILL_ALREADY_DONE_MESSAGE } from "@/features/billing/service";
 import { updateStaffMember, CREDENTIALS_SELF_OR_OWNER_MESSAGE } from "@/features/settings/service";
-import { createApiKeySecret } from "@/lib/api/auth";
-import { PATCH as patchV1Visit } from "@/app/api/v1/visits/[id]/route";
 import { seedSlotIso } from "../helpers/seed-slots";
 import { archiveRxAs, seedClinicalVisit, signVisitAs } from "../helpers/clinical-commands";
 import { setSchedule, weekSchedule } from "../helpers/front-desk-commands";
@@ -651,48 +648,6 @@ describe("01-09 review round 2 fixes (000022)", () => {
       );
       expect(res.success).toBe(false);
       expect(rpcSpy).not.toHaveBeenCalled();
-    });
-  });
-
-  // V2-05 05-11c (M-APINOTES, R-9): the v1 visit routes no longer write clinical content, so the body that used to
-  // provoke the database error (a non-array investigations_advised) is now refused before any write. Fixed texts for
-  // real database errors on every v1 route are proven in tests/api/v1-error-texts.spec.ts.
-  describe("AR2-Info (I2): the v1 visit PATCH never returns or logs database text", () => {
-    it("a clinical field is refused with 403 CLINICAL_ACCESS_DENIED before any write; nothing echoes the input", async () => {
-      vi.stubEnv("API_V1_ENABLED", "true");
-      try {
-        const secret = createApiKeySecret();
-        await insertRow("api_keys", {
-          tenant_id: A.owner.tenantId,
-          name: "Synthetic Review2 Key",
-          key_prefix: secret.keyPrefix,
-          key_hash: secret.keyHash,
-          created_by: A.owner.userId,
-        });
-        const visitId = await freshVisit(A, "in_consultation");
-        const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-        const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-
-        const res = await patchV1Visit(
-          new NextRequest(`http://localhost/api/v1/visits/${visitId}`, {
-            method: "PATCH",
-            headers: { authorization: `Bearer ${secret.rawToken}`, "content-type": "application/json" },
-            body: JSON.stringify({ investigations_advised: 12345 }),
-          }),
-          { params: Promise.resolve({ id: visitId }) }
-        );
-        expect(res.status).toBe(403);
-        const body = await res.text();
-        expect(JSON.parse(body).error.code).toBe("CLINICAL_ACCESS_DENIED");
-        expect(body).not.toMatch(/malformed|array literal|12345/i);
-        const logged = JSON.stringify([...errSpy.mock.calls, ...stderrSpy.mock.calls]);
-        expect(logged).not.toMatch(/malformed|array literal|12345/i);
-        expect(logged).not.toContain('\\"event\\":\\"api.visit_update.failed\\"');
-        const { data: notes } = await getAdminClient().from("clinical_notes").select("investigations_advised").eq("visit_id", visitId).single();
-        expect(notes?.investigations_advised).toEqual([]);
-      } finally {
-        vi.unstubAllEnvs();
-      }
     });
   });
 });

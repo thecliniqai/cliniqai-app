@@ -1,31 +1,21 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { NextRequest } from "next/server";
 import { exportPatientDpdpArchive } from "@/features/dpdp/export";
 import { generateDpdpMedicalSummaryPdf } from "@/features/dpdp/pdf/generator";
-import { erasePatientRecord } from "@/features/dpdp/erasure";
 import { getPatient, searchPatients, getPatients } from "@/features/patients/service";
 import { toggleGlobalConsent } from "@/features/patients/consent-service";
 import { updateStatutorySettings } from "@/features/settings/service";
 import { renderPrescriptionPdf } from "@/features/prescriptions/pdf/generator";
 import { buildPrescriptionPdfPayload } from "@/features/prescriptions/pdf/payload";
-import { GET as exportRoute } from "@/app/api/v1/patients/[id]/export/route";
-import { DELETE as deletePatientRoute } from "@/app/api/v1/patients/[id]/route";
 import { seedTenantWithOwner, addMemberToTenant } from "../helpers/tenants";
-import { createApiKeySecret } from "@/lib/api/auth";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { ctxFor } from "../helpers/context";
-import { enableApiV1ForFile } from "../helpers/api-v1";
 import { jsonObject } from "../helpers/db";
 import { seedClinicalNotes } from "../helpers/clinical-notes";
-
-enableApiV1ForFile();
 
 describe("DPDP Act 2023 Compliance & Patient Privacy Rights (D-13, D-14, D-15, D-16)", () => {
   let tenantA: Awaited<ReturnType<typeof seedTenantWithOwner>>;
   let tenantB: Awaited<ReturnType<typeof seedTenantWithOwner>>;
   let doctorA: Awaited<ReturnType<typeof addMemberToTenant>>;
-  let keyA: { rawToken: string; id: string };
-  let keyB: { rawToken: string; id: string };
 
   let patientId: string;
   let visitId: string;
@@ -53,38 +43,7 @@ describe("DPDP Act 2023 Compliance & Patient Privacy Rights (D-13, D-14, D-15, D
     // 2. Add doctor
     doctorA = await addMemberToTenant(tenantA.tenantId, "doctor");
 
-    // 3. Create API keys
-    const secretA = createApiKeySecret();
-    const { data: recA } = await admin
-      .from("api_keys")
-      .insert({
-        tenant_id: tenantA.tenantId,
-        name: "DPDP Test Key Alpha",
-        key_prefix: secretA.keyPrefix,
-        key_hash: secretA.keyHash,
-        created_by: tenantA.userId,
-        scopes: ["exports:create"], // the /api/v1 export requires the scope (05-06; tests/api/export-scope.spec.ts)
-      })
-      .select("id")
-      .single();
-    keyA = { rawToken: secretA.rawToken, id: recA!.id };
-
-    const secretB = createApiKeySecret();
-    const { data: recB } = await admin
-      .from("api_keys")
-      .insert({
-        tenant_id: tenantB.tenantId,
-        name: "DPDP Test Key Beta",
-        key_prefix: secretB.keyPrefix,
-        key_hash: secretB.keyHash,
-        created_by: tenantB.userId,
-        scopes: ["exports:create"], // the /api/v1 export requires the scope (05-06; tests/api/export-scope.spec.ts)
-      })
-      .select("id")
-      .single();
-    keyB = { rawToken: secretB.rawToken, id: recB!.id };
-
-    // 4. Seed full patient history in Tenant A
+    // 3. Seed full patient history in Tenant A
     const { data: patient } = await admin
       .from("patients")
       .insert({
@@ -302,115 +261,30 @@ describe("DPDP Act 2023 Compliance & Patient Privacy Rights (D-13, D-14, D-15, D
       expect(header).toBe("%PDF-");
     });
 
-    it("export and erasure take the tenant from the context: tenant B cannot reach tenant A's patient", async () => {
+    it("export takes the tenant from the context: tenant B cannot reach tenant A's patient", async () => {
       await expect(exportPatientDpdpArchive(ctxFor(tenantB), patientId, { skipAudit: true })).rejects.toThrow(
-        /not found or unauthorized/i
-      );
-      await expect(erasePatientRecord(ctxFor(tenantB), patientId, "Cross-tenant attempt")).rejects.toThrow(
         /not found or unauthorized/i
       );
 
       const { data: p } = await getAdminClient().from("patients").select("is_deleted").eq("id", patientId).single();
       expect(p?.is_deleted).toBe(false);
     });
-
-    it("GET /api/v1/patients/[id]/export with format=json returns application/json archive", async () => {
-      const req = new NextRequest(`http://localhost:3000/api/v1/patients/${patientId}/export?format=json`, {
-        headers: {
-          authorization: `Bearer ${keyA.rawToken}`,
-        },
-      });
-
-      const res = await exportRoute(req, { params: Promise.resolve({ id: patientId }) });
-      expect(res.status).toBe(200);
-      expect(res.headers.get("content-type")).toContain("application/json");
-      expect(res.headers.get("content-disposition")).toContain(`patient-dpdp-export-${patientId}.json`);
-
-      const json = await res.json();
-      expect(json.export_metadata.standard).toBe("DPDP_ACT_2023_RIGHT_TO_ACCESS");
-      expect(json.patient.full_name).toBe("Aarav Sharma");
-      expect(json.billing.invoices.length).toBeGreaterThanOrEqual(1);
-    });
-
-    it("GET /api/v1/patients/[id]/export with format=pdf returns application/pdf binary", async () => {
-      const req = new NextRequest(`http://localhost:3000/api/v1/patients/${patientId}/export?format=pdf`, {
-        headers: {
-          authorization: `Bearer ${keyA.rawToken}`,
-        },
-      });
-
-      const res = await exportRoute(req, { params: Promise.resolve({ id: patientId }) });
-      expect(res.status).toBe(200);
-      expect(res.headers.get("content-type")).toContain("application/pdf");
-      expect(res.headers.get("content-disposition")).toContain(`medical-summary-${patientId}.pdf`);
-
-      const arrayBuffer = await res.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      expect(buffer.length).toBeGreaterThan(1000);
-      expect(buffer.subarray(0, 5).toString("utf-8")).toBe("%PDF-");
-    });
-
-    it("GET /api/v1/patients/[id]/export enforces tenant isolation (404 for cross-tenant)", async () => {
-      const req = new NextRequest(`http://localhost:3000/api/v1/patients/${patientId}/export?format=json`, {
-        headers: {
-          authorization: `Bearer ${keyB.rawToken}`,
-        },
-      });
-
-      const res = await exportRoute(req, { params: Promise.resolve({ id: patientId }) });
-      expect(res.status).toBe(404);
-      const json = await res.json();
-      expect(json.error.code).toBe("NOT_FOUND");
-    });
-
-    it("GET /api/v1/patients/[id]/export returns 401 when unauthorized", async () => {
-      const req = new NextRequest(`http://localhost:3000/api/v1/patients/${patientId}/export?format=json`);
-      const res = await exportRoute(req, { params: Promise.resolve({ id: patientId }) });
-      expect(res.status).toBe(401);
-    });
   });
 
-  describe("Task 2: DPDP Soft-Delete Erasure Workflow & Search Suppression", () => {
-    let secondPatientId: string;
-
+  describe("Task 2: Erased-patient Search Suppression (the erasure itself has no entry point since 12A-05; V2-13)", () => {
     beforeAll(async () => {
       const admin = getAdminClient();
-      // Seed a second patient in tenant A specifically to test erasure via DELETE route
-      const { data: p2 } = await admin
+      // The erasure entry point was removed in 12A-05; mark the record as erased the way it did.
+      const { error } = await admin
         .from("patients")
-        .insert({
-          tenant_id: tenantA.tenantId,
-          full_name: "Rohan Varma",
-          phone: "+919123456789",
-          age: 42,
-          sex: "male",
-          created_by: tenantA.userId,
+        .update({
+          is_deleted: true,
+          status: "erased",
+          erased_at: new Date().toISOString(),
+          erasure_reason: "Synthetic erasure for the suppression checks",
         })
-        .select("id")
-        .single();
-      secondPatientId = p2!.id;
-    });
-
-    it("erasePatientRecord marks is_deleted = true, status = 'erased', and populates erased_at", async () => {
-      const reason = "Patient submitted DPDP formal erasure notice";
-      const result = await erasePatientRecord(ctxFor(tenantA), patientId, reason);
-
-      expect(result.success).toBe(true);
-      expect(result.retentionPolicy).toBe("NMC_REGULATION_1.3.1_3_YEAR_MANDATE");
-      expect(result.erasedAt).toBeDefined();
-
-      const admin = getAdminClient();
-      const { data: p, error } = await admin
-        .from("patients")
-        .select("*")
-        .eq("id", patientId)
-        .single();
-      if (error || !p) throw new Error(`read erased patient: ${error?.message}`);
-
-      expect(p.is_deleted).toBe(true);
-      expect(p.status).toBe("erased");
-      expect(p.erased_at).toBeDefined();
-      expect(p.erasure_reason).toBe(reason);
+        .eq("id", patientId);
+      expect(error).toBeNull();
     });
 
     it("underlying clinical records (visits, prescriptions, invoices) are preserved (NO HARD DELETE)", async () => {
@@ -456,54 +330,6 @@ describe("DPDP Act 2023 Compliance & Patient Privacy Rights (D-13, D-14, D-15, D
       // 4. getPatients list helper excludes erased patients
       const list = await getPatients(ctx);
       expect(list.some((p) => p.id === patientId)).toBe(false);
-    });
-
-    it("audit log records compliance entry with retention policy NMC_REGULATION_1.3.1_3_YEAR_MANDATE", async () => {
-      const admin = getAdminClient();
-      const { data: logs } = await admin
-        .from("audit_logs")
-        .select("*")
-        .eq("entity_id", patientId)
-        .eq("action", "dpdp.patient_erasure")
-        .order("occurred_at", { ascending: false });
-
-      expect(logs).toBeDefined();
-      expect(logs!.length).toBeGreaterThanOrEqual(1);
-      const log = logs![0];
-      expect(jsonObject(log.metadata).retention_policy).toBe("NMC_REGULATION_1.3.1_3_YEAR_MANDATE");
-      expect(jsonObject(log.metadata).status).toBe("erased");
-    });
-
-    it("DELETE /api/v1/patients/[id] delegates to erasePatientRecord and returns success envelope", async () => {
-      const req = new NextRequest(`http://localhost:3000/api/v1/patients/${secondPatientId}`, {
-        method: "DELETE",
-        headers: {
-          authorization: `Bearer ${keyA.rawToken}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ reason: "Patient DPDP erasure request via external portal" }),
-      });
-
-      const res = await deletePatientRoute(req, { params: Promise.resolve({ id: secondPatientId }) });
-      expect(res.status).toBe(200);
-
-      const json = await res.json();
-      expect(json.data.success).toBe(true);
-      expect(json.data.message).toContain("NMC statutory retention policy");
-      expect(json.data.retention_policy).toBe("NMC_REGULATION_1.3.1_3_YEAR_MANDATE");
-
-      // Verify patient is erased in database
-      const admin = getAdminClient();
-      const { data: p } = await admin
-        .from("patients")
-        .select("is_deleted, status, erasure_reason")
-        .eq("id", secondPatientId)
-        .single();
-      expect(p).toMatchObject({
-        is_deleted: true,
-        status: "erased",
-        erasure_reason: "Patient DPDP erasure request via external portal",
-      });
     });
   });
 

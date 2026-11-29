@@ -450,11 +450,11 @@ const SYSTEM_MODULES = ["factory", "featureSystem", "otherSystem"];
 
 /**
  * The ADR-0005 exception register: paths outside the D2 allow-list that may still acquire the system client, each with
- * an owner. V2-04 04-03c deleted the V2-04 entries (`app/api/cron/**`, `lib/messaging/dispatcher.ts`, `lib/webhooks/**`)
- * with their passing cases; what is left is the /api/v1 entry (owner P1-37, public API rework). Exported through
- * P134_CENSUS so the counters (scripts/ci/p1-34-counters.mjs) report the register as configured.
+ * an owner. V2-04 04-03c deleted the V2-04 entries (`app/api/cron/**`, `lib/messaging/dispatcher.ts`, `lib/webhooks/**`);
+ * V2-12A 12A-05 (P1-37) deleted the last one, `/api/v1` (`app/api/v1/**`, `lib/api/**`): the API runs as anon-granted
+ * definer RPCs. Empty; exported through P134_CENSUS so the counters (scripts/ci/p1-34-counters.mjs) report it.
  */
-const ADR0005_REGISTER = ["app/api/v1/**", "lib/api/**"];
+const ADR0005_REGISTER = [];
 
 /**
  * Syntax allowances. Zones are disjoint from each other (except lib/log/client.ts inside lib/log/**, ordered so the
@@ -493,8 +493,6 @@ const BOUNDARY_IMPORT_ZONES = [
   // ADR-0005 D2 allow-list. lib/jobs: only the internals (zone at the end), never the enqueue surface that request
   // paths import (03-13c M-ALLOWLIST).
   { files: ["features/*/system.ts", "app/api/webhooks/**"], allow: SYSTEM_MODULES },
-  // ADR-0005 exception register. Owner P1-37 (public API rework): delete when /api/v1 stops using the service role.
-  { files: ADR0005_REGISTER, allow: SYSTEM_MODULES },
   // V2-04 04-03a (P0-12): the messaging modules themselves (the barrel re-exports the providers it builds).
   { files: ["lib/messaging/**"], allow: ["messagingSend"] },
   // V2-04 04-03b (P0-12): the webhook modules themselves (the deliverer imports the pinned transport). Not a system

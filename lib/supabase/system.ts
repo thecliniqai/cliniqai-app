@@ -9,8 +9,8 @@ import { log } from "@/lib/log";
 /**
  * The one service-role client factory (V2-03 03-02, P1-34, ADR-0005 D2). The service role bypasses RLS, so it is
  * reachable only from the paths ADR-0005 allows (`lib/jobs/**` internals, `features/<domain>/system.ts`,
- * `app/api/{jobs,webhooks}/**`) and the exception register, which since V2-04 04-03c holds only `app/api/v1/**` +
- * `lib/api/**` (until P1-37). V2-04 04-03a deleted `lib/messaging/dispatcher.ts` and the `cron.dispatch_communications`
+ * `app/api/{jobs,webhooks}/**`); the exception register is empty since V2-12A 12A-05 removed its last entry (`/api/v1`,
+ * P1-37: one anon-granted definer RPC per endpoint). V2-04 04-03a deleted `lib/messaging/dispatcher.ts` and the `cron.dispatch_communications`
  * reason with its route; 04-03b deleted `lib/webhooks/outbox.ts`, the `/api/cron/webhooks` route and the `cron.webhooks`
  * reason; 04-03c dropped the `app/api/cron/**`, `lib/messaging/dispatcher.ts`, `lib/webhooks/**` register entries.
  * `app/api/auth/send-email/route.ts` reaches the service role only through `features/auth/system` (proposed A3).
@@ -24,7 +24,6 @@ import { log } from "@/lib/log";
 
 /** Each reason a system client may be acquired for, mapped to the module that owns the call site. */
 export const REASON_OWNER = {
-  api_v1: "app/api/v1",
   "webhook.messaging_inbound": "app/api/webhooks/messaging",
   // V2-04 04-02: the job runner pass (`runJobs` in lib/jobs/internal/runner.ts claims and finishes jobs through it).
   "jobs.run": "app/api/jobs/run",

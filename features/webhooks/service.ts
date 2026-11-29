@@ -7,6 +7,7 @@ import { recordAudit } from "@/lib/audit/audit";
 import { validateWebhookEndpoint } from "@/lib/webhooks/ssrf";
 import { enqueueWebhookEvent, EnqueueError } from "@/lib/jobs/enqueue";
 
+import { WEBHOOK_LIST_COLUMNS } from "./constants";
 import type {
   WebhookSubscriptionItem,
   WebhookDeliveryLogItem,
@@ -33,6 +34,20 @@ export type {
 export const TEST_PING_LIMIT = 5;
 export const TEST_PING_WINDOW_MS = 60_000;
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toItem(r: any): WebhookSubscriptionItem {
+  return {
+    id: r.id,
+    endpointUrl: r.endpoint_url,
+    eventTypes: r.event_types || [],
+    secretLast4: r.secret_last4 ?? "",
+    previousSecretValidUntil:
+      r.previous_secret_expires_at && Date.parse(r.previous_secret_expires_at) > Date.now() ? r.previous_secret_expires_at : null,
+    isActive: r.is_active,
+    createdAt: r.created_at,
+  };
+}
+
 /**
  * Lists all active and inactive webhook subscriptions for the clinic tenant.
  * Enforces clinic:manage permission.
@@ -50,9 +65,7 @@ export async function listWebhookSubscriptions(ctx: ServiceContext): Promise<{
     const { data: rows, error: fetchErr } = await (
       supabase.from("webhook_subscriptions") as any
     )
-      .select(
-        "id, endpoint_url, event_types, signing_secret, is_active, created_at"
-      )
+      .select(WEBHOOK_LIST_COLUMNS)
       .eq("tenant_id", session.tenantId)
       .order("created_at", { ascending: false });
 
@@ -65,14 +78,7 @@ export async function listWebhookSubscriptions(ctx: ServiceContext): Promise<{
       };
     }
 
-    const items: WebhookSubscriptionItem[] = (rows || []).map((r: any) => ({
-      id: r.id,
-      endpointUrl: r.endpoint_url,
-      eventTypes: r.event_types || [],
-      signingSecret: r.signing_secret,
-      isActive: r.is_active,
-      createdAt: r.created_at,
-    }));
+    const items: WebhookSubscriptionItem[] = (rows || []).map(toItem);
 
     return { success: true, subscriptions: items };
   } catch (err: unknown) {
@@ -98,6 +104,8 @@ export async function createWebhookSubscription(
 ): Promise<{
   success: boolean;
   subscription?: WebhookSubscriptionItem;
+  /** Shown once (D-16): never listed again. */
+  signingSecret?: string;
   error?: string;
 }> {
   try {
@@ -140,9 +148,7 @@ export async function createWebhookSubscription(
         is_active: true,
         created_by: session.userId,
       })
-      .select(
-        "id, endpoint_url, event_types, signing_secret, is_active, created_at"
-      )
+      .select(WEBHOOK_LIST_COLUMNS)
       .single();
 
     if (insertErr || !created) {
@@ -165,17 +171,7 @@ export async function createWebhookSubscription(
       log.warn({ event: "webhooks.subscription_create_audit.failed", code: errorTag(auditErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
     }
 
-    return {
-      success: true,
-      subscription: {
-        id: created.id,
-        endpointUrl: created.endpoint_url,
-        eventTypes: created.event_types,
-        signingSecret: created.signing_secret,
-        isActive: created.is_active,
-        createdAt: created.created_at,
-      },
-    };
+    return { success: true, subscription: toItem(created), signingSecret: secret };
   } catch (err: unknown) {
     log.error({ event: "webhooks.subscription_create.failed", code: errorTag(err), requestId: await getRequestId(), tenantId: ctx.tenantId });
     return {
@@ -183,6 +179,35 @@ export async function createWebhookSubscription(
       error:
         clientErrorMessage(err, "Unable to register webhook endpoint."),
     };
+  }
+}
+
+/**
+ * Rotates the signing secret of one of the clinic's webhooks (D-16): `public.webhook_secret_rotate` (clinic:manage, the
+ * active clinic; audited) returns the new secret once; the old one stays valid for 24 h and deliveries carry both
+ * signatures meanwhile.
+ */
+export async function rotateWebhookSecret(
+  ctx: ServiceContext,
+  subscriptionId: string
+): Promise<{ success: boolean; signingSecret?: string; previousValidUntil?: string; error?: string }> {
+  try {
+    assertPerm(ctx.role, "clinic:manage");
+    if (!subscriptionId || typeof subscriptionId !== "string") {
+      return { success: false, error: "Webhook subscription not found." };
+    }
+    const { data, error } = await ctx.db.rpc("webhook_secret_rotate", { p_tenant_id: ctx.tenantId, p_subscription_id: subscriptionId });
+    if (error) {
+      const notFound = error.message === "NOT_FOUND";
+      log.warn({ event: "webhooks.secret_rotate.refused", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
+      return { success: false, error: notFound ? "Webhook subscription not found." : "Failed to rotate the signing secret." };
+    }
+    const result = data as { secret?: string; previous_valid_until?: string } | null;
+    if (!result?.secret) return { success: false, error: "Failed to rotate the signing secret." };
+    return { success: true, signingSecret: result.secret, previousValidUntil: result.previous_valid_until };
+  } catch (err: unknown) {
+    log.error({ event: "webhooks.secret_rotate.failed", code: errorTag(err), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { success: false, error: clientErrorMessage(err, "Unable to rotate the signing secret.") };
   }
 }
 

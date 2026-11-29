@@ -41,6 +41,8 @@ interface ClaimedDelivery {
   endpoint_url: string | null;
   signing_secret: string | null;
   is_active: boolean | null;
+  /** The rotated-out secret while still valid (000163, D-16); null otherwise. */
+  previous_signing_secret: string | null;
 }
 
 /** Test seams of {@link deliverWebhook}; production passes none (real DNS, https only, pinned transport). */
@@ -121,6 +123,7 @@ export function createWebhookDeliverHandler(options: WebhookDeliverOptions = {})
       const result = await deliverWebhook({
         endpointUrl: row.endpoint_url,
         signingSecret: row.signing_secret,
+        previousSigningSecret: row.previous_signing_secret,
         rawBody: row.payload,
         signal: ctx.signal,
         ...options,

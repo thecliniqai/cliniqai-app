@@ -145,6 +145,12 @@
  *          deleted lib/messaging/governance.ts (now pgTAP message_governance.test.sql).
  *   unchanged — V2-12A 12A-04: REQUIRED_FILES + tests/jobs/reminder-scan-db.spec.ts (3: tracer through the runner, concurrent producers
  *          (fails-without target), MSG91 contract); tests/ops/ensure-schedules-db.spec.ts lists the tenth schedule. The suite only grew.
+ *   unchanged — V2-12A 12A-05: the removed /api/v1 clinical routes (D-9, C-2) take their specs with them (tests/api/{openapi,
+ *          rate-limiting,v1-auth,v1-crud,v1-doctor-guard,v1-error-texts,v1-patients-no-clinical,v1-visits-no-clinical,
+ *          v1-system-client-order,export-scope}.spec.ts deleted, their cases removed from the REQUIRED_FILES entries that listed
+ *          them); REQUIRED_FILES + tests/api/v1-voice-bot-db (13), tests/webhooks/webhook-secret-masking-db (4),
+ *          tests/api/openapi-breaking (see file). The floor is re-measured once at the 12A close (net change: the deleted cases
+ *          minus the new ones; the orchestrator recomputes 95% of the measured total after merging 12A-03/04).
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -233,7 +239,6 @@ const REQUIRED_FILES = [
   "tests/api/proxy-matcher.spec.ts",
   "tests/billing/payment-actor-guards.spec.ts",
   "tests/observability/error-sink-scrub-db.spec.ts",
-  "tests/api/v1-system-client-order.spec.ts",
   "tests/billing/billing-error-messages.spec.ts",
   "tests/observability/console-scrub.spec.ts",
   "tests/observability/sink-flood.spec.ts",
@@ -329,11 +334,10 @@ const REQUIRED_FILES = [
   "tests/audit/audit-actor.spec.ts",
   // 05-06 exports and referrals.
   "tests/dpdp/export-dto.spec.ts",
-  "tests/api/export-scope.spec.ts",
   // 05-08 integrity (acceptance 6 and 7).
   "tests/scheduling/no-double-booking.spec.ts",
   "tests/integration/queue-token-concurrency.spec.ts",
-  "tests/api/v1-slot-conflict.spec.ts",
+  "tests/scheduling/reschedule-link-slot-conflict.spec.ts",
   // 05-11a…e review fixes (H-VISIT, H-INVITE, M-*, N-*, NF-*).
   "tests/visits/signed-visit-integrity.spec.ts",
   "tests/ci/visit-integrity-inline.spec.ts",
@@ -343,9 +347,6 @@ const REQUIRED_FILES = [
   "tests/referrals/referral-consent-write.spec.ts",
   "tests/db/retry.spec.ts",
   "tests/scheduling/slot-deadlock-retry.spec.ts",
-  "tests/api/v1-error-texts.spec.ts",
-  "tests/api/v1-visits-no-clinical.spec.ts",
-  "tests/api/v1-patients-no-clinical.spec.ts",
   "tests/dpdp/export-routes-audit.spec.ts",
   "tests/dpdp/export-fail-closed.spec.ts",
   "tests/auth/page-revoked-session.spec.ts",
@@ -604,6 +605,11 @@ const REQUIRED_FILES = [
   "tests/messaging/governance-db.spec.ts",
   // V2-12A 12A-04: the reminder.scan job through the runner (tracer, time travel), concurrent producers (fails-without target), the MSG91 body.
   "tests/jobs/reminder-scan-db.spec.ts",
+  // V2-12A 12A-05: the voice-bot API v1 through its handlers against the generated spec (tracer, scopes, idempotency, two-instance
+  // limit) and the masked webhook secrets (type, grant, rotation, dual signature).
+  "tests/api/v1-voice-bot-db.spec.ts",
+  "tests/webhooks/webhook-secret-masking-db.spec.ts",
+  "tests/api/openapi-breaking.spec.ts",
 ];
 
 const file = process.argv[2];

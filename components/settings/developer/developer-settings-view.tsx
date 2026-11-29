@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { ApiKeyItem, createApiKey, revokeApiKey } from "@/features/api-keys/actions";
+import { ApiAccess, ApiKeyItem, ApiScope, createApiKey, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
 import {
   WebhookSubscriptionItem,
   WebhookDeliveryLogItem,
   createWebhookSubscription,
   deleteWebhookSubscription,
+  rotateWebhookSecret,
   testPingWebhook,
   listDeliveryLogs,
 } from "@/features/webhooks/actions";
+import { Switch } from "@/components/ui/switch";
 import { ApiKeyTable } from "./api-key-table";
 import { CreateApiKeyModal } from "./create-api-key-modal";
 import { SingleRevealKeyModal } from "./single-reveal-key-modal";
@@ -22,20 +24,26 @@ import { reportClientError } from "@/lib/log/client";
 export interface DeveloperSettingsViewProps {
   initialKeys: ApiKeyItem[];
   initialSubscriptions: WebhookSubscriptionItem[];
+  initialApiAccess: ApiAccess;
 }
+
+/** A secret shown once: an API key at create, a webhook signing secret at create or rotate (12A-05, D-16). */
+type Revealed = { kind: "key" | "webhook"; name: string; rawKey: string; note?: string };
 
 export function DeveloperSettingsView({
   initialKeys,
   initialSubscriptions,
+  initialApiAccess,
 }: DeveloperSettingsViewProps) {
   // State: API Keys
   const [keys, setKeys] = useState<ApiKeyItem[]>(initialKeys);
   const [isCreateKeyOpen, setIsCreateKeyOpen] = useState(false);
-  const [revealedKey, setRevealedKey] = useState<{
-    name: string;
-    prefix: string;
-    rawKey: string;
-  } | null>(null);
+  const [revealed, setRevealed] = useState<Revealed | null>(null);
+  const [apiAccess, setApiAccess] = useState<ApiAccess>(initialApiAccess);
+  const [apiAccessError, setApiAccessError] = useState<string | null>(null);
+  const [isSwitching, setIsSwitching] = useState(false);
+  const [rotatingId, setRotatingId] = useState<string | null>(null);
+  const [rotateError, setRotateError] = useState<string | null>(null);
   const [revokingKey, setRevokingKey] = useState<ApiKeyItem | null>(null);
   const [isKeyActionLoading, setIsKeyActionLoading] = useState(false);
 
@@ -50,35 +58,17 @@ export function DeveloperSettingsView({
   const [isDrawerLoading, setIsDrawerLoading] = useState(false);
 
   // Handlers: API Keys
-  const handleGenerateKey = async (name: string) => {
+  const handleGenerateKey = async (name: string, scopes: ApiScope[]) => {
     setIsKeyActionLoading(true);
     try {
-      const res = await createApiKey(name);
+      const res = await createApiKey(name, scopes);
       if (!res.success || !res.key) {
         throw new Error(res.error || "Failed to create API key.");
       }
-
-      setRevealedKey({
-        name: res.key.name,
-        prefix: res.key.prefix,
-        rawKey: res.key.rawKey,
-      });
-
-      // Add to local key list
-      setKeys((prev) => [
-        {
-          id: res.key!.id,
-          name: res.key!.name,
-          keyPrefix: res.key!.prefix,
-          scope: "Clinic Admin",
-          createdAt: new Date().toISOString(),
-          lastUsedAt: null,
-          revokedAt: null,
-          todayRequestCount: 0,
-        },
-        ...prev,
-      ]);
-
+      const { rawKey, ...item } = res.key;
+      setRevealed({ kind: "key", name: item.name, rawKey });
+      // The list keeps the last four characters only.
+      setKeys((prev) => [item, ...prev]);
       setIsCreateKeyOpen(false);
     } finally {
       setIsKeyActionLoading(false);
@@ -115,6 +105,9 @@ export function DeveloperSettingsView({
 
       setSubscriptions((prev) => [res.subscription!, ...prev]);
       setIsCreateWebhookOpen(false);
+      if (res.signingSecret) {
+        setRevealed({ kind: "webhook", name: res.subscription.endpointUrl, rawKey: res.signingSecret });
+      }
     } finally {
       setIsWebhookActionLoading(false);
     }
@@ -152,6 +145,45 @@ export function DeveloperSettingsView({
     return await testPingWebhook(subId);
   };
 
+  const handleRotateSecret = async (sub: WebhookSubscriptionItem) => {
+    setRotatingId(sub.id);
+    setRotateError(null);
+    try {
+      const res = await rotateWebhookSecret(sub.id);
+      if (!res.success || !res.signingSecret) {
+        setRotateError(res.error || "Failed to rotate the signing secret.");
+        return;
+      }
+      const until = res.previousValidUntil ?? null;
+      setSubscriptions((prev) =>
+        prev.map((s) => (s.id === sub.id ? { ...s, secretLast4: res.signingSecret!.slice(-4), previousSecretValidUntil: until } : s))
+      );
+      setRevealed({
+        kind: "webhook",
+        name: sub.endpointUrl,
+        rawKey: res.signingSecret,
+        note: "The previous secret keeps working for 24 hours; deliveries carry both signatures until then.",
+      });
+    } finally {
+      setRotatingId(null);
+    }
+  };
+
+  const handleApiSwitch = async (enabled: boolean) => {
+    setIsSwitching(true);
+    setApiAccessError(null);
+    try {
+      const res = await setApiEnabled(enabled);
+      if (!res.success) {
+        setApiAccessError(res.error || "Failed to change the API setting.");
+        return;
+      }
+      setApiAccess((prev) => ({ ...prev, enabled: Boolean(res.enabled) }));
+    } finally {
+      setIsSwitching(false);
+    }
+  };
+
   return (
     <div className="space-y-8">
       {/* Page Header (06-UI-SPEC.md §1.1) */}
@@ -164,7 +196,35 @@ export function DeveloperSettingsView({
         </p>
       </div>
 
-      {/* Primary Section 1: REST API Keys */}
+      {/* The clinic's API switch (12A-05, C-3): owner only; every key of the clinic is refused while it is off. */}
+      <section id="api-access" aria-labelledby="api-access-heading" className="rounded-xl border border-border bg-white shadow-theme-xs p-6 space-y-2">
+        <h2 id="api-access-heading" className="text-xl font-semibold text-gray-900 tracking-tight">
+          Voice-bot API
+        </h2>
+        <p className="text-sm text-gray-500">
+          When on, keys of this clinic can read free slots, book, reschedule and cancel appointments, and look up patients by mobile
+          number. No clinical data is reachable.
+        </p>
+        {apiAccess.canChange ? (
+          <Switch
+            label={apiAccess.enabled ? "API on for this clinic" : "API off for this clinic"}
+            checked={apiAccess.enabled}
+            disabled={isSwitching}
+            onCheckedChange={(v) => handleApiSwitch(v === true)}
+          />
+        ) : (
+          <p className="text-sm font-medium text-gray-900" data-testid="api-access-state">
+            {apiAccess.enabled ? "The API is on for this clinic." : "The API is off for this clinic."} Only the clinic owner can change this.
+          </p>
+        )}
+        {apiAccessError ? (
+          <p role="alert" className="text-sm text-danger-fg">
+            {apiAccessError}
+          </p>
+        ) : null}
+      </section>
+
+      {/* Primary Section 1: API keys */}
       <ApiKeyTable
         keys={keys}
         onCreateKey={() => setIsCreateKeyOpen(true)}
@@ -178,7 +238,14 @@ export function DeveloperSettingsView({
         onDeleteSubscription={handleDeleteWebhook}
         onViewLogs={handleOpenLogsDrawer}
         onTestPing={handleTestPing}
+        onRotateSecret={handleRotateSecret}
+        rotatingId={rotatingId}
       />
+      {rotateError ? (
+        <p role="alert" className="text-sm text-danger-fg -mt-6">
+          {rotateError}
+        </p>
+      ) : null}
 
       {/* Modal 1: Create Key Input Dialog */}
       <CreateApiKeyModal
@@ -188,11 +255,14 @@ export function DeveloperSettingsView({
         isLoading={isKeyActionLoading}
       />
 
-      {/* Modal 2: Single-Reveal Key State */}
+      {/* Modal 2: a secret shown once (API key, or webhook signing secret) */}
       <SingleRevealKeyModal
-        isOpen={Boolean(revealedKey)}
-        onClose={() => setRevealedKey(null)}
-        keyDetails={revealedKey}
+        isOpen={Boolean(revealed)}
+        onClose={() => setRevealed(null)}
+        keyDetails={revealed}
+        title={revealed?.kind === "webhook" ? "Webhook signing secret" : "API key created"}
+        secretLabel={revealed?.kind === "webhook" ? "Signing secret" : "API key"}
+        note={revealed?.note}
       />
 
       {/* Modal 3: Key Revocation Confirmation */}

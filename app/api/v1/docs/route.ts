@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { apiV1Enabled } from "@/lib/api/enabled";
-import { apiV1NotFound } from "@/lib/api/auth";
+import { apiV1Enabled, apiV1NotFound } from "@/lib/api/enabled";
 
 /**
  * Interactive developer API documentation viewer per D-07.
