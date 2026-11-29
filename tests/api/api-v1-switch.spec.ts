@@ -1,6 +1,6 @@
 /**
- * PO-16 / V2-01 D8 (plan 01-05): `/api/v1/**` sits behind API_V1_ENABLED (default off) and the env schema refuses
- * `true` in production. Pure unit tests: no database, no network.
+ * PO-16 / V2-01 D8, V2-12A 12A-05: `/api/v1/**` sits behind API_V1_ENABLED (default off); the flag may be true in
+ * production (the env schema no longer refuses it). Pure unit tests: no database, no network.
  *
  * The route table is built by walking `app/api/v1/**\/route.ts`, so a new v1 route is covered without editing this
  * file.
@@ -12,7 +12,6 @@ import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { proxy, config } from "@/proxy";
 import { apiRequestBlocked, apiV1Enabled, isApiV1Path, normaliseRequestPath } from "@/lib/api/enabled";
-import { authenticateApiKey } from "@/lib/api/auth";
 import { GET as getOpenApi } from "@/app/api/v1/openapi.json/route";
 import { GET as getDocs } from "@/app/api/v1/docs/route";
 import { parseEnv } from "@/lib/env";
@@ -34,6 +33,16 @@ function v1RoutePaths(): string[] {
 }
 
 const ROUTES = v1RoutePaths();
+
+/** A valid production build (the e2e tier: offline providers, loopback URLs), as the env schema's own tests use. */
+function stubProductionBuild() {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("APP_ENV", "e2e");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "anon-test-key");
+  vi.stubEnv("NEXT_PUBLIC_APP_URL", "http://127.0.0.1:3100");
+  vi.stubEnv("MESSAGING_PROVIDER", "dev");
+}
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 describe("/api/v1 switch (API_V1_ENABLED)", () => {
@@ -42,10 +51,12 @@ describe("/api/v1 switch (API_V1_ENABLED)", () => {
   });
 
   it("finds the v1 route files, including docs and openapi.json", () => {
-    expect(ROUTES.length).toBeGreaterThanOrEqual(15);
+    expect(ROUTES.length).toBeGreaterThanOrEqual(6);
     expect(ROUTES).toContain("/api/v1/docs");
     expect(ROUTES).toContain("/api/v1/openapi.json");
-    expect(ROUTES).toContain(`/api/v1/visits/${SAMPLE_ID}`);
+    expect(ROUTES).toContain(`/api/v1/appointments/${SAMPLE_ID}`);
+    expect(ROUTES).toContain("/api/v1/slots");
+    expect(ROUTES).toContain("/api/v1/patients/lookup");
   });
 
   describe("flag unset (default) → plain 404 for every route and method", () => {
@@ -82,12 +93,17 @@ describe("/api/v1 switch (API_V1_ENABLED)", () => {
     }
   });
 
-  it("stays off in production even when API_V1_ENABLED=true", async () => {
-    vi.stubEnv("NODE_ENV", "production");
+  it("is on in production when API_V1_ENABLED=true, and off when it is unset", async () => {
+    stubProductionBuild();
     vi.stubEnv("API_V1_ENABLED", "true");
+    expect(apiV1Enabled()).toBe(true);
+    const on = await proxy(new NextRequest("http://localhost/api/v1/patients/lookup"));
+    expect(on.status).toBe(200);
+    expect(on.headers.get("x-middleware-next")).toBe("1");
+    vi.stubEnv("API_V1_ENABLED", undefined);
     expect(apiV1Enabled()).toBe(false);
-    const res = await proxy(new NextRequest("http://localhost/api/v1/patients"));
-    expect(res.status).toBe(404);
+    const off = await proxy(new NextRequest("http://localhost/api/v1/patients/lookup"));
+    expect(off.status).toBe(404);
   });
 
   it("does not treat look-alike paths as /api/v1", () => {
@@ -101,7 +117,7 @@ describe("/api/v1 switch (API_V1_ENABLED)", () => {
     for (const route of ROUTES) {
       expect(unstable_doesMiddlewareMatch({ config, url: route }), route).toBe(true);
     }
-    for (const url of ["/api/v1", "/api/v1/patients/abc.png", "/api/v1/visits/x.svg", "/api/v1/lab-orders/a.webp"]) {
+    for (const url of ["/api/v1", "/api/v1/patients/abc.png", "/api/v1/appointments/x.svg", "/api/v1/slots/a.webp"]) {
       expect(unstable_doesMiddlewareMatch({ config, url }), url).toBe(true);
     }
   });
@@ -242,23 +258,7 @@ describe("AR2-H2: the v1 handlers enforce the switch themselves (proxy bypassed)
         calls++;
       }
     }
-    expect(calls).toBeGreaterThanOrEqual(20);
-  });
-
-  it("authenticateApiKey answers 404 before touching the database when the flag is off", async () => {
-    vi.stubEnv("API_V1_ENABLED", "false");
-    const from = vi.fn();
-    const acquire = vi.fn(() => ({ from }) as never);
-    const res = await authenticateApiKey(
-      new NextRequest("http://localhost/api/v1/patients", {
-        headers: { authorization: "Bearer clq_live_000000000000000000000000000000000000000000000000" },
-      }),
-      acquire
-    );
-    expect(res.success).toBe(false);
-    if (!res.success) expect(res.response.status).toBe(404);
-    expect(acquire).not.toHaveBeenCalled();
-    expect(from).not.toHaveBeenCalled();
+    expect(calls).toBeGreaterThanOrEqual(6);
   });
 
   it("docs and openapi.json are 404 when off and served when on", async () => {
@@ -271,9 +271,11 @@ describe("AR2-H2: the v1 handlers enforce the switch themselves (proxy bypassed)
     expect((await getDocs()).status).toBe(200);
   });
 
-  it("the handlers stay off in production even with API_V1_ENABLED=true", async () => {
-    vi.stubEnv("NODE_ENV", "production");
+  it("docs and openapi.json are served in production with API_V1_ENABLED=true", async () => {
+    stubProductionBuild();
     vi.stubEnv("API_V1_ENABLED", "true");
+    expect((await getOpenApi()).status).toBe(200);
+    vi.stubEnv("API_V1_ENABLED", undefined);
     expect((await getOpenApi()).status).toBe(404);
   });
 });
@@ -302,8 +304,8 @@ describe("env schema: API_V1_ENABLED", () => {
     expect(parseEnv({ ...base, NODE_ENV: "test", API_V1_ENABLED: "true" }).API_V1_ENABLED).toBe(true);
   });
 
-  it("refuses 'true' in production", () => {
-    expect(() => parseEnv({ ...productionBuild, API_V1_ENABLED: "true" })).toThrow(/API_V1_ENABLED/);
+  it("accepts 'true' in a production build (12A-05)", () => {
+    expect(parseEnv({ ...productionBuild, API_V1_ENABLED: "true" }).API_V1_ENABLED).toBe(true);
   });
 
   it("refuses values other than 'true' and 'false'", () => {

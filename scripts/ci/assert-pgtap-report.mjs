@@ -182,6 +182,11 @@
  *           unchanged in count, updated for the per-method refund cap and the required version) = 10258 (87 files).
  *  10310 — V2-12A 12A-02 (000160 rate_limits_idempotency): 10258 + rate_limits 33 + idempotency 19 (new files, every one required;
  *           definer_functions keeps its 106: its lists gained the five new definer functions) = 10310 (89 files).
+ *  10479 — V2-12A 12A-05 (000163 api_v1_principal): 10310 + api_v1 73 (new file, every one required) + authz_matrix 96 (6720 -> 6816:
+ *           the generated rows of the new table tenant_api_settings) = 10479 (90 files; definer_functions 106, access_lock_rls 26,
+ *           authz_completeness 6, referrals_rules 48, api_keys_notices_columns 26 and rate_limits 33 unchanged in count, updated for
+ *           the D-11 scopes / the new table). Parallel lane: 12A-03 (000161) and 12A-04 (000162) add their own files; after the
+ *           merge the floor is 10310 + (their additions) + 169, with authz_matrix regenerated once over every new tenant table.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -193,7 +198,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10310;
+export const FLOOR = 10479;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -347,6 +352,8 @@ export const REQUIRED_FILES = [
   // V2-12A 12A-02 (000160)
   "supabase/tests/database/rate_limits.test.sql",
   "supabase/tests/database/idempotency.test.sql",
+  // V2-12A 12A-05 (000163)
+  "supabase/tests/database/api_v1.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

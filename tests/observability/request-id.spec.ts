@@ -1,7 +1,7 @@
 /**
  * V2-03 03-09a (BACKEND H2, T-03-07): `proxy.ts` gives every request a fresh UUID in `x-request-id`, overwriting any
  * inbound value, forwards it to the handler and echoes it on the response, the early returns included. Server code
- * reads it with `getRequestId()`, and the v1 error envelope's `correlation_id` is that id.
+ * reads it with `getRequestId()`.
  *
  * `NextResponse.next({ request: { headers } })` forwards a header as `x-middleware-request-<name>` on the response the
  * proxy returns; that is how the forwarded value is read here.
@@ -47,7 +47,6 @@ vi.mock("next/headers", async (importOriginal) => {
 
 import { proxy } from "@/proxy";
 import { getRequestId, REQUEST_ID_HEADER } from "@/lib/log/request-id";
-import { apiError } from "@/lib/api/envelope";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FORWARDED = `x-middleware-request-${REQUEST_ID_HEADER}`;
@@ -101,7 +100,7 @@ describe("proxy assigns and forwards x-request-id", () => {
   it("/api/v1 with the switch on: forwarded with a fresh id", async () => {
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("API_V1_ENABLED", "true");
-    const res = await proxy(spoofed("/api/v1/patients"));
+    const res = await proxy(spoofed("/api/v1/slots"));
     expect(res.headers.get("x-middleware-next")).toBe("1");
     const id = res.headers.get(REQUEST_ID_HEADER);
     expect(id).toMatch(UUID);
@@ -140,7 +139,7 @@ describe("proxy assigns and forwards x-request-id", () => {
   });
 });
 
-describe("getRequestId and the v1 envelope", () => {
+describe("getRequestId", () => {
   const ID = "0f0e0d0c-0b0a-4908-8706-050403020100";
 
   it("returns the forwarded id when it is a UUID, otherwise undefined", async () => {
@@ -152,20 +151,5 @@ describe("getRequestId and the v1 envelope", () => {
     expect(await getRequestId()).toBeUndefined();
     requestHeaders.current = null; // outside a request scope `headers()` throws
     expect(await getRequestId()).toBeUndefined();
-  });
-
-  it("the 5xx envelope's correlation_id is the request id", async () => {
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true); // the 5xx log line (lib/log, 03-09c)
-    requestHeaders.current = new Headers({ [REQUEST_ID_HEADER]: ID });
-    const res = await apiError("DATABASE_ERROR", "Key (phone)=(+919000000001) already exists", 500);
-    const body = await res.json();
-    expect(body.error.correlation_id).toBe(ID);
-    expect(body.error.message).toBe("An internal database error occurred.");
-  });
-
-  it("outside a request scope the envelope still gets a fresh UUID", async () => {
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true); // the 5xx log line (lib/log, 03-09c)
-    const res = await apiError("INTERNAL_ERROR", "boom", 500);
-    expect((await res.json()).error.correlation_id).toMatch(UUID);
   });
 });

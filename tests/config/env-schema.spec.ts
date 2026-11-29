@@ -236,7 +236,6 @@ describe("env schema: staging and production are fail-closed", () => {
       ["an http app URL", { NEXT_PUBLIC_APP_URL: "http://app.synthetic.example.org" }, "NEXT_PUBLIC_APP_URL"],
       ["no cron secret", { CRON_SECRET: undefined }, "CRON_SECRET"],
       ["a short cron secret", { CRON_SECRET: "MARKER-short" }, "CRON_SECRET"],
-      ["the public API on", { API_V1_ENABLED: "true" }, "API_V1_ENABLED"],
       ["a stale R2 key", { R2_ACCOUNT_ID: "MARKER-r2-account" }, "R2_ACCOUNT_ID"],
       ["a stale R2 secret", { R2_SECRET_ACCESS_KEY: "MARKER-r2-secret" }, "R2_SECRET_ACCESS_KEY"],
       ["a stale storage switch", { STORAGE_PROVIDER: "r2" }, "STORAGE_PROVIDER"],
@@ -247,6 +246,11 @@ describe("env schema: staging and production are fail-closed", () => {
     ])("refuses %s", (_label, override, key) => {
       expectRejected({ ...profile, ...override }, key);
     });
+  });
+
+  it("V2-12A 12A-05 (C-3): production and staging accept the voice-bot API switch on (each clinic keeps its own switch)", () => {
+    expect(parseEnv({ ...PRODUCTION, API_V1_ENABLED: "true" }).API_V1_ENABLED).toBe(true);
+    expect(parseEnv(PRODUCTION).API_V1_ENABLED).toBe(false);
   });
 
   it("production refuses the disabled messaging provider (staging allows it)", () => {

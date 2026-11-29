@@ -327,7 +327,26 @@ insert into c2c_definer values
   ('private.tenants_create_subscription', 'internal', 'trigger: every new clinic gets one incomplete tenant_subscriptions row (000082, 05-09a, R-24)'),
   ('private.tenants_timezone_audit', 'internal', 'trigger: every tenants.timezone change is audited (000092, 05-12, H-AITZ)'),
   ('private.patients_ai_objection_audit', 'internal', 'trigger: the AI objection is audited; cleared only by doctor/receptionist (000092, 05-12, AI L-3)'),
-  ('private.patients_allergies_audit', 'internal', 'trigger: every change of patients.allergies, by any writer, leaves a counts-only patient.allergies_change row (000120, 09C-06a, S-2, R-AL)');
+  ('private.patients_allergies_audit', 'internal', 'trigger: every change of patients.allergies, by any writer, leaves a counts-only patient.allergies_change row (000120, 09C-06a, S-2, R-AL)'),
+  -- V2-12A 12A-05 (000163): the voice-bot API. The six RPCs are anon only, authorised by the key hash (private.api_principal: key,
+  -- principal membership, access full, clinic switch, limits, scope); the rest is internal.
+  ('public.api_v1_slots', 'exempt', 'anon, API key hash + scope slots:read (000163, 12A-05, D-10)'),
+  ('public.api_v1_appointments_list', 'exempt', 'anon, API key hash + scope appointments:read (000163, 12A-05)'),
+  ('public.api_v1_book', 'exempt', 'anon, API key hash + scope appointments:write; register_and_book as the key principal (000163, 12A-05)'),
+  ('public.api_v1_reschedule', 'exempt', 'anon, API key hash + scope appointments:write; reschedule_visit as the key principal (000163, 12A-05)'),
+  ('public.api_v1_cancel', 'exempt', 'anon, API key hash + scope appointments:write; cancel_visit as the key principal (000163, 12A-05)'),
+  ('public.api_v1_patient_lookup', 'exempt', 'anon, API key hash + scope patients:lookup; the D-12 DTO only (000163, 12A-05)'),
+  ('public.api_v1_set_enabled', 'bound', 'p_tenant_id = the active, full clinic; its owner only (000163, 12A-05, C-3)'),
+  ('public.webhook_secret_rotate', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; the subscription in that clinic only (000163, 12A-05, D-16)'),
+  ('private.api_principal', 'internal', 'the API key of a request: match, expiry, principal, access, switch, limits, usage, scope; no API grant (000163)'),
+  ('private.api_usage_error', 'internal', 'counts a refused API request on the key''s day; no API grant (000163)'),
+  ('private.api_act_as', 'internal', 'the write RPCs run the staff commands as the key principal for the transaction; no API grant (000163)'),
+  ('private.api_act_end', 'internal', 'puts the caller''s claims and headers back after api_act_as; no API grant (000163)'),
+  ('private.api_v1_finish', 'internal', 'stores the answer under the Idempotency-Key; no API grant (000163, D-13)'),
+  ('private.api_v1_claim', 'internal', 'claims the Idempotency-Key of an API write; no API grant (000163, D-13)'),
+  ('private.api_v1_appointment_exists', 'internal', 'a scheduled visit of the key''s clinic; no API grant (000163)'),
+  ('private.api_v1_appointment_data', 'internal', 'the appointment DTO; no API grant (000163)'),
+  ('private.memberships_revoke_api_keys', 'internal', 'trigger: removing a membership revokes the keys it created (000163, D-11)');
 
 -- 1. ------------------------------------------------------------------------------------------------------------------
 select set_eq(
@@ -405,7 +424,12 @@ select set_eq(
     'public.enqueue_walk_in:authenticated', 'public.register_and_book:authenticated', 'public.complete_and_bill:authenticated',
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
     'private.tenants_create_default_location:', 'private.fill_default_location:',
-    'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:'
+    'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:',
+    'public.api_v1_slots:anon', 'public.api_v1_appointments_list:anon', 'public.api_v1_book:anon', 'public.api_v1_reschedule:anon',
+    'public.api_v1_cancel:anon', 'public.api_v1_patient_lookup:anon', 'public.api_v1_set_enabled:authenticated',
+    'public.webhook_secret_rotate:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
+    'private.api_act_end:', 'private.api_v1_finish:', 'private.api_v1_claim:', 'private.api_v1_appointment_exists:',
+    'private.api_v1_appointment_data:', 'private.memberships_revoke_api_keys:'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -598,6 +622,11 @@ insert into c2c_access values
   ('public.is_platform_admin', 'neutral'), ('public.session_is_live', 'neutral'),
   -- 000160 (12A-02): a limiter hit reads no tenant data; session_status_check answers my_tenant_access (the level itself).
   ('public.rate_limit_hit', 'neutral'), ('public.session_status_check', 'neutral'),
+  -- 000163 (12A-05): every API RPC answers CLINIC_LOCKED for a clinic that is not full (api_v1.test.sql); the owner's switch and the
+  -- secret rotation need the active, full clinic.
+  ('public.api_v1_slots', 'refuses'), ('public.api_v1_appointments_list', 'refuses'), ('public.api_v1_book', 'refuses'),
+  ('public.api_v1_reschedule', 'refuses'), ('public.api_v1_cancel', 'refuses'), ('public.api_v1_patient_lookup', 'refuses'),
+  ('public.api_v1_set_enabled', 'refuses'), ('public.webhook_secret_rotate', 'refuses'),
   ('public.consume_reschedule_token', 'token'), ('public.get_reschedule_context', 'token'), ('public.get_reschedule_slots', 'token'), ('public.resolve_share_token', 'token'),
   ('public.share_token_object', 'token'),
   ('public.claim_jobs', 'claim'), ('public.complete_job', 'claim'), ('public.defer_job', 'claim'), ('public.fail_job', 'claim'),

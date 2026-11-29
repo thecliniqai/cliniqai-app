@@ -146,6 +146,12 @@ flowchart LR
 | **Migration complexity** | M. |
 | **Operational implications** | Versioning and deprecation policy documented. Usage analytics from the `api_usage` table. |
 
+> **Erratum (V2-12A 12A-05):** REST v1 handlers do not call the services: `withApi` (`lib/api/with-api.ts`) hashes the key
+> and calls **one anon-granted RPC per endpoint**, which authenticates, authorises, limits, applies the Idempotency-Key and
+> does the work (ADR-011 amendment). OpenAPI 3.1 is generated from the zod contracts in `lib/api/contracts`
+> (`scripts/api/gen-openapi.mjs`, committed as `lib/api/openapi/openapi.json`) and guarded by
+> `scripts/api/openapi-breaking.mjs` against the baseline frozen at 12A. Usage is `api_key_usage_daily`.
+
 ### 3.6 Integrations and background jobs (§10.9)
 | | |
 |---|---|

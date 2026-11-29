@@ -1,3 +1,3 @@
 import { getSystemDb } from "../../lib/supabase/system";
 
-export const systemDb = () => getSystemDb("api_v1");
+export const systemDb = () => getSystemDb("jobs.run");

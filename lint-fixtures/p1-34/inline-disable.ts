@@ -2,4 +2,4 @@
 import { getSystemDb } from "@/lib/supabase/system";
 /* eslint no-restricted-syntax: "off" */
 /* eslint-disable */
-export const db = () => getSystemDb("api_v1");
+export const db = () => getSystemDb("jobs.run");

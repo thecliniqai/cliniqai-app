@@ -1,5 +1,5 @@
 import { requirePermission } from "@/lib/permissions/guards";
-import { listApiKeys } from "@/features/api-keys/actions";
+import { getApiAccess, listApiKeys } from "@/features/api-keys/actions";
 import { listWebhookSubscriptions } from "@/features/webhooks/actions";
 import { DeveloperSettingsView } from "@/components/settings/developer/developer-settings-view";
 import { Card, CardContent } from "@/components/ui/card";
@@ -28,9 +28,10 @@ async function DeveloperSettingsPage() {
     );
   }
 
-  const [keysRes, subsRes] = await Promise.all([
+  const [keysRes, subsRes, accessRes] = await Promise.all([
     listApiKeys(),
     listWebhookSubscriptions(),
+    getApiAccess(),
   ]);
 
   return (
@@ -38,6 +39,7 @@ async function DeveloperSettingsPage() {
       <DeveloperSettingsView
         initialKeys={keysRes.keys || []}
         initialSubscriptions={subsRes.subscriptions || []}
+        initialApiAccess={accessRes.access ?? { enabled: false, canChange: false }}
       />
     </div>
   );

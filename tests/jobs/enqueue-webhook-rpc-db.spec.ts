@@ -258,7 +258,9 @@ describe("closed event set, subject state and idempotency", () => {
     // appointment.rescheduled: one event per visit AND time (the key carries scheduled_at, as PostgREST writes it).
     const moved = await enqueueWebhookEventAsSystem(getAdminClient(), "appointment.rescheduled", q.visitId, "system:patient_self_service_reschedule");
     expect(moved.queued).toBe(1);
-    const key = `appointment.rescheduled:${q.visitId}:2026-11-20T05:00:00+00:00`;
+    // 12A-05 (000163, 04 IND L1): the key also carries the visit's row_version, so A -> B -> A -> B emits every move.
+    const [rowVersion] = psql(`select row_version from public.visits where id = '${q.visitId}'`);
+    const key = `appointment.rescheduled:${q.visitId}:2026-11-20T05:00:00+00:00:v${rowVersion}`;
     const [rRow] = deliveriesFor(subVisits.id).filter((r) => r.eventKey === key);
     expect(JSON.parse(deliveryPayload(rRow.id)).data).toEqual({ appointment_id: q.visitId, scheduled_at: "2026-11-20T05:00:00+00:00" });
     expect((await enqueueWebhookEventAsSystem(getAdminClient(), "appointment.rescheduled", q.visitId, "system:patient_self_service_reschedule")).queued).toBe(0);
@@ -481,7 +483,7 @@ describe("04-07a: prescription.issued at signing; lab_result.ready for a consist
     });
     expect(rxRows(draft)).toEqual([]);
 
-    // With items (what POST /api/v1/prescriptions creates): still refused from a request, queued on the API path.
+    // With items (what the old POST /api/v1/prescriptions created): still refused from a request, queued on the API path.
     psql(
       `insert into public.prescription_items (prescription_id, medicine_name, dosage, duration) ` +
         `values ('${draft}', 'Synthetic tablet', '1-0-1', '5 days')`

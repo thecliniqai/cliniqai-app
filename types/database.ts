@@ -128,11 +128,14 @@ export type Database = {
         Row: {
           created_at: string;
           created_by: string;
+          expires_at: string;
           id: string;
           key_hash: string;
           key_prefix: string;
           last_used_at: string | null;
+          last4: string | null;
           name: string;
+          principal_membership_id: string | null;
           revoked_at: string | null;
           scopes: string[];
           tenant_id: string;
@@ -142,11 +145,14 @@ export type Database = {
         Insert: {
           created_at?: string;
           created_by: string;
+          expires_at?: string;
           id?: string;
           key_hash: string;
           key_prefix: string;
           last_used_at?: string | null;
+          last4?: string | null;
           name: string;
+          principal_membership_id?: string | null;
           revoked_at?: string | null;
           scopes?: string[];
           tenant_id: string;
@@ -155,17 +161,27 @@ export type Database = {
         Update: {
           created_at?: string;
           created_by?: string;
+          expires_at?: string;
           id?: string;
           key_hash?: string;
           key_prefix?: string;
           last_used_at?: string | null;
+          last4?: string | null;
           name?: string;
+          principal_membership_id?: string | null;
           revoked_at?: string | null;
           scopes?: string[];
           tenant_id?: string;
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "api_keys_principal_membership_id_fkey";
+            columns: ["principal_membership_id"];
+            isOneToOne: false;
+            referencedRelation: "memberships";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "api_keys_tenant_id_fkey";
             columns: ["tenant_id"];
@@ -2644,6 +2660,36 @@ export type Database = {
           },
         ];
       };
+      tenant_api_settings: {
+        Row: {
+          api_enabled: boolean;
+          tenant_id: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          api_enabled?: boolean;
+          tenant_id: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          api_enabled?: boolean;
+          tenant_id?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_api_settings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       tenant_entitlement_overrides: {
         Row: {
           created_at: string;
@@ -3282,6 +3328,9 @@ export type Database = {
           event_types: string[];
           id: string;
           is_active: boolean;
+          previous_secret_expires_at: string | null;
+          previous_signing_secret: string | null;
+          secret_last4: string | null;
           signing_secret: string;
           tenant_id: string;
           updated_at: string;
@@ -3294,6 +3343,9 @@ export type Database = {
           event_types: string[];
           id?: string;
           is_active?: boolean;
+          previous_secret_expires_at?: string | null;
+          previous_signing_secret?: string | null;
+          secret_last4?: string | null;
           signing_secret: string;
           tenant_id: string;
           updated_at?: string;
@@ -3305,6 +3357,9 @@ export type Database = {
           event_types?: string[];
           id?: string;
           is_active?: boolean;
+          previous_secret_expires_at?: string | null;
+          previous_signing_secret?: string | null;
+          secret_last4?: string | null;
           signing_secret?: string;
           tenant_id?: string;
           updated_at?: string;
@@ -3356,6 +3411,65 @@ export type Database = {
       ai_reserve: {
         Args: { p_feature: string; p_timeout_s: number; p_visit_id: string };
         Returns: string;
+      };
+      api_v1_appointments_list: {
+        Args: {
+          p_doctor_id?: string;
+          p_from: string;
+          p_key_hash: string;
+          p_patient_id?: string;
+          p_to: string;
+        };
+        Returns: Json;
+      };
+      api_v1_book: {
+        Args: {
+          p_doctor_id: string;
+          p_duration_minutes?: number;
+          p_idempotency_key: string;
+          p_key_hash: string;
+          p_new_patient?: Json;
+          p_patient_id?: string;
+          p_scheduled_at: string;
+        };
+        Returns: Json;
+      };
+      api_v1_cancel: {
+        Args: {
+          p_appointment_id: string;
+          p_expected_version: number;
+          p_idempotency_key: string;
+          p_key_hash: string;
+          p_reason?: string;
+        };
+        Returns: Json;
+      };
+      api_v1_patient_lookup: {
+        Args: { p_key_hash: string; p_mobile: string };
+        Returns: Json;
+      };
+      api_v1_reschedule: {
+        Args: {
+          p_appointment_id: string;
+          p_expected_version: number;
+          p_idempotency_key: string;
+          p_key_hash: string;
+          p_scheduled_at: string;
+        };
+        Returns: Json;
+      };
+      api_v1_set_enabled: {
+        Args: { p_enabled: boolean; p_tenant_id: string };
+        Returns: boolean;
+      };
+      api_v1_slots: {
+        Args: {
+          p_doctor_id: string;
+          p_from: string;
+          p_key_hash: string;
+          p_to: string;
+        };
+        Returns: Json;
       };
       available_slots: {
         Args: {
@@ -4254,6 +4368,7 @@ export type Database = {
           is_active: boolean;
           max_retries: number;
           payload: string;
+          previous_signing_secret: string;
           retry_count: number;
           signing_secret: string;
           subscription_id: string;
@@ -4274,6 +4389,10 @@ export type Database = {
           new_status: string;
           next_retry_at: string;
         }[];
+      };
+      webhook_secret_rotate: {
+        Args: { p_subscription_id: string; p_tenant_id: string };
+        Returns: Json;
       };
     };
     Enums: {

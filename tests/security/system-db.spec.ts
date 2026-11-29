@@ -81,7 +81,7 @@ describe("getSystemDb(reason): one log line per acquisition", () => {
 
   it("without SUPABASE_SECRET_KEY it throws, names the key, never a value, and logs nothing", () => {
     vi.stubEnv("SUPABASE_SECRET_KEY", "");
-    expect(() => getSystemDb("api_v1")).toThrow("SUPABASE_SECRET_KEY is required for the system client");
+    expect(() => getSystemDb("jobs.run")).toThrow("SUPABASE_SECRET_KEY is required for the system client");
     expect(written(stdout)).toEqual([]);
   });
 });
@@ -97,7 +97,7 @@ describe("getSystemDb(reason): the client is the service role", () => {
     const hidden = await anon.from("tenants").select("id").eq("id", tenant.tenantId);
     expect(hidden.data ?? []).toEqual([]);
 
-    const { data, error } = await getSystemDb("api_v1").from("tenants").select("id, name").eq("id", tenant.tenantId);
+    const { data, error } = await getSystemDb("jobs.run").from("tenants").select("id, name").eq("id", tenant.tenantId);
     expect(error).toBeNull();
     expect(data).toEqual([{ id: tenant.tenantId, name: "System DB Probe Clinic" }]);
   });
