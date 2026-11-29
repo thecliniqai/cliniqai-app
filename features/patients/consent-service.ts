@@ -66,6 +66,9 @@ export const RECORD_CONSENT_MESSAGES = {
   NOT_FOUND: "Patient not found or access denied.",
   FORBIDDEN: "You do not have permission to record consent.",
   VALIDATION_FAILED: "This consent cannot be recorded.",
+  // V2-13 D-11: a minor's reminder consent is given by the parent or guardian on the patient's record.
+  GUARDIAN_REQUIRED: "This patient is under 18. Add the parent or guardian's name and relationship to the patient's details first.",
+  PATIENT_RESTRICTED: "This patient's record is restricted and cannot be changed.",
   LOCK_TIMEOUT: "The patient record is busy. Try again.",
   IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
   INTERNAL: "Failed to record consent.",

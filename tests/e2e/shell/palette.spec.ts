@@ -196,7 +196,7 @@ test.describe("receptionist", () => {
       "Visits",
       "Referrals",
     ]);
-    for (const settings of ["Invite staff", "Staff & Team", "Clinic Profile", "Subscription & Billing", "Developer Settings", "Billing & Reports"]) {
+    for (const settings of ["Invite staff", "Staff & Team", "Clinic Profile", "Subscription & Billing", "Developer Settings", "Privacy requests", "Billing & Reports"]) {
       await expect(dialog(page).getByRole("option", { name: settings })).toHaveCount(0);
     }
     await input(page).fill("Clinic Profile");

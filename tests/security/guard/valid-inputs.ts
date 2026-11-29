@@ -100,6 +100,12 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   },
   "features/ai/scribe-action.ts#generateScribeDraft": { args: (a) => [{ visitId: a.visit, shorthand: "Synthetic shorthand" }] },
   "features/ai/opt-in-action.ts#setAiOptIn": { args: () => [{ enabled: false }] },
+  // V2-13 13-02: the privacy actions take (input, clientRequestId); decide, withdraw and lift controls are exempt (LEG3_CONTROL_EXEMPT).
+  "features/privacy/actions.ts#createPrivacyRequest": { args: (a) => [{ patientId: a.patient, kind: "access", note: "Synthetic guard request" }, randomUUID()] },
+  "features/privacy/actions.ts#decidePrivacyRequest": { args: (a) => [{ requestId: a.patient, decision: "reject", reason: "Synthetic reason" }, randomUUID()] },
+  "features/privacy/actions.ts#withdrawPrivacyRequest": { args: (a) => [{ requestId: a.patient }, randomUUID()] },
+  "features/privacy/actions.ts#liftPatientRestriction": { args: (a) => [{ patientId: a.patient, reason: "Synthetic reason" }, randomUUID()] },
+  "features/privacy/actions.ts#setClinicRetention": { args: () => [{ clinicalYears: 7 }, randomUUID()] },
   // V2-10 10-03: the line commands take the invoice version the screen shows (the world's fresh invoice: issued, one line, no payment).
   "features/billing/actions.ts#addInvoiceItem": {
     args: (a) => [{

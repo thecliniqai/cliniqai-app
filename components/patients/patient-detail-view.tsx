@@ -48,6 +48,8 @@ interface PatientDetailViewProps {
   userRole: string;
   treatmentConsent: CurrentConsentState;
   dataSharingConsent: CurrentConsentState;
+  /** V2-13 13-02: the patient's privacy requests card (privacy:request holders), first on the Consent & Privacy tab; rendered by the page. */
+  privacySection?: React.ReactNode;
 }
 
 /** The history as an array: a promise (the page streams it) is read here, under the nearest `Suspense`. */
@@ -80,6 +82,7 @@ export function PatientDetailView({
   userRole,
   treatmentConsent,
   dataSharingConsent,
+  privacySection,
 }: PatientDetailViewProps) {
   // Dates and times in the clinic's zone (ADR-016, P1-21): the server render and hydration then agree whatever zones
   // they run in (CI 43712054628: without it a UTC server and an IST browser differed, React error #418).
@@ -594,6 +597,7 @@ export function PatientDetailView({
       {/* Tab 3: Consent & Privacy (Full Width) */}
       {activeTab === "consent" && (
         <div className="space-y-6">
+          {privacySection}
           <ConsentSection
             patientId={patient.id}
             treatmentConsent={treatmentConsent}

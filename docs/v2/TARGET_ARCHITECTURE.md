@@ -383,7 +383,7 @@ Later candidates, not in P1-05 (illustrative): waitlist promotion, staff resched
                      ▼
      metrics: lag (now - min(run_at) where pending), dead count, last run → /api/ready + alerts
 ```
-- **Job kinds:** `message.send`, `webhook.deliver`, `pdf.archive_prescription`, `pdf.receipt`, `ai.reservations_cleanup` (erratum 2026-11-10, AI §11.2), `retention.purge_*`, `erasure.anonymise`, `subscription.renewal_reminder`.
+- **Job kinds:** `message.send`, `webhook.deliver`, `pdf.archive_prescription`, `pdf.receipt`, `ai.reservations_cleanup` (erratum 2026-11-10, AI §11.2), `retention.purge_*`, `erasure.anonymise`, `subscription.renewal_reminder`. (V2-13 erratum 2026-11-29: the retention kinds are `retention.sweep` (every registry rule, dry run or approved live; it replaces `retention.purge_*`, `erasure.anonymise` and the AI reservation clean-up), `privacy.execute`, `storage.delete` and `audit.seal`.)
 - **Backoff:** exponential with jitter. `max_attempts` per kind. Dead-letter rows stay for 30 days and can be replayed from an admin UI or script.
 - **Tenant fairness:** the claim orders by `run_at` with a per-tenant cap per batch (window function), so no tenant can starve others.
 

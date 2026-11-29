@@ -100,6 +100,11 @@ select set_eq(
     'authz.active_tenant_id() authenticated',
     'authz.billing_tenant_ids() authenticated',
     'authz.full_tenant_ids() authenticated',
+    'authz.hidden_invoice_ids() authenticated',
+    'authz.hidden_patient_ids() authenticated',
+    'authz.hidden_prescription_ids() authenticated',
+    'authz.hidden_referral_ids() authenticated',
+    'authz.hidden_visit_ids() authenticated',
     'authz.member_tenant_ids() authenticated',
     'authz.permission_keys() authenticated',
     'authz.permission_keys() service_role',
@@ -128,8 +133,8 @@ select is(authz.role_has_permission('receptionist', 'consultations:view'), false
 select is(authz.role_has_permission('owner', 'exports:create'), true, 'owner holds every known key');
 select is(authz.role_has_permission('owner', 'patient:edit'), false, 'an unknown (misspelt) key is denied to everyone, owner included');
 select is(authz.role_has_permission('superuser', 'clinic:view'), false, 'an unknown role holds nothing');
-select ok(array_length(authz.permission_keys(), 1) = 21 and not ('*' = any (authz.permission_keys())),
-          'permission_keys lists the 21 keys (billing:refund since 000143) and never the wildcard');
+select ok(array_length(authz.permission_keys(), 1) = 23 and not ('*' = any (authz.permission_keys())),
+          'permission_keys lists the 23 keys (billing:refund since 000143; privacy:request, privacy:decide since 000173) and never the wildcard');
 -- V2-10 10-04 (D-5, migration 000143): billing:refund is the owner's and the admin's only.
 select is((select string_agg(r || ':' || authz.role_has_permission(r, 'billing:refund'), ',' order by r)
              from unnest(array['admin', 'doctor', 'nurse', 'owner', 'receptionist']) r),

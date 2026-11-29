@@ -29,7 +29,8 @@ export type NavIconKey =
   | "staff"
   | "clinic"
   | "subscription"
-  | "developer";
+  | "developer"
+  | "privacy";
 
 export type NavGroup = "primary" | "secondary";
 
@@ -163,6 +164,17 @@ const DESTINATIONS: readonly DestinationSpec[] = [
     label: "Developer Settings",
     icon: "developer",
     permission: "clinic:manage",
+    audience: SETTINGS,
+    bottomRank: 99,
+  },
+  // V2-13 13-02 (P1-11, D-9): the privacy request register and the clinical retention. Owner and admin (a doctor or receptionist records a request
+  // on the patient record); a new destination, so its name is sentence case.
+  {
+    id: "privacy",
+    href: "/settings/privacy",
+    label: "Privacy requests",
+    icon: "privacy",
+    permission: "privacy:request",
     audience: SETTINGS,
     bottomRank: 99,
   },

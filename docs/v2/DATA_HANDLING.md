@@ -115,7 +115,32 @@ DPDP s.16 currently permits cross-border transfer except to notified restricted 
 > - **Tenant data lifecycle (SUBSCRIPTIONS_AND_PLANS §6).** When a clinic's subscription ends, access is locked immediately (enforced in RLS and storage). Data is kept intact for **30 days** (`expired`), then **logically archived** (locked, not moved) with a full export offered to the clinic in-app only. At **expiry + 180 days** the clinic's data and files are **purged** after a dry run and admin approval, with a deletion certificate. The platform's own statutory records survive: SaaS GST invoices 72 months; audit and security logs ≥ 1 year (≥ 180 days in India for CERT-In). A re-purchase before the purge restores access instantly.
 > - **AI metadata.** `ai_calls` (no prompt or output text) is kept 90 days; `ai_usage_monthly` ≤ 13 months while the clinic is live. Both are deleted at archive, and never later than the purge.
 
-**Current state (Fact):**
+> **Update (V2-13, 2026-11-29): the adopted schedule.** The schedule below is now implemented as the retention registry
+> (`private.retention_rules`, migration 000172) and adopted under the PO's delegation (13-PLAN D-1; "approved by delegation"). It
+> replaces the "Recommended retention schedule" table further down where they differ:
+>
+> | Category | Horizon | Action | Erasure before the horizon |
+> |---|---|---|---|
+> | Clinical record (visits, notes, prescriptions + PDFs, lab documents + files, referrals) | 7 years after the last visit (clinic setting 3-10; floor 3 years, IMC 1.3.1); under 18 at the last visit: also not before the 21st birthday; never before 8 years after the newest invoice | Patient identity anonymised, files deleted from Storage; de-identified clinical rows kept (C-1) | Restrict (legal hold), with reason |
+> | Billing | 8 years after the invoice date | Kept; linkage removed when the identity is anonymised | Restrict |
+> | Communications (queue, reminders, in-app notifications) | 12 months; phone, parameters and error text of finished rows cleared after 30 days | Delete / clear | Delete at once |
+> | Consent proof | Life of the record + 1 year | Delete | Tombstone (purpose, status, timestamps; no guardian, no note) |
+> | Share tokens | Expiry or revocation + 30 days | Delete | Revoked at the decision, deleted at execution |
+> | AI metadata | `ai_calls` 90 days (rolled into a platform aggregate), `ai_usage_monthly` 13 months, reservations at expiry | Delete | The patient's AI visit links cleared |
+> | Command replay (`private.command_results`) | 30 days | Delete | Rows naming the patient deleted |
+> | Rate limits / idempotency / API usage | 1 day / 24 hours / 13 months | Delete | n/a |
+> | Clinic audit log | 3 years, whole sealed IST days only | Delete | Kept (security) |
+> | Platform audit log | 1 year, whole sealed days | Delete | Kept |
+> | Error events | 30 days | Delete | n/a |
+> | Removed staff | Removal + 1 year | Profile cleared; actor ids kept | n/a |
+> | Backups | 30 days rolling (outside the database) | Bucket lifecycle | Reaches backups within 30 days (notice) |
+>
+> Every rule runs in dry run until a platform admin approves it from a dry run no older than 7 days (the approver is never the
+> proposer); jobs are idempotent and claim rows with `FOR UPDATE SKIP LOCKED`. A restricted or erased patient is visible only to the
+> owner, read-only, and never messaged. Audit rows cannot be changed or removed outside the retention path, and daily seals detect a
+> superuser edit (P2-11). The "Current state" below describes the pre-V2-13 system.
+
+**Current state (Fact, before V2-13):**
 - Erasure (`features/dpdp/erasure.ts`) sets `is_deleted=true, status='erased'` and keeps every field. It is available only through the API key route (`app/api/v1/patients/[id]/route.ts:207`), with no staff UI.
 - Patient hard delete is blocked (no DELETE policy, good), and visits and prescriptions are retained.
 - `communication_queue`, notifications, storage objects, AI interactions and backups are not touched by erasure.

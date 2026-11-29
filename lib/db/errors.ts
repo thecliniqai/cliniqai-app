@@ -178,6 +178,13 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   INVOICE_NOT_REFUNDABLE: "CONFLICT",
   // V2-10 10-06 (migration 000145, L-2): a refund by a method above what that method collected net on the bill (money goes back the way it came).
   REFUND_METHOD_EXCEEDS_COLLECTED: "CONFLICT",
+  // V2-13 13-02 (migration 000173): a write to a restricted patient's record (read-only, owner included); a minor's reminder consent
+  // without a guardian; a privacy request no longer in a state that allows the step; lifting the restriction of an erased patient.
+  PATIENT_RESTRICTED: "FORBIDDEN",
+  GUARDIAN_REQUIRED: "VALIDATION_FAILED",
+  REQUEST_STATE_INVALID: "CONFLICT",
+  PATIENT_ERASED: "CONFLICT",
+  PATIENT_NOT_RESTRICTED: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

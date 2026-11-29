@@ -162,6 +162,8 @@ describe("ops.evaluate_alerts(): quiet baseline", () => {
   it("the nine rules are registered with the planned severities, enabled, each with its function (+ 04-06's four)", () => {
     const rows = psql("select rule || '|' || severity || '|' || enabled || '|' || fn from ops.alert_rules order by rule");
     expect(rows).toEqual([
+      // V2-13: audit seal mismatch (000171), failed retention runs and stuck storage deletions (000174).
+      "audit_seal_mismatch|critical|true|ops.alert_rule_audit_seal_mismatch",
       "backup_stale|critical|true|ops.alert_rule_backup_stale",
       "dead_letter|warn|true|ops.alert_rule_dead_letter",
       "error_burst|warn|true|ops.alert_rule_error_burst",
@@ -175,7 +177,9 @@ describe("ops.evaluate_alerts(): quiet baseline", () => {
       "quota_critical|critical|true|ops.alert_rule_quota_critical",
       "quota_upgrade_trigger|warn|true|ops.alert_rule_quota_upgrade_trigger",
       "quota_weekly_summary|info|true|ops.alert_rule_quota_weekly_summary",
+      "retention_run_failed|warn|true|ops.alert_rule_retention_run_failed",
       "runner_stale|critical|true|ops.alert_rule_runner_stale",
+      "storage_deletion_stuck|warn|true|ops.alert_rule_storage_deletion_stuck",
     ]);
   });
 });
