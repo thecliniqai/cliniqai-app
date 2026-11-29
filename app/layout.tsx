@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { headers } from "next/headers";
 import { connection } from "next/server";
-import { NONCE_HEADER } from "@/lib/security/headers";
 import { fontClassNames } from "@/app/fonts/fonts";
 import { PRODUCT_NAME } from "@/lib/design/brand";
 import { themeColor } from "@/lib/design/tokens";
@@ -29,8 +27,6 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
-const ZOD_JITLESS = "globalThis.__zod_globalConfig=Object.assign(globalThis.__zod_globalConfig||{},{jitless:true});";
-
 /**
  * V2-14 14-01 (P1-18): every page renders per request, because the nonce CSP (proxy.ts) gives each response its own
  * nonce and Next.js can only put it on the scripts of a page it renders for that request; a prerendered page's scripts
@@ -43,15 +39,8 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   await connection();
-  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
   return (
     <html lang="en-IN" className={fontClassNames} suppressHydrationWarning>
-      <head>
-        {/* V2-14 14-01: zod 4 (AI SDK, 12A/12B) probes `new Function("")` when its first object schema is built, and the
-            nonce CSP reports that caught probe as a violation. Its documented switch, set before any bundle runs, skips the
-            probe and the eval fast path (zod reads `globalThis.__zod_globalConfig` when it loads). */}
-        <script nonce={nonce}>{ZOD_JITLESS}</script>
-      </head>
       <body className="antialiased" suppressHydrationWarning>
         {children}
       </body>
