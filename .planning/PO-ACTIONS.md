@@ -155,3 +155,8 @@ bootstrap SQL); the others can start now.
 - [ ] **10-P4 Collections in the menu (decision, one line).** The new Collections register is reached from Billing &
   Reports and the old `/billing/register` link; it has no menu entry of its own, because adding one changes IA §3.2.
   Add a menu entry for owner, admin and receptionist?
+- [ ] **10-P5 Live badge can show "Live" while signals are not arriving (decision, one line).** Found while
+  root-causing a CI test that failed once (CI 46192757178). The local Realtime server restarts its tenant every 10 minutes. A screen
+  that joined before the restart stays "Live" but receives nothing until the 12 s heartbeat check catches up, so a change made elsewhere
+  can take up to about 12 s to appear instead of under 1 s. Have the live client rejoin when a heartbeat check finds a change it was never
+  told about (a small change to the shared live client, planned in V2-14)?
