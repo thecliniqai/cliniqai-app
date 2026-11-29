@@ -81,6 +81,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-72 | (orchestrator) Independent finding 1 (Sign & Bill version race) accepted as refuted by 10-06 (server actions run one at a time per client; the e2e holding the flush 3 s stays as a guard). | Proof by an e2e with the flush held; no code change needed. |
 | E-73 | (orchestrator) Evidence for the gate is the CI run (`phase-evidence.mjs --ci-run`); no extra local two-run evidence pass. | The delegation brief names the `--ci-run` evidence; the local lanes were run per plan and the full PR lane once after 10-05. |
 | E-74 | (orchestrator, process) A 10-05 executor stopped the old local `supabase test db` process (pid 2491377, from 25 Nov) because it was skewing measurements; the coordinator had asked to leave it alone, but that instruction arrived after the stop. | Recorded for the PO. |
+| E-75 | (orchestrator) CI e2e job limit 95 -> 125 min and the PR lane's global timeout 85 -> 105 min (`.github/workflows/ci.yml`, arithmetic in its comment). | CI 46206896718 ran every test green with 0 retried but hit the 85-minute lane limit during global teardown (1375 tests, 84.5 min); same remedy and precedent as V2-09b; splitting the lane stays the PO's decision (PO-ACTIONS 3.6). |
 
 ## Forward-fix items
 

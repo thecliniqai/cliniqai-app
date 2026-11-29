@@ -264,10 +264,13 @@ jobs:
   # 45 minutes. The 40-minute lane limit cut it during iphone-15 with 87 of its tests not run.
   # V2-09b (CI 44942218223): 95 minutes, was 75. That runner took 2.1x (desktop-chrome 36.0 against 16.8 minutes, iphone-15
   # 8.8 against 3.0): the lane ran 62.5 of its 65 minutes. Splitting the lane is the lasting fix (a PO decision).
+  # V2-10 (CI 46206896718): 125 minutes, was 95; lane limit 105, was 85. The lane grew to 1375 tests and ran 84.5 of its
+  # 85 minutes: every test finished (0 failed, 0 retried) but the global teardown had no time left. 4 setup + 105 lane +
+  # 12 latency-budget step + 4 summary/upload = 125. Splitting the lane stays the lasting fix (PO-ACTIONS 3.6).
   e2e:
     name: e2e
     runs-on: ubuntu-24.04
-    timeout-minutes: 95
+    timeout-minutes: 125
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -306,11 +309,11 @@ jobs:
           -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
       - name: e2e build (guarded env, output marker scan, build stamp)
         run: npm run e2e:build
-      # The lane stops itself before the job limit (85 of the 95 minutes, after about 4 of setup), so the run summary
+      # The lane stops itself before the job limit (105 of the 125 minutes, after about 4 of setup), so the run summary
       # and the playwright-pr artifact are produced even then (a cancelled job runs no `!cancelled()` step). Retries
       # stay as configured: 2 on CI, reported, never a pass (TEST_STRATEGY §8).
       - name: Playwright PR lane
-        run: npm run e2e:pr -- --global-timeout=5100000
+        run: npm run e2e:pr -- --global-timeout=6300000
       - name: Run summary (retried and failed tests; report only)
         if: ${{ !cancelled() }}
         run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
