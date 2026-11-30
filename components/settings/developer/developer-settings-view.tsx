@@ -192,20 +192,20 @@ export function DeveloperSettingsView({
     <div className="space-y-8">
       {/* Page Header (06-UI-SPEC.md §1.1) */}
       <div>
-        <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-semibold text-fg tracking-tight">
           Developer Settings
         </h1>
-        <p className="text-sm text-gray-500 mt-1.5 leading-relaxed">
+        <p className="text-sm text-fg-muted mt-1.5 leading-relaxed">
           Manage tenant-scoped API keys, outgoing webhook subscriptions, and external developer integrations.
         </p>
       </div>
 
       {/* The clinic's API switch (12A-05, C-3): owner only; every key of the clinic is refused while it is off. */}
-      <section id="api-access" aria-labelledby="api-access-heading" className="rounded-xl border border-border bg-white shadow-theme-xs p-6 space-y-2">
-        <h2 id="api-access-heading" className="text-xl font-semibold text-gray-900 tracking-tight">
+      <section id="api-access" aria-labelledby="api-access-heading" className="rounded-xl border border-border bg-surface shadow-theme-xs p-6 space-y-2">
+        <h2 id="api-access-heading" className="text-xl font-semibold text-fg tracking-tight">
           Voice-bot API
         </h2>
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-fg-muted">
           When on, keys of this clinic can read free slots, book, reschedule and cancel appointments, and look up patients by mobile
           number. No clinical data is reachable.
         </p>
@@ -217,7 +217,7 @@ export function DeveloperSettingsView({
             onCheckedChange={(v) => handleApiSwitch(v === true)}
           />
         ) : (
-          <p className="text-sm font-medium text-gray-900" data-testid="api-access-state">
+          <p className="text-sm font-medium text-fg" data-testid="api-access-state">
             {apiAccess.enabled ? "The API is on for this clinic." : "The API is off for this clinic."} Only the clinic owner can change this.
           </p>
         )}

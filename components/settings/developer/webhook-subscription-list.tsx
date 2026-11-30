@@ -54,7 +54,7 @@ export function WebhookSubscriptionList({
   };
 
   return (
-    <div id="webhook-subscriptions" className="rounded-xl border border-border bg-white shadow-theme-xs overflow-hidden">
+    <div id="webhook-subscriptions" className="rounded-xl border border-border bg-surface shadow-theme-xs overflow-hidden">
       {/* Header */}
       <div className="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -62,11 +62,11 @@ export function WebhookSubscriptionList({
             <div className="w-8 h-8 rounded-lg bg-accent-subtle text-accent flex items-center justify-center shrink-0">
               <Webhook className="w-4 h-4" />
             </div>
-            <h2 className="text-xl font-semibold text-gray-900 tracking-tight">
+            <h2 className="text-xl font-semibold text-fg tracking-tight">
               Webhook Subscriptions
             </h2>
           </div>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-fg-muted mt-1">
             Receive real-time signed HTTP POST payloads when clinical lifecycle events occur.
           </p>
         </div>
@@ -104,11 +104,11 @@ export function WebhookSubscriptionList({
           <Table>
             <TableHeader className="bg-sunken/60">
               <TableRow>
-                <TableHead className="text-xs font-semibold text-gray-600">Endpoint URL</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Subscribed Events</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Signing Secret</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Status</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600 text-right">Actions</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Endpoint URL</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Subscribed Events</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Signing Secret</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Status</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -124,9 +124,9 @@ export function WebhookSubscriptionList({
                     {/* Endpoint URL with Lock Icon */}
                     <TableCell className="max-w-xs">
                       <div className="flex items-center gap-2">
-                        <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <Lock className="w-3.5 h-3.5 text-success-fg shrink-0" />
                         <span
-                          className="font-medium text-sm text-gray-900 truncate"
+                          className="font-medium text-sm text-fg truncate"
                           title={sub.endpointUrl}
                         >
                           {sub.endpointUrl}
@@ -140,7 +140,7 @@ export function WebhookSubscriptionList({
                         {sub.eventTypes.map((evt) => (
                           <span
                             key={evt}
-                            className="inline-block px-2 py-0.5 text-[11px] font-mono font-medium rounded bg-gray-100 text-gray-700 border border-gray-200"
+                            className="inline-block px-2 py-0.5 text-caption font-mono font-medium rounded bg-surface-muted text-fg-secondary border border-border"
                           >
                             {evt}
                           </span>
@@ -153,7 +153,7 @@ export function WebhookSubscriptionList({
                       <div className="flex flex-col gap-1">
                         <span
                           data-testid="webhook-secret-last4"
-                          className="font-mono text-xs tabular-nums text-gray-700 bg-gray-50 px-2 py-1 rounded border border-gray-200 w-fit"
+                          className="font-mono text-xs tabular-nums text-fg-secondary bg-surface-soft px-2 py-1 rounded border border-border w-fit"
                         >
                           whsec_…{sub.secretLast4}
                         </span>
@@ -186,7 +186,7 @@ export function WebhookSubscriptionList({
                         <button
                           onClick={() => handlePing(sub.id)}
                           disabled={isPinging}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-gray-700 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-fg-secondary hover:text-fg bg-surface-muted hover:bg-border px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                           aria-label={`Send test ping to ${sub.endpointUrl}`}
                           aria-describedby={`ping-status-${sub.id}`}
                         >
@@ -198,7 +198,7 @@ export function WebhookSubscriptionList({
                         <button
                           onClick={() => onRotateSecret(sub)}
                           disabled={isRotating}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-gray-700 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-fg-secondary hover:text-fg bg-surface-muted hover:bg-border px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                           aria-label={`Rotate the signing secret of ${sub.endpointUrl}`}
                         >
                           <KeyRound className="w-3.5 h-3.5" />
@@ -218,7 +218,7 @@ export function WebhookSubscriptionList({
                         {/* Delete button */}
                         <button
                           onClick={() => onDeleteSubscription(sub)}
-                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          className="p-1.5 text-danger-fg hover:bg-danger-bg rounded-lg transition-colors cursor-pointer"
                           aria-label="Delete webhook subscription"
                           title="Delete Webhook"
                         >
@@ -229,14 +229,14 @@ export function WebhookSubscriptionList({
                   </TableRow>
                   {/* Test ping status line: a polite live region, rendered before any result so the change is announced;
                       it takes no space until there is something to say. */}
-                  <tr className="border-b border-gray-100 last:border-b-0">
+                  <tr className="border-b border-border-subtle last:border-b-0">
                     <td colSpan={5} className={pingResult ? "px-4 pb-3 pt-0 text-left" : "p-0"}>
                       <p
                         id={`ping-status-${sub.id}`}
                         role="status"
                         aria-live="polite"
                         className={`max-w-[17rem] text-xs leading-snug sm:max-w-none ${pingResult ? "" : "sr-only"} ${
-                          pingResult?.queued ? "text-gray-600" : "text-rose-700"
+                          pingResult?.queued ? "text-fg-secondary" : "text-danger-fg"
                         }`}
                       >
                         {pingResult

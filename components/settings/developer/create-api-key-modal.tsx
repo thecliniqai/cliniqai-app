@@ -157,7 +157,7 @@ export function CreateApiKeyModal({ isOpen, onClose, onSubmit, isLoading = false
 
         <p className="text-sm text-fg-secondary">The key expires after 365 days, or when you remove its creator from the clinic.</p>
 
-        <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
+        <div className="flex items-center justify-end gap-3 pt-2 border-t border-border-subtle">
           <Button type="button" variant="secondary" size="md" onClick={handleClose} disabled={isLoading}>
             Cancel
           </Button>

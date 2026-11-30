@@ -56,7 +56,7 @@ export function WebhookDeliveryLogsDrawer({
     <div className="fixed inset-0 z-50 flex justify-end">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-gray-900/40 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-fg/40 backdrop-blur-xs transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -66,27 +66,27 @@ export function WebhookDeliveryLogsDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Webhook Delivery Logs Drawer"
-        className="relative z-50 flex h-full w-full max-w-full sm:max-w-[480px] flex-col bg-white border-l border-border shadow-2xl overflow-hidden"
+        className="relative z-50 flex h-full w-full max-w-full sm:max-w-[480px] flex-col bg-surface border-l border-border shadow-2xl overflow-hidden"
       >
         {/* Sticky Header (06-UI-SPEC.md §2.3) */}
-        <div className="flex shrink-0 items-start justify-between border-b border-border p-6 bg-white">
+        <div className="flex shrink-0 items-start justify-between border-b border-border p-6 bg-surface">
           <div className="max-w-[380px]">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-accent-subtle text-accent flex items-center justify-center shrink-0">
                 <FileText className="w-4 h-4" />
               </div>
-              <h2 className="text-lg font-semibold text-gray-900 tracking-tight">
+              <h2 className="text-lg font-semibold text-fg tracking-tight">
                 Webhook Delivery Logs
               </h2>
             </div>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1 truncate" title={subscription.endpointUrl}>
+            <p className="text-xs sm:text-sm text-fg-muted mt-1 truncate" title={subscription.endpointUrl}>
               Recent HTTP delivery attempts for {subscription.endpointUrl}
             </p>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-fg-subtle hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted transition-colors cursor-pointer"
             aria-label="Close delivery logs drawer"
           >
             <X className="w-5 h-5" />
@@ -94,14 +94,14 @@ export function WebhookDeliveryLogsDrawer({
         </div>
 
         {/* Filter Bar */}
-        <div className="px-6 py-3 border-b border-gray-100 bg-gray-50/60 flex items-center gap-2">
+        <div className="px-6 py-3 border-b border-border-subtle bg-surface-soft/60 flex items-center gap-2">
           <button
             type="button"
             onClick={() => setFilter("all")}
             className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
               filter === "all"
-                ? "bg-white text-gray-900 shadow-theme-xs border border-gray-200"
-                : "text-gray-500 hover:text-gray-700"
+                ? "bg-surface text-fg shadow-theme-xs border border-border"
+                : "text-fg-muted hover:text-fg-secondary"
             }`}
           >
             All Deliveries ({logs.length})
@@ -111,8 +111,8 @@ export function WebhookDeliveryLogsDrawer({
             onClick={() => setFilter("success")}
             className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
               filter === "success"
-                ? "bg-white text-emerald-700 shadow-theme-xs border border-emerald-200"
-                : "text-gray-500 hover:text-gray-700"
+                ? "bg-surface text-success-fg shadow-theme-xs border border-success-border/30"
+                : "text-fg-muted hover:text-fg-secondary"
             }`}
           >
             Success (2xx)
@@ -122,8 +122,8 @@ export function WebhookDeliveryLogsDrawer({
             onClick={() => setFilter("failed")}
             className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
               filter === "failed"
-                ? "bg-white text-rose-700 shadow-theme-xs border border-rose-200"
-                : "text-gray-500 hover:text-gray-700"
+                ? "bg-surface text-danger-fg shadow-theme-xs border border-danger-border/30"
+                : "text-fg-muted hover:text-fg-secondary"
             }`}
           >
             Failed (4xx/5xx)
@@ -133,7 +133,7 @@ export function WebhookDeliveryLogsDrawer({
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-3">
           {isLoading ? (
-            <div className="flex items-center justify-center py-16 text-sm text-gray-500">
+            <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
               <span className="inline-block w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin mr-2" />
               Loading delivery logs...
             </div>
@@ -161,12 +161,12 @@ export function WebhookDeliveryLogsDrawer({
               return (
                 <div
                   key={log.id}
-                  className="rounded-xl border border-gray-200 bg-white overflow-hidden shadow-theme-xs hover:border-gray-300 transition-colors"
+                  className="rounded-xl border border-border bg-surface overflow-hidden shadow-theme-xs hover:border-border-strong transition-colors"
                 >
                   {/* Summary Row */}
                   <div
                     onClick={() => toggleExpand(log.id)}
-                    className="p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none bg-white hover:bg-gray-50/50"
+                    className="p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none bg-surface hover:bg-hover/50"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {isExpanded ? (
@@ -176,10 +176,10 @@ export function WebhookDeliveryLogsDrawer({
                       )}
 
                       <div className="min-w-0">
-                        <span className="font-mono text-xs font-semibold text-gray-900 block truncate">
+                        <span className="font-mono text-xs font-semibold text-fg block truncate">
                           {log.eventType}
                         </span>
-                        <span className="text-[11px] text-fg-subtle tabular-nums">
+                        <span className="text-caption text-fg-subtle tabular-nums">
                           {new Date(log.createdAt).toLocaleTimeString("en-IN", {
                             hour: "2-digit",
                             minute: "2-digit",
@@ -192,28 +192,28 @@ export function WebhookDeliveryLogsDrawer({
                     <div className="flex items-center gap-2 shrink-0">
                       {/* Latency */}
                       {typeof log.durationMs === "number" && (
-                        <span className="font-mono text-xs text-gray-500 tabular-nums">
+                        <span className="font-mono text-xs text-fg-muted tabular-nums">
                           {log.durationMs}ms
                         </span>
                       )}
 
                       {/* Status Badge */}
                       {isDelivered && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-success-bg text-success-fg border border-success-border/30">
                           <CheckCircle2 className="w-3 h-3" />
                           <span>{log.responseStatus || 200} OK</span>
                         </span>
                       )}
 
                       {isFailed && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-danger-bg text-danger-fg border border-danger-border/30">
                           <AlertCircle className="w-3 h-3" />
                           <span>{log.responseStatus || 500} Error</span>
                         </span>
                       )}
 
                       {isPending && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-warning-bg text-warning-fg border border-warning-border/30">
                           <Clock className="w-3 h-3" />
                           <span>Retry {log.retryCount}/5</span>
                         </span>
@@ -223,15 +223,15 @@ export function WebhookDeliveryLogsDrawer({
 
                   {/* Expanded Detail Accordion */}
                   {isExpanded && (
-                    <div className="p-4 border-t border-gray-100 bg-gray-50/75 space-y-3 text-xs">
+                    <div className="p-4 border-t border-border-subtle bg-surface-soft/75 space-y-3 text-xs">
                       <div>
-                        <div className="font-semibold text-gray-700 mb-1">Request Payload</div>
-                        <pre className="font-mono text-[11px] bg-white border border-gray-200 rounded-lg p-3 text-gray-800 overflow-x-auto select-all max-h-48">
+                        <div className="font-semibold text-fg-secondary mb-1">Request Payload</div>
+                        <pre className="font-mono text-caption bg-surface border border-border rounded-lg p-3 text-fg overflow-x-auto select-all max-h-48">
                           {formattedJson}
                         </pre>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-600 pt-1">
+                      <div className="grid grid-cols-2 gap-2 text-caption text-fg-secondary pt-1">
                         <div>
                           <span className="text-fg-subtle">Retry Attempt:</span>{" "}
                           <span className="font-semibold tabular-nums">{log.retryCount} of {log.maxRetries}</span>
@@ -250,7 +250,7 @@ export function WebhookDeliveryLogsDrawer({
         </div>
 
         {/* Drawer Footer */}
-        <div className="p-4 border-t border-border bg-white shrink-0 flex justify-end">
+        <div className="p-4 border-t border-border bg-surface shrink-0 flex justify-end">
           <Button
             type="button"
             variant="secondary"

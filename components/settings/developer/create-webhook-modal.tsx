@@ -134,8 +134,8 @@ export function CreateWebhookModal({
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-gray-700 uppercase tracking-wider">
-              Events to Send <span className="text-rose-500">*</span>
+            <label className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
+              Events to Send <span className="text-danger-fg">*</span>
             </label>
             <button
               type="button"
@@ -150,25 +150,25 @@ export function CreateWebhookModal({
             <p className="text-xs text-danger-fg">{eventError}</p>
           )}
 
-          <div className="space-y-2 border border-gray-200 rounded-xl p-3 bg-gray-50/50 max-h-60 overflow-y-auto">
+          <div className="space-y-2 border border-border rounded-xl p-3 bg-surface-soft/50 max-h-60 overflow-y-auto">
             {ALLOWED_WEBHOOK_EVENTS.map((event) => {
               const checked = selectedEvents.includes(event);
               return (
                 <label
                   key={event}
-                  className="flex items-start gap-3 p-2 rounded-lg hover:bg-white transition-colors cursor-pointer"
+                  className="flex items-start gap-3 p-2 rounded-lg hover:bg-surface transition-colors cursor-pointer"
                 >
                   <input
                     type="checkbox"
                     checked={checked}
                     onChange={() => handleToggleEvent(event)}
-                    className="mt-0.5 rounded border-gray-300 text-accent focus:ring-ring"
+                    className="mt-0.5 rounded border-border-strong text-accent focus:ring-ring"
                   />
                   <div className="text-xs leading-relaxed">
-                    <span className="font-mono font-semibold text-gray-900 block">
+                    <span className="font-mono font-semibold text-fg block">
                       {event}
                     </span>
-                    <span className="text-gray-500">
+                    <span className="text-fg-muted">
                       {EVENT_DESCRIPTIONS[event] || event}
                     </span>
                   </div>
@@ -178,7 +178,7 @@ export function CreateWebhookModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
+        <div className="flex items-center justify-end gap-3 pt-3 border-t border-border-subtle">
           <Button
             type="button"
             variant="secondary"

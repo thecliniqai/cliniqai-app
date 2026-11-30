@@ -68,8 +68,8 @@ export function SingleRevealKeyModal({
 
         {/* Secret Key Display Box */}
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-gray-700 uppercase tracking-wider block">{secretLabel}</p>
-          <div data-testid="revealed-secret" className="relative font-mono text-xs font-semibold bg-gray-50 border border-gray-300 rounded-xl p-4 select-all overflow-x-auto break-all text-gray-900 tabular-nums">
+          <p className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">{secretLabel}</p>
+          <div data-testid="revealed-secret" className="relative font-mono text-xs font-semibold bg-surface-soft border border-border-strong rounded-xl p-4 select-all overflow-x-auto break-all text-fg tabular-nums">
             {keyDetails.rawKey}
           </div>
         </div>
@@ -81,8 +81,8 @@ export function SingleRevealKeyModal({
             variant={copied ? "outline" : "secondary"}
             size="md"
             onClick={handleCopy}
-            className={copied ? "border-emerald-300 bg-emerald-50 text-emerald-700 w-full" : "w-full"}
-            startIcon={copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            className={copied ? "border-success-border/30 bg-success-bg text-success-fg w-full" : "w-full"}
+            startIcon={copied ? <Check className="w-4 h-4 text-success-fg" /> : <Copy className="w-4 h-4" />}
             aria-label={`Copy the ${secretLabel.toLowerCase()} to the clipboard`}
           >
             {copied ? "Copied" : "Copy"}
@@ -90,7 +90,7 @@ export function SingleRevealKeyModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="pt-4 border-t border-gray-100 flex items-center justify-end">
+        <div className="pt-4 border-t border-border-subtle flex items-center justify-end">
           <Button
             type="button"
             variant="primary"

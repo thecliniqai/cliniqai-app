@@ -54,7 +54,7 @@ export function ApiKeyTable({
   const allKeys = [...activeKeys, ...revokedKeys];
 
   return (
-    <div id="api-keys" className="rounded-xl border border-border bg-white shadow-theme-xs overflow-hidden">
+    <div id="api-keys" className="rounded-xl border border-border bg-surface shadow-theme-xs overflow-hidden">
       {/* Card Header (Primary Visual Anchor per 06-UI-SPEC.md §1.1) */}
       <div className="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -62,11 +62,11 @@ export function ApiKeyTable({
             <div className="w-8 h-8 rounded-lg bg-accent-subtle text-accent flex items-center justify-center shrink-0">
               <Key className="w-4 h-4" />
             </div>
-            <h2 className="text-xl font-semibold text-gray-900 tracking-tight">
+            <h2 className="text-xl font-semibold text-fg tracking-tight">
               API keys
             </h2>
           </div>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-fg-muted mt-1">
             Keys for the voice bot and other services. Each key holds only the scopes you choose.
           </p>
         </div>
@@ -104,15 +104,15 @@ export function ApiKeyTable({
           <Table>
             <TableHeader className="bg-sunken/60">
               <TableRow>
-                <TableHead className="text-xs font-semibold text-gray-600">Name</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Key</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Scopes</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Created</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Expires</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Last Used</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Requests Today</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600">Status</TableHead>
-                <TableHead className="text-xs font-semibold text-gray-600 text-right">Actions</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Name</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Key</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Scopes</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Created</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Expires</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Last Used</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Requests Today</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary">Status</TableHead>
+                <TableHead className="text-xs font-semibold text-fg-secondary text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -121,9 +121,9 @@ export function ApiKeyTable({
                 return (
                   <TableRow
                     key={key.id}
-                    className={isRevoked ? "opacity-60 bg-gray-50/50" : undefined}
+                    className={isRevoked ? "opacity-60 bg-surface-soft/50" : undefined}
                   >
-                    <TableCell className="font-semibold text-sm text-gray-900">
+                    <TableCell className="font-semibold text-sm text-fg">
                       {key.name}
                     </TableCell>
 
@@ -145,7 +145,7 @@ export function ApiKeyTable({
                           key.scopes.map((s) => (
                             <span
                               key={s}
-                              className="inline-block px-2 py-0.5 text-[11px] font-mono font-medium rounded bg-gray-100 text-gray-700 border border-gray-200"
+                              className="inline-block px-2 py-0.5 text-caption font-mono font-medium rounded bg-surface-muted text-fg-secondary border border-border"
                             >
                               {s}
                             </span>
@@ -154,19 +154,19 @@ export function ApiKeyTable({
                       </div>
                     </TableCell>
 
-                    <TableCell className="text-sm text-gray-600 tabular-nums">
+                    <TableCell className="text-sm text-fg-secondary tabular-nums">
                       {formatDate(key.createdAt)}
                     </TableCell>
 
-                    <TableCell className="text-sm text-gray-600 tabular-nums">
+                    <TableCell className="text-sm text-fg-secondary tabular-nums">
                       {formatDate(key.expiresAt)}
                     </TableCell>
 
-                    <TableCell className="text-sm text-gray-600 tabular-nums">
+                    <TableCell className="text-sm text-fg-secondary tabular-nums">
                       {formatRelativeTime(key.lastUsedAt)}
                     </TableCell>
 
-                    <TableCell className="text-sm text-gray-700 font-medium tabular-nums">
+                    <TableCell className="text-sm text-fg-secondary font-medium tabular-nums">
                       {key.todayRequestCount.toLocaleString()} reqs
                     </TableCell>
 
@@ -190,7 +190,7 @@ export function ApiKeyTable({
                       {!isRevoked ? (
                         <button
                           onClick={() => onRevokeKey(key)}
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-danger-fg hover:bg-rose-50 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-danger-fg hover:bg-danger-bg px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
                           aria-label={`Revoke API key ${key.name}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
