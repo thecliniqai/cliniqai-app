@@ -269,3 +269,17 @@ Reviews: isolated (Sonnet) 1 High, 5 Medium, 8 Low; adversarial (Opus) 0 High, 4
 | adv L-6: the Fake allowed on staging | env schema refuses `fake` in staging too | env-schema spec |
 | adv L-7: re-purchase without the GSTIN gate | `startReplacementAction` applies D-10 | code |
 | iso #11, #12, #13, #14, adv L-4, L-5 | E-49 accepted / FF-13, FF-14 | - |
+
+## 13b-i PR #43: CI rounds
+
+- Run 46438857633 (07d57eca): static failed on ai-l1 L1-R5 (the page's own "AI features" text): the page now uses the shared
+  `AiComingSoonRow` (an LLM-feature file); security failed on gitleaks: a synthetic password literal in `signup-flows.spec.ts`
+  (commit 52116ca6; the value is now built at run time; the fingerprint is in `.gitleaksignore` with the PO's approval of
+  2026-11-30) and a finding on the V2-13 lane's deleted branch.
+- Run 46440984883 (219b35e5): static failed on ui-policy `signout-guard` (signup's `signOut({scope:"others"})` moved into the exempt
+  `features/auth/service.ts` as `signOutOtherSessions`); test: guard-actions leg 3 (startReplacementAction exempted, owner only),
+  lock-enforcement R-27 (the lock side effects no longer cancel queued messages: the claim-time refusal cancels and redacts them;
+  000195 section 7), locked-redirects and auth00 kit copy for the renew page and owner signup, restore drill schedule set (+4 billing
+  schedules).
+- Run 46455466311 (f9110a5b): static and security green; test failed only on the schema snapshot (not regenerated after the 000195
+  change); regenerated in 6b98e2dd.

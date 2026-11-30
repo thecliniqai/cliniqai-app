@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
+import { settleAnimations } from "../support/settle";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { mailCount, newestCode } from "../support/password-journeys";
 import { runPassword } from "../support/run-data";
@@ -22,6 +23,8 @@ test.describe.configure({ mode: "serial" });
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
 async function axeClean(page: Page, where: string): Promise<void> {
+  // A control that just changed state fades between its looks; axe reads computed colours (06-02a flake root cause).
+  await settleAnimations(page);
   const result = await new AxeBuilder({ page }).withTags(TAGS).include("main").analyze();
   const blocking = result.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(blocking.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`), `axe ${where}`).toEqual([]);
