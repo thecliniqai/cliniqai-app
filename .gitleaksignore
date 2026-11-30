@@ -38,5 +38,3 @@ aebe35d03d1f54210e4cec3b1e3f52fb0c2c0111:tests/ci/auth00-recheck-cli.spec.ts:gen
 07c827ba547dcf74c13d3cdcc5cc06c3c1250cb4:tests/auth/password-save-recheck.spec.ts:generic-api-key:16
 # V2-12A 12A-05: false positive, the RPC name literal "api_v1_patient_lookup" in the readiness-probe anon allowlist (no key)
 243a865f5b52f637bea959d53c17fb9d51aa0903:tests/api/readiness-probe-db.spec.ts:generic-api-key:34
-# V2-14 lane 14a (CI 46322863619): gitleaks scans every fetched ref; V2-13's pgTAP idempotency spec (branch v2/phase-13-dpdp-lifecycle) has a synthetic principal 'key:<uuid>' that generic-api-key flags. Not a secret.
-c78698dc1c94f224542b5dc8701085cac6fc882c:supabase/tests/database/idempotency.test.sql:generic-api-key:52
