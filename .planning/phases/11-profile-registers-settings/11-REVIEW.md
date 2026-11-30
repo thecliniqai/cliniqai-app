@@ -72,3 +72,12 @@
 | I M-1, M-2, L-1, L-3, L-4, L-5 | Fix. Done 45f2821c (11-07). |
 | I L-2 | Accepted as documented. |
 | CI run 46326048421 (14 e2e failures) and FF-15 | Fix in the same round. Done 45f2821c (11-07). |
+
+## Re-check (one-time re-check of the review Highs after 11-07; fixes in 11-07b, commit 90fa3b93)
+
+| Finding | Re-check verdict | 11-07b |
+|---|---|---|
+| A HIGH-1 | Partially closed by 11-07: `invite_staff` / `resend_invitation` still let an owner issue an owner/admin invitation on a stale session (consuming it grants the role); `suspend_member` / `reactivate_member` of an owner/admin had no recent-auth check (MEDIUM); a member could re-enable a disabled webhook by direct UPDATE (LOW). | **Closed** by 90fa3b93: `assert_recent_auth('sensitive')` in all four commands for owner/admin (000175 edited in place, E-90), the app gates (`staff.invite`, `staff.invite.resend`; suspend/reactivate gated by the database command, E-93), the re-auth dialog in the invite sheet, the resend button and the status dialog; webhook re-enable trigger (E-94). pgTAP 20 new cases, Vitest (app + PostgREST), e2e on three projects. |
+| A HIGH-2 | Closed by 11-07; residual: the 24-hour escape let a factor enrolled on an unattended session count after a day. | **Residual fixed** by 90fa3b93: no escape at any factor age (TS and SQL, E-91 supersedes E-77); a session older than the factor gets the `password_totp` step (password and code in one dialog; J-A11 step 4). GoTrue's MFA added/removed notices enabled locally (E-95; hosted 11-P3, route FF-19). |
+| A MEDIUM-1 | Closed as triaged (per-session and per-user buckets); residual: GoTrue's per-IP bucket for server-side re-auth (browser re-auth is backlog, FF-11). | No change. |
+| A MEDIUM-3 | Closed (counter, per-minute limit, `source = 'app'`). | No change. |
