@@ -757,3 +757,105 @@ After E-69: `migration-immutability: PASS (... 147 applied unchanged; 5 new abov
 ### Security-sensitive files
 `supabase/migrations/000170..000174` (renamed; 000174's `ops.cleanup`), `lib/auth/sensitive-actions.ts`, `features/ai/opt-in-action.ts`, `features/api-keys/actions.ts`,
 `features/webhooks/actions.ts`, `features/patients/{actions,consent}.ts`, `tests/security/guard-manifest.ts`.
+
+## 11-06 M5 cleanup and enforcement
+
+Scope: M5, D-17, X-2 (bundle budgets stay report-only), X-4 (jsx-a11y at error, `no-explicit-any` stays warn); FF-4, FF-6, FF-7, FF-13. No migration.
+Decisions E-70..E-76. Commits: e52e0508 (tracer, alone), 2c0c003c (tree), the spec fix and this notes commit after it.
+
+### Changes
+- Tracer (e52e0508): `scripts/ui/palette-codemod.mjs` (mapping table in the header, E-70) on `components/settings/developer` only:
+  `palette-codemod: changed 137 class(es) in 8 file(s); 0 unmapped`; that directory then had 0 raw-palette and 0 px-font (`window-dialog` there fixed in the tree commit).
+- Tree: `palette-codemod: changed 1201 class(es) in 31 file(s); 0 unmapped`; a second run `would change 0 class(es)`. Reports: `evidence/11-06/codemod-{tracer,tree}.json`.
+- Codemod mapping summary (both runs, 1,338 classes, target utility: count): text-fg 145, text-fg-secondary 139, bg-surface 114, text-fg-muted 112,
+  border-border 104, text-caption 75 (px-font), text-success-fg 60, text-danger-fg 54, border-border-subtle 49, border-border-strong 47, bg-success-bg 36,
+  bg-surface-muted 31, border-success-border/30 30, bg-surface-soft 27, bg-danger-bg 26, text-fg-on-accent 25, border-danger-border/30 24, text-warning-fg 24,
+  border-accent-border 23, bg-accent-tint 18, text-accent-fg 17, bg-hover 16, border-warning-border/30 15, bg-warning-bg 14, and 50 smaller entries (accent-2
+  for purple 14, scrim 4, ring/outline-ring 7, info 4 ...). Unmapped: 0.
+- Palette reset: `app/globals.css` first `@theme` starts with `--color-*: initial;` (the scrollbar thumb hex -> `var(--color-mineral-300)`). Checks: every
+  colour utility name used in app/components/features/lib resolves to a `--color-*` of globals.css (scratch scan, the only non-colour leftovers are
+  `border-b-0`-style widths, `from-image`, `to-bill` and `text-h3`, FF-16); the built CSS (`.next/static/chunks/12-*.css`) has 0 `--color-gray-*`, 0
+  `--color-red-*`, 0 `--color-black` and the 10 `--color-mineral-*`.
+- ui-policy: every rule `enforce` (E-75); `scripts/ci/ui-policy-baseline.json` all 0.
+- window-dialog (E-71), v1 overlays (E-72), jsx-a11y (E-73), orphans and the Modal adapter (E-74), notifications waiver (E-75), FF-6: the v1 record reads
+  `getPatientWithVersions`, `readPatientRecord`, `getPatientVisitHistory` deleted from `features/patients/service.ts`; `tests/patients/visit-history.spec.ts`
+  deleted (its subject is gone; `patient_history_page` has the pgTAP role matrix and cross-clinic cases, 11-02); `patient-view-audit.spec.ts` keeps the
+  `getPatient` cases; `role-rls.spec.ts` "receptionist reads no note" now runs on `readPatientHistory` (the record's read). `view_patient_record` (SQL) stays:
+  dropping it needs a migration (FF-17).
+- `docs/temp/free-nextjs-admin-dashboard-main` removed (309 files, 24,157 lines).
+- New tests: `tests/ci/palette-codemod.spec.ts` (Vitest REQUIRED_FILES +1); `tests/e2e/registers/referral-dialogs.spec.ts` (Refer from the record -> row
+  `sent`; register Close loop: Escape writes nothing, Save -> `completed` with the notes, reload shows no Close loop; axe on both dialogs at 360/820/1280);
+  `developer-secrets.spec.ts` + webhook delete through the AlertDialog (Keep: row stays, Delete: row gone in DOM after reload and in the table).
+  Removed with the Modal adapter: its gallery group, the `modal-adapter` overlays-axe entry and the keyboard "Modal (v1 adapter)" case.
+
+### ui-policy counts (before = HEAD 3875390e, `node scripts/ci/ui-policy.mjs`; after = 2c0c003c)
+| Rule | Plan baseline | Before | After | Mode after |
+|---|---:|---:|---:|---|
+| raw-palette | 3,334 | 1,263 in 39 files | 0 | enforce |
+| px-font | 266 | 75 in 18 files | 0 | enforce |
+| window-dialog | 27 | 7 in 5 files | 0 | enforce |
+| link-wraps-button | 30 | 0 | 0 | enforce |
+| arbitrary-color | 2 | 0 | 0 | enforce |
+| ai-sdk-import | 0 | 0 | 0 | enforce |
+ESLint: before (jsx-a11y at warn) `0 errors`; with jsx-a11y at error 39 errors (no-autofocus 7, label-has-associated-control 24, click-events-have-key-events 3,
+no-static-element-interactions 3, heading-has-content 1, plus the use-notifications compiler rule once its waiver went); after `✖ 212 problems (0 errors, 212 warnings)`.
+
+### Orphans (`node scripts/ui/v1-orphans.mjs`; `evidence/11-06/v1-orphans-before.json`)
+| File | App importers | Test importers |
+|---|---:|---:|
+| components/front-desk/legacy-patient-row.ts | 0 | 0 |
+| components/patients/age-dob-input.tsx | 0 | 0 |
+| components/shell/skeletons/patient-skeleton.tsx | 0 | 0 |
+| components/ui/select.tsx | 0 | 0 |
+| components/ui/modal.tsx (after the developer modals moved to Dialog, E-72) | 0 | 0 |
+After: `v1-orphans: 0 orphan component file(s); 129 roots reach 745 of 745 source files`.
+Deletion diff stat (2c0c003c): components 5 files, 267 lines deleted; docs/temp 309 files, 24,157 lines; app/components/features/lib in total `51 files changed,
+942 insertions(+), 1584 deletions(-)`.
+
+### Fails-without
+- raw-palette at enforce: a scratch `components/zz-scratch-11-06.tsx` with `text-gray-500` (intent-to-add) -> `FAIL raw-palette components/zz-scratch-11-06.tsx:1
+  text-gray-500`, `ui-policy: FAIL (1 enforced finding(s))`, exit 1; removed -> `ui-policy: PASS (0 enforced findings)`, exit 0.
+- Codemod: an unmapped `text-[19px]` / `bg-mineral-50` exits 1 with `UNMAPPED components/b.tsx:1 ...` (palette-codemod.spec).
+
+### Screenshots (E-76; `evidence/11-06/screens/{before,after}/{360,820,1280}/<id>.png`, 91 each, 2.7 MB each)
+g3 set (`screenshot-set.spec.ts`, design-360/820/1280, `--retries=0`): before (HEAD build) `100 passed (5.3m)`, `4 skipped`; after `100 passed (5.2m)`, `4 skipped`
+(the spec fails on a serious/critical axe violation in each screen's scope or a horizontal scroll). Pixel diff (> 30 RGB) per screen: largest `owner-billing`
+3.8-4.7 % (the v1 reports view: purple UPI icon -> brass accent-2, light borders, the empty text one step darker) and `login` 1280 5.1 % (showcase panel:
+10/11 px captions -> 11 px caption, gray -> mineral neutrals); `gallery-overlays` shorter (the Modal adapter group removed); the rest < 2 % (neutral tone
+shifts and live data). Checked by eye: same layout and intent, no lost colour (no element rendered without its colour after the reset).
+The overwritten 06-08 files were restored (`git checkout` + `git clean` of that directory, 0 changes left).
+
+### Commands and counts (tool output)
+- `npm run typecheck` clean; `npx eslint .` `✖ 212 problems (0 errors, 212 warnings)`; `npm run ci:ui-policy` `ui-policy: PASS (0 enforced findings)`;
+  `npm run inventory` `0 flagged, 5 noted`; `npm run ci:ai-l1` PASS; `react-compiler-waivers: PASS`; `migration-immutability: PASS (... 5 new above 169 ...)`;
+  `doc-grep: PASS (739 test files scanned)`; openapi `--check` and `openapi-breaking` PASS; `env-example` PASS; `auth-policy: PASS (41 ...)`;
+  `workflow-policy: PASS (8 workflow(s))`; `assert-no-env-files` fails locally only on git-ignored `.claude/worktrees/*/.env.*` (as before);
+  `lib/observability/{client,server}-routes.ts` regenerated, unchanged (no route added or removed).
+- Vitest (affected: `tests/security/role-rls.spec.ts tests/patients tests/ci tests/design tests/observability tests/notifications`): `Test Files 83 passed (83)`,
+  `Tests 1616 passed (1616)`. The full Vitest run was not done locally (orchestrator: hand back fast; CI runs it).
+- e2e (after 2c0c003c, `--retries=0`): referral-dialogs, developer-secrets, design keyboard/overlays and overlays-axe on three projects: first `1 failed, 28 passed`
+  (the new spec expected the consult's success view; from the record the dialog closes with a toast: spec fixed), then referral-dialogs `9 passed`.
+- Full PR lane once (`npm run stack:recycle`, `npm run e2e:build`, `npm run e2e:pr -- --retries=0`, desktop-chrome incl. `tests/e2e/a11y/*` at 360/820/1280,
+  pixel-7, iphone-15, pwa-ipados): `17 failed`, `379 skipped`, `4 did not run`, `1480 passed (1.9h)`; plus `network-block.spec.ts:27` shown as ✘ (its
+  `test.fail()` expected failure). Every failure is on the orchestrator's list of pre-existing failures at 3875390e (CI), not caused by 11-06, left for the fix round:
+  - `consult/scribe.spec.ts:190` (desktop, pixel-7) and `settings/developer-secrets.spec.ts:86, :117` (desktop, pixel-7): root cause seen in the trace: the
+    "Confirm it's you" dialog (E-67 put `setAiOptIn`, key and webhook changes behind `requireRecentAuth`); the specs reuse the setup project's storage
+    state, whose password sign-in is older than 10 minutes once the lane has run a while, and never complete the dialog. Suggested fix: after the click,
+    wait for the outcome or `[data-reauth-dialog]` and enter the run password. 11-06's new webhook-delete step in `:117` needs the same.
+  - `public/{report-view:98, reschedule:46, share-link:26, :50, :139}`: HTTP 429 from 12A's `public.token_ip` limiter (30 a minute per address); the
+    public specs all come from 127.0.0.1. Suggested fix: per-test `x-forwarded-for` = `uniqueSyntheticIp()` (`test.use({ extraHTTPHeaders })`), as
+    `security/public-token-rate-limit.spec.ts` does.
+  - `consult/rx-type-after-diagnosis.spec.ts:59` (pixel-7, iphone-15).
+  A draft of both fixes was written and reverted at the orchestrator's request.
+- g3 screenshots: see "Screenshots"; overwritten 06-08 and 09B screenshots restored after each run.
+
+### Forward-fix items (11-06)
+- FF-16 (low): `text-h3` in `components/settings/{reminder-settings-card,rx-print-card}.tsx` (12A) is not a type-scale token and renders the inherited size; use
+  `text-title-3`. Also the v1 legacy props of `Button` (`outline`, `startIcon`/`endIcon`, `loading`), `Field` (`help`/`helpText`), `Badge`, `PhoneInput` stay
+  while 96/38/18/4 files import them (E-74): a later sweep.
+- FF-17 (low): `public.view_patient_record` (09E-14a) has no caller after FF-6; dropping it is a contract migration (000175 in 11-07, or V2-14).
+- `components/queue/checkout-drawer.tsx` keeps its hand-rolled overlay (V2-10 owns it and its waiver).
+
+### Security-sensitive files
+None of the D-11/auth/RLS paths changed. Touched near security: `components/settings/developer/*` (dialogs only; actions and `guarded(...)` unchanged),
+`features/patients/service.ts` (v1 reads removed; `getPatient` keeps its fail-closed `patient.view` write), `eslint.config.mjs`, `scripts/ci/ui-policy*`.
