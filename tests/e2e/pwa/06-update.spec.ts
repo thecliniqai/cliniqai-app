@@ -171,11 +171,11 @@ test.describe("update toast and safe point (owner)", () => {
   test("@golden skew: an unknown Server Action shows the notice, keeps the typed text and never reloads by itself", async ({ page }) => {
     const { patientId } = readRunData().tenantA;
     await page.goto(`/patients/${patientId}`);
-    const fullName = page.getByLabel(/^Full Name/);
+    const fullName = page.getByLabel(/^Full name/);
     // 06-04b: the record now streams in behind its loading boundary, so on WebKit the load event can come before the
     // record's buttons hydrate; a click before that does nothing. Click until the modal opens.
     await expect(async () => {
-      await page.getByRole("button", { name: "Edit Details" }).first().click();
+      await page.getByRole("button", { name: "Edit details" }).first().click();
       await expect(fullName).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
     await fullName.pressSequentially(" Typed");

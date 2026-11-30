@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { resolveServiceContext } from "@/lib/auth/context";
 import * as labsService from "./service";
 import type { UploadLabDocumentResult } from "./service";
@@ -12,14 +11,6 @@ export type { UploadLabDocumentResult } from "./service";
 // Each action authenticates and checks permission before it reads any input and derives the tenant and actor from
 // the session (ADR-0005 D1), then delegates to the server-only service. Failure shapes are unchanged.
 
-function revalidate(path: string, type?: "page") {
-  try {
-    revalidatePath(path, type);
-  } catch {
-    // Outside a Next.js request (tests) revalidation is a no-op
-  }
-}
-
 /**
  * Uploads a patient diagnostic lab report or document (auto-amended name, private storage, metadata row).
  */
@@ -28,7 +19,6 @@ export async function uploadLabDocument(formData: FormData): Promise<UploadLabDo
   const resolved = await resolveServiceContext("labs:edit");
   if (!resolved.ok) return { success: false, error: resolved.error };
   const result = await labsService.uploadLabDocument(resolved.ctx, formData);
-  if (result.success) revalidate(`/patients/${result.document.patient_id}`);
   return result;
 }
 

@@ -1060,10 +1060,11 @@ export const TARGETS: readonly Target[] = [
       scopes: "array['slots:read']", last4: "'cccc'",
     },
     update: "name",
-    rules: { select: perm("clinic:manage"), insert: perm("clinic:manage"), update: perm("clinic:manage"), delete: rpcOnly },
+    rules: { select: perm("clinic:manage"), insert: rpcOnly, update: perm("clinic:manage"), delete: rpcOnly },
     note:
       "05-11b M-APIKEY: created_by is the caller; members update only name and revoked_at (never cleared); keys are " +
-      "revoked, never deleted (audit attribution survives); api_keys_notices_columns.test.sql",
+      "revoked, never deleted (audit attribution survives); api_keys_notices_columns.test.sql. V2-11 11-07 (D-11): created only " +
+      "through public.api_key_create (recent authentication), INSERT revoked",
   },
   {
     kind: "table",
@@ -1096,7 +1097,8 @@ export const TARGETS: readonly Target[] = [
       signing_secret: "'whsec_' || repeat('ab', 24)",
     },
     update: "is_active",
-    rules: clinicManage,
+    rules: { select: perm("clinic:manage"), insert: rpcOnly, update: perm("clinic:manage"), delete: perm("clinic:manage") },
+    note: "V2-11 11-07 (D-11): created only through public.webhook_subscription_create (recent authentication); INSERT and UPDATE of endpoint_url/event_types revoked",
   },
   {
     kind: "table",
@@ -1407,6 +1409,18 @@ export const TARGETS: readonly Target[] = [
     rules: opsRules,
     note: "no API role holds USAGE on schema ops",
   },
+  {
+    kind: "table",
+    schema: "ops",
+    table: "auth_events",
+    key: ["user_id", "event"],
+    fixture: { user_id: q(FX.users.ownerA), tenant_id: A, event: "'auth.mfa_enrolled'", method: "'totp'", aal: "'aal2'" },
+    insert: { user_id: q(FX.users.ownerA), tenant_id: A, event: "'auth.mfa_unenrolled'", method: "'totp'", aal: "'aal2'" },
+    update: "event",
+    rules: opsRules,
+    note: "V2-11 11-04 (D-10): written only by public.log_auth_event (definer, actor auth.uid()); no API role holds USAGE on schema ops",
+  },
+
   {
     kind: "storage",
     bucket: "prescriptions",

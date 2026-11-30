@@ -68,21 +68,28 @@ const TYPEAHEAD = { targetMs: 100, maxMs: 150 };
 const SAVE_CONFIRMED = { targetMs: 500, maxMs: 700 };
 const SAVE_REVERSIBLE = { targetMs: 100, maxMs: 150 };
 
-/** Every measure of the latency lane. The role letter in an id: R receptionist, D doctor, O owner. */
+/** Every measure of the latency lane. The role letter in an id: R receptionist, D doctor, O owner, P the public (signed out). */
 export const BUDGET_ROWS: readonly BudgetRow[] = [
   // B-1, B-2: in-app, link click to the first data element
   { id: "in-app.R.today", kind: "page-in-app", budget: "B-1", label: "Receptionist: Today (nav link)", ...ONE_SECOND, owner: "09E-06", pr: true },
   { id: "in-app.R.schedule-day", kind: "page-in-app", budget: "B-1", label: "Receptionist: Schedule, day (nav link)", ...ONE_SECOND, owner: "09E-12", pr: true },
   { id: "in-app.R.schedule-week", kind: "page-in-app", budget: "B-1", label: "Receptionist: Schedule, week (view switch)", ...ONE_SECOND, owner: "09E-12", zeroCalls: true },
   { id: "in-app.R.patients", kind: "page-in-app", budget: "B-1", label: "Receptionist: Patients (nav link)", ...ONE_SECOND, owner: "09E-06", pr: true },
-  { id: "in-app.R.patient", kind: "page-in-app", budget: "B-1", label: "Receptionist: a patient (row link)", ...ONE_SECOND, owner: "09E-06" },
+  // V2-11 11-02 (D-3, D-4): the record is one read (public.patient_profile, the view row in the same call); a tab with data of its own is one read more.
+  { id: "in-app.R.patient", kind: "page-in-app", budget: "B-1", label: "Receptionist: a patient (row link)", ...ONE_SECOND, owner: "11-02", pr: true },
+  { id: "in-app.R.patient-visits", kind: "page-in-app", budget: "B-1", label: "Receptionist: a patient's Visits tab (tab link)", ...ONE_SECOND, owner: "11-02" },
   { id: "in-app.R.visits", kind: "page-in-app", budget: "B-1", label: "Receptionist: Visits (nav link)", ...ONE_SECOND, owner: "09E-06" },
+  // V2-11 11-01 (D-1): the registers, one read each (public.patients_page / visits_page / referrals_page); a next page is one read by its keyset cursor.
+  { id: "in-app.R.patients-next", kind: "page-in-app", budget: "B-1", label: "Receptionist: Patients, the next page (keyset cursor in the URL)", ...ONE_SECOND, owner: "11-01" },
+  { id: "in-app.D.referrals", kind: "page-in-app", budget: "B-1", label: "Doctor: Referrals (nav link)", ...ONE_SECOND, owner: "11-01" },
   { id: "in-app.D.today", kind: "page-in-app", budget: "B-1", label: "Doctor: Today, doctor mode (nav link)", ...ONE_SECOND, owner: "09E-06" },
   { id: "in-app.D.consult-draft", kind: "page-in-app", budget: "B-1", label: "Doctor: a consult in draft (Open consult)", ...ONE_SECOND, owner: "09E-05", pr: true },
   { id: "in-app.D.consult-sealed", kind: "page-in-app", budget: "B-1", label: "Doctor: a sealed consult (Visits row link)", ...ONE_SECOND, owner: "09E-05" },
   { id: "in-app.D.patient", kind: "page-in-app", budget: "B-1", label: "Doctor: a patient (Patients row link)", ...ONE_SECOND, owner: "09E-06" },
   { id: "in-app.O.settings-clinic", kind: "page-in-app", budget: "B-1", label: "Owner: Settings, clinic (nav link)", ...ONE_SECOND, owner: "09E-06" },
-  { id: "in-app.O.staff", kind: "page-in-app", budget: "B-1", label: "Owner: Staff (nav link)", ...ONE_SECOND, owner: "09E-06" },
+  // V2-11 11-03: the Team page (moved from /staff, D-15) is one read (public.team_page: members, last sign-in, invitations, versions).
+  { id: "in-app.O.team", kind: "page-in-app", budget: "B-1", label: "Owner: Settings, team (nav link)", ...ONE_SECOND, owner: "11-03", pr: true },
+  { id: "in-app.O.profile-security", kind: "page-in-app", budget: "B-1", label: "Owner: Profile, sign-in and security (link)", ...ONE_SECOND, owner: "11-04" },
   { id: "in-app.O.billing-reports", kind: "page-in-app", budget: "B-1", label: "Owner: Billing reports (nav link; the receptionist has the permission but no link)", ...ONE_SECOND, owner: "09E-06" },
   // V2-10 10-05 (D-13): the collections register, one read (public.billing_collections: rows, totals and versions of one statement).
   { id: "in-app.O.collections", kind: "page-in-app", budget: "B-1", label: "Owner: Collections register (the link on Billing & Reports)", ...ONE_SECOND, owner: "10-05", pr: true },
@@ -94,6 +101,7 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "full.R.schedule-week", kind: "page-full", budget: "B-3", label: "Receptionist: Schedule, week, full load", ...FULL_LOAD, owner: "09E-12" },
   { id: "full.R.patients", kind: "page-full", budget: "B-3", label: "Receptionist: Patients, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.R.patient", kind: "page-full", budget: "B-3", label: "Receptionist: a patient, full load", ...FULL_LOAD, owner: "09E-06" },
+  { id: "full.R.patient-visits", kind: "page-full", budget: "B-3", label: "Receptionist: a patient's Visits tab, full load", ...FULL_LOAD, owner: "11-02" },
   { id: "full.R.visits", kind: "page-full", budget: "B-3", label: "Receptionist: Visits, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.R.billing-reports", kind: "page-full", budget: "B-3", label: "Receptionist: Billing reports, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.O.collections", kind: "page-full", budget: "B-3", label: "Owner: Collections register, full load", ...FULL_LOAD, owner: "10-05" },
@@ -102,7 +110,10 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "full.D.consult-sealed", kind: "page-full", budget: "B-3", label: "Doctor: a sealed consult, full load", ...FULL_LOAD, owner: "09E-05" },
   { id: "full.D.patient", kind: "page-full", budget: "B-3", label: "Doctor: a patient, full load", ...FULL_LOAD, owner: "09E-06" },
   { id: "full.O.settings-clinic", kind: "page-full", budget: "B-3", label: "Owner: Settings, clinic, full load", ...FULL_LOAD, owner: "09E-06" },
-  { id: "full.O.staff", kind: "page-full", budget: "B-3", label: "Owner: Staff, full load", ...FULL_LOAD, owner: "09E-06" },
+  { id: "full.O.team", kind: "page-full", budget: "B-3", label: "Owner: Settings, team, full load", ...FULL_LOAD, owner: "11-03" },
+  { id: "full.O.profile-security", kind: "page-full", budget: "B-3", label: "Owner: Profile, sign-in and security, full load", ...FULL_LOAD, owner: "11-04" },
+  // V2-11 11-05 (M4.7): a public shared-document link (`/r/<token>`, signed out; P = the public): the token resolution and the object's signing.
+  { id: "full.P.share-link", kind: "page-full", budget: "B-3", label: "Public: a shared document link (/r/<token>), full load", ...FULL_LOAD, owner: "11-05" },
 
   // B-4, B-5: typeahead (the last keystroke to the first option)
   { id: "type.D.medicine", kind: "typeahead", budget: "B-4", label: "Doctor: medicine search (Rx field, on the device, full-size synthetic catalogue)", ...TYPEAHEAD, owner: "09E-11", pr: true },
@@ -110,6 +121,8 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "type.D.substance", kind: "typeahead", budget: "B-4", label: "Doctor: allergy substance search (on the device)", ...TYPEAHEAD, owner: "09E-09", pr: true },
   { id: "type.R.patient-today", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search on Today (walk-in)", targetMs: 700, maxMs: 900, owner: "measured, not changed" },
   { id: "type.R.patient-register", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search in the booking sheet", targetMs: 700, maxMs: 900, owner: "measured, not changed" },
+  // V2-11 11-01 (D-2): the patient directory's search (200 ms debounce, the URL replaced, one register read on the server).
+  { id: "search.R.patients", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search on the Patients register (?q= in the URL)", targetMs: 700, maxMs: 900, owner: "11-01" },
 
   // B-6, B-7, B-8: saves (click or Enter, the pending state, the server-confirmed state)
   { id: "save.R.check-in", kind: "save", budget: "B-7", label: "Receptionist: check in", ...SAVE_CONFIRMED, owner: "09E-08", pr: true },
@@ -122,6 +135,8 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "save.R.add-item", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: add a charge to an issued bill", ...SAVE_CONFIRMED, owner: "10-03", pr: true },
   { id: "save.R.remove-item", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: remove a charge from an issued bill", ...SAVE_CONFIRMED, owner: "10-03" },
   // V2-10 10-04: the invoice sheet's corrections (one command each, the answer applied with setQueryData, no RSC refresh).
+  // V2-11 11-03 (D-6): suspend a member from the Team page (confirm class, the answer applied to the row).
+  { id: "save.O.suspend", kind: "save", maxRsc: 0, budget: "B-7", label: "Owner: suspend a member from the Team page", ...SAVE_CONFIRMED, owner: "11-03" },
   { id: "save.O.refund", kind: "save", maxRsc: 0, budget: "B-7", label: "Owner: refund part of a paid bill from the invoice sheet", ...SAVE_CONFIRMED, owner: "10-04", pr: true },
   { id: "save.R.cancel-invoice", kind: "save", maxRsc: 0, budget: "B-7", label: "Receptionist: cancel an unpaid bill from the invoice sheet", ...SAVE_CONFIRMED, owner: "10-04" },
   { id: "save.D.start-consult", kind: "save", maxRsc: 2, budget: "B-7", label: "Doctor: start consult", ...SAVE_CONFIRMED, owner: "09E-08" },

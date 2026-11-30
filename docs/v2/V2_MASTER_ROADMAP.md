@@ -478,6 +478,7 @@ Every item traces to a verified finding in VERIFICATION_LOG, unless it is marked
 | ~~P2-12~~ | ~~Drug–allergy inline check~~ **Merged into AI-11** (SA-07 allergy check: substance-level only; class-level deferred to v2.1 per PO-22) | Clinical / Frontend | UX-16 | — | — | see AI-11 |
 | P2-DOC | Errata: SECURITY §3 (C1), API §4 (C2), DATABASE §7 (C29), counts (C3-C8), SEC-01 "six actions" (C31), TEST_STRATEGY T-14 (C32), ARCHITECTURE_DECISIONS ADR-003/006/011 (C18, C19), SECURITY_VERIFICATION Semgrep rule (C20); fill SEC-08…33 template fields; TARGET §10 rows for frontend, testing and security tooling. **New-track errata (bodies, not only banners; sources PWA §12, AI §11.2, AUTH §10, SUB §13.2):** TEST_STRATEGY:247/249/269 (Pixel 5 lane → PWA §9.1 matrix; journey 1 OTP → password login); DATA_HANDLING processor rows (Vertex `asia-south1`, SES, Razorpay, Turnstile/HIBP, India error sink) and the §5 AI-metadata row; TARGET_ARCHITECTURE:151/305 (`lib/integrations/ai`, drop `ai.summary`, add `ai.reservations_cleanup`); DESIGN_SYSTEM:527/549 (no local drafts); UX_AUDIT:730 (server autosave); FRONTEND_TECHNOLOGY_ASSESSMENT:172 (`idb-keyval` rejected); FRONTEND_MIGRATION_PLAN:71/169/222; SECURITY_REMEDIATION P1-7 (`worker-src`/`manifest-src`, `/sw.js` headers) and P1-9 (→ AI-04/AI-05); THREAT_MODEL SR-8 (→ AI-04/AI-05) | Docs | VERIFICATION_LOG §4 | S-M | — | V2-00 |
 | P2-13 | Structured lab orders and results (PO-5 ✅: v2.1) | Product | F10 | L | v2.0 shipped | v2.1 |
+| P2-14 | Consult macros settings page (09B hand-off; deferred from V2-11 as FF-8 under the delegated CTO authority, not in the V2-11 acceptance criteria) | Frontend | 09B-PLAN :556; 11-NOTES FF-8 | S | V2-11 | V2-14 |
 | P3-01 | Persisted offline Today (with PWA-13 after a DPDP review); i18n scaffolding | Frontend | UX-17, UX-18 | M | — | after v2.0 |
 | P3-02 | DSC/eSign on e-prescriptions ⚖; ABHA column encryption; ASVS L2 self-assessment → ISO 27001 readiness | Security | SEC-REM P3 | L | — | after v2.0 |
 | P3-03 | Mutation testing, visual regression, Supabase Branching, status page | QA / Infra | T-19, T-20, I-17 | M | — | after v2.0 |
@@ -859,14 +860,14 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* concurrency tests; DB constraint tests; `lib/money` unit tests; e2e journey 7.
 - *Evidence:* CI links, PO walkthrough notes.
 
-**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4
+**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4 · **Status 2026-11-30: complete; merge pending gate**
 - *Objective:* complete the remaining screens on the new system and remove v1 UI.
 - *Scope:* P2-05, staff lifecycle UI (AUTH-05), invites UI (AUTH-06), **AUTH-08 clinic side** (owner TOTP, `requireRecentAuth`, email change, owner transfer), **AUTH-09** (session policy, sign out everywhere, idle local sign-out) with **FT-06** (app-side time-box and inactivity on Supabase Free) and **FT-07** (auth events kept ≥ 180 days), P1-24 (labs relabel, PO-5 ✅), P1-42 journey 10, "Install app" and "Check for updates" entries, M5 cleanup and enforcement (palette reset, grep guards at error).
 - *Dependencies:* V2-06, V2-05 (AUTH-05/06 backend), V2-08; PO-5 ✅.
 - *Expected changes:* patient profile and history, paginated registers with URL filters, staff and settings pages, public token pages, the labs navigation label, deletion of v1 components, grep guards switched to error.
 - *Plans:* 11-01 patient profile + history; 11-02 registers; 11-03 staff + invites + settings; 11-04 public token pages + labs relabel; 11-05 owner MFA, re-auth and session policy; 11-06 M5 cleanup.
 - *Acceptance:* registers are paginated server-side; public token pages pass axe at 320 px; an owner can invite, suspend and remove staff end to end (invite email via Mailpit, set password, sign in); an owner can enrol TOTP and sensitive actions require aal2 once enrolled; a session older than 14 days or idle for more than 7 days is signed out by the app (FT-06, time-travel test); every remaining v1 component is deleted (no soak period, PO-15).
-- *Tests:* e2e for staff onboarding (J-A2), MFA (J-A7) and journey 10; axe on public pages; grep guards at error in CI.
+- *Tests:* e2e for staff onboarding (J-A2), MFA (J-A11), idle sign-out (J-A7) and journey 10; axe on public pages; grep guards at error in CI.
 - *Evidence:* CI links, axe reports, the deletion diff.
 
 **V2-12 Integrations, AI & API** (prompt Phase 4) · XL · G4 (may be split at plan time into 12a messaging, dependency majors and API, plans 12-01…12-04 and 12-08; and 12b AI, plans 12-05…12-07) · **Status 2026-11-29: part A (12a) merged (PR #26, `2ba38e95`); part B (12b, AI gateway and Scribe Preview) merged (PR #28, `6f65dc44`, CI 46296106380), shipped switched off; switch-on waits for PO actions 12B-P1..P4 (AI-17 setup, live L3 eval)**

@@ -215,7 +215,10 @@ async function main(): Promise<void> {
       if (paid.error) throw new Error(`prepare refund: collect failed: ${paid.error.message}`);
       const invoiceId = (paid.data as { invoice_id: string }).invoice_id;
       refundedInvoice = invoiceId;
-      const args = { p_tenant_id: t.tenantId, p_invoice_id: invoiceId, p_amount: 100, p_method: "cash", p_reason: "other", p_client_request_id: randomUUID() };
+      // 000145 L-3: the correction commands require the bill's version (a call without it is INPUT_INVALID, which timed the error path in 10-06).
+      const version = await admin.from("invoices").select("row_version").eq("id", invoiceId).single();
+      if (version.error) throw new Error(`prepare refund: version read failed: ${version.error.message}`);
+      const args = { p_tenant_id: t.tenantId, p_invoice_id: invoiceId, p_amount: 100, p_method: "cash", p_reason: "other", p_client_request_id: randomUUID(), p_expected_version: version.data.row_version };
       return () => owner.client.rpc("refund_payment", args);
     });
     await measure("read: invoice_sheet", "read", async () => () => owner.client.rpc("invoice_sheet", { p_tenant_id: t.tenantId, p_invoice_id: refundedInvoice! }));
@@ -574,7 +577,11 @@ async function main(): Promise<void> {
       // 12A-06a (M-1): the platform switch (local lane; set as the deploy runbook does, by the database owner).
       const platform = await admin.from("platform_settings").update({ api_v1_enabled: true }).eq("id", true);
       if (platform.error) throw new Error(`platform_settings: ${platform.error.message}`);
-      const switched = await owner.client.rpc("api_v1_set_enabled", { p_tenant_id: t.tenantId, p_enabled: true });
+      // V2-11 11-07 / 11-07b (D-11): the switch and key creation need recent authentication in the database (a password within
+      // 10 minutes); the lane has run longer than that by now, so the owner signs in again (a fresh password amr) for this setup.
+      const { signInSeededUser } = await import("../../tests/helpers/tenants");
+      const recentOwner = await signInSeededUser(owner.userEmail);
+      const switched = await recentOwner.rpc("api_v1_set_enabled", { p_tenant_id: t.tenantId, p_enabled: true });
       if (switched.error) throw new Error(`api_v1_set_enabled: ${switched.error.message}`);
       const { data: apiPatient } = await admin
         .from("patients")
@@ -586,9 +593,10 @@ async function main(): Promise<void> {
         const hash = createHash("sha256").update(raw).digest("hex");
         // 12A-06a (H-1): the table stores the digest of the hash the request presents.
         const stored = createHash("sha256").update(hash).digest("hex");
-        const { error } = await owner.client.from("api_keys").insert({
-          tenant_id: t.tenantId, name: "Synthetic latency key", key_prefix: raw.slice(0, 16), key_hash: stored, created_by: t.userId,
-          scopes: ["slots:read", "appointments:read", "appointments:write", "patients:lookup"], last4: raw.slice(-4),
+        // 11-07 (E-78): keys are created only through the definer command (the direct INSERT is revoked).
+        const { error } = await recentOwner.rpc("api_key_create", {
+          p_tenant_id: t.tenantId, p_name: "Synthetic latency key", p_scopes: ["slots:read", "appointments:read", "appointments:write", "patients:lookup"],
+          p_key_prefix: raw.slice(0, 16), p_key_hash: stored, p_last4: raw.slice(-4),
         });
         if (error) throw new Error(`api key: ${error.message}`);
         return hash;
@@ -729,6 +737,72 @@ async function main(): Promise<void> {
       await measure("range: billing_collections, doctor filter (10,000 payments + 500 refunds, 30 days)", "range", async (i) => () =>
         owner.client.rpc("billing_collections", i % 2 === 0 ? byDoctor : { ...byDoctor, p_cursor: middle }),
       );
+    }
+
+    // V2-11 11-01 (D-1, D-2), after collections (its rows must not weigh on the reads above): the registers on 20,000 patients and 50,000 visits (2 to 45
+    // days ago, never today's board), seeded in bulk with the service role outside the timed region. Each read alternates its first page and a page from the
+    // middle (a keyset cursor). Target: p95 under 80 ms per page (11-PLAN 11-01).
+    {
+      const DAY = 86_400_000;
+      const patients = Array.from({ length: 20_000 }, (_, i) => ({
+        id: randomUUID(),
+        tenant_id: t.tenantId,
+        full_name: `Synthetic Register ${i}`,
+        phone: `+9190${String(10_000_000 + i).padStart(8, "0")}`,
+        created_by: t.userId,
+        created_at: new Date(Date.now() - (2 + (i % 400)) * DAY + i * 1000).toISOString(),
+      }));
+      for (let i = 0; i < patients.length; i += 1000) {
+        const { error } = await admin.from("patients").insert(patients.slice(i, i + 1000));
+        if (error) throw new Error(`prepare registers: patients insert failed: ${error.message}`);
+      }
+      const visits = Array.from({ length: 50_000 }, (_, i) => ({
+        id: randomUUID(),
+        tenant_id: t.tenantId,
+        patient_id: patients[i % patients.length]!.id,
+        doctor_id: t.userId,
+        origin_type: "walk_in",
+        status: (["completed", "waiting", "cancelled"] as const)[i % 3],
+        created_by: t.userId,
+        created_at: new Date(Date.now() - 2 * DAY - ((i * 7919) % (43 * 1440)) * 60_000).toISOString(),
+      }));
+      for (let i = 0; i < visits.length; i += 1000) {
+        const { error } = await admin.from("visits").insert(visits.slice(i, i + 1000));
+        if (error) throw new Error(`prepare registers: visits insert failed: ${error.message}`);
+      }
+      type Cursor = { at: string; id: string; dir: string } | null;
+      const middleOf = async (fn: string, args: Record<string, unknown>, pages: number): Promise<Cursor> => {
+        let cursor: Cursor = null;
+        for (let page = 0; page < pages; page++) {
+          const res: { data: unknown; error: { message: string } | null } = await owner.client.rpc(fn as "patients_page", { ...args, p_cursor: cursor } as never);
+          const { data, error } = res;
+          if (error || !data) throw new Error(`prepare registers: ${fn} paging failed: ${error?.message ?? "NULL"}`);
+          cursor = (data as { next_cursor: Cursor }).next_cursor;
+        }
+        return cursor;
+      };
+      const patientsArgs = { p_tenant_id: t.tenantId };
+      const patientsMiddle = await middleOf("patients_page", patientsArgs, 20);
+      await measure("range: patients_page (20,000 patients)", "range", async (i) => () =>
+        owner.client.rpc("patients_page", i % 2 === 0 ? patientsArgs : { ...patientsArgs, p_cursor: patientsMiddle }),
+      );
+      const searchArgs = { p_tenant_id: t.tenantId, p_q: "Register 1" };
+      await measure("range: patients_page, name search (20,000 patients)", "range", async () => () => owner.client.rpc("patients_page", searchArgs));
+      const visitsArgs = { p_tenant_id: t.tenantId, p_filters: { preset: "custom", start: ymd(-46), end: ymd(1) } };
+      const visitsMiddle = await middleOf("visits_page", visitsArgs, 20);
+      await measure("range: visits_page (50,000 visits, 47 days)", "range", async (i) => () =>
+        owner.client.rpc("visits_page", i % 2 === 0 ? visitsArgs : { ...visitsArgs, p_cursor: visitsMiddle }),
+      );
+      const visitsWeek = { p_tenant_id: t.tenantId, p_filters: { preset: "custom", start: ymd(-9), end: ymd(1), status: "completed" } };
+      await measure("range: visits_page, 10 days + status (50,000 visits)", "range", async () => () => owner.client.rpc("visits_page", visitsWeek));
+      // The clinic's cascade delete in `finally` times out on 70,000 rows: remove them here in chunks first.
+      for (const [table, ids] of [["visits", visits.map((v) => v.id)], ["patients", patients.map((p) => p.id)]] as const) {
+        // 200 ids a request: a longer `in` list exceeds the URI limit.
+        for (let i = 0; i < ids.length; i += 200) {
+          const { error } = await admin.from(table).delete().in("id", ids.slice(i, i + 200));
+          if (error) console.error(`[latency] cleanup: deleting the register ${table} failed: ${error.message}`);
+        }
+      }
     }
 
   } finally {

@@ -1,10 +1,9 @@
 import React from "react";
 import { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/permissions/guards";
 import { getDailyCollectionReport } from "@/features/billing/reports-actions";
 import { CollectionReportsView } from "@/components/billing/collection-reports-view";
-import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
+import { redirectRefusedPage, withPageAuth } from "@/lib/auth/page";
 import { ChangedElsewhere } from "@/components/shell/changed-elsewhere";
 
 export const metadata: Metadata = {
@@ -17,9 +16,7 @@ async function BillingReportsPage() {
   try {
     session = await requirePermission("billing:view");
   } catch (err) {
-    // 05-10b: a clinic that is not `full` goes to its locked/onboarding page.
-    await redirectIfTenantLocked(err);
-    redirect("/today");
+    return redirectRefusedPage(err);
   }
 
   // V2-10 10-05: one read (public.billing_collections): the clinic's today (two empty dates: the database reads the clinic's zone), the rows, the totals

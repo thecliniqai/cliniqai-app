@@ -15,6 +15,9 @@ import { errorTag, log, logWord } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
 import { markAction } from "@/lib/observability/db-timing";
+import { contextFailureToAppError } from "@/lib/commands/context-error";
+import { appError, type Result } from "@/lib/errors/app-error";
+import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
 import { enforce } from "@/lib/rate-limit/limit";
 
 const inviteStaffSchema = z.object({
@@ -86,6 +89,12 @@ export async function inviteStaff(
     if (role === "admin" && session.role !== "owner") {
       return { success: false, error: "Only a clinic owner can invite an admin." };
     }
+    // V2-11 11-07b (D-11): an admin invitation grants the role when it is consumed: recent authentication first (before the
+    // limiter is spent and before anything is written; `invite_staff` repeats it in the database for owner/admin roles).
+    if (role === "admin") {
+      const recent = await requireRecentAuth("staff.invite", "sensitive");
+      if (!recent.ok) return { success: false, error: recent.error };
+    }
 
     const limit = await enforce(supabase, "invite.tenant");
     if (!limit.ok) return { success: false, error: INVITE_RATE_LIMITED_MESSAGE };
@@ -103,6 +112,7 @@ export async function inviteStaff(
     )("invite_staff", { p_tenant: session.tenantId, p_email: email, p_role: role as UserRole });
 
     if (error) {
+      if (error.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("staff.invite") };
       if (error.code === "42501" && error.message === "OWNER_REQUIRED") {
         // Inviting an admin, or (05-12) replacing a pending admin invitation with another role: both are owner-only.
         return { success: false, error: "Only a clinic owner can invite an admin or change a pending admin invitation." };
@@ -199,6 +209,19 @@ async function manageInvitation(
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid invitation." };
 
   if (fn === "resend_invitation") {
+    // V2-11 11-07b (D-11): re-issuing an owner/admin invitation needs recent authentication (the role read under RLS in the
+    // session's clinic; `resend_invitation` repeats it in the database).
+    const { data: invitation } = await resolved.ctx.db
+      .from("invitations")
+      .select("role")
+      .eq("id", parsed.data.invitationId)
+      .eq("tenant_id", resolved.ctx.tenantId)
+      .maybeSingle();
+    const invitedRole = (invitation as { role?: unknown } | null)?.role;
+    if (invitedRole === "owner" || invitedRole === "admin") {
+      const recent = await requireRecentAuth("staff.invite.resend", "sensitive");
+      if (!recent.ok) return { ok: false, error: recent.error };
+    }
     const limit = await enforce(resolved.ctx.db, "invite.tenant");
     if (!limit.ok) return { ok: false, error: INVITE_RATE_LIMITED_MESSAGE };
   }
@@ -210,6 +233,7 @@ async function manageInvitation(
     p_invitation_id: parsed.data.invitationId,
   });
   if (error) {
+    if (error.message === "RECENT_AUTH_REQUIRED") return { ok: false, error: await recentAuthRefusalAfterDb("staff.invite.resend") };
     if (error.code === "42501" && error.message === "OWNER_REQUIRED") {
       return { ok: false, error: INVITATION_MANAGE_MESSAGES.OWNER_REQUIRED as string };
     }
@@ -271,9 +295,18 @@ export async function removeStaff(input: { membershipId: string; reason: string 
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
+  // V2-11 11-07 (D-11, review L-2): removing an owner or an admin needs recent authentication (the target's role read under RLS
+  // in the session's clinic; `remove_member` repeats the check in the database, migration 000175).
+  if (await staffService.targetIsOwnerOrAdmin(resolved.ctx, parsed.data.membershipId)) {
+    const recent = await requireRecentAuth("staff.remove", "sensitive");
+    if (!recent.ok) return { success: false, error: recent.error };
+  }
 
   const removed = await staffService.removeStaff(resolved.ctx, parsed.data);
-  if (!removed.ok) return { success: false, error: removed.error.message };
+  if (!removed.ok) {
+    if (removed.error.reason === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("staff.remove") };
+    return { success: false, error: removed.error.message };
+  }
   // V2-09d: memberships changed: this device's session context is read again (the removed member's own device keeps
   // navigation for at most the cookie's 5 minutes; RLS refuses their data at once).
   await forgetSessionContext();
@@ -301,4 +334,72 @@ export async function getTenantDoctorMap(): Promise<Record<string, string>> {
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return {};
   return staffService.getTenantDoctorMap(resolved.ctx);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// V2-11 11-03: suspend, reactivate, owner transfer (migration 000173; D-6, D-7). Confirm-class commands: one request id per submit, the
+// answer applied by the Team page. Each authenticates, checks staff:invite (transfer: the owner role) with the fresh-membership checks of a
+// sensitive action, before reading any input; the clinic is the session's.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * V2-11 11-07b (D-11, as removal): suspending or reactivating an owner or an admin needs recent authentication. The database is the
+ * gate here (`suspend_member` / `reactivate_member` call `private.assert_recent_auth` after locking the target, migration 000175;
+ * the refusal rolls the whole command back, its claim included): an app-side pre-read of the target's role would add a round trip
+ * to every suspension (the `save.O.suspend` lane row's ceiling is 5 calls). The refusal gets the dialog's step from the app rule
+ * (`recentAuthRefusalAfterDb`).
+ */
+async function withDbRecentAuthRefusal<T>(result: Result<T>, action: "staff.suspend" | "staff.reactivate"): Promise<Result<T>> {
+  if (result.ok || result.error.reason !== "RECENT_AUTH_REQUIRED") return result;
+  return { ok: false, error: appError("FORBIDDEN", { message: await recentAuthRefusalAfterDb(action), reason: "RECENT_AUTH_REQUIRED" }) };
+}
+
+export async function suspendStaffAction(
+  input: { membershipId: string },
+  clientRequestId: string,
+): Promise<Result<staffService.MemberStatusValue>> {
+  await markAction("staff.suspend_staff");
+  const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.suspend" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  // The caller's own membership is unchanged (nobody suspends themself): no session-context reset, so the answer carries no page refresh (09E R-11).
+  return withDbRecentAuthRefusal(await staffService.suspendStaff(resolved.ctx, input?.membershipId, clientRequestId), "staff.suspend");
+}
+
+export async function reactivateStaffAction(
+  input: { membershipId: string },
+  clientRequestId: string,
+): Promise<Result<staffService.MemberStatusValue>> {
+  await markAction("staff.reactivate_staff");
+  const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.reactivate" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  // The caller's own membership is unchanged (nobody suspends themself): no session-context reset, so the answer carries no page refresh (09E R-11).
+  return withDbRecentAuthRefusal(await staffService.reactivateStaff(resolved.ctx, input?.membershipId, clientRequestId), "staff.reactivate");
+}
+
+/** D-7: owner only (the service and the database both refuse anyone else); recent authentication at the most-sensitive level (11-04). */
+export async function transferOwnershipAction(
+  input: { membershipId: string; stepDown: boolean },
+  clientRequestId: string,
+): Promise<Result<staffService.TransferOwnershipValue>> {
+  await markAction("staff.transfer_ownership");
+  const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.owner_transfer" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  // D-11 (11-04): recent authentication at the most-sensitive level, before any input is used.
+  const recent = await requireRecentAuth("staff.owner_transfer", "most-sensitive");
+  if (!recent.ok) return { ok: false, error: appError(recent.reason === "UNAVAILABLE" ? "DEPENDENCY_FAILED" : recent.reason === "UNAUTHENTICATED" ? "UNAUTHENTICATED" : "FORBIDDEN", { message: recent.error, reason: recent.reason }) };
+  const result = await staffService.transferOwnership(resolved.ctx, input ?? ({} as never), clientRequestId);
+  if (!result.ok && result.error.reason === "RECENT_AUTH_REQUIRED") {
+    return { ok: false, error: appError("FORBIDDEN", { message: await recentAuthRefusalAfterDb("staff.owner_transfer"), reason: "RECENT_AUTH_REQUIRED" }) };
+  }
+  // The caller's own role may have changed (step down): this device's session context is read again.
+  if (result.ok) await forgetSessionContext();
+  return result;
+}
+
+/** V2-11 11-03: the Team page read again (after a new invitation: its expiry comes from the database). staff:invite; the clinic is the session's. */
+export async function reloadTeamPageAction(): Promise<Result<staffService.TeamPageValue>> {
+  await markAction("staff.reload_team_page");
+  const resolved = await resolveServiceContext("staff:invite");
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  return staffService.readTeamPage(resolved.ctx);
 }

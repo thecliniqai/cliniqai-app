@@ -76,7 +76,7 @@ test("12A-03: the reminder box ticked at registration records a staff-attested o
   ]);
 
   // The record's Consent tab shows the opt-in; unticking records a withdrawal (append-only).
-  await page.getByRole("button", { name: /Consent & Privacy/ }).click();
+  await page.getByRole("navigation", { name: "Patient record" }).getByRole("link", { name: "Consent" }).click();
   const card = page.locator("[data-patient-reminder-consent]");
   const box = card.getByRole("checkbox", { name: LABEL });
   await expect(box).toBeChecked({ timeout: 20_000 });

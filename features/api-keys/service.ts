@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
+import { recentAuthRefusalAfterDb } from "@/lib/auth/recent-auth";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { getTenantToday } from "@/lib/datetime/server";
@@ -144,8 +145,6 @@ export async function createApiKey(ctx: ServiceContext, name: string, requestedS
       return { success: false, error: "Choose at least one scope. A webhooks key cannot also hold appointment scopes." };
     }
 
-    const supabase = ctx.db;
-
     // 1. Generate cryptographic secret
     const rawSecret = crypto.randomBytes(24).toString("hex");
     const rawKey = `clq_live_${rawSecret}`;
@@ -154,38 +153,21 @@ export async function createApiKey(ctx: ServiceContext, name: string, requestedS
     const keyHash = storedApiKeyHash(rawKey);
     const last4 = rawKey.slice(-4);
 
-    // 2. Insert into public.api_keys
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: newKey, error: insertErr } = await (supabase.from("api_keys") as any)
-      .insert({
-        tenant_id: ctx.tenantId,
-        name: cleanName,
-        key_prefix: keyPrefix,
-        key_hash: keyHash,
-        created_by: ctx.userId,
-        scopes,
-        last4,
-      })
-      .select(KEY_COLUMNS)
-      .single();
+    // 2. V2-11 11-07 (D-11, review HIGH-1): through `public.api_key_create` (definer: clinic:manage on the active clinic, recent
+    // authentication in the database too, the scope guard; it writes the `api_key.create` audit row in the same transaction).
+    const { data: newKey, error: insertErr } = await ctx.db.rpc("api_key_create", {
+      p_tenant_id: ctx.tenantId,
+      p_name: cleanName,
+      p_scopes: scopes,
+      p_key_prefix: keyPrefix,
+      p_key_hash: keyHash,
+      p_last4: last4,
+    });
 
     if (insertErr || !newKey) {
+      if (insertErr?.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("api_keys.create") };
       log.error({ event: "apikeys.create_insert.failed", code: errorTag(insertErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
       return { success: false, error: "Failed to persist API key record." };
-    }
-
-    // 3. Audit trail (D-08, AGENTS.md §10)
-    try {
-      await recordAudit(ctx, {
-        action: "api_key.create",
-        entityType: "api_key",
-        entityId: newKey.id,
-        metadata: {
-          reason: `API key created with scopes ${scopes.join(" ")}`,
-        },
-      });
-    } catch (auditErr) {
-      log.warn({ event: "apikeys.create_audit.failed", code: errorTag(auditErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
     }
 
     return {
@@ -285,6 +267,7 @@ export async function setApiEnabled(ctx: ServiceContext, enabled: boolean): Prom
     if (ctx.role !== "owner") return { success: false, error: "Only the clinic owner can turn the API on or off." };
     const { data, error } = await ctx.db.rpc("api_v1_set_enabled", { p_tenant_id: ctx.tenantId, p_enabled: enabled });
     if (error) {
+      if (error.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("api_keys.switch") };
       log.error({ event: "apikeys.switch_update.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
       return { success: false, error: "Failed to change the API setting." };
     }

@@ -1,0 +1,629 @@
+{
+  "latencyMs": 300,
+  "samples": 5,
+  "note": "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls",
+  "rows": [
+    {
+      "id": "full.O.profile-security",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Owner: Profile, sign-in and security, full load",
+      "owner": "11-04",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "data": 815,
+            "responseEnd": 407
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 587,
+            "responseEnd": 408
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "data": 561,
+            "responseEnd": 404
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 558,
+            "responseEnd": 416
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "data": 851,
+            "responseEnd": 418
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 4,
+        "max": 4
+      },
+      "depth": {
+        "median": 3,
+        "max": 3
+      },
+      "ms": {
+        "median": 587,
+        "max": 851
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": null
+    },
+    {
+      "id": "in-app.O.profile-security",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Owner: Profile, sign-in and security (link)",
+      "owner": "11-04",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "skeleton": 81.9,
+            "data": 396.9
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "skeleton": 48,
+            "data": 371.3
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "skeleton": 44.2,
+            "data": 360.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "shortestMs": 313,
+          "marks": {
+            "skeleton": 41.2,
+            "data": 400.5
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "skeleton": 42,
+            "data": 358.3
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 371.3,
+        "max": 400.5
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": null
+    },
+    {
+      "id": "in-app.O.team",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Owner: Settings, team (nav link)",
+      "owner": "11-03",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "shortestMs": 313,
+          "marks": {
+            "skeleton": 49,
+            "data": 387.8
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "shortestMs": 315,
+          "marks": {
+            "skeleton": 42.2,
+            "data": 368.8
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "shortestMs": 319,
+          "marks": {
+            "skeleton": 33.3,
+            "data": 368
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "shortestMs": 316,
+          "marks": {
+            "skeleton": 39.2,
+            "data": 374.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "shortestMs": 312,
+          "marks": {
+            "skeleton": 29.9,
+            "data": 355.5
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 368.8,
+        "max": 387.8
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/11-profile-registers-settings/evidence/11-03/lane-rows-300ms.json#in-app.O.team"
+      }
+    },
+    {
+      "id": "in-app.R.patient",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Receptionist: a patient (row link)",
+      "owner": "11-02",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "shortestMs": 320,
+          "marks": {
+            "skeleton": null,
+            "data": 376.8
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "shortestMs": 327,
+          "marks": {
+            "skeleton": null,
+            "data": 404.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "shortestMs": 324,
+          "marks": {
+            "skeleton": null,
+            "data": 400.7
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "shortestMs": 322,
+          "marks": {
+            "skeleton": null,
+            "data": 400.5
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "shortestMs": 327,
+          "marks": {
+            "skeleton": null,
+            "data": 408.5
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patient_profile": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 400.7,
+        "max": 408.5
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.R.patient"
+      }
+    }
+  ]
+}

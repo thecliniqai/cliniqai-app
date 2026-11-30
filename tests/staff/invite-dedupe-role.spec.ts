@@ -61,7 +61,8 @@ describe("a deduped invitation names the stored role (re-verification N-2)", () 
   it("owner 1 invites as admin (open transaction) while owner 2 invites as receptionist: owner 2 is told admin", async () => {
     const email = address(`n2-race-${randomUUID().slice(0, 8)}@example.test`);
     const app = `n2_race_${randomUUID().slice(0, 8).replace(/-/g, "")}`;
-    const claims = JSON.stringify({ sub: uuid(owner1.userId), role: "authenticated" });
+    // 11-07b: an admin invitation needs recent authentication in the database (a fresh password amr, migration 000175).
+    const claims = JSON.stringify({ sub: uuid(owner1.userId), role: "authenticated", amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] });
     const headers = JSON.stringify({ "x-clinicos-tenant": uuid(owner1.tenantId) });
     const first = psqlAsync(
       `set application_name = '${app}';

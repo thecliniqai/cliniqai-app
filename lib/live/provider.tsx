@@ -5,9 +5,10 @@ import { useQueryClient, type Query, type QueryClient, type QueryKey } from "@ta
 import { onAccessLevel } from "@/lib/pwa/lock";
 import { registerCleanup } from "@/lib/pwa/cleanup";
 import { rum } from "@/lib/observability/rum/collector";
-import { LIVE_DOMAINS, parseSignal, parseSnapshot, type LiveDomain, type Versions } from "./domains";
+import { LIVE_DOMAINS, parseSnapshot, type LiveDomain, type Versions } from "./domains";
 import { clinicHeaders, isClinicChanged, onClinicChanged } from "./clinic-changed";
 import { createLiveCore, type Dependent, type LiveCore, type LiveCoreDeps } from "./live-core";
+import { createLiveChannel, type LiveRealtimeLike } from "./live-channel";
 
 /**
  * The tab's live convergence (V2-09e 09E-04, R-18), inside the dashboard shell and the query provider. It owns the one Realtime channel of the
@@ -30,6 +31,8 @@ interface LiveStore {
   badgeKey: () => string;
   /** The versions seen, once confirmed (`""` before): changes when a domain moves. */
   versionsKey: () => string;
+  /** 10-P5: what the core's `rejoin` calls (the provider's channel, set while it is mounted). */
+  setRejoin: (fn: (() => void) | null) => void;
 }
 
 const LiveContext = createContext<LiveStore | null>(null);
@@ -88,6 +91,7 @@ function badgeKey(core: LiveCore): string {
 
 function createStore(queryClient: QueryClient, tenantId: string): LiveStore {
   const listeners = new Set<() => void>();
+  let rejoin: (() => void) | null = null;
   const deps: LiveCoreDeps = {
     now: () => Date.now(),
     isVisible: () => typeof document !== "undefined" && document.visibilityState === "visible",
@@ -106,6 +110,7 @@ function createStore(queryClient: QueryClient, tenantId: string): LiveStore {
     onAccess: (access) => onAccessLevel(access),
     onChange: () => listeners.forEach((l) => l()),
     record: (metric, value) => rum.record(metric, value),
+    rejoin: () => rejoin?.(),
   };
   const core = createLiveCore(deps);
   return {
@@ -117,6 +122,9 @@ function createStore(queryClient: QueryClient, tenantId: string): LiveStore {
     notify: () => listeners.forEach((l) => l()),
     badgeKey: () => badgeKey(core),
     versionsKey: () => (core.hasConfirmed() ? JSON.stringify(core.seenVersions()) : ""),
+    setRejoin: (fn) => {
+      rejoin = fn;
+    },
   };
 }
 
@@ -143,70 +151,43 @@ export function LiveProvider({ tenantId, children }: { tenantId: string; childre
       }
     });
 
-    let closeChannel: (() => void) | null = null;
-    let refreshAuth: (() => void) | null = null;
+    // PR 2 review N1: every join applies the user's token first (`setAuth`), see `live-channel.ts`. realtime-js reads the `accessToken` callback again on
+    // every heartbeat (25 s) and pushes a changed token to the joined channel; `refreshAuth` also does it at once when the tab is visible again or online.
+    // 10-P5: the core asks for a rejoin when it finds the joined channel deaf.
+    const channel = createLiveChannel({
+      load: () => import("@/lib/supabase/client").then(({ realtimeClient }) => realtimeClient() as unknown as LiveRealtimeLike),
+      topic: `today:${tenantId}`,
+      core,
+    });
+    store.setRejoin(() => channel.rejoin());
     let closeTimer: ReturnType<typeof setTimeout> | null = null;
-    const openChannel = () => {
-      if (closeChannel) return;
-      let closed = false;
-      let removeChannel: (() => void) | null = null;
-      void import("@/lib/supabase/client").then(async ({ realtimeClient }) => {
-        if (closed) return;
-        const client = realtimeClient();
-        // PR 2 review N1: the user's token before the join. realtime-js applies the `accessToken` callback asynchronously, and a `subscribe` made before it
-        // resolved joined with the publishable key: the private channel refused it and realtime-js rejoined about 6 s later (signals of that window lost).
-        // realtime-js reads the callback again on every heartbeat (25 s) and pushes a changed token to the joined channel, so a refreshed session cookie
-        // reaches the channel without a rejoin; `refreshAuth` below also does it at once when the tab is visible again or back online.
-        try {
-          await client.realtime.setAuth();
-        } catch {
-          // No token (signed out mid-load): the join is refused and the core's checks keep the screen current, as before.
-        }
-        if (closed) return;
-        refreshAuth = () => void client.realtime.setAuth().catch(() => undefined);
-        const channel = client.channel(`today:${tenantId}`, { config: { private: true } });
-        channel.on("broadcast", { event: "today" }, (message) => {
-          const signal = parseSignal(message.payload);
-          if (signal) core.signal(signal.domain, signal.version);
-          else core.unknownSignal();
-        });
-        channel.subscribe((status) => core.channel(status === "SUBSCRIBED"));
-        removeChannel = () => void client.removeChannel(channel);
-      });
-      closeChannel = () => {
-        closed = true;
-        removeChannel?.();
-        closeChannel = null;
-        core.channel(false);
-      };
-    };
 
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         if (closeTimer) clearTimeout(closeTimer);
         closeTimer = null;
-        openChannel();
-        refreshAuth?.();
+        channel.open();
+        channel.refreshAuth();
       } else if (!closeTimer) {
         closeTimer = setTimeout(() => {
           closeTimer = null;
-          closeChannel?.();
+          channel.close();
         }, CHANNEL_CLOSE_AFTER_HIDDEN_MS);
       }
       core.visibilityChanged();
     };
     const onOnline = () => {
-      refreshAuth?.();
+      channel.refreshAuth();
       core.wake();
     };
 
-    if (document.visibilityState === "visible") openChannel();
+    if (document.visibilityState === "visible") channel.open();
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onOnline);
     const tick = setInterval(() => store.notify(), BADGE_TICK_MS);
     const unregister = registerCleanup(() => {
       core.stop();
-      closeChannel?.();
+      channel.close();
     });
 
     return () => {
@@ -216,8 +197,9 @@ export function LiveProvider({ tenantId, children }: { tenantId: string; childre
       clearInterval(tick);
       if (closeTimer) clearTimeout(closeTimer);
       unregister();
+      store.setRejoin(null);
       core.stop();
-      closeChannel?.();
+      channel.close();
     };
   }, [core, queryClient, store, tenantId]);
 

@@ -535,35 +535,36 @@ export function CheckoutDrawer({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-gray-900/20 backdrop-blur-xs z-40 transition-opacity animate-in fade-in duration-200"
+        className="fixed inset-0 bg-fg/20 backdrop-blur-xs z-40 transition-opacity animate-in fade-in duration-200"
         onClick={onClose}
+        aria-hidden="true"
       />
 
       {/* Slide-over Drawer Container */}
-      <div data-checkout-drawer="" className="fixed inset-y-0 end-0 w-full max-w-xl bg-white border-s border-gray-200 shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200 font-sans">
+      <div data-checkout-drawer="" className="fixed inset-y-0 end-0 w-full max-w-xl bg-surface border-s border-border shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200 font-sans">
         {/* Drawer Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50/80">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface-soft/80">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-accent-subtle text-accent flex items-center justify-center border border-accent/20 shadow-2xs">
               <Receipt className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900">Patient Checkout & Billing</h2>
+                <h2 className="text-base font-bold text-fg">Patient Checkout & Billing</h2>
                 {queueToken && (
                   <span className="px-2 py-0.5 text-xs font-bold rounded-md bg-accent-subtle text-accent border border-accent/20">
                     Token #{queueToken.token_number}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-gray-500">Collect encounter fees, record payment, and issue receipt</p>
+              <p className="text-xs text-fg-muted">Collect encounter fees, record payment, and issue receipt</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-fg-subtle hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted transition-colors cursor-pointer"
             aria-label="Close drawer"
           >
             <X className="w-5 h-5" />
@@ -574,34 +575,34 @@ export function CheckoutDrawer({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Error Banner */}
           {error && (
-            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3 text-xs text-rose-800 animate-in fade-in">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-danger-bg border border-danger-border/30 flex items-start gap-3 text-xs text-danger-fg animate-in fade-in">
+              <AlertCircle className="w-4 h-4 text-danger-fg shrink-0 mt-0.5" />
               <div className="flex-1 font-medium">{error}</div>
             </div>
           )}
 
           {/* Success Banner */}
           {successNotice && (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3 text-xs text-emerald-800 animate-in fade-in">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-success-bg border border-success-border/30 flex items-start gap-3 text-xs text-success-fg animate-in fade-in">
+              <CheckCircle2 className="w-4 h-4 text-success-fg shrink-0 mt-0.5" />
               <div className="flex-1 font-medium">{successNotice}</div>
             </div>
           )}
 
           {/* Patient Card Banner */}
-          <div className="p-4 rounded-2xl bg-gray-50/70 border border-gray-200 flex items-center justify-between">
+          <div className="p-4 rounded-2xl bg-surface-soft/70 border border-border flex items-center justify-between">
             <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-full bg-white border border-gray-200 flex items-center justify-center text-gray-600 font-bold text-sm shadow-2xs">
-                <User className="w-5 h-5 text-gray-500" />
+              <div className="w-11 h-11 rounded-full bg-surface border border-border flex items-center justify-center text-fg-secondary font-bold text-sm shadow-2xs">
+                <User className="w-5 h-5 text-fg-muted" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-gray-900">{patient.full_name}</span>
+                  <span className="font-bold text-sm text-fg">{patient.full_name}</span>
                   {patient.sex && (
                     <span className="text-xs text-fg-subtle capitalize">({patient.sex})</span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
+                <div className="flex items-center gap-2 text-xs text-fg-muted mt-0.5">
                   {patient.age != null && <span>{patient.age} yrs</span>}
                   {patient.phone && <span>· {patient.phone}</span>}
                   {doctorName && (
@@ -614,17 +615,17 @@ export function CheckoutDrawer({
             </div>
 
             <div className="text-end">
-              <span className="text-[11px] font-semibold uppercase text-fg-subtle block tracking-wider">
+              <span className="text-caption font-semibold uppercase text-fg-subtle block tracking-wider">
                 Visit Status
               </span>
               <span
                 className={cn(
                   "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize mt-0.5",
                   visit.status === "completed"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    ? "bg-success-bg text-success-fg border-success-border/30"
                     : visit.status === "in_consultation"
-                      ? "bg-purple-50 text-purple-700 border-purple-200"
-                      : "bg-amber-50 text-amber-700 border-amber-200"
+                      ? "bg-accent-2-bg text-accent-2-fg border-accent-2/30"
+                      : "bg-warning-bg text-warning-fg border-warning-border/30"
                 )}
               >
                 {visit.status.replace("_", " ")}
@@ -635,7 +636,7 @@ export function CheckoutDrawer({
           {loadingBilling ? (
             <div className="p-8 text-center space-y-3">
               <Loader2 className="w-6 h-6 animate-spin text-accent mx-auto" />
-              <p className="text-xs text-gray-500">Loading billing encounter details...</p>
+              <p className="text-xs text-fg-muted">Loading billing encounter details...</p>
             </div>
           ) : loadFailed ? (
             <div className="p-8 text-center space-y-3" data-billing-unavailable="">
@@ -647,95 +648,95 @@ export function CheckoutDrawer({
           ) : isCompleted || (invoice && balanceDue === 0 && invoice.status === "paid") ? (
             /* Post-Checkout / Fully Paid Receipt View */
             <div className="space-y-6 animate-in fade-in">
-              <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-2xs">
+              <div className="p-5 rounded-2xl bg-success-bg border border-success-border/30 text-center space-y-2">
+                <div className="w-12 h-12 rounded-full bg-success-bg text-success-fg flex items-center justify-center mx-auto shadow-2xs">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <h3 className="font-bold text-base text-emerald-950">Patient Checkout Complete</h3>
-                <p className="text-xs text-emerald-800">
+                <h3 className="font-bold text-base text-success-fg">Patient Checkout Complete</h3>
+                <p className="text-xs text-success-fg">
                   All encounter charges have been collected. The patient visit is marked as completed.
                 </p>
               </div>
 
               {/* Receipt Summary Card */}
-              <div className="p-5 rounded-2xl border border-gray-200 bg-white space-y-4 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div className="p-5 rounded-2xl border border-border bg-surface space-y-4 shadow-2xs">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-3">
                   <div>
                     <span className="text-xs font-semibold text-fg-subtle block uppercase tracking-wider">
                       Tax Invoice & Receipt
                     </span>
-                    <span className="text-sm font-bold text-gray-900">
+                    <span className="text-sm font-bold text-fg">
                       #{invoice?.invoice_number || `INV-${visit.id.slice(0, 8)}`}
                     </span>
                   </div>
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-success-bg text-success-fg border border-success-border/30">
                     PAID IN FULL
                   </span>
                 </div>
 
                 {/* Line Items List */}
-                <div className="divide-y divide-gray-100 text-xs">
+                <div className="divide-y divide-border-subtle text-xs">
                   {items.map((item) => (
                     <div key={item.id} className="py-2.5 flex items-center justify-between">
                       <div>
-                        <span className="font-semibold text-gray-800 block">{item.description}</span>
-                        <span className="text-[11px] text-fg-subtle capitalize">
+                        <span className="font-semibold text-fg block">{item.description}</span>
+                        <span className="text-caption text-fg-subtle capitalize">
                           {item.item_type} · Qty {item.quantity} × {inr(item.unit_price)}
                         </span>
                       </div>
-                      <span className="font-bold text-gray-900">{inr(item.total_price)}</span>
+                      <span className="font-bold text-fg">{inr(item.total_price)}</span>
                     </div>
                   ))}
                 </div>
 
                 {/* Totals Breakdown */}
-                <div className="pt-3 border-t border-gray-100 space-y-1.5 text-xs">
-                  <div className="flex justify-between text-gray-500">
+                <div className="pt-3 border-t border-border-subtle space-y-1.5 text-xs">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Total Billed:</span>
-                    <span className="font-semibold text-gray-900">{inr(currentTotalAmount)}</span>
+                    <span className="font-semibold text-fg">{inr(currentTotalAmount)}</span>
                   </div>
-                  <div className="flex justify-between text-gray-500">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Amount Collected:</span>
-                    <span className="font-semibold text-emerald-700">{inr(totalPaid)}</span>
+                    <span className="font-semibold text-success-fg">{inr(totalPaid)}</span>
                   </div>
-                  <div className="flex justify-between text-sm font-bold text-gray-900 pt-2 border-t border-gray-100">
+                  <div className="flex justify-between text-sm font-bold text-fg pt-2 border-t border-border-subtle">
                     <span>Balance Due:</span>
-                    <span className="text-emerald-700">{inr(0)}</span>
+                    <span className="text-success-fg">{inr(0)}</span>
                   </div>
                 </div>
 
                 {/* Past Payments List */}
                 {payments.length > 0 && (
-                  <div className="pt-3 border-t border-gray-100">
-                    <span className="text-[11px] font-bold text-fg-subtle uppercase tracking-wider block mb-2">
+                  <div className="pt-3 border-t border-border-subtle">
+                    <span className="text-caption font-bold text-fg-subtle uppercase tracking-wider block mb-2">
                       Payment Transactions
                     </span>
                     <div className="space-y-1.5">
                       {payments.map((p) => (
                         <div
                           key={p.id}
-                          className="p-2.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-between text-xs"
+                          className="p-2.5 rounded-xl bg-surface-soft border border-border-subtle flex items-center justify-between text-xs"
                         >
                           <div className="flex items-center gap-2">
                             {p.payment_method === "cash" ? (
-                              <Banknote className="w-4 h-4 text-emerald-600" />
+                              <Banknote className="w-4 h-4 text-success-fg" />
                             ) : p.payment_method === "upi" ? (
                               <QrCode className="w-4 h-4 text-accent" />
                             ) : (
-                              <CreditCard className="w-4 h-4 text-purple-600" />
+                              <CreditCard className="w-4 h-4 text-accent-2-fg" />
                             )}
                             <div>
-                              <span className="font-semibold text-gray-800 capitalize">
+                              <span className="font-semibold text-fg capitalize">
                                 {p.payment_method} Payment
                               </span>
                               {p.reference_number && (
-                                <span className="text-[10px] text-fg-subtle block tabular-nums">
+                                <span className="text-caption text-fg-subtle block tabular-nums">
                                   Ref: {p.reference_number}
                                 </span>
                               )}
                             </div>
                           </div>
-                          <span className="font-bold text-emerald-700">{inr(Number(p.amount))}</span>
+                          <span className="font-bold text-success-fg">{inr(Number(p.amount))}</span>
                         </div>
                       ))}
                     </div>
@@ -745,7 +746,7 @@ export function CheckoutDrawer({
 
               {/* WhatsApp status notice */}
               {whatsAppStatus && (
-                <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800 font-medium animate-in fade-in">
+                <div className="p-3.5 rounded-xl bg-accent-tint border border-accent-border text-xs text-accent-fg font-medium animate-in fade-in">
                   {whatsAppStatus}
                 </div>
               )}
@@ -757,9 +758,9 @@ export function CheckoutDrawer({
                     type="button"
                     variant="outline"
                     onClick={handlePrintReceipt}
-                    className="h-11 rounded-xl text-xs font-semibold border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                    className="h-11 rounded-xl text-xs font-semibold border-border text-fg-secondary hover:bg-hover flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
                   >
-                    <Printer className="w-4 h-4 text-gray-500" />
+                    <Printer className="w-4 h-4 text-fg-muted" />
                     <span>Print Receipt (PDF)</span>
                   </Button>
 
@@ -767,7 +768,7 @@ export function CheckoutDrawer({
                     type="button"
                     onClick={handleShareWhatsApp}
                     disabled={whatsAppSending || !patient.phone}
-                    className="h-11 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                    className="h-11 rounded-xl text-xs font-semibold bg-success-solid hover:bg-success-solid/90 text-fg-on-accent flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
                   >
                     {whatsAppSending ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -781,7 +782,7 @@ export function CheckoutDrawer({
                 <Button
                   type="button"
                   onClick={onClose}
-                  className="w-full h-11 rounded-xl bg-gray-900 text-white hover:bg-gray-800 font-semibold text-xs cursor-pointer shadow-theme-xs"
+                  className="w-full h-11 rounded-xl bg-fg text-fg-on-accent hover:bg-fg/90 font-semibold text-xs cursor-pointer shadow-theme-xs"
                 >
                   Done & Close
                 </Button>
@@ -791,10 +792,10 @@ export function CheckoutDrawer({
             /* Active Billing & Payment Collection Flow */
             <div className="space-y-6">
               {/* Encounter Charges Card */}
-              <div className="p-5 rounded-2xl border border-gray-200 bg-white space-y-4 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div className="p-5 rounded-2xl border border-border bg-surface space-y-4 shadow-2xs">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-3">
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-fg-muted">
                       Encounter Itemization
                     </h3>
                     <p className="text-xs text-fg-subtle mt-0.5">
@@ -806,8 +807,8 @@ export function CheckoutDrawer({
                       className={cn(
                         "px-2.5 py-0.5 text-xs font-bold rounded-full capitalize",
                         invoice.status === "paid"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                          ? "bg-success-bg text-success-fg border border-success-border/30"
+                          : "bg-warning-bg text-warning-fg border border-warning-border/30"
                       )}
                     >
                       {invoice.status}
@@ -824,7 +825,7 @@ export function CheckoutDrawer({
                         value={consultationFee === null ? null : toPaise(consultationFee)}
                         placeholder="Enter the fee"
                         onValueChange={(paise) => setConsultationFee(paise === null ? null : fromPaise(paise))}
-                        className="font-bold text-gray-900 rounded-xl"
+                        className="font-bold text-fg rounded-xl"
                       />
                     </Field>
 
@@ -845,31 +846,31 @@ export function CheckoutDrawer({
 
                 {/* Items List (Already on Invoice or in Draft) */}
                 <div className="space-y-2">
-                  <span className="text-xs font-semibold text-gray-700 block">Billed Services & Charges</span>
+                  <span className="text-xs font-semibold text-fg-secondary block">Billed Services & Charges</span>
 
                   {invoice ? (
                     /* Existing Invoice Items */
                     items.length > 0 ? (
-                      <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 overflow-hidden text-xs">
+                      <div className="divide-y divide-border-subtle rounded-xl border border-border overflow-hidden text-xs">
                         {items.map((item) => (
                           <div
                             key={item.id}
-                            className="p-3 flex items-center justify-between bg-white hover:bg-gray-50/50 transition-colors"
+                            className="p-3 flex items-center justify-between bg-surface hover:bg-hover/50 transition-colors"
                           >
                             <div>
-                              <span className="font-semibold text-gray-900 block">{item.description}</span>
-                              <span className="text-[11px] text-fg-subtle capitalize">
+                              <span className="font-semibold text-fg block">{item.description}</span>
+                              <span className="text-caption text-fg-subtle capitalize">
                                 {item.item_type} · Qty {item.quantity} × {inr(item.unit_price)}
                               </span>
                             </div>
                             <div className="flex items-center gap-2.5">
-                              <span className="font-bold text-gray-900">{inr(item.total_price)}</span>
+                              <span className="font-bold text-fg">{inr(item.total_price)}</span>
                               {!linesLocked && (
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveItem(-1, item.id)}
                                   disabled={lineCommand.pending}
-                                  className="p-1 rounded-lg text-fg-subtle hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  className="p-1 rounded-lg text-fg-subtle hover:text-danger-fg hover:bg-danger-bg transition-colors cursor-pointer"
                                   title="Remove charge"
                                   aria-label={`Remove ${item.description}`}
                                 >
@@ -888,19 +889,19 @@ export function CheckoutDrawer({
                   ) : (
                     /* New Invoice Draft Additional Items */
                     additionalItems.length > 0 && (
-                      <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 overflow-hidden text-xs">
+                      <div className="divide-y divide-border-subtle rounded-xl border border-border overflow-hidden text-xs">
                         {additionalItems.map((item, idx) => (
                           <div
                             key={idx}
-                            className="p-3 flex items-center justify-between bg-white hover:bg-gray-50/50 transition-colors"
+                            className="p-3 flex items-center justify-between bg-surface hover:bg-hover/50 transition-colors"
                           >
-                            <span className="font-medium text-gray-800">{item.description}</span>
+                            <span className="font-medium text-fg">{item.description}</span>
                             <div className="flex items-center gap-2.5">
-                              <span className="font-bold text-gray-900">{inr(item.unit_price)}</span>
+                              <span className="font-bold text-fg">{inr(item.unit_price)}</span>
                               <button
                                 type="button"
                                 onClick={() => handleRemoveItem(idx)}
-                                className="p-1 rounded-lg text-fg-subtle hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                className="p-1 rounded-lg text-fg-subtle hover:text-danger-fg hover:bg-danger-bg transition-colors cursor-pointer"
                                 title="Remove charge"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -922,9 +923,9 @@ export function CheckoutDrawer({
 
                 {/* Add Additional Service / Procedure Section */}
                 {!linesLocked && (
-                <div className="p-4 rounded-xl bg-gray-50/80 border border-gray-200 space-y-3">
+                <div className="p-4 rounded-xl bg-surface-soft/80 border border-border space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-fg-secondary flex items-center gap-1.5">
                       Add Additional Service / Procedure
                     </span>
                     {isAddingItem && <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />}
@@ -938,7 +939,7 @@ export function CheckoutDrawer({
                         type="button"
                         onClick={() => handleAddProcedure(qs.description, qs.fee)}
                         disabled={isAddingItem}
-                        className="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:border-accent text-gray-700 hover:text-accent text-[11px] font-medium transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-surface border border-border hover:border-accent text-fg-secondary hover:text-accent text-caption font-medium transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
                       >
                         <Plus className="w-3 h-3 text-accent" />
                         <span>{qs.description}</span>
@@ -983,7 +984,7 @@ export function CheckoutDrawer({
                           procedureFee <= 0 ||
                           Boolean(chargeErrors.description || chargeErrors.unit_price)
                         }
-                        className="w-full text-xs font-semibold h-10 rounded-xl border-gray-300 hover:bg-gray-100 cursor-pointer"
+                        className="w-full text-xs font-semibold h-10 rounded-xl border-border-strong hover:bg-surface-muted cursor-pointer"
                       >
                         Add
                       </Button>
@@ -1014,7 +1015,7 @@ export function CheckoutDrawer({
                         setDiscountInvalid(paise === null && !empty);
                         if (paise !== null || empty) setDiscount(paise === null ? 0 : fromPaise(paise));
                       }}
-                      className="font-medium text-gray-900 rounded-xl"
+                      className="font-medium text-fg rounded-xl"
                     />
                   </Field>
                 )}
@@ -1028,7 +1029,7 @@ export function CheckoutDrawer({
                           setDiscountDraftInvalid(paise === null && !empty);
                           if (paise !== null || empty) setDiscountDraft(paise === null ? 0 : fromPaise(paise));
                         }}
-                        className="font-medium text-gray-900 rounded-xl"
+                        className="font-medium text-fg rounded-xl"
                       />
                       <Button
                         type="button"
@@ -1044,16 +1045,16 @@ export function CheckoutDrawer({
                 )}
 
                 {/* Financial Summary Hierarchy (Matches DESIGN.md) */}
-                <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-2 text-xs">
-                  <div className="flex justify-between text-gray-600">
+                <div className="p-4 rounded-xl bg-surface-soft border border-border space-y-2 text-xs">
+                  <div className="flex justify-between text-fg-secondary">
                     <span>Subtotal:</span>
-                    <span className="font-semibold text-gray-900">
+                    <span className="font-semibold text-fg">
                       {inr(invoice ? invoice.subtotal : draftSubtotal)}
                     </span>
                   </div>
 
                   {(invoice ? invoice.discount > 0 : discount > 0) && (
-                    <div className="flex justify-between text-emerald-700">
+                    <div className="flex justify-between text-success-fg">
                       <span>Discount:</span>
                       <span className="font-semibold">
                         {formatINR(-toPaise(invoice ? invoice.discount : discount))}
@@ -1061,21 +1062,21 @@ export function CheckoutDrawer({
                     </div>
                   )}
 
-                  <div className="flex justify-between text-gray-900 font-semibold pt-1 border-t border-gray-200">
+                  <div className="flex justify-between text-fg font-semibold pt-1 border-t border-border">
                     <span>Total Billed:</span>
                     <span>{inr(currentTotalAmount)}</span>
                   </div>
 
                   {totalPaid > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-medium">
+                    <div className="flex justify-between text-success-fg font-medium">
                       <span>Amount Already Paid:</span>
                       <span>{inr(totalPaid)}</span>
                     </div>
                   )}
 
-                  <div className="flex justify-between text-sm font-bold pt-2 border-t border-gray-200">
-                    <span className="text-gray-900">Balance Due:</span>
-                    <span className={balanceDue > 0 ? "text-danger-fg" : "text-emerald-700"}>
+                  <div className="flex justify-between text-sm font-bold pt-2 border-t border-border">
+                    <span className="text-fg">Balance Due:</span>
+                    <span className={balanceDue > 0 ? "text-danger-fg" : "text-success-fg"}>
                       {inr(balanceDue)}
                     </span>
                   </div>
@@ -1085,17 +1086,17 @@ export function CheckoutDrawer({
               {/* Payment Collection Form (When Balance Remains) */}
               {balanceDue > 0 ? (
                 <form ref={paymentFormRef} onSubmit={handleCheckoutAndPay} className="space-y-4 pt-1">
-                  <div className="p-5 rounded-2xl border border-gray-200 bg-white space-y-4 shadow-2xs">
-                    <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                  <div className="p-5 rounded-2xl border border-border bg-surface space-y-4 shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-border-subtle pb-3">
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-fg-muted">
                           Collect Payment
                         </h3>
                         <p className="text-xs text-fg-subtle mt-0.5">
                           Specify payment mode and record transaction receipt
                         </p>
                       </div>
-                      <span className="px-2.5 py-0.5 text-xs font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                      <span className="px-2.5 py-0.5 text-xs font-bold rounded-md bg-warning-bg text-warning-fg border border-warning-border/30">
                         {inr(balanceDue)} Pending
                       </span>
                     </div>
@@ -1111,13 +1112,13 @@ export function CheckoutDrawer({
                           setAmountInvalid(paise === null);
                           if (paise !== null) setAmountToPay(fromPaise(paise));
                         }}
-                        className="font-bold text-lg text-gray-900 h-12 rounded-xl"
+                        className="font-bold text-lg text-fg h-12 rounded-xl"
                         required
                       />
                     </Field>
 
                     {amountToPay !== balanceDue && (
-                      <div className="flex items-center justify-between text-xs text-amber-800 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
+                      <div className="flex items-center justify-between text-xs text-warning-fg bg-warning-bg p-2.5 rounded-xl border border-warning-border/30">
                         <span>Partial payment selected. Remaining balance will stay due.</span>
                         <button
                           type="button"
@@ -1125,7 +1126,7 @@ export function CheckoutDrawer({
                             setAmountInvalid(false);
                             setAmountToPay(balanceDue);
                           }}
-                          className="font-bold underline cursor-pointer hover:text-amber-900"
+                          className="font-bold underline cursor-pointer hover:text-warning-fg"
                         >
                           Reset to Full ({inr(balanceDue)})
                         </button>
@@ -1134,7 +1135,7 @@ export function CheckoutDrawer({
 
                     {/* Payment Method Selector Tiles */}
                     <div className="space-y-1.5">
-                      <span className="text-xs font-semibold text-gray-700 block">Payment Mode</span>
+                      <span className="text-xs font-semibold text-fg-secondary block">Payment Mode</span>
                       <div className="grid grid-cols-3 gap-3">
                         <button
                           type="button"
@@ -1143,10 +1144,10 @@ export function CheckoutDrawer({
                             "p-3 rounded-xl border flex flex-col items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer shadow-2xs",
                             paymentMethod === "cash"
                               ? "bg-accent-subtle border-accent text-accent ring-1 ring-accent"
-                              : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                              : "bg-surface border-border text-fg-secondary hover:bg-hover"
                           )}
                         >
-                          <Banknote className="w-5 h-5 text-emerald-600" />
+                          <Banknote className="w-5 h-5 text-success-fg" />
                           <span>Cash</span>
                         </button>
 
@@ -1157,7 +1158,7 @@ export function CheckoutDrawer({
                             "p-3 rounded-xl border flex flex-col items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer shadow-2xs",
                             paymentMethod === "upi"
                               ? "bg-accent-subtle border-accent text-accent ring-1 ring-accent"
-                              : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                              : "bg-surface border-border text-fg-secondary hover:bg-hover"
                           )}
                         >
                           <QrCode className="w-5 h-5 text-accent" />
@@ -1171,10 +1172,10 @@ export function CheckoutDrawer({
                             "p-3 rounded-xl border flex flex-col items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer shadow-2xs",
                             paymentMethod === "card"
                               ? "bg-accent-subtle border-accent text-accent ring-1 ring-accent"
-                              : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                              : "bg-surface border-border text-fg-secondary hover:bg-hover"
                           )}
                         >
-                          <CreditCard className="w-5 h-5 text-purple-600" />
+                          <CreditCard className="w-5 h-5 text-accent-2-fg" />
                           <span>Debit / Card</span>
                         </button>
                       </div>
@@ -1220,7 +1221,7 @@ export function CheckoutDrawer({
                       variant="outline"
                       onClick={onClose}
                       disabled={isPending}
-                      className="h-11 px-5 text-xs font-semibold rounded-xl border-gray-200 cursor-pointer"
+                      className="h-11 px-5 text-xs font-semibold rounded-xl border-border cursor-pointer"
                     >
                       Cancel
                     </Button>
@@ -1228,7 +1229,7 @@ export function CheckoutDrawer({
                     <Button
                       type="submit"
                       disabled={isPending || amountInvalid || discountInvalid || amountToPay <= 0 || (!invoice && consultationFee === null)}
-                      className="h-11 px-6 rounded-xl bg-accent text-white hover:bg-accent-hover font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
+                      className="h-11 px-6 rounded-xl bg-accent text-fg-on-accent hover:bg-accent-hover font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
                     >
                       {isPending ? (
                         <>
@@ -1246,10 +1247,10 @@ export function CheckoutDrawer({
                 </form>
               ) : (
                 /* No balance due but invoice exists */
-                <div className="p-5 rounded-2xl bg-gray-50 border border-gray-200 text-center space-y-3">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-                  <div className="font-bold text-sm text-gray-900">Encounter Balance is Zero</div>
-                  <p className="text-xs text-gray-500">
+                <div className="p-5 rounded-2xl bg-surface-soft border border-border text-center space-y-3">
+                  <CheckCircle2 className="w-8 h-8 text-success-fg mx-auto" />
+                  <div className="font-bold text-sm text-fg">Encounter Balance is Zero</div>
+                  <p className="text-xs text-fg-muted">
                     No further payment is due for this visit. You can complete the checkout.
                   </p>
                   <Button
@@ -1263,7 +1264,7 @@ export function CheckoutDrawer({
                       setIsCompleted(true);
                       onSuccess();
                     }}
-                    className="h-11 px-6 rounded-xl bg-accent text-white hover:bg-accent-hover font-semibold text-xs cursor-pointer"
+                    className="h-11 px-6 rounded-xl bg-accent text-fg-on-accent hover:bg-accent-hover font-semibold text-xs cursor-pointer"
                   >
                     Mark Visit Completed
                   </Button>

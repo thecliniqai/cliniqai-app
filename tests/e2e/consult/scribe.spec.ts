@@ -18,7 +18,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";
 import { run, seedPatient, seedVisit, testTag } from "../support/m0-data";
-import { storageStatePath } from "../support/run-data";
+import { runPassword, storageStatePath } from "../support/run-data";
+import { completePasswordReauth, staleDevice } from "../support/reauth";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { seedTenantSubscription } from "../../helpers/tenants";
 import { E2E_VERTEX_STUB_URL } from "../../setup/test-env";
@@ -187,13 +188,28 @@ test.describe("as the nurse", () => {
 test.describe("as the owner", () => {
   test.use({ storageState: storageStatePath("owner") });
 
-  test("opt out and in on /settings/ai; the terms version is stored; axe clean at 360, 820 and 1280", async ({ page }) => {
+  // V2-11 11-07 (D-11): the opt-in is a recent-auth action. The owner works on a device of their own whose password proof is 11 minutes old
+  // (support/reauth.ts; the shared storage state stays untouched), so the first change opens the re-auth dialog every run: the spec proves it.
+  test("opt out and in on /settings/ai (after the re-auth dialog); the terms version is stored; axe clean at 360, 820 and 1280", async ({ browser }) => {
+    test.setTimeout(120_000);
     const { tenantA } = run();
+    const device = await staleDevice(browser, { email: tenantA.users.owner.email, password: runPassword() });
+    const page = device.page;
+    try {
+      await optOutAndIn(page, tenantA);
+    } finally {
+      await setOptIn(true);
+      await device.context.close();
+    }
+  });
+
+  async function optOutAndIn(page: Page, tenantA: ReturnType<typeof run>["tenantA"]): Promise<void> {
     await page.goto("/settings/ai");
     await expect(page.getByTestId("ai-status")).toContainText("AI drafting is on for this clinic.");
     await expect(page.getByText("AI features are in preview and not yet offered as a paid product.", { exact: true })).toBeVisible();
     await expect(page.getByTestId("ai-settings")).not.toContainText(/₹|\bRs\b|INR|per month|\/month|Buy|Upgrade|Subscribe/i);
     await page.getByRole("button", { name: "Turn off" }).click();
+    await completePasswordReauth(page, runPassword());
     await expect(page.getByTestId("ai-status")).toContainText("AI drafting is off for this clinic.");
     await page.getByRole("button", { name: "I accept and turn on" }).click();
     await expect(page.getByTestId("ai-status")).toContainText("AI drafting is on for this clinic.");
@@ -207,7 +223,7 @@ test.describe("as the owner", () => {
       const scroll = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(scroll, `no horizontal scroll at ${width}`).toBeLessThanOrEqual(0);
     }
-  });
+  }
 
   test("the consult's scribe panel is axe clean at 360, 820 and 1280", async ({ page }) => {
     await newConsult(page);

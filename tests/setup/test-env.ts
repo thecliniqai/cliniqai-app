@@ -71,6 +71,12 @@ export const LOCAL_RATE_LIMIT_KEY_SECRET = "not-real-rate-limit-key-".repeat(2);
  */
 export const LOCAL_SEND_EMAIL_HOOK_SECRET = `v1,whsec_${Buffer.from("not-real-send-email-hook-secret!").toString("base64")}`;
 /**
+ * V2-11 11-05 (journey 10, D-14): the synthetic messaging webhook secret of the e2e app server (a placeholder ending in "-not-real"; the
+ * app-server guard allows no other value). The journey's delivery report is POSTed to `/api/webhooks/messaging/msg91` with it; nothing
+ * reaches MSG91.
+ */
+export const LOCAL_MSG91_WEBHOOK_SECRET = "msg91-webhook-e2e-not-real";
+/**
  * V2-04 04-02 (RL-23, R-18): the synthetic `/api/jobs/run` bearer of every local lane (64 printable characters, built
  * at run time). The e2e app server runs with it; Vitest leaves the name unset (the route then refuses every call) and
  * specs stub random secrets after this guard ran. A test lane may carry no other value (a real one would mean hosted
@@ -563,6 +569,10 @@ export function findAppServerEnvProblems(env: EnvMap): string[] {
     problems.push("__NEXT_PROCESSED_ENV must be \"true\" so Next loads no .env file into the e2e server");
   }
   if (env.NEXT_TELEMETRY_DISABLED !== "1") problems.push("NEXT_TELEMETRY_DISABLED must be \"1\" for the e2e server");
+  // V2-11 11-05 (journey 10): the webhook secret of the e2e server is unset or the local placeholder, never a real one.
+  if (env.MSG91_WEBHOOK_SECRET && env.MSG91_WEBHOOK_SECRET !== LOCAL_MSG91_WEBHOOK_SECRET) {
+    problems.push("MSG91_WEBHOOK_SECRET must be unset or the local placeholder (LOCAL_MSG91_WEBHOOK_SECRET) for the e2e server");
+  }
   return problems;
 }
 

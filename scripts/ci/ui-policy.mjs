@@ -115,7 +115,7 @@ async function main() {
     const delta = r.delta === null ? "no baseline" : `baseline ${r.baseline}, delta ${r.delta > 0 ? "+" : ""}${r.delta}`;
     console.log(`ui-policy: ${r.id} [${r.mode}] ${r.count} finding(s) in ${r.files} file(s) (${delta})`);
   }
-  console.log(enforced.length ? `ui-policy: FAIL (${enforced.length} enforced finding(s))` : "ui-policy: PASS (report-mode findings do not fail)");
+  console.log(enforced.length ? `ui-policy: FAIL (${enforced.length} enforced finding(s))` : rows.some((r) => r.mode === "report") ? "ui-policy: PASS (report-mode findings do not fail)" : "ui-policy: PASS (0 enforced findings)");
 
   if (jsonFile) {
     mkdirSync(dirname(resolve(jsonFile)), { recursive: true });

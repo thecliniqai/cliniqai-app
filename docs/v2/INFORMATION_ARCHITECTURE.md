@@ -10,6 +10,8 @@ Labels: **Fact**, **Problem**, **Risk**, **Assumption (validate)**, **Recommenda
 
 ---
 
+> **Amendment (V2-11, 2026-11-30, X-1 / A-1).** The URL moves named in this document are deferred to v2.1: `/visits` and `/referrals` to `/records/*`, and `/consultation/[id]` to `/visits/[id]/consult`. The URLs stay as they are. Labels and nav groups follow this IA now. The settings regroup is built in V2-11: `/settings/{clinic,team,schedules,plan,integrations}`, with 308 redirects from `/staff`, `/settings/billing` and `/settings/developer`.
+
 ## 1. Current page inventory (v1)
 
 **Fact.** There are 18 authenticated UI routes, 4 public or patient-facing UI routes, 3 auth routes and 1 onboarding route. API routes are out of IA scope; Workstream C covers them.

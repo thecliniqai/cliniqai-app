@@ -53,7 +53,7 @@ describe("closed lists", () => {
     expect(screenOfPath("/visits")).toBe("visits");
     expect(screenOfPath("/billing/reports")).toBe("billing");
     expect(screenOfPath("/settings/clinic")).toBe("settings");
-    expect(screenOfPath("/staff")).toBe("staff");
+    expect(screenOfPath("/settings/team")).toBe("staff");
     expect(screenOfPath(`/r/${ID}`)).toBe("other");
     expect(screenOfPath("/profile")).toBe("other");
     for (const p of ["/", "/patients/9000000001", `/x/${ID}`]) expect(RUM_SCREENS).toContain(screenOfPath(p));

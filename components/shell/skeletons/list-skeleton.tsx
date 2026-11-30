@@ -10,7 +10,7 @@ export function ListSkeleton({ title, rows = 8 }: { title: string; rows?: number
       <div data-route-skeleton="list" className="flex flex-col gap-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">{title}</h1>
+            <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl">{title}</h1>
             <Skeleton shape="text" className="mt-2 h-3.5 w-64 max-w-full" />
           </div>
           <Skeleton className="h-10 w-full sm:w-40" />

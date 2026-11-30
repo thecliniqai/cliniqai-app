@@ -280,7 +280,9 @@ describe("P0-02 membership guard (000019)", () => {
         role: "doctor",
       } as never);
       expect(res.success).toBe(false);
-      if (!res.success) expect(res.error).toMatch(/sole clinic owner/i);
+      // V2-11 11-07 (D-11, review L-2): an owner's role change needs recent authentication first; this direct service call has no request
+      // session, so the gate refuses before the database's last-owner rule (still covered in remove_member.test.sql). Nothing changed.
+      if (!res.success) expect(res.error).toMatch(/sole clinic owner|confirm it's you/i);
       expect((await membershipOf(owner)).role).toBe("owner");
     });
   });

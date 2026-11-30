@@ -152,14 +152,16 @@ bootstrap SQL); the others can start now.
   longer falls back to ₹500; with no fee set, the field starts empty.
 - [ ] **10-P3 GST check (answer only if the CA disagrees).** Ask a CA to confirm that clinic consultation receipts need
   no GST lines. Today the receipt shows the clinic GSTIN when one is set, and a "Tax / GST" line only when tax is not zero.
-- [ ] **10-P4 Collections in the menu (decision, one line).** The new Collections register is reached from Billing &
+- [x] **10-P4 Collections in the menu (decision, one line).** The new Collections register is reached from Billing &
   Reports and the old `/billing/register` link; it has no menu entry of its own, because adding one changes IA §3.2.
   Add a menu entry for owner, admin and receptionist?
-- [ ] **10-P5 Live badge can show "Live" while signals are not arriving (decision, one line).** Found while
+  **Done (CTO yes): built in V2-11 11-03 (`lib/nav/nav-for-role.ts` "Collections" for every role holding billing:view: owner, admin, receptionist; `tests/nav/nav-for-role.spec.ts`).**
+- [x] **10-P5 Live badge can show "Live" while signals are not arriving (decision, one line).** Found while
   root-causing a CI test that failed once (CI 46192757178). The local Realtime server restarts its tenant every 10 minutes. A screen
   that joined before the restart stays "Live" but receives nothing until the 12 s heartbeat check catches up, so a change made elsewhere
   can take up to about 12 s to appear instead of under 1 s. Have the live client rejoin when a heartbeat check finds a change it was never
   told about (a small change to the shared live client, planned in V2-14)?
+  **Done (CTO yes): built in V2-11 11-00 (`lib/live/live-channel.ts`, `live-core.ts` deaf-channel rule; see 11-NOTES "## 11-00").**
 
 ## 8. V2-12A: messaging, reminders, rate limiting and API v1 (after the V2-12A merge)
 
@@ -208,3 +210,23 @@ bootstrap SQL); the others can start now.
   in `docs/ops/ai-runbook.md` §1 to turn on the `ai.scribe` platform switch. `/api/ready` then shows `providers.ai: "configured"`.
 - [ ] **12B-P5 Texts (PO-12 delegation).** Read and accept or change the AI terms (version `ai-terms-v1`) and the patient notice in
   `lib/integrations/ai/terms.ts` (they show on Settings → AI (Preview) and at patient registration). A change makes a new version.
+
+## 10. V2-11: profile, registers, staff, settings and public pages (after the V2-11 merge)
+
+- [ ] **11-P1 Staging migrate and walkthrough (not delegated).**
+  - Migrate staging to 000175 (000170 to 000175, in order, after 000169) with the usual approval-gated workflow. Deploy the new app build **together with** the migrations.
+  - Then a 15-minute walkthrough on a phone, synthetic data:
+    1. Owner: invite a receptionist to a real inbox through Resend (see 11-P2). Set the password; the receptionist lands on Today.
+    2. Owner: suspend the receptionist, then reactivate. The receptionist's open tab shows no data on its next action.
+    3. Owner: enrol TOTP on the owner account (Profile → Security). Sign out and in; the sign-in asks for the code.
+    4. Open one patient profile with documents. Upload a document, then void it.
+    5. Open the registers (Patients, Visits, Referrals). Filter, search, go to page 2 and back.
+- [ ] **11-P2 Resend for invites and sign-in emails (as the plan).** PO-ACTIONS 2.2 must be done before 11-P1's invite step.
+- [ ] **11-P3 Hosted auth settings (as the plan, extended).** In Supabase → Authentication, check and turn on:
+  - TOTP MFA is enabled, and "Secure email change" is on (as the plan).
+  - "Secure password change" is on (A L-5).
+  - "MFA method added" and "MFA method removed" notifications, with the subjects and bodies of `supabase/templates/mfa_factor_enrolled.html` and `supabase/templates/mfa_factor_unenrolled.html`. Do not turn these on until FF-19 is merged. The send-email hook route drops these two types today (FF-19), so the emails would not arrive.
+  - Print the exact settings with `node scripts/ci/check-auth-config.mjs --print staging` (read-only).
+  - Staging and production are served directly on Vercel, with no proxy or trusted proxy in front. The public-token limiter trusts the first `x-forwarded-for` entry, which Vercel overwrites. A proxy in front that does not overwrite the header would let a client choose its rate-limit bucket.
+- [ ] **11-P4 Decision (one line): require aal2 on every screen once an owner enrols TOTP?** Today aal2 is needed only for sensitive actions, as AUTH §4.6 is written (adversarial review MEDIUM-2). Answer yes or no. Nothing changes until you answer.
+- [ ] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.

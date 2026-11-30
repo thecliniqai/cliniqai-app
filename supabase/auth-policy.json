@@ -410,6 +410,78 @@
       "deviation_reason": null
     },
     {
+      "id": "notification_mfa_factor_enrolled",
+      "toml": "auth.email.notification.mfa_factor_enrolled.enabled",
+      "hosted": "mailer_notifications_mfa_factor_enrolled_enabled",
+      "transform": "same",
+      "local": true,
+      "staging": true,
+      "production": true,
+      "dashboard": "Authentication > Emails > Security notifications > MFA method added: ON",
+      "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
+      "deviation_reason": null
+    },
+    {
+      "id": "notification_mfa_factor_enrolled_subject",
+      "toml": "auth.email.notification.mfa_factor_enrolled.subject",
+      "hosted": "mailer_subjects_mfa_factor_enrolled_notification",
+      "transform": "same",
+      "local": "Two-step sign-in was turned on for your ClinicOS account",
+      "staging": "Two-step sign-in was turned on for your ClinicOS account",
+      "production": "Two-step sign-in was turned on for your ClinicOS account",
+      "dashboard": "Authentication > Emails > Security notifications > MFA method added > Subject",
+      "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
+      "deviation_reason": null
+    },
+    {
+      "id": "notification_mfa_factor_enrolled_content",
+      "toml": "auth.email.notification.mfa_factor_enrolled.content_path",
+      "hosted": "mailer_templates_mfa_factor_enrolled_notification_content",
+      "transform": "file_content",
+      "local": "./supabase/templates/mfa_factor_enrolled.html",
+      "staging": "./supabase/templates/mfa_factor_enrolled.html",
+      "production": "./supabase/templates/mfa_factor_enrolled.html",
+      "dashboard": "Authentication > Emails > Security notifications > MFA method added > Body (paste the file)",
+      "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
+      "deviation_reason": null
+    },
+    {
+      "id": "notification_mfa_factor_unenrolled",
+      "toml": "auth.email.notification.mfa_factor_unenrolled.enabled",
+      "hosted": "mailer_notifications_mfa_factor_unenrolled_enabled",
+      "transform": "same",
+      "local": true,
+      "staging": true,
+      "production": true,
+      "dashboard": "Authentication > Emails > Security notifications > MFA method removed: ON",
+      "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
+      "deviation_reason": null
+    },
+    {
+      "id": "notification_mfa_factor_unenrolled_subject",
+      "toml": "auth.email.notification.mfa_factor_unenrolled.subject",
+      "hosted": "mailer_subjects_mfa_factor_unenrolled_notification",
+      "transform": "same",
+      "local": "Two-step sign-in was turned off for your ClinicOS account",
+      "staging": "Two-step sign-in was turned off for your ClinicOS account",
+      "production": "Two-step sign-in was turned off for your ClinicOS account",
+      "dashboard": "Authentication > Emails > Security notifications > MFA method removed > Subject",
+      "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
+      "deviation_reason": null
+    },
+    {
+      "id": "notification_mfa_factor_unenrolled_content",
+      "toml": "auth.email.notification.mfa_factor_unenrolled.content_path",
+      "hosted": "mailer_templates_mfa_factor_unenrolled_notification_content",
+      "transform": "file_content",
+      "local": "./supabase/templates/mfa_factor_unenrolled.html",
+      "staging": "./supabase/templates/mfa_factor_unenrolled.html",
+      "production": "./supabase/templates/mfa_factor_unenrolled.html",
+      "dashboard": "Authentication > Emails > Security notifications > MFA method removed > Body (paste the file)",
+      "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
+      "deviation_reason": null
+    },
+    {
       "id": "phone_provider",
       "toml": "auth.sms.enable_signup",
       "hosted": "external_phone_enabled",

@@ -27,12 +27,12 @@ interface ConditionMeta {
 }
 
 const CONDITION_METAS: ConditionMeta[] = [
-  { tag: "decay", label: "Decay / Caries", color: "#EF4444", bgColor: "bg-red-50", borderColor: "border-red-300" },
-  { tag: "filled", label: "Filled / Restored", color: "#3B82F6", bgColor: "bg-blue-50", borderColor: "border-blue-300" },
-  { tag: "rct", label: "RCT", color: "#A855F7", bgColor: "bg-purple-50", borderColor: "border-purple-300" },
-  { tag: "crown", label: "Crown / Cap", color: "#F59E0B", bgColor: "bg-amber-50", borderColor: "border-amber-300" },
-  { tag: "missing", label: "Missing", color: "#64748B", bgColor: "bg-slate-50", borderColor: "border-slate-300" },
-  { tag: "extraction", label: "Extract Advised", color: "#991B1B", bgColor: "bg-rose-50", borderColor: "border-rose-400" },
+  { tag: "decay", label: "Decay / Caries", color: "#EF4444", bgColor: "bg-danger-bg", borderColor: "border-danger-border/30" },
+  { tag: "filled", label: "Filled / Restored", color: "#3B82F6", bgColor: "bg-accent-tint", borderColor: "border-accent-border" },
+  { tag: "rct", label: "RCT", color: "#A855F7", bgColor: "bg-accent-2-bg", borderColor: "border-accent-2/30" },
+  { tag: "crown", label: "Crown / Cap", color: "#F59E0B", bgColor: "bg-warning-bg", borderColor: "border-warning-border/30" },
+  { tag: "missing", label: "Missing", color: "#64748B", bgColor: "bg-surface-soft", borderColor: "border-border-strong" },
+  { tag: "extraction", label: "Extract Advised", color: "#991B1B", bgColor: "bg-danger-bg", borderColor: "border-danger-border" },
 ];
 
 const ADULT_UPPER_RIGHT = [18, 17, 16, 15, 14, 13, 12, 11];
@@ -219,8 +219,8 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
           isSelected
             ? "ring-2 ring-accent border-accent bg-accent-subtle/20 scale-105 z-10"
             : hasConditions
-            ? "border-gray-300 hover:border-gray-400 bg-white"
-            : "border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50/50"
+            ? "border-border-strong hover:border-border-control bg-surface"
+            : "border-border hover:border-border-strong bg-surface hover:bg-hover/50"
         } ${disabled ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
       >
         {/* Anatomical Tooth SVG */}
@@ -268,12 +268,12 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
         </svg>
 
         <span
-          className={`text-[11px] font-semibold mt-0.5 tracking-tight ${
+          className={`text-caption font-semibold mt-0.5 tracking-tight ${
             isSelected
               ? "text-accent-fg font-bold"
               : hasConditions
-              ? "text-gray-900"
-              : "text-gray-600"
+              ? "text-fg"
+              : "text-fg-secondary"
           }`}
         >
           {toothNum}
@@ -308,26 +308,26 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
   return (
     <div className="space-y-6">
       {/* Top Header & Dentition Switcher */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
             Interactive Odontogram (FDI Two-Digit Standard)
           </h4>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-xs text-fg-muted mt-0.5">
             Click any tooth to record caries, restorations, RCT, crown, or extraction plans.
           </p>
         </div>
 
         {/* Dentition Toggle */}
-        <div className="inline-flex rounded-lg p-0.5 bg-gray-100 border border-gray-200">
+        <div className="inline-flex rounded-lg p-0.5 bg-surface-muted border border-border">
           <button
             type="button"
             onClick={() => setMode("adult")}
             aria-pressed={mode === "adult"}
             className={`min-h-[36px] px-3 rounded-md text-xs font-semibold transition-all ${
               mode === "adult"
-                ? "bg-white text-gray-900 shadow-sm"
-                : "text-gray-600 hover:text-gray-900"
+                ? "bg-surface text-fg shadow-sm"
+                : "text-fg-secondary hover:text-fg"
             }`}
           >
             Adult (32 Teeth)
@@ -338,8 +338,8 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
             aria-pressed={mode === "deciduous"}
             className={`min-h-[36px] px-3 rounded-md text-xs font-semibold transition-all ${
               mode === "deciduous"
-                ? "bg-white text-gray-900 shadow-sm"
-                : "text-gray-600 hover:text-gray-900"
+                ? "bg-surface text-fg shadow-sm"
+                : "text-fg-secondary hover:text-fg"
             }`}
           >
             Deciduous (20 Teeth)
@@ -349,7 +349,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
 
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-3 text-xs">
-        <span className="text-gray-500 font-medium">Legend:</span>
+        <span className="text-fg-muted font-medium">Legend:</span>
         {CONDITION_METAS.map(({ tag, label, color }) => (
           <div key={tag} className="flex items-center gap-1.5">
             <span
@@ -357,70 +357,70 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
               style={{ backgroundColor: color }}
               aria-hidden="true"
             />
-            <span className="text-gray-600 text-[11px]">{label}</span>
+            <span className="text-fg-secondary text-caption">{label}</span>
           </div>
         ))}
       </div>
 
       {/* Dental Odontogram Visual Chart Container */}
-      <div className="rounded-xl border border-gray-200 bg-gray-50/50 p-4 overflow-x-auto">
+      <div className="rounded-xl border border-border bg-surface-soft/50 p-4 overflow-x-auto">
         <div className="min-w-[620px] flex flex-col items-center gap-4">
           {/* Upper Arch / Maxilla */}
           <div className="w-full">
-            <div className="text-center text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">
+            <div className="text-center text-caption font-semibold uppercase tracking-wider text-fg-muted mb-2">
               Maxillary Arch (Upper Jaw)
             </div>
             <div className="flex items-center justify-center gap-1 sm:gap-2">
               {/* Right quadrant */}
-              <div className="flex items-center gap-1 bg-white p-2 rounded-lg border border-gray-200 shadow-xs">
+              <div className="flex items-center gap-1 bg-surface p-2 rounded-lg border border-border shadow-xs">
                 {upperRightTeeth.map(renderToothCell)}
               </div>
 
               {/* Midline divider */}
               <div
-                className="w-px h-12 bg-gray-300 mx-1 flex flex-col items-center justify-center"
+                className="w-px h-12 bg-border-strong mx-1 flex flex-col items-center justify-center"
                 title="Dental Midline"
                 aria-hidden="true"
               >
-                <span className="text-[9px] text-fg-subtle font-bold">|</span>
+                <span className="text-caption text-fg-subtle font-bold">|</span>
               </div>
 
               {/* Left quadrant */}
-              <div className="flex items-center gap-1 bg-white p-2 rounded-lg border border-gray-200 shadow-xs">
+              <div className="flex items-center gap-1 bg-surface p-2 rounded-lg border border-border shadow-xs">
                 {upperLeftTeeth.map(renderToothCell)}
               </div>
             </div>
-            <div className="flex justify-between px-10 text-[10px] font-semibold text-fg-subtle mt-1 uppercase tracking-wider">
+            <div className="flex justify-between px-10 text-caption font-semibold text-fg-subtle mt-1 uppercase tracking-wider">
               <span>Patient Right</span>
               <span>Patient Left</span>
             </div>
           </div>
 
-          <div className="w-full border-t border-dashed border-gray-300" aria-hidden="true" />
+          <div className="w-full border-t border-dashed border-border-strong" aria-hidden="true" />
 
           {/* Lower Arch / Mandible */}
           <div className="w-full">
             <div className="flex items-center justify-center gap-1 sm:gap-2">
               {/* Right quadrant */}
-              <div className="flex items-center gap-1 bg-white p-2 rounded-lg border border-gray-200 shadow-xs">
+              <div className="flex items-center gap-1 bg-surface p-2 rounded-lg border border-border shadow-xs">
                 {lowerRightTeeth.map(renderToothCell)}
               </div>
 
               {/* Midline divider */}
               <div
-                className="w-px h-12 bg-gray-300 mx-1 flex flex-col items-center justify-center"
+                className="w-px h-12 bg-border-strong mx-1 flex flex-col items-center justify-center"
                 title="Dental Midline"
                 aria-hidden="true"
               >
-                <span className="text-[9px] text-fg-subtle font-bold">|</span>
+                <span className="text-caption text-fg-subtle font-bold">|</span>
               </div>
 
               {/* Left quadrant */}
-              <div className="flex items-center gap-1 bg-white p-2 rounded-lg border border-gray-200 shadow-xs">
+              <div className="flex items-center gap-1 bg-surface p-2 rounded-lg border border-border shadow-xs">
                 {lowerLeftTeeth.map(renderToothCell)}
               </div>
             </div>
-            <div className="text-center text-[11px] font-semibold uppercase tracking-wider text-gray-500 mt-2">
+            <div className="text-center text-caption font-semibold uppercase tracking-wider text-fg-muted mt-2">
               Mandibular Arch (Lower Jaw)
             </div>
           </div>
@@ -429,18 +429,18 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
 
       {/* Floating Tooth Action Popover / Drawer Card */}
       {selectedTooth !== null && (
-        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-4 animate-in fade-in duration-150">
-          <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+        <div className="rounded-xl border border-border bg-surface p-4 shadow-sm space-y-4 animate-in fade-in duration-150">
+          <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
             <div>
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center justify-center h-6 w-8 rounded bg-accent-subtle border border-accent-border text-xs font-bold text-accent-fg">
                   #{selectedTooth}
                 </span>
-                <h5 className="text-sm font-semibold text-gray-900">
+                <h5 className="text-sm font-semibold text-fg">
                   {getToothDescription(selectedTooth)}
                 </h5>
               </div>
-              <p className="text-xs text-gray-500 mt-0.5">
+              <p className="text-xs text-fg-muted mt-0.5">
                 Toggle condition tags and add specific procedure or observation notes.
               </p>
             </div>
@@ -448,7 +448,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
               type="button"
               onClick={() => setSelectedTooth(null)}
               aria-label="Close tooth details"
-              className="p-1 rounded-md text-fg-subtle hover:text-gray-600 hover:bg-gray-100"
+              className="p-1 rounded-md text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted"
             >
               <X className="h-4 w-4" />
             </button>
@@ -456,9 +456,9 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
 
           {/* Condition Chips */}
           <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-2">
+            <p className="block text-xs font-semibold text-fg-secondary mb-2">
               Clinical Conditions & Procedures:
-            </label>
+            </p>
             <div className="flex flex-wrap gap-2">
               {CONDITION_METAS.map(({ tag, label, color, bgColor, borderColor }) => {
                 const isActive = currentToothData?.condition_tags.includes(tag) ?? false;
@@ -472,7 +472,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
                     className={`min-h-[44px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-all flex items-center gap-2 ${
                       isActive
                         ? `${bgColor} ${borderColor} shadow-xs`
-                        : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300"
+                        : "bg-surface border-border text-fg-secondary hover:bg-hover hover:border-border-strong"
                     }`}
                   >
                     <span
@@ -481,7 +481,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
                       aria-hidden="true"
                     />
                     <span>{label}</span>
-                    {isActive && <span className="text-[10px] font-bold text-gray-500 ml-0.5">✓</span>}
+                    {isActive && <span className="text-caption font-bold text-fg-muted ml-0.5">✓</span>}
                   </button>
                 );
               })}
@@ -492,7 +492,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
           <div>
             <label
               htmlFor={`tooth-notes-${selectedTooth}`}
-              className="block text-xs font-semibold text-gray-700 mb-1"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
             >
               Tooth Notes / Advised Treatment:
             </label>
@@ -503,7 +503,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
               value={currentToothData?.notes ?? ""}
               onChange={(e) => handleUpdateToothNotes(selectedTooth, e.target.value)}
               placeholder="e.g. Deep mesial decay, tender on percussion, advise RCT"
-              className="w-full min-h-[38px] px-3 rounded-lg border border-gray-300 text-xs text-gray-900 placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring bg-white"
+              className="w-full min-h-[38px] px-3 rounded-lg border border-border-strong text-xs text-fg placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring bg-surface"
             />
           </div>
 
@@ -513,7 +513,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
               type="button"
               disabled={disabled || (!currentToothData?.condition_tags.length && !currentToothData?.notes)}
               onClick={() => handleClearTooth(selectedTooth)}
-              className="min-h-[44px] px-3 rounded-lg text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="min-h-[44px] px-3 rounded-lg text-xs font-medium text-danger-fg hover:text-danger-fg hover:bg-danger-bg border border-transparent hover:border-danger-border/30 transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Clear Tooth Conditions</span>
@@ -522,7 +522,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
             <button
               type="button"
               onClick={() => setSelectedTooth(null)}
-              className="min-h-[44px] px-4 rounded-lg bg-gray-900 text-white text-xs font-semibold hover:bg-gray-800 transition-colors"
+              className="min-h-[44px] px-4 rounded-lg bg-fg text-fg-on-accent text-xs font-semibold hover:bg-fg/90 transition-colors"
             >
               Done
             </button>
@@ -533,19 +533,19 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
       {/* Flagged Teeth Summary Table */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <h5 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+          <h5 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
             Odontogram Findings Summary ({odontogram.length})
           </h5>
         </div>
 
         {odontogram.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-xs text-gray-500 bg-white">
+          <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-fg-muted bg-surface">
             No dental conditions flagged yet. Click any tooth above to record clinical findings.
           </div>
         ) : (
-          <div className="rounded-xl border border-gray-200 bg-white overflow-hidden shadow-xs">
+          <div className="rounded-xl border border-border bg-surface overflow-hidden shadow-xs">
             <table className="w-full text-left text-xs">
-              <thead className="bg-gray-50 border-b border-gray-200 text-gray-600 uppercase text-[10px] tracking-wider font-semibold">
+              <thead className="bg-surface-soft border-b border-border text-fg-secondary uppercase text-caption tracking-wider font-semibold">
                 <tr>
                   <th className="py-2.5 px-3">Tooth #</th>
                   <th className="py-2.5 px-3">Description</th>
@@ -554,13 +554,13 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
                   <th className="py-2.5 px-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-border-subtle">
                 {odontogram.map((tooth) => (
-                  <tr key={tooth.tooth_number} className="hover:bg-gray-50/50">
-                    <td className="py-2.5 px-3 font-semibold text-gray-900">
+                  <tr key={tooth.tooth_number} className="hover:bg-hover/50">
+                    <td className="py-2.5 px-3 font-semibold text-fg">
                       #{tooth.tooth_number}
                     </td>
-                    <td className="py-2.5 px-3 text-gray-600">
+                    <td className="py-2.5 px-3 text-fg-secondary">
                       {getToothDescription(tooth.tooth_number)}
                     </td>
                     <td className="py-2.5 px-3">
@@ -570,9 +570,9 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
                           return (
                             <span
                               key={tag}
-                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${
-                                meta?.bgColor ?? "bg-gray-50"
-                              } ${meta?.borderColor ?? "border-gray-200"}`}
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-caption font-semibold border ${
+                                meta?.bgColor ?? "bg-surface-soft"
+                              } ${meta?.borderColor ?? "border-border"}`}
                               style={{ color: meta?.color ?? "#1F2937" }}
                             >
                               {meta?.label ?? tag}
@@ -581,7 +581,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
                         })}
                       </div>
                     </td>
-                    <td className="py-2.5 px-3 text-gray-700 italic">
+                    <td className="py-2.5 px-3 text-fg-secondary italic">
                       {tooth.notes || <span className="text-fg-subtle not-italic">—</span>}
                     </td>
                     <td className="py-2.5 px-3 text-right">
@@ -590,7 +590,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
                         disabled={disabled}
                         onClick={() => handleClearTooth(tooth.tooth_number)}
                         aria-label={`Remove conditions for tooth ${tooth.tooth_number}`}
-                        className="p-1 rounded text-fg-subtle hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        className="p-1 rounded text-fg-subtle hover:text-danger-fg hover:bg-danger-bg transition-colors"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -607,7 +607,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
       <div>
         <label
           htmlFor="dental-general-notes"
-          className="block text-xs font-semibold text-gray-700 mb-1"
+          className="block text-xs font-semibold text-fg-secondary mb-1"
         >
           General Dental & Periodontal Notes:
         </label>
@@ -624,7 +624,7 @@ export function DentalOdontogram({ data, onChange, disabled }: DentalOdontogramP
             })
           }
           placeholder="e.g. Generalized mild gingivitis, calculus on lingual surfaces of lower anterior teeth. Scaling advised."
-          className="w-full text-xs text-gray-900 placeholder:text-fg-placeholder rounded-lg border border-gray-300 p-2.5 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+          className="w-full text-xs text-fg placeholder:text-fg-placeholder rounded-lg border border-border-strong p-2.5 bg-surface focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
         />
       </div>
     </div>

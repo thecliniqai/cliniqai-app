@@ -156,17 +156,17 @@ export function PediatricsTools({
       <div>
         <div className="flex items-center gap-2 mb-3">
           <Baby className="h-4 w-4 text-accent-fg" aria-hidden="true" />
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
             Birth & Perinatal History
           </h4>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-white p-4 rounded-xl border border-gray-200 shadow-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-surface p-4 rounded-xl border border-border shadow-xs">
           {/* Gestational Age */}
           <div>
             <label
               htmlFor="peds-gestational-age"
-              className="block text-xs font-medium text-gray-700 mb-1"
+              className="block text-xs font-medium text-fg-secondary mb-1"
             >
               Gestational Age (weeks)
             </label>
@@ -184,7 +184,7 @@ export function PediatricsTools({
                 )
               }
               placeholder="e.g. 38"
-              className="w-full min-h-[44px] px-3 rounded-lg border border-gray-300 text-xs text-gray-900 focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+              className="w-full min-h-[44px] px-3 rounded-lg border border-border-strong text-xs text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
             />
           </div>
 
@@ -192,7 +192,7 @@ export function PediatricsTools({
           <div>
             <label
               htmlFor="peds-birth-weight"
-              className="block text-xs font-medium text-gray-700 mb-1"
+              className="block text-xs font-medium text-fg-secondary mb-1"
             >
               Birth Weight (kg)
             </label>
@@ -211,7 +211,7 @@ export function PediatricsTools({
                 )
               }
               placeholder="e.g. 3.1"
-              className="w-full min-h-[44px] px-3 rounded-lg border border-gray-300 text-xs text-gray-900 focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+              className="w-full min-h-[44px] px-3 rounded-lg border border-border-strong text-xs text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
             />
           </div>
 
@@ -219,7 +219,7 @@ export function PediatricsTools({
           <div>
             <label
               htmlFor="peds-delivery-type"
-              className="block text-xs font-medium text-gray-700 mb-1"
+              className="block text-xs font-medium text-fg-secondary mb-1"
             >
               Delivery Method
             </label>
@@ -233,7 +233,7 @@ export function PediatricsTools({
                   e.target.value as "normal" | "c_section" | "assisted"
                 )
               }
-              className="w-full min-h-[44px] px-3 rounded-lg border border-gray-300 text-xs text-gray-900 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+              className="w-full min-h-[44px] px-3 rounded-lg border border-border-strong text-xs text-fg bg-surface focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
             >
               <option value="normal">Normal Vaginal Delivery</option>
               <option value="c_section">LSCS (Caesarean)</option>
@@ -245,7 +245,7 @@ export function PediatricsTools({
           <div>
             <label
               htmlFor="peds-complications"
-              className="block text-xs font-medium text-gray-700 mb-1"
+              className="block text-xs font-medium text-fg-secondary mb-1"
             >
               Perinatal Notes / NICU
             </label>
@@ -256,7 +256,7 @@ export function PediatricsTools({
               value={birthHistory.complications ?? ""}
               onChange={(e) => handleBirthHistoryChange("complications", e.target.value)}
               placeholder="e.g. Uneventful, cried at birth"
-              className="w-full min-h-[44px] px-3 rounded-lg border border-gray-300 text-xs text-gray-900 focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+              className="w-full min-h-[44px] px-3 rounded-lg border border-border-strong text-xs text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
             />
           </div>
         </div>
@@ -267,14 +267,14 @@ export function PediatricsTools({
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2">
             <Scale className="h-4 w-4 text-accent-fg" aria-hidden="true" />
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
               WHO Child Growth Percentiles (LMS Standard)
             </h4>
           </div>
 
           {/* Age & Gender Parameters */}
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 text-xs text-gray-600">
+            <div className="flex items-center gap-1.5 text-xs text-fg-secondary">
               <label htmlFor="peds-calc-age" className="font-medium">
                 Age:
               </label>
@@ -285,19 +285,19 @@ export function PediatricsTools({
                 max={60}
                 value={selectedAgeMonths}
                 onChange={(e) => setSelectedAgeMonths(parseInt(e.target.value, 10) || 0)}
-                className="w-14 h-8 px-1.5 rounded border border-gray-300 text-xs text-center font-semibold text-gray-900"
+                className="w-14 h-8 px-1.5 rounded border border-border-strong text-xs text-center font-semibold text-fg"
               />
-              <span className="text-gray-500">mos</span>
+              <span className="text-fg-muted">mos</span>
             </div>
 
-            <div className="inline-flex rounded-lg p-0.5 bg-gray-100 border border-gray-200">
+            <div className="inline-flex rounded-lg p-0.5 bg-surface-muted border border-border">
               <button
                 type="button"
                 onClick={() => setActiveGender("male")}
-                className={`px-2 py-1 rounded text-[11px] font-semibold transition-all ${
+                className={`px-2 py-1 rounded text-caption font-semibold transition-all ${
                   activeGender === "male"
-                    ? "bg-white text-gray-900 shadow-xs"
-                    : "text-gray-500 hover:text-gray-900"
+                    ? "bg-surface text-fg shadow-xs"
+                    : "text-fg-muted hover:text-fg"
                 }`}
               >
                 Boy
@@ -305,10 +305,10 @@ export function PediatricsTools({
               <button
                 type="button"
                 onClick={() => setActiveGender("female")}
-                className={`px-2 py-1 rounded text-[11px] font-semibold transition-all ${
+                className={`px-2 py-1 rounded text-caption font-semibold transition-all ${
                   activeGender === "female"
-                    ? "bg-white text-gray-900 shadow-xs"
-                    : "text-gray-500 hover:text-gray-900"
+                    ? "bg-surface text-fg shadow-xs"
+                    : "text-fg-muted hover:text-fg"
                 }`}
               >
                 Girl
@@ -320,9 +320,9 @@ export function PediatricsTools({
         {/* 3 Metric Cards: Weight, Height, Head Circumference */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* Weight Card */}
-          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs space-y-2">
+          <div className="bg-surface p-4 rounded-xl border border-border shadow-xs space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-700">Weight-for-Age</span>
+              <span className="text-xs font-semibold text-fg-secondary">Weight-for-Age</span>
               <Scale className="h-3.5 w-3.5 text-fg-subtle" />
             </div>
             <div className="flex items-center gap-2">
@@ -334,35 +334,35 @@ export function PediatricsTools({
                 value={customWeight}
                 onChange={(e) => setCustomWeight(e.target.value)}
                 placeholder="kg"
-                className="w-24 min-h-[40px] px-2.5 rounded-lg border border-gray-300 text-sm font-semibold text-gray-900 focus:outline-none focus:border-accent"
+                className="w-24 min-h-[40px] px-2.5 rounded-lg border border-border-strong text-sm font-semibold text-fg focus:outline-none focus:border-accent"
               />
-              <span className="text-xs text-gray-500 font-medium">kg</span>
+              <span className="text-xs text-fg-muted font-medium">kg</span>
             </div>
             {weightGrowthResult ? (
               <div className="pt-1">
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${
                     weightGrowthResult.variant === "success"
-                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      ? "bg-success-bg text-success-fg border border-success-border/30"
                       : weightGrowthResult.variant === "warning"
-                      ? "bg-amber-50 text-amber-800 border border-amber-200"
-                      : "bg-rose-50 text-rose-800 border border-rose-200"
+                      ? "bg-warning-bg text-warning-fg border border-warning-border/30"
+                      : "bg-danger-bg text-danger-fg border border-danger-border/30"
                   }`}
                 >
                   {weightGrowthResult.label} (Z: {weightGrowthResult.zScore})
                 </span>
               </div>
             ) : (
-              <span className="text-[11px] text-fg-subtle italic block">
+              <span className="text-caption text-fg-subtle italic block">
                 Enter weight to compute WHO percentile
               </span>
             )}
           </div>
 
           {/* Height Card */}
-          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs space-y-2">
+          <div className="bg-surface p-4 rounded-xl border border-border shadow-xs space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-700">Height-for-Age</span>
+              <span className="text-xs font-semibold text-fg-secondary">Height-for-Age</span>
               <Ruler className="h-3.5 w-3.5 text-fg-subtle" />
             </div>
             <div className="flex items-center gap-2">
@@ -374,35 +374,35 @@ export function PediatricsTools({
                 value={customHeight}
                 onChange={(e) => setCustomHeight(e.target.value)}
                 placeholder="cm"
-                className="w-24 min-h-[40px] px-2.5 rounded-lg border border-gray-300 text-sm font-semibold text-gray-900 focus:outline-none focus:border-accent"
+                className="w-24 min-h-[40px] px-2.5 rounded-lg border border-border-strong text-sm font-semibold text-fg focus:outline-none focus:border-accent"
               />
-              <span className="text-xs text-gray-500 font-medium">cm</span>
+              <span className="text-xs text-fg-muted font-medium">cm</span>
             </div>
             {heightGrowthResult ? (
               <div className="pt-1">
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${
                     heightGrowthResult.variant === "success"
-                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      ? "bg-success-bg text-success-fg border border-success-border/30"
                       : heightGrowthResult.variant === "warning"
-                      ? "bg-amber-50 text-amber-800 border border-amber-200"
-                      : "bg-rose-50 text-rose-800 border border-rose-200"
+                      ? "bg-warning-bg text-warning-fg border border-warning-border/30"
+                      : "bg-danger-bg text-danger-fg border border-danger-border/30"
                   }`}
                 >
                   {heightGrowthResult.label} (Z: {heightGrowthResult.zScore})
                 </span>
               </div>
             ) : (
-              <span className="text-[11px] text-fg-subtle italic block">
+              <span className="text-caption text-fg-subtle italic block">
                 Enter height to compute WHO percentile
               </span>
             )}
           </div>
 
           {/* Head Circumference Card */}
-          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs space-y-2">
+          <div className="bg-surface p-4 rounded-xl border border-border shadow-xs space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-700">Head Circumference</span>
+              <span className="text-xs font-semibold text-fg-secondary">Head Circumference</span>
               <Baby className="h-3.5 w-3.5 text-fg-subtle" />
             </div>
             <div className="flex items-center gap-2">
@@ -415,26 +415,26 @@ export function PediatricsTools({
                 value={customHeadCirc}
                 onChange={(e) => handleHeadCircChange(e.target.value)}
                 placeholder="cm"
-                className="w-24 min-h-[40px] px-2.5 rounded-lg border border-gray-300 text-sm font-semibold text-gray-900 focus:outline-none focus:border-accent"
+                className="w-24 min-h-[40px] px-2.5 rounded-lg border border-border-strong text-sm font-semibold text-fg focus:outline-none focus:border-accent"
               />
-              <span className="text-xs text-gray-500 font-medium">cm</span>
+              <span className="text-xs text-fg-muted font-medium">cm</span>
             </div>
             {headCircGrowthResult ? (
               <div className="pt-1">
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${
                     headCircGrowthResult.variant === "success"
-                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      ? "bg-success-bg text-success-fg border border-success-border/30"
                       : headCircGrowthResult.variant === "warning"
-                      ? "bg-amber-50 text-amber-800 border border-amber-200"
-                      : "bg-rose-50 text-rose-800 border border-rose-200"
+                      ? "bg-warning-bg text-warning-fg border border-warning-border/30"
+                      : "bg-danger-bg text-danger-fg border border-danger-border/30"
                   }`}
                 >
                   {headCircGrowthResult.label} (Z: {headCircGrowthResult.zScore})
                 </span>
               </div>
             ) : (
-              <span className="text-[11px] text-fg-subtle italic block">
+              <span className="text-caption text-fg-subtle italic block">
                 Enter head circumference to compute percentile
               </span>
             )}
@@ -447,11 +447,11 @@ export function PediatricsTools({
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-accent-fg" aria-hidden="true" />
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
               IAP Immunization Schedule (ACVIP Recommendations)
             </h4>
           </div>
-          <span className="text-xs text-gray-500">
+          <span className="text-xs text-fg-muted">
             {immunizationsGiven.size} vaccines administered
           </span>
         </div>
@@ -468,26 +468,26 @@ export function PediatricsTools({
             return (
               <div
                 key={milestone.id}
-                className="rounded-xl border border-gray-200 bg-white overflow-hidden shadow-xs"
+                className="rounded-xl border border-border bg-surface overflow-hidden shadow-xs"
               >
                 {/* Milestone Accordion Header */}
                 <button
                   type="button"
                   onClick={() => toggleMilestoneAccordion(milestone.id)}
                   aria-expanded={isExpanded}
-                  className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between text-left hover:bg-gray-50/70 transition-colors"
+                  className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between text-left hover:bg-hover/70 transition-colors"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="text-xs font-bold text-gray-900 w-20">
+                    <span className="text-xs font-bold text-fg w-20">
                       {milestone.ageLabel}
                     </span>
                     <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold ${
+                      className={`inline-flex items-center px-2 py-0.5 rounded text-caption font-semibold ${
                         isComplete
-                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          ? "bg-success-bg text-success-fg border border-success-border/30"
                           : administeredInMilestone > 0
-                          ? "bg-blue-50 text-blue-800 border border-blue-200"
-                          : "bg-gray-100 text-gray-600"
+                          ? "bg-accent-tint text-accent-fg border border-accent-border"
+                          : "bg-surface-muted text-fg-secondary"
                       }`}
                     >
                       {administeredInMilestone} / {totalInMilestone} given
@@ -505,7 +505,7 @@ export function PediatricsTools({
 
                 {/* Milestone Vaccines Grid */}
                 {isExpanded && (
-                  <div className="p-3 bg-gray-50/40 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  <div className="p-3 bg-surface-soft/40 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {milestone.vaccines.map((vaccine) => {
                       const isGiven = immunizationsGiven.has(vaccine.code);
                       return (
@@ -518,8 +518,8 @@ export function PediatricsTools({
                           aria-label={`Toggle vaccine ${vaccine.name}`}
                           className={`min-h-[44px] p-2.5 rounded-lg border text-left transition-all flex items-center justify-between ${
                             isGiven
-                              ? "bg-emerald-50 border-emerald-300 text-emerald-900 shadow-xs"
-                              : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300"
+                              ? "bg-success-bg border-success-border/30 text-success-fg shadow-xs"
+                              : "bg-surface border-border text-fg-secondary hover:bg-hover hover:border-border-strong"
                           } ${disabled ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
                         >
                           <div className="min-w-0 pr-2">
@@ -527,18 +527,18 @@ export function PediatricsTools({
                               {vaccine.name}
                             </span>
                             {vaccine.description && (
-                              <span className="block text-[10px] text-gray-500 truncate">
+                              <span className="block text-caption text-fg-muted truncate">
                                 {vaccine.description}
                               </span>
                             )}
                           </div>
                           <div className="flex-shrink-0">
                             {isGiven ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-caption font-bold bg-success-bg text-success-fg">
                                 Given ✓
                               </span>
                             ) : (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-gray-100 text-gray-500">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-caption font-semibold bg-surface-muted text-fg-muted">
                                 Due
                               </span>
                             )}

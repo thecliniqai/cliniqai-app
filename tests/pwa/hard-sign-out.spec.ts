@@ -76,6 +76,19 @@ describe("hardSignOut", () => {
     expect(headers[0]).toMatchObject({ "x-clinicos-signout": "fetch" });
   });
 
+  it("11-07 (review A L-4): idle lands on plain /login; the email is kept for the login page AFTER the purge (never in the URL)", async () => {
+    const { d, calls } = deps(revoked, {});
+    const remembered: string[] = [];
+    d.rememberLoginEmail = (email) => {
+      calls.push("rememberLoginEmail");
+      remembered.push(email);
+    };
+    await hardSignOut("idle", d, { email: "dr.a+1@example.test" });
+    expect(calls.slice(-3)).toEqual(["purge", "rememberLoginEmail", "replace /login"]);
+    expect(remembered).toEqual(["dr.a+1@example.test"]);
+    expect(calls.some((c) => c.includes("email="))).toBe(false);
+  });
+
   it("'everywhere' posts scope=global; every other reason posts scope=local", async () => {
     for (const [reason, scope] of [
       ["everywhere", "global"],

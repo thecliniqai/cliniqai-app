@@ -55,7 +55,7 @@ test.describe("Subscription & Billing (owner)", () => {
     page,
   }, testInfo) => {
     await page.setViewportSize(WIDTHS[2]);
-    await page.goto("/settings/billing");
+    await page.goto("/settings/plan");
     const overview = page.getByTestId("subscription-overview");
     await expect(overview).toBeVisible();
     await expect(overview.getByText("Free trial", { exact: true })).toBeVisible();
@@ -78,7 +78,7 @@ test.describe("Subscription & Billing (doctor)", () => {
   test.use({ storageState: storageStatePath("doctor") });
 
   test("a doctor (no clinic:manage) is refused with the fixed text and sees no subscription data", async ({ page }) => {
-    await page.goto("/settings/billing");
+    await page.goto("/settings/plan");
     await expect(page.getByText("Billing details are restricted to Clinic Owners and Administrators.")).toBeVisible();
     await expect(page.getByTestId("subscription-overview")).toHaveCount(0);
   });

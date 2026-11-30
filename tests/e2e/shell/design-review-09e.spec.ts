@@ -294,7 +294,8 @@ test.describe("M4: no monospace face; numbers and IDs are Inter with tabular fig
         await expect(page.getByRole("main")).toBeVisible();
         await settle(page);
         expect(await monospaced(page), `record at ${width}px`).toEqual([]);
-        const id = page.getByRole("main").getByText(/^ID: /).first();
+        // V2-11 11-02: the record shows no internal id; its header facts line (age, sex, mobile) is the tabular-figures number on the record.
+        const id = page.locator("[data-profile-header] p.tabular-nums").first();
         await expect(id).toBeVisible();
         const style = await id.evaluate((el) => ({ family: getComputedStyle(el).fontFamily, numeric: getComputedStyle(el).fontVariantNumeric }));
         expect(style.family).toMatch(/^"?Inter"?,/);

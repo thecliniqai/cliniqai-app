@@ -38,3 +38,5 @@ aebe35d03d1f54210e4cec3b1e3f52fb0c2c0111:tests/ci/auth00-recheck-cli.spec.ts:gen
 07c827ba547dcf74c13d3cdcc5cc06c3c1250cb4:tests/auth/password-save-recheck.spec.ts:generic-api-key:16
 # V2-12A 12A-05: false positive, the RPC name literal "api_v1_patient_lookup" in the readiness-probe anon allowlist (no key)
 243a865f5b52f637bea959d53c17fb9d51aa0903:tests/api/readiness-probe-db.spec.ts:generic-api-key:34
+# V2-13b 13B-02: false positive, a synthetic test password literal in the signup flows spec (value now built at run time; PO approved 2026-11-30)
+52116ca662203ef6f01143caa85c44411c2486c9:tests/auth/signup-flows.spec.ts:generic-api-key:17

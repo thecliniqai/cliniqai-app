@@ -179,7 +179,7 @@ Order reflects daily frequency × severity (UX_AUDIT §4, §6). Each workflow is
 | Work | Detail |
 |---|---|
 | Remove v1 | Delete v1 components replaced in M4, `components/dashboard/nav.tsx`, `(dashboard)` layout, unused primitives, dead `animate-in` classes |
-| Enforce | Uncomment `--color-*: initial` (palette reset). CI guards switch from report-only to **blocking**. Bundle budgets blocking. |
+| Enforce | Uncomment `--color-*: initial` (palette reset). CI guards switch from report-only to **blocking**. jsx-a11y recommended rules at `error` (A-2, X-4). Bundle budgets stay report-only until V2-15, per PWA_STRATEGY (A-2, X-2). |
 | Docs | Update `DESIGN_SYSTEM.md` with as-built deltas. Gallery is the reference. |
 | Template | Remove `docs/temp/free-nextjs-admin-dashboard-main` from the repo (reference only) |
 

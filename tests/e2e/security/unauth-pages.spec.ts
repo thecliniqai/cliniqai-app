@@ -45,7 +45,7 @@ test.beforeAll(() => {
 
 test("the dashboard route enumeration found the dashboard pages", () => {
   // Guards the enumeration itself: an empty or broken walk would make every per-route test vanish.
-  expect(ROUTES.map((r) => r.pattern)).toEqual(expect.arrayContaining(["/", "/patients", "/patients/[id]", "/staff"]));
+  expect(ROUTES.map((r) => r.pattern)).toEqual(expect.arrayContaining(["/", "/patients", "/patients/[id]", "/settings/team"]));
 });
 
 for (const route of ROUTES) {

@@ -15,7 +15,7 @@ import { en } from "@/messages/en";
 
 const M = en.auth.invite;
 const LINK_CLASS =
-  "text-sm font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
+  "inline-flex min-h-11 items-center text-body-sm font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 
 /** Signed-in invitee: accept with the current session (the server checks the session's address). */
 export function JoinAcceptButton({ token, email }: { token: string; email: string }) {
@@ -40,8 +40,8 @@ export function JoinAcceptButton({ token, email }: { token: string; email: strin
   return (
     <div className="space-y-4">
       <FormMessage id="join-error" tone="error" message={error} />
-      <p className="text-sm text-gray-700 text-center">
-        Signed in as <span className="font-semibold text-gray-900 break-all">{email}</span>
+      <p className="text-body text-fg text-center">
+        Signed in as <span className="font-semibold text-fg break-all">{email}</span>
       </p>
       <Button
         type="button"
@@ -49,7 +49,7 @@ export function JoinAcceptButton({ token, email }: { token: string; email: strin
         loading={loading}
         onClick={handleAccept}
         aria-describedby="join-error"
-        className="w-full h-11 text-sm font-semibold"
+        className="w-full"
       >
         Accept invitation
       </Button>
@@ -93,19 +93,22 @@ export function JoinSetPasswordForm({ token, siteKey }: { token: string; siteKey
   if (done) {
     return (
       <div className="space-y-4 text-center">
-        <p className="text-sm text-gray-700" role="status">
+        <p className="text-body text-fg" role="status">
           {M.accepted}
         </p>
         <Link href="/login" className={LINK_CLASS}>
           Sign in
         </Link>
+        <p className="text-body-sm text-fg-muted" data-install-hint="">
+          After you sign in on your phone, add clinicOS to your home screen from the browser menu (Install app) to open it like an app.
+        </p>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-gray-700">{M.set_password_intro}</p>
+      <p className="text-body text-fg">{M.set_password_intro}</p>
       <FormMessage id="join-error" tone="error" message={error} />
       <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate aria-describedby="join-error">
         <Field label="New password" htmlFor="join-password" required>
@@ -131,11 +134,11 @@ export function JoinSetPasswordForm({ token, siteKey }: { token: string; siteKey
           />
         </Field>
         <TurnstileField ref={turnstile} siteKey={siteKey} id="join-turnstile" action="invite-accept" />
-        <Button type="submit" variant="primary" loading={loading} disabled={!hydrated} className="w-full h-11 text-sm font-semibold">
+        <Button type="submit" variant="primary" loading={loading} disabled={!hydrated} className="w-full">
           Create account and join
         </Button>
       </form>
-      <p className="pt-4 border-t border-gray-100 text-center text-sm text-gray-600">
+      <p className="pt-4 border-t border-border text-center text-body-sm text-fg-muted">
         {M.sign_in_to_accept}{" "}
         <Link href="/login" className={LINK_CLASS}>
           Sign in

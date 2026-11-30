@@ -42,6 +42,8 @@ export interface TabLink {
   href: string;
   label: React.ReactNode;
   current?: boolean;
+  /** `false` for a route whose page must not be fetched before it is opened (V2-11 11-02: the patient record's tabs). */
+  prefetch?: boolean;
 }
 
 /** Route tabs: links in a `nav` named by `label`; the current page's link has `aria-current="page"`. */
@@ -52,6 +54,7 @@ export function TabLinks({ label, items, className }: { label: string; items: Ta
         <Link
           key={item.href}
           href={item.href}
+          prefetch={item.prefetch}
           aria-current={item.current ? "page" : undefined}
           className={cn(TAB_ITEM, TRANSITION)}
         >
