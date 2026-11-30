@@ -5,6 +5,8 @@
  */
 import { serverEnv } from "@/lib/env-server";
 import { ALERT_NOTIFY_HANDLERS } from "./handlers/alert-notify";
+import { BILLING_HOUSEKEEPING_HANDLERS } from "./handlers/billing-housekeeping";
+import { BILLING_LIFECYCLE_HANDLERS } from "./handlers/billing-lifecycle";
 import { BILLING_SYNC_HANDLERS } from "./handlers/billing-sync";
 import { DRILL_HANDLERS } from "./handlers/drill";
 import { EMAIL_INVITE_HANDLERS } from "./handlers/email-invite";
@@ -20,6 +22,8 @@ import type { HandlerMap } from "./types";
  */
 const PRODUCTION_HANDLERS: HandlerMap = {
   ...ALERT_NOTIFY_HANDLERS,
+  ...BILLING_HOUSEKEEPING_HANDLERS,
+  ...BILLING_LIFECYCLE_HANDLERS,
   ...BILLING_SYNC_HANDLERS,
   ...EMAIL_INVITE_HANDLERS,
   ...MESSAGE_SEND_HANDLERS,

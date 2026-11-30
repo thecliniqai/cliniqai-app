@@ -38,6 +38,8 @@ const Body = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ action: z.literal("authenticate"), subscriptionId, method: z.enum(["upi", "card"]).optional() }).strict(),
+  // 13B-02 (D-19): the Fake checkout modal's approval: authenticates and answers what Razorpay's `handler` receives.
+  z.object({ action: z.literal("checkout_authorize"), subscriptionId, method: z.enum(["upi", "card"]).optional() }).strict(),
   z.object({ action: z.literal("charge"), subscriptionId, success: z.boolean() }).strict(),
   z.object({ action: z.literal("revoke"), subscriptionId }).strict(),
   z.object({ action: z.literal("set_now"), at: z.string().datetime({ offset: true }).nullable() }).strict(),
@@ -85,6 +87,20 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       }
       case "authenticate":
         return NextResponse.json(fake.authenticate(body.subscriptionId, body.method), { headers: NO_STORE });
+      case "checkout_authorize": {
+        const authEvent = fake.authenticate(body.subscriptionId, body.method);
+        // An immediate-start subscription (repeat owner, re-purchase, past due change): Razorpay's authorisation IS the first
+        // charge; the Fake charges it at once so the provider state matches (13B-05).
+        const sub = await fake.fetchSubscription(body.subscriptionId);
+        if (sub.start_at !== null && sub.start_at <= sub.created_at) fake.charge(body.subscriptionId, true);
+        const paymentId = (JSON.parse(authEvent.body) as { payload?: { payment?: { entity?: { id?: string } } } }).payload?.payment?.entity?.id;
+        const signature = paymentId ? fake.checkoutSignature(paymentId, body.subscriptionId) : null;
+        if (!paymentId || !signature) return NextResponse.json({ error: "not_configured" }, { status: 409, headers: NO_STORE });
+        return NextResponse.json(
+          { razorpay_payment_id: paymentId, razorpay_subscription_id: body.subscriptionId, razorpay_signature: signature },
+          { headers: NO_STORE },
+        );
+      }
       case "charge":
         return NextResponse.json(fake.charge(body.subscriptionId, body.success), { headers: NO_STORE });
       case "revoke":

@@ -73,7 +73,11 @@ export async function createClinic(formData: FormData): Promise<CreateClinicResu
       // Fixed texts only (03-13d M-ERRMSG): the RPC's message can carry the caller's input.
       error: dbError.message.includes("unique")
         ? "Clinic creation conflict. Please try again."
-        : "Unable to create the clinic. Please try again.",
+        : dbError.message.includes("EMAIL_UNVERIFIED")
+          ? "Verify your email address before creating a clinic."
+          : dbError.message.includes("NEW_CLINIC_NOT_ALLOWED") || dbError.message.includes("INCOMPLETE_CLINIC_EXISTS")
+            ? "A new clinic can't be created from this account. Contact support."
+            : "Unable to create the clinic. Please try again.",
     };
   }
 

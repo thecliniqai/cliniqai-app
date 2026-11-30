@@ -40,6 +40,11 @@ function session(steps: string[]): Result {
 // 12B-01 (000165): the eleventh schedule, ai-housekeeping (reservation cleanup and the ai_calls rollup).
 const TEN = [
   "ai-housekeeping",
+  // V2-13b 13B-02/03: the four billing schedules.
+  "billing-housekeeping",
+  "billing-notify",
+  "billing-reconcile",
+  "billing-tick",
   "cron-history-cleanup",
   "delivery-reap",
   "jobs-kick",

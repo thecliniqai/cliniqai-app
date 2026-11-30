@@ -334,6 +334,12 @@ insert into c2c_definer values
   ('private.cv_memberships_update', 'internal', 'statement trigger: memberships update of the listed columns -> schedule, settings (000123, 09E-04, R-18)'),
   ('private.cv_tenants_update', 'internal', 'statement trigger: tenants update of the listed columns -> settings (000123, 09E-04, R-18)'),
   ('private.cv_tenant_subscriptions_update', 'internal', 'statement trigger: tenant_subscriptions update of an access column -> billing, settings (000190, 13B-01)'),
+  ('private.billing_ledger_from_subscription', 'internal', 'row trigger: a subscription entering trialing/active marks its active owners in billing_internal.billing_owner_ledger (000191, 13B-02, D-9)'),
+  ('private.billing_lock_side_effects', 'internal', 'row trigger: a subscription entering expired revokes share links (prescription verification kept), cancels queued messages and reminders (000192, 13B-03)'),
+  ('private.clinic_creation_verdict', 'internal', 'D-8 verdict for one user: allowed | email_unverified | has_clinic | not_allowed (000191, 13B-02)'),
+  ('public.save_billing_profile', 'bound', 'p_tenant_id = the active clinic of an owner/admin (authz.billing_tenant_ids, any access level); ROW_CHANGED on a stale version (000191, 13B-02)'),
+  ('public.my_billing_overview', 'bound', 'the active clinic of an owner/admin (authz.billing_tenant_ids), else null; no provider ids (000191, 13B-02)'),
+  ('public.my_clinic_creation_eligibility', 'exempt', 'onboarding: the caller''s own clinic-creation verdict (000191, 13B-02, AUTH §3.3)'),
   ('private.cv_patients_update', 'internal', 'statement trigger: patients update of full_name, phone, sex, age, date_of_birth, allergies -> queue (000127, 09E-14a)'),
   ('private.cv_patients_delete', 'internal', 'statement trigger: patients delete -> queue (000127, 09E-14a)'),
   ('private.cv_follow_ups_change', 'internal', 'statement trigger: follow_ups insert, delete -> queue (000127, 09E-14a)'),
@@ -440,7 +446,7 @@ select set_eq(
     'public.confirm_appointment:authenticated', 'public.add_to_waitlist:authenticated', 'public.promote_waitlist_entry:authenticated',
     'public.available_slots:authenticated', 'public.find_patient_duplicates:authenticated', 'public.get_reschedule_slots:service_role,anon,authenticated',
     'private.step_enqueue_visit_message:', 'private.step_promote_waitlist:',
-    'public.start_consultation:authenticated', 'public.complete_visit:authenticated', 'public.register_patient:authenticated', 'private.visits_status_transition_guard:', 'private.today_signal_send:', 'private.clinic_bump:', 'private.clinic_versions_seed:', 'private.cv_visits_insert:', 'private.cv_visits_update:', 'private.cv_queue_tokens:', 'private.cv_clinical_notes_update:', 'private.cv_invoices_insert:', 'private.cv_invoices_update:', 'private.cv_invoice_items:', 'private.cv_payments:', 'private.cv_schedule_blocks:', 'private.cv_waitlist_entries:', 'private.cv_memberships_change:', 'private.cv_memberships_update:', 'private.cv_tenants_update:', 'private.cv_tenant_subscriptions_update:','private.cv_patients_update:', 'private.cv_patients_delete:', 'private.cv_follow_ups_change:', 'private.cv_follow_ups_update:', 'private.reference_catalogue_bump:',
+    'public.start_consultation:authenticated', 'public.complete_visit:authenticated', 'public.register_patient:authenticated', 'private.visits_status_transition_guard:', 'private.today_signal_send:', 'private.clinic_bump:', 'private.clinic_versions_seed:', 'private.cv_visits_insert:', 'private.cv_visits_update:', 'private.cv_queue_tokens:', 'private.cv_clinical_notes_update:', 'private.cv_invoices_insert:', 'private.cv_invoices_update:', 'private.cv_invoice_items:', 'private.cv_payments:', 'private.cv_schedule_blocks:', 'private.cv_waitlist_entries:', 'private.cv_memberships_change:', 'private.cv_memberships_update:', 'private.cv_tenants_update:', 'private.cv_tenant_subscriptions_update:', 'private.billing_ledger_from_subscription:', 'private.billing_lock_side_effects:', 'private.clinic_creation_verdict:', 'public.save_billing_profile:authenticated', 'public.my_billing_overview:authenticated', 'public.my_clinic_creation_eligibility:authenticated','private.cv_patients_update:', 'private.cv_patients_delete:', 'private.cv_follow_ups_change:', 'private.cv_follow_ups_update:', 'private.reference_catalogue_bump:',
     'public.sign_consultation:authenticated', 'public.reopen_visit_for_amendment:authenticated',
     'public.finalize_visit_amendment:authenticated', 'public.check_in_visit:authenticated',
     'private.step_sign_consultation:', 'private.step_check_in:', 'public.save_consultation_draft:authenticated', 'public.change_prescription:authenticated', 'public.record_patient_allergies:authenticated', 'public.repeat_visit_plan:authenticated', 'private.step_start_consultation:',
@@ -646,6 +652,9 @@ insert into c2c_access values
   ('public.referral_directory_search', 'refuses'), ('public.invite_staff', 'refuses'),
   -- 05-12 (IND L-5): the owner of a locked/onboarding clinic may still remove staff; everyone else is refused.
   ('public.remove_member', 'owner_only'),
+  -- 13B-02: billing scope (SUB §7.2): the owner/admin of an onboarding or locked clinic keeps the billing profile and its overview;
+  -- the clinic-creation verdict reads no tenant data.
+  ('public.save_billing_profile', 'neutral'), ('public.my_billing_overview', 'neutral'), ('public.my_clinic_creation_eligibility', 'neutral'),
   ('public.resend_invitation', 'refuses'), ('public.revoke_invitation', 'refuses'),
   ('public.ai_preflight', 'refuses'), ('public.ai_reserve', 'refuses'), ('public.set_ai_opt_in', 'refuses'),
   -- 05-10c: a call reserved before a lock is still metered or released (no tenant data is read).

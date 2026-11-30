@@ -163,13 +163,18 @@ describe("ops.evaluate_alerts(): quiet baseline", () => {
     const rows = psql("select rule || '|' || severity || '|' || enabled || '|' || fn from ops.alert_rules order by rule");
     expect(rows).toEqual([
       "backup_stale|critical|true|ops.alert_rule_backup_stale",
+      // V2-13b 13B-03/04: billing alerts (billing_lifecycle.test.sql, saas_invoices.test.sql).
+      "billing_divergence|warn|true|ops.alert_rule_billing_divergence",
+      "billing_invoice_mismatch|warn|true|ops.alert_rule_billing_invoice_mismatch",
       "dead_letter|warn|true|ops.alert_rule_dead_letter",
+      "debit_without_gstin|critical|true|ops.alert_rule_debit_without_gstin",
       "error_burst|warn|true|ops.alert_rule_error_burst",
       "error_sink_overflow|warn|true|ops.alert_rule_error_sink_overflow",
       "error_sink_size|warn|true|ops.alert_rule_error_sink_size",
       // 04-06 (heartbeat FT-03, quota FT-04): tests/ops/heartbeat-quota-db.spec.ts.
       "heartbeat_gap|warn|true|ops.alert_rule_heartbeat_gap",
       "lease_expiry|warn|true|ops.alert_rule_lease_expiry",
+      "payment_after_cancel|warn|true|ops.alert_rule_payment_after_cancel",
       "queue_lag|warn|true|ops.alert_rule_queue_lag",
       "queue_oldest_due|critical|true|ops.alert_rule_queue_oldest_due",
       "quota_critical|critical|true|ops.alert_rule_quota_critical",

@@ -1,0 +1,119 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { FormMessage } from "@/components/auth/auth-form-parts";
+import { CheckoutModal, type CheckoutResult } from "@/components/subscription/checkout-modal";
+import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction, type ReplacementMode } from "@/features/subscriptions/commands";
+
+/**
+ * V2-13b 13B-05: the owner's subscription controls (SUB §5.3, §8.2): cancel (with the trial/paid wording), resume after a cancel,
+ * change the payment method, and re-purchase from the locked page. Every change opens the same checkout modal as onboarding; the
+ * server verifies the result and completes the change from provider truth. A refusal (recent authentication, stale state) is shown.
+ */
+export function BillingActions(props: {
+  provider: "razorpay" | "fake";
+  status: string;
+  cancelAtPeriodEnd: boolean;
+  inTrial: boolean;
+  version: number;
+  repurchaseOnly?: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [checkout, setCheckout] = useState<{ subscriptionId: string; keyId: string | null } | null>(null);
+
+  const start = async (mode: ReplacementMode) => {
+    setBusy(true);
+    setError(null);
+    const result = await startReplacementAction(mode);
+    setBusy(false);
+    if (!result.ok) return setError(result.message);
+    if (result.state !== "checkout") return setNotice("A payment-method change is already being confirmed. Try again in a few minutes.");
+    setCheckout({ subscriptionId: result.subscriptionId, keyId: result.keyId });
+  };
+
+  const done = async (outcome: CheckoutResult) => {
+    setCheckout(null);
+    if (outcome.kind !== "paid") return;
+    setBusy(true);
+    const verified = await verifyReplacementAction(outcome.result);
+    setBusy(false);
+    if (!verified.ok) return setError(verified.message);
+    if (props.repurchaseOnly) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/today");
+      return;
+    }
+    router.refresh();
+  };
+
+  const cancel = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await cancelSubscriptionAction({ expectedVersion: props.version });
+    setBusy(false);
+    if (!result.ok) return setError(result.message);
+    setNotice(result.message);
+    router.refresh();
+  };
+
+  const canCancel = !props.repurchaseOnly && (props.status === "trialing" || props.status === "active") && !props.cancelAtPeriodEnd;
+  const canResume = !props.repurchaseOnly && (props.status === "trialing" || props.status === "active") && props.cancelAtPeriodEnd;
+  const canChange = !props.repurchaseOnly && ["trialing", "active", "past_due"].includes(props.status) && !props.cancelAtPeriodEnd;
+  const canRepurchase = props.status === "expired" || props.status === "archived";
+
+  return (
+    <div className="mt-4 space-y-3" data-testid="billing-actions">
+      <FormMessage id="billing-actions-error" tone="error" message={error} />
+      <FormMessage id="billing-actions-notice" tone="info" message={notice} />
+      <div className="flex flex-wrap gap-2">
+        {canRepurchase ? (
+          <Button variant="primary" loading={busy} onClick={() => start("repurchase")} data-testid="billing-repurchase">
+            Renew: ₹1,499 + GST per month
+          </Button>
+        ) : null}
+        {canResume ? (
+          <Button variant="primary" loading={busy} onClick={() => start("resume")} data-testid="billing-resume">
+            Resume subscription
+          </Button>
+        ) : null}
+        {canChange ? (
+          <Button variant="secondary" loading={busy} onClick={() => start("change_method")} data-testid="billing-change-method">
+            Change payment method
+          </Button>
+        ) : null}
+        {canCancel ? (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="secondary" disabled={busy} data-testid="billing-cancel">
+                Cancel subscription
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <div>
+                <AlertDialogTitle>Cancel the subscription?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {props.inTrial
+                    ? "Your trial continues until its end date; you will not be charged."
+                    : "Access continues until the end of the paid period; you will not be charged again. There is no refund for the running period."}
+                </AlertDialogDescription>
+              </div>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep subscription</AlertDialogCancel>
+                <AlertDialogAction onClick={cancel} data-testid="billing-cancel-confirm">
+                  Cancel subscription
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        ) : null}
+      </div>
+      {checkout ? <CheckoutModal provider={props.provider} keyId={checkout.keyId} subscriptionId={checkout.subscriptionId} onDone={done} /> : null}
+    </div>
+  );
+}

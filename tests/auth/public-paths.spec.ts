@@ -109,6 +109,7 @@ describe("03-12b public paths (enumerated from app/)", () => {
       "app/(auth)/forgot-password",
       "app/(auth)/join",
       "app/(auth)/login",
+      "app/(auth)/signup",
       "app/offline",
       "app/r/[token]",
       "app/reports/view",

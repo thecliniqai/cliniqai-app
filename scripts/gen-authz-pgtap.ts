@@ -599,7 +599,7 @@ export function accessLockSql(): string {
   const tests: string[] = [];
   const allowedLocked = (id: string) =>
     ["owner_a", "admin_a"].includes(id)
-      ? "clinic_versions,memberships,subscription_events,tenant_subscriptions,tenants"
+      ? "billing_profiles,clinic_versions,memberships,saas_invoices,saas_payments,subscription_events,tenant_subscriptions,tenants"
       : "clinic_versions,memberships,tenants";
   for (const id of LOCK_ROLES) {
     const base = principalById(id);

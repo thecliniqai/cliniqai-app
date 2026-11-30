@@ -1,0 +1,137 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { en } from "@/messages/en";
+import { AUTH_ERROR_MESSAGES, authErrorCodeOf, isRateLimitCode } from "./errors";
+import { signupCodeSchema, signupDetailsSchema, type SignupDetailsInput } from "./schemas";
+import type { CaptchaInput } from "./password-flows";
+
+/**
+ * Owner signup (V2-13b 13B-02; AUTH-07, AUTH_REDESIGN §3.1). Runs in the browser through the auth-page client (no device session
+ * cookies), like the forgot-password flows, so Supabase's per-IP limits and CAPTCHA see the user's request:
+ *
+ * 1. `submitSignup`: `auth.signUp` with the CAPTCHA token, the full name and the accepted Terms version. The answer is the SAME
+ *    "enter the code" step whatever happened at Auth (new address, existing confirmed address, unconfirmed address, or the Send
+ *    Email hook failing): only invalid input, a missing/failed CAPTCHA and the rate limit are shown (T-13B-04 enumeration; 03-13
+ *    D L-3). Nothing about the account is returned.
+ * 2. `verifySignupCode`: the per-account limiter first (the `signupVerifyGate` server action: 5 per 15 minutes per address), then
+ *    `verifyOtp({ type: "email" })` (AUTH-00 pinned value), which returns the first session.
+ * 3. The server action `completeSignupAction` (features/auth/signup.ts) then sets the password just entered again (pre-account
+ *    hijack guard: an attacker who called signUp first with this address cannot keep their password) and signs out every other
+ *    session (`signOut({ scope: "others" })`).
+ * Errors are mapped by code only; Supabase's message is never shown, returned or logged (AD-7).
+ */
+
+type AuthClient = Pick<SupabaseClient, "auth">;
+
+export type SignupFlowCode =
+  | "invalid_input"
+  | "captcha_required"
+  | "captcha_failed"
+  | "rate_limited"
+  | "code_invalid"
+  | "unknown";
+
+export type SignupFlowResult = { ok: true } | { ok: false; code: SignupFlowCode; message: string };
+
+/** The Terms version the signup form shows; stored on the account (user metadata `terms_version`). */
+export const TERMS_VERSION = "2026-11-30";
+
+function fail(code: SignupFlowCode, message: string): SignupFlowResult {
+  return { ok: false, code, message };
+}
+
+function captchaToken(captcha: CaptchaInput | undefined): string | null | SignupFlowResult {
+  const token = typeof captcha?.token === "string" && captcha.token.length > 0 ? captcha.token : null;
+  if (captcha?.required && token === null) return fail("captcha_required", en.auth.captcha.required);
+  return token;
+}
+
+/**
+ * Step 1. Every outcome other than invalid input, CAPTCHA and rate limits continues to the code step with one fixed text, so the
+ * page cannot tell an existing account from a new one, nor an email that failed to send.
+ */
+export async function submitSignup(
+  client: AuthClient,
+  input: SignupDetailsInput,
+  captcha?: CaptchaInput,
+): Promise<SignupFlowResult> {
+  const parsed = signupDetailsSchema.safeParse(input);
+  if (!parsed.success) return fail("invalid_input", parsed.error.issues[0]?.message ?? en.auth.signup.check_form);
+  const token = captchaToken(captcha);
+  if (token !== null && typeof token === "object") return token;
+
+  try {
+    const { error } = await client.auth.signUp({
+      email: parsed.data.email,
+      password: parsed.data.password,
+      options: {
+        ...(token ? { captchaToken: token } : {}),
+        data: { full_name: parsed.data.fullName, terms_version: TERMS_VERSION },
+      },
+    });
+    if (error) {
+      const code = authErrorCodeOf(error);
+      if (code === "captcha_failed") return fail("captcha_failed", AUTH_ERROR_MESSAGES.captcha_failed);
+      if (isRateLimitCode(code)) return fail("rate_limited", AUTH_ERROR_MESSAGES.over_request_rate_limit);
+      if (code === "weak_password") return fail("invalid_input", AUTH_ERROR_MESSAGES.weak_password);
+      // Anything else (an existing address, a send failure): the same code step (uniform answer).
+    }
+  } catch {
+    // A transport failure is shown as the same code step too; "Resend code" is the way on.
+  }
+  return { ok: true };
+}
+
+/** Resend the signup code (60 s cooldown on the page). The same uniform answer. */
+export async function resendSignupCode(client: AuthClient, email: string, captcha?: CaptchaInput): Promise<SignupFlowResult> {
+  const token = captchaToken(captcha);
+  if (token !== null && typeof token === "object") return token;
+  try {
+    const { error } = await client.auth.resend({
+      type: "signup",
+      email: email.trim().toLowerCase(),
+      ...(token ? { options: { captchaToken: token } } : {}),
+    });
+    if (error) {
+      const code = authErrorCodeOf(error);
+      if (code === "captcha_failed") return fail("captcha_failed", AUTH_ERROR_MESSAGES.captcha_failed);
+      if (isRateLimitCode(code)) return fail("rate_limited", AUTH_ERROR_MESSAGES.over_request_rate_limit);
+    }
+  } catch {
+    // uniform
+  }
+  return { ok: true };
+}
+
+export interface VerifySignupDeps {
+  /** The per-account verify limiter (server action); false = refused. */
+  gate: (email: string) => Promise<{ ok: boolean }>;
+}
+
+/** Step 2: limiter, then the emailed code. On success the browser holds the first (aal1, emailed-code) session. */
+export async function verifySignupCode(
+  client: AuthClient,
+  input: { email: string; code: string },
+  deps: VerifySignupDeps,
+): Promise<SignupFlowResult> {
+  const parsed = signupCodeSchema.safeParse(input);
+  if (!parsed.success) return fail("invalid_input", parsed.error.issues[0]?.message ?? en.auth.signup.check_form);
+  let allowed = false;
+  try {
+    allowed = (await deps.gate(parsed.data.email)).ok;
+  } catch {
+    allowed = false;
+  }
+  if (!allowed) return fail("rate_limited", en.auth.signup.verify_limited);
+  try {
+    const { data, error } = await client.auth.verifyOtp({ email: parsed.data.email, token: parsed.data.code, type: "email" });
+    if (error) {
+      const code = authErrorCodeOf(error);
+      if (isRateLimitCode(code)) return fail("rate_limited", AUTH_ERROR_MESSAGES.over_request_rate_limit);
+      return fail("code_invalid", en.auth.signup.code_invalid);
+    }
+    if (!data.session) return fail("code_invalid", en.auth.signup.code_invalid);
+    return { ok: true };
+  } catch {
+    return fail("unknown", en.auth.signup.failed);
+  }
+}

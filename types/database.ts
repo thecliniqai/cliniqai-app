@@ -406,6 +406,57 @@ export type Database = {
           },
         ];
       };
+      billing_profiles: {
+        Row: {
+          address: string | null;
+          billing_email: string | null;
+          created_at: string;
+          gstin: string | null;
+          legal_name: string;
+          plans_branches: boolean;
+          state_code: string;
+          tenant_id: string;
+          updated_at: string;
+          version: number;
+          whatsapp_billing_opt_in: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          address?: string | null;
+          billing_email?: string | null;
+          created_at?: string;
+          gstin?: string | null;
+          legal_name: string;
+          plans_branches?: boolean;
+          state_code: string;
+          tenant_id: string;
+          updated_at?: string;
+          version?: number;
+          whatsapp_billing_opt_in?: boolean;
+        };
+        Update: {
+          address?: string | null;
+          billing_email?: string | null;
+          created_at?: string;
+          gstin?: string | null;
+          legal_name?: string;
+          plans_branches?: boolean;
+          state_code?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          version?: number;
+          whatsapp_billing_opt_in?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "billing_profiles_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       cdci_brands: {
         Row: {
           brand_name: string;
@@ -2264,9 +2315,11 @@ export type Database = {
           lock_window_days: number;
           log_retention_days: number;
           pending_charge_buffer_hours: number;
+          public_signup_open: boolean;
           purge_after_days: number;
           sac: string;
           supplier_gstin: string | null;
+          supplier_legal_name: string | null;
           supplier_state: string | null;
           updated_at: string;
         };
@@ -2279,9 +2332,11 @@ export type Database = {
           lock_window_days?: number;
           log_retention_days?: number;
           pending_charge_buffer_hours?: number;
+          public_signup_open?: boolean;
           purge_after_days?: number;
           sac?: string;
           supplier_gstin?: string | null;
+          supplier_legal_name?: string | null;
           supplier_state?: string | null;
           updated_at?: string;
         };
@@ -2293,9 +2348,11 @@ export type Database = {
           lock_window_days?: number;
           log_retention_days?: number;
           pending_charge_buffer_hours?: number;
+          public_signup_open?: boolean;
           purge_after_days?: number;
           sac?: string;
           supplier_gstin?: string | null;
+          supplier_legal_name?: string | null;
           supplier_state?: string | null;
           updated_at?: string;
         };
@@ -2702,6 +2759,179 @@ export type Database = {
           },
         ];
       };
+      saas_invoices: {
+        Row: {
+          buyer: NonNullable<Json>;
+          cgst_paise: number;
+          coupon_redemption_id: string | null;
+          created_at: string;
+          credit_note_of: string | null;
+          discount_label: string | null;
+          discount_paise: number;
+          doc_type: string;
+          fy: string;
+          gross_paise: number;
+          id: string;
+          igst_paise: number;
+          issued_at: string;
+          number: string;
+          payment_id: string | null;
+          pdf_sha256: string;
+          period_end: string | null;
+          period_start: string | null;
+          place_of_supply: string;
+          sac: string;
+          seq: number;
+          series: string;
+          sgst_paise: number;
+          supplier: NonNullable<Json>;
+          tax_rate_bp: number;
+          taxable_paise: number;
+          tenant_id: string;
+          total_paise: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          buyer: NonNullable<Json>;
+          cgst_paise?: number;
+          coupon_redemption_id?: string | null;
+          created_at?: string;
+          credit_note_of?: string | null;
+          discount_label?: string | null;
+          discount_paise?: number;
+          doc_type: string;
+          fy: string;
+          gross_paise: number;
+          id?: string;
+          igst_paise?: number;
+          issued_at: string;
+          number: string;
+          payment_id?: string | null;
+          pdf_sha256: string;
+          period_end?: string | null;
+          period_start?: string | null;
+          place_of_supply: string;
+          sac: string;
+          seq: number;
+          series: string;
+          sgst_paise?: number;
+          supplier: NonNullable<Json>;
+          tax_rate_bp: number;
+          taxable_paise: number;
+          tenant_id: string;
+          total_paise: number;
+        };
+        Update: {
+          buyer?: NonNullable<Json>;
+          cgst_paise?: number;
+          coupon_redemption_id?: string | null;
+          created_at?: string;
+          credit_note_of?: string | null;
+          discount_label?: string | null;
+          discount_paise?: number;
+          doc_type?: string;
+          fy?: string;
+          gross_paise?: number;
+          id?: string;
+          igst_paise?: number;
+          issued_at?: string;
+          number?: string;
+          payment_id?: string | null;
+          pdf_sha256?: string;
+          period_end?: string | null;
+          period_start?: string | null;
+          place_of_supply?: string;
+          sac?: string;
+          seq?: number;
+          series?: string;
+          sgst_paise?: number;
+          supplier?: NonNullable<Json>;
+          tax_rate_bp?: number;
+          taxable_paise?: number;
+          tenant_id?: string;
+          total_paise?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "saas_invoices_credit_note_of_fkey";
+            columns: ["credit_note_of"];
+            isOneToOne: false;
+            referencedRelation: "saas_invoices";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "saas_invoices_payment_id_fkey";
+            columns: ["payment_id"];
+            isOneToOne: false;
+            referencedRelation: "saas_payments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "saas_invoices_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      saas_payments: {
+        Row: {
+          amount_paise: number;
+          captured_at: string | null;
+          created_at: string;
+          currency: string;
+          id: string;
+          method: string | null;
+          provider: string;
+          provider_payment_id: string;
+          provider_subscription_id: string | null;
+          refunded_paise: number;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_paise: number;
+          captured_at?: string | null;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          method?: string | null;
+          provider?: string;
+          provider_payment_id: string;
+          provider_subscription_id?: string | null;
+          refunded_paise?: number;
+          status: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          amount_paise?: number;
+          captured_at?: string | null;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          method?: string | null;
+          provider?: string;
+          provider_payment_id?: string;
+          provider_subscription_id?: string | null;
+          refunded_paise?: number;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "saas_payments_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       schedule_blocks: {
         Row: {
           all_day: boolean | null;
@@ -3009,6 +3239,7 @@ export type Database = {
           cancel_at_period_end: boolean;
           cancel_source: string | null;
           canceled_at: string | null;
+          checkout_started_at: string | null;
           comp_until: string | null;
           created_at: string;
           current_period_end: string | null;
@@ -3022,6 +3253,9 @@ export type Database = {
           mandate_method: string | null;
           mandate_revoked_at: string | null;
           past_due_since: string | null;
+          pending_mode: string | null;
+          pending_provider_subscription_id: string | null;
+          pending_started_at: string | null;
           plan_price_id: string | null;
           provider: string;
           provider_customer_id: string | null;
@@ -3034,6 +3268,7 @@ export type Database = {
           status: string;
           tenant_id: string;
           trial_consumed: boolean;
+          trial_eligible: boolean;
           trial_end: string | null;
           trial_start: string | null;
           updated_at: string;
@@ -3047,6 +3282,7 @@ export type Database = {
           cancel_at_period_end?: boolean;
           cancel_source?: string | null;
           canceled_at?: string | null;
+          checkout_started_at?: string | null;
           comp_until?: string | null;
           created_at?: string;
           current_period_end?: string | null;
@@ -3060,6 +3296,9 @@ export type Database = {
           mandate_method?: string | null;
           mandate_revoked_at?: string | null;
           past_due_since?: string | null;
+          pending_mode?: string | null;
+          pending_provider_subscription_id?: string | null;
+          pending_started_at?: string | null;
           plan_price_id?: string | null;
           provider?: string;
           provider_customer_id?: string | null;
@@ -3072,6 +3311,7 @@ export type Database = {
           status?: string;
           tenant_id: string;
           trial_consumed?: boolean;
+          trial_eligible?: boolean;
           trial_end?: string | null;
           trial_start?: string | null;
           updated_at?: string;
@@ -3084,6 +3324,7 @@ export type Database = {
           cancel_at_period_end?: boolean;
           cancel_source?: string | null;
           canceled_at?: string | null;
+          checkout_started_at?: string | null;
           comp_until?: string | null;
           created_at?: string;
           current_period_end?: string | null;
@@ -3097,6 +3338,9 @@ export type Database = {
           mandate_method?: string | null;
           mandate_revoked_at?: string | null;
           past_due_since?: string | null;
+          pending_mode?: string | null;
+          pending_provider_subscription_id?: string | null;
+          pending_started_at?: string | null;
           plan_price_id?: string | null;
           provider?: string;
           provider_customer_id?: string | null;
@@ -3109,6 +3353,7 @@ export type Database = {
           status?: string;
           tenant_id?: string;
           trial_consumed?: boolean;
+          trial_eligible?: boolean;
           trial_end?: string | null;
           trial_start?: string | null;
           updated_at?: string;
@@ -3709,6 +3954,16 @@ export type Database = {
           slot_start: string;
         }[];
       };
+      billing_begin_checkout_system: {
+        Args: {
+          p_allow_unlinked_price: boolean;
+          p_now: string;
+          p_plan_price_id: string;
+          p_provider_subscription_id: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       billing_collections: {
         Args: {
           p_cursor?: Json;
@@ -3720,10 +3975,53 @@ export type Database = {
         };
         Returns: Json;
       };
+      billing_housekeeping_system: {
+        Args: {
+          p_action: string;
+          p_now: string;
+          p_provider_subscription_id: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_notices_system: {
+        Args: {
+          p_action: string;
+          p_due_on: string;
+          p_notice: string;
+          p_now: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_owner_command_system: {
+        Args: {
+          p_action: string;
+          p_actor: string;
+          p_args: Json;
+          p_now: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_reconcile_system: {
+        Args: {
+          p_action: string;
+          p_details: Json;
+          p_now: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_record_payment_system: {
+        Args: { p_now: string; p_snapshot: Json };
+        Returns: Json;
+      };
       billing_sync_apply_system: {
         Args: { p_event_id: string; p_now: string; p_snapshot: Json };
         Returns: Json;
       };
+      billing_tick_system: { Args: { p_now: string }; Returns: Json };
       billing_webhook_record_system: {
         Args: {
           p_event_id: string;
@@ -4203,6 +4501,11 @@ export type Database = {
         Returns: Json;
       };
       my_account_security: { Args: Record<PropertyKey, never>; Returns: Json };
+      my_billing_overview: { Args: Record<PropertyKey, never>; Returns: Json };
+      my_clinic_creation_eligibility: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
       my_entitlements: {
         Args: { p_tenant: string };
         Returns: {
@@ -4498,6 +4801,20 @@ export type Database = {
       revoke_share_token: { Args: { p_token_id: string }; Returns: string };
       rx_allergy_context: {
         Args: { p_tenant_id: string; p_visit_id: string };
+        Returns: Json;
+      };
+      save_billing_profile: {
+        Args: {
+          p_address: string;
+          p_billing_email: string;
+          p_expected_version?: number;
+          p_gstin: string;
+          p_legal_name: string;
+          p_plans_branches: boolean;
+          p_state_code: string;
+          p_tenant_id: string;
+          p_whatsapp_billing_opt_in: boolean;
+        };
         Returns: Json;
       };
       save_consultation_draft: {

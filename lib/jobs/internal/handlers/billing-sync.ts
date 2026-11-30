@@ -17,8 +17,10 @@ import { errorTag, log } from "@/lib/log";
 import { logWord } from "@/lib/log/fields";
 import { billingNow } from "@/lib/billing/clock";
 import { getBillingProvider } from "@/lib/billing";
-import { BillingProviderError, PROVIDER_ID_PATTERN, type BillingProvider, type ProviderPayment } from "@/lib/billing/provider";
-import { toSnapshot } from "@/lib/billing/snapshot";
+import { BillingProviderError, PROVIDER_ID_PATTERN, type BillingProvider } from "@/lib/billing/provider";
+import { fetchProviderSnapshot } from "@/lib/billing/sync";
+import { getEmailSender, type EmailSender } from "@/lib/email";
+import { renderInvoiceIssued } from "@/lib/email/templates/billing-notice";
 import { WEBHOOK_EVENT_ID_PATTERN } from "@/lib/billing/webhook";
 import type { HandlerResult, JobHandler } from "../types";
 
@@ -44,14 +46,8 @@ export interface BillingSyncOptions {
   provider?: () => BillingProvider;
   /** The billing clock (specs pass a fixed instant); default: lib/billing/clock.ts. */
   now?: () => Date;
-}
-
-/** The payment of the subscription's newest invoice that has one (the charge facts of the snapshot). */
-async function latestPayment(provider: BillingProvider, subscriptionId: string, signal: AbortSignal): Promise<ProviderPayment | null> {
-  const invoices = await provider.fetchInvoices(subscriptionId, { signal });
-  const withPayment = invoices.find((i) => i.payment_id !== null && PROVIDER_ID_PATTERN.test(i.payment_id));
-  if (!withPayment?.payment_id) return null;
-  return provider.fetchPayment(withPayment.payment_id, { signal });
+  /** The email sender (specs pass a recorder); default: the environment's. */
+  email?: () => EmailSender;
 }
 
 function providerFailure(error: unknown): HandlerResult {
@@ -65,16 +61,14 @@ function providerFailure(error: unknown): HandlerResult {
 export function createBillingSyncHandler(options: BillingSyncOptions = {}): JobHandler<Payload> {
   const providerOf = options.provider ?? getBillingProvider;
   const now = options.now ?? billingNow;
+  const emailOf = options.email ?? (() => getEmailSender());
   return {
     schema: PAYLOAD,
     maxDurationMs: BILLING_SYNC_MAX_MS,
     async run(_job, payload, ctx): Promise<HandlerResult> {
       let snapshot;
       try {
-        const provider = providerOf();
-        const subscription = await provider.fetchSubscription(payload.subscription_id, { signal: ctx.signal });
-        const payment = await latestPayment(provider, payload.subscription_id, ctx.signal);
-        snapshot = toSnapshot(subscription, payment, now());
+        snapshot = await fetchProviderSnapshot(providerOf(), payload.subscription_id, now(), ctx.signal);
       } catch (error) {
         return providerFailure(error);
       }
@@ -93,6 +87,25 @@ export function createBillingSyncHandler(options: BillingSyncOptions = {}): JobH
       }
       const parsed = RESULT.safeParse(data);
       if (!parsed.success) return { outcome: "retry", code: "billing_sync_bad_result" };
+
+      // 13B-04 (FF-3): the snapshot's latest payment is recorded for the clinic whose stored subscription it names; a captured
+      // charge is invoiced once (gapless number) and the owner is told the invoice is in the app (no attachment, no link).
+      const recorded = await ctx.db
+        .rpc("billing_record_payment_system", { p_snapshot: snapshot as never, p_now: now().toISOString() })
+        .abortSignal(ctx.signal);
+      if (recorded.error) return { outcome: "retry", code: `billing_payment_failed:${errorTag(recorded.error)}`.slice(0, 64) };
+      const invoice = recorded.data as { invoice_new?: boolean; invoice_number?: string; total_paise?: number; notify_to?: string } | null;
+      if (invoice?.invoice_new && invoice.notify_to && invoice.invoice_number) {
+        try {
+          await emailOf().send(
+            { to: invoice.notify_to, ...renderInvoiceIssued({ number: invoice.invoice_number, totalPaise: Number(invoice.total_paise ?? 0) }) },
+            { signal: ctx.signal, idempotencyKey: `saas-invoice:${invoice.invoice_number}` },
+          );
+        } catch (err) {
+          // The invoice exists and is listed in the app; the email is best effort.
+          log.warn({ event: "jobs.billing_sync.invoice_email_failed", code: errorTag(err) });
+        }
+      }
       log.info({
         event: "jobs.billing_sync.completed",
         reason: logWord(parsed.data.outcome),

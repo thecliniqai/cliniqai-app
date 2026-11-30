@@ -322,6 +322,18 @@ export async function teardownRun(
 
   const storageObjects = await removeTenantObjects(admin, tenantIds);
 
+  // V2-13b 13B-04: SaaS invoices and payments survive a tenant purge (FK RESTRICT, SUB §6.6) and no API role may delete them;
+  // a run's own rows go first, as postgres (credit notes before the invoices they reverse).
+  for (const part of chunks(tenantIds)) {
+    if (!part.every((id) => UUID_RE.test(id))) throw new Error("teardown: unexpected tenant id");
+    const list = part.map((id) => `'${id}'`).join(",");
+    psql(
+      `delete from public.saas_invoices where tenant_id in (${list}) and doc_type = 'credit_note'; ` +
+        `delete from public.saas_invoices where tenant_id in (${list}); ` +
+        `delete from public.saas_payments where tenant_id in (${list});`,
+    );
+  }
+
   for (const part of chunks(tenantIds)) {
     const { error } = await admin.from("tenants").delete().in("id", part);
     if (error) throw new Error(`teardown: deleting run tenants failed: ${error.message}`);

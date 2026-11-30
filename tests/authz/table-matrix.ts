@@ -86,7 +86,7 @@ export type Row = Record<string, Sql>;
 
 export interface TableTarget {
   kind: "table";
-  schema: "public" | "ops";
+  schema: "public" | "ops" | "billing_internal";
   table: string;
   /** Columns that identify the fixture row (WHERE of the SELECT/UPDATE/DELETE cells). */
   key: string[];
@@ -1216,6 +1216,49 @@ export const TARGETS: readonly Target[] = [
     rules: selectOnly(billing),
     note: "append-only by grants (Pitfall 5): SELECT for owner/admin of the active clinic; no API role writes",
   },
+  // V2-13b 13B-04 (SUB-05): SaaS payments and gapless GST invoices of the clinic's subscription; immutable for every API role.
+  {
+    kind: "table",
+    schema: "public",
+    table: "saas_payments",
+    key: ["id"],
+    fixture: { id: q(FX.row(201)), tenant_id: A, provider_payment_id: "'pay_AuthzFixture'", amount_paise: "176882", status: "'captured'" },
+    insert: { id: q(FX.row(202)), tenant_id: A, provider_payment_id: "'pay_AuthzInsert'", amount_paise: "1", status: "'captured'" },
+    update: "status",
+    rules: selectOnly(billing),
+    note: "provider payments of the SaaS subscription; SELECT: owner/admin of the active clinic (authz.billing_tenant_ids); written only by billing_internal.record_payment",
+  },
+  {
+    kind: "table",
+    schema: "public",
+    table: "saas_invoices",
+    key: ["id"],
+    fixture: {
+      id: q(FX.row(203)), tenant_id: A, doc_type: "'invoice'", series: "'INV'", fy: "'2026-27'", seq: "900001", number: "'CQ/2026-27/900001'",
+      issued_at: "now()", sac: "'998314'", place_of_supply: "'29'", supplier: "'{}'", buyer: "'{}'", gross_paise: "149900",
+      taxable_paise: "149900", tax_rate_bp: "1800", cgst_paise: "13491", sgst_paise: "13491", total_paise: "176882", pdf_sha256: `'${"0".repeat(64)}'`,
+    },
+    insert: {
+      id: q(FX.row(204)), tenant_id: A, doc_type: "'invoice'", series: "'INV'", fy: "'2026-27'", seq: "900002", number: "'CQ/2026-27/900002'",
+      issued_at: "now()", sac: "'998314'", place_of_supply: "'29'", supplier: "'{}'", buyer: "'{}'", gross_paise: "1",
+      taxable_paise: "1", tax_rate_bp: "0", total_paise: "1", pdf_sha256: `'${"0".repeat(64)}'`,
+    },
+    update: "discount_label",
+    rules: selectOnly(billing),
+    note: "gapless GST invoices and credit notes (D-13, D-14); SELECT: owner/admin of the active clinic at any level; issued only by billing_internal.issue_invoice; no API role writes",
+  },
+  // V2-13b 13B-02 (SUB §5.1 step 3): the clinic's GST billing profile.
+  {
+    kind: "table",
+    schema: "public",
+    table: "billing_profiles",
+    key: ["tenant_id"],
+    fixture: { tenant_id: A, legal_name: "'Synthetic Authz Clinic'", state_code: "'27'" },
+    insert: { tenant_id: q(FX.tenantB), legal_name: "'Synthetic Authz Insert'", state_code: "'29'" },
+    update: "legal_name",
+    rules: selectOnly(billing),
+    note: "one row per clinic; SELECT: owner/admin of the active clinic (authz.billing_tenant_ids); written only by public.save_billing_profile",
+  },
   {
     kind: "table",
     schema: "public",
@@ -1372,6 +1415,29 @@ export const TARGETS: readonly Target[] = [
     update: "version",
     rules: catalogueRules,
     note: "the version of each global reference catalogue (09E-09, R-5): SELECT for every signed-in user (no PHI, no tenant); raised only by the statement triggers on the catalogue tables (private.reference_catalogue_bump); no API role writes",
+  },
+  // V2-13b 13B-03: owner notice dedupe rows and reconcile findings; no API role reaches schema billing_internal.
+  {
+    kind: "table",
+    schema: "billing_internal",
+    table: "billing_notices",
+    key: ["tenant_id", "notice", "due_on"],
+    fixture: { tenant_id: A, notice: "'authz_fixture'", due_on: "'2030-01-01'" },
+    insert: { tenant_id: A, notice: "'authz_insert'", due_on: "'2030-01-02'" },
+    update: "channel",
+    rules: opsRules,
+    note: "no API role holds USAGE on schema billing_internal; written only by public.billing_notices_system (service role)",
+  },
+  {
+    kind: "table",
+    schema: "billing_internal",
+    table: "reconcile_findings",
+    key: ["kind", "tenant_id"],
+    fixture: { kind: "'authz_fixture'", tenant_id: A },
+    insert: { kind: "'authz_insert'", tenant_id: A },
+    update: "details",
+    rules: opsRules,
+    note: "no API role holds USAGE on schema billing_internal; written only by the billing jobs (service role)",
   },
   {
     kind: "table",

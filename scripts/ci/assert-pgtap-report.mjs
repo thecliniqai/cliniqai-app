@@ -224,6 +224,10 @@
  *           owner/admin invite and resend, admin suspend and reactivate, webhook re-enable) = 11336 (103 files; measured). admin_policies,
  *           invitations_v2 (claims gained a fresh password amr) and definer_functions (one classified trigger) keep their counts.
  *  11377 — V2-13b 13B-01 (000190 billing_provider, provisional number): 11336 + billing_provider 41 (new file, required) = 11377
+ *  11958 — V2-13b 13B-02..04 (000191-000193): 11377 + owner_onboarding 40 + billing_lifecycle 37 + saas_invoices 24 (new files,
+ *           required) + authz_matrix 480 (billing_profiles, saas_payments, saas_invoices, billing_notices, reconcile_findings rows,
+ *           7104 -> 7584) = 11958
+ *  11975 — V2-13b 13B-05 (000194 owner_billing_commands): 11958 + owner_billing 17 (new file, required) = 11975
  *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
  *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
@@ -237,7 +241,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 11377;
+export const FLOOR = 11975;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -415,6 +419,10 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/review_fixes_11.test.sql",
   // V2-13b 13B-01 (000190, provisional)
   "supabase/tests/database/billing_provider.test.sql",
+  "supabase/tests/database/owner_onboarding.test.sql",
+  "supabase/tests/database/billing_lifecycle.test.sql",
+  "supabase/tests/database/saas_invoices.test.sql",
+  "supabase/tests/database/owner_billing.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

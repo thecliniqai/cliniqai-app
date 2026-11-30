@@ -1,0 +1,191 @@
+/**
+ * V2-13b 13B-02 J-A1 (AUTH-07, SUB §5.1, §5.4, PWA resume; D-8, D-10, D-19): an owner signs up at /signup (code from Mailpit), creates
+ * the clinic, enters the billing profile, starts the free trial through the Fake checkout modal and lands on Today with the clinic
+ * `trialing` and the first debit at 10:00 IST on day 15. A checkout closed without a result shows "Confirming your AutoPay…" and the
+ * next load confirms from the provider (the modal result never reaches the server). A repeat owner gets no second trial.
+ * The Fake provider runs in the e2e server's process (BILLING_PROVIDER=fake); nothing reaches Razorpay. Synthetic data only.
+ * axe on every step (no serious/critical violation). 0 retries.
+ */
+import { randomBytes } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, test } from "../fixtures";
+import { getAdminClient } from "../../helpers/supabase-admin";
+import { mailCount, newestCode } from "../support/password-journeys";
+import { runPassword } from "../support/run-data";
+import { awaitHydrated } from "../support/hydrated";
+import { psql } from "../../helpers/sql";
+
+test.use({ storageState: { cookies: [], origins: [] } });
+test.describe.configure({ mode: "serial" });
+
+const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
+
+async function axeClean(page: Page, where: string): Promise<void> {
+  const result = await new AxeBuilder({ page }).withTags(TAGS).include("main").analyze();
+  const blocking = result.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(blocking.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`), `axe ${where}`).toEqual([]);
+}
+
+/** A valid synthetic supplier GSTIN (check character computed, never a real registration). */
+const SYNTHETIC_SUPPLIER_GSTIN = "29AAACC1206D1ZC";
+
+let previous: { public_signup_open: boolean; supplier_gstin: string | null } | null = null;
+
+test.beforeAll(async () => {
+  const admin = getAdminClient();
+  const { data } = await admin.from("platform_settings").select("public_signup_open, supplier_gstin").single();
+  previous = data as typeof previous;
+  // D-10: code-less checkout needs the switch and a supplier GSTIN.
+  await admin.from("platform_settings").update({ public_signup_open: true, supplier_gstin: SYNTHETIC_SUPPLIER_GSTIN }).eq("id", true);
+});
+
+test.afterAll(async () => {
+  if (previous) await getAdminClient().from("platform_settings").update(previous).eq("id", true);
+});
+
+async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: string; tenantId: string; userId: string }> {
+  const email = `e2e-13b02-owner-${tag}@example.test`;
+  await page.goto("/login");
+  await page.getByTestId("login-signup-link").click();
+  await page.waitForURL((u) => u.pathname === "/signup");
+  await awaitHydrated(page, "[data-testid=signup-page]");
+  await axeClean(page, "signup details");
+  await page.getByLabel(/^Full name/).fill("Synthetic Owner");
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/^Password/).fill(runPassword());
+  await page.getByLabel(/^Confirm password/).fill(runPassword());
+  await page.getByRole("checkbox", { name: /Terms of Service/ }).check();
+  const before = await mailCount(email);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText(/we've emailed an 8-digit code/)).toBeVisible();
+  await axeClean(page, "signup code");
+  const code = await newestCode(email, before);
+  await page.getByLabel(/8-digit code/).fill(code);
+  await page.getByRole("button", { name: "Verify and continue" }).click();
+  await page.waitForURL((u) => u.pathname === "/clinic/new", { timeout: 30_000 });
+
+  await page.getByLabel(/Clinic Name/).fill(`E2E Synthetic Signup ${tag}`);
+  await page.getByRole("button", { name: /Create/ }).click();
+  await page.waitForURL((u) => u.pathname === "/onboarding/billing", { timeout: 30_000 });
+
+  const admin = getAdminClient();
+  const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  const user = users.users.find((u) => u.email === email);
+  expect(user?.email_confirmed_at).toBeTruthy();
+  const { data: m } = await admin.from("memberships").select("tenant_id, role").eq("user_id", user!.id).single();
+  expect(m).toMatchObject({ role: "owner" });
+  return { email, tenantId: (m as { tenant_id: string }).tenant_id, userId: user!.id };
+}
+
+async function saveProfile(page: Page): Promise<void> {
+  await awaitHydrated(page, "[data-testid=billing-profile-form]");
+  await axeClean(page, "billing profile");
+  await page.getByLabel(/^Legal name/).fill("Synthetic Clinic Private Limited");
+  await page.getByLabel(/^State/).selectOption("29");
+  await page.getByTestId("bp-branches").check();
+  await page.getByTestId("billing-profile-save").click();
+  await expect(page.getByTestId("billing-profile-summary")).toContainText("Synthetic Clinic Private Limited");
+}
+
+async function subscriptionOf(tenantId: string) {
+  const { data } = await getAdminClient()
+    .from("tenant_subscriptions")
+    .select("status, trial_start, trial_end, provider_subscription_id, trial_eligible")
+    .eq("tenant_id", tenantId)
+    .single();
+  return data as { status: string; trial_start: string | null; trial_end: string | null; provider_subscription_id: string | null; trial_eligible: boolean };
+}
+
+async function fakeAuthorize(request: APIRequestContext, subscriptionId: string): Promise<void> {
+  const res = await request.post("/api/dev/billing-fake", { data: { action: "authenticate", subscriptionId } });
+  expect(res.status()).toBe(200);
+}
+
+test("J-A1: signup → code → clinic → profile → AutoPay checkout → trialing → Today", async ({ page }) => {
+  const tag = randomBytes(4).toString("hex");
+  const { tenantId } = await signUpAndCreateClinic(page, tag);
+  await saveProfile(page);
+
+  const copy = page.getByTestId("trial-copy");
+  await expect(copy).toContainText("₹1,499 + GST (₹1,768.82)");
+  await expect(copy).toContainText("₹5 is verified and refunded");
+  await axeClean(page, "start trial");
+  await page.getByTestId("start-trial").click();
+  await expect(page.getByTestId("checkout-modal")).toBeVisible();
+  await page.getByTestId("checkout-approve").click();
+  await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
+
+  const sub = await subscriptionOf(tenantId);
+  expect(sub.status).toBe("trialing");
+  // SUB §4: the first debit at 10:00 IST (04:30 UTC) on the IST date of authorisation + 14 days.
+  expect(new Date(sub.trial_end!).getUTCHours()).toBe(4);
+  expect(new Date(sub.trial_end!).getUTCMinutes()).toBe(30);
+  const days = (Date.parse(sub.trial_end!) - Date.parse(sub.trial_start!)) / 86_400_000;
+  expect(days).toBeGreaterThan(13);
+  expect(days).toBeLessThanOrEqual(15);
+});
+
+test("checkout closed without a result: 'Confirming your AutoPay…', then trialing from the provider on the next load", async ({ page, request }) => {
+  const tag = randomBytes(4).toString("hex");
+  const { tenantId } = await signUpAndCreateClinic(page, tag);
+  await saveProfile(page);
+  await page.getByTestId("start-trial").click();
+  await expect(page.getByTestId("checkout-modal")).toBeVisible();
+  await page.getByTestId("checkout-dismiss").click();
+  await expect(page.getByTestId("checkout-confirming")).toBeVisible();
+  await axeClean(page, "confirming");
+
+  // The owner approved in the UPI app; the modal's result never reached the page (iOS standalone return).
+  const stored = await subscriptionOf(tenantId);
+  expect(stored.status).toBe("incomplete");
+  expect(stored.provider_subscription_id).toMatch(/^sub_/);
+  await fakeAuthorize(request, stored.provider_subscription_id!);
+
+  // Reopening the app: the server fetches the stored subscription and applies it (no client state).
+  await page.goto("/onboarding/billing");
+  await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
+  expect((await subscriptionOf(tenantId)).status).toBe("trialing");
+});
+
+test("a repeat owner gets no second trial: the clinic needs a platform grant and starts with AutoPay at once", async ({ page }) => {
+  const admin = getAdminClient();
+  const tag = randomBytes(4).toString("hex");
+  const email = `e2e-13b02-repeat-${tag}@example.test`;
+  const created = await admin.auth.admin.createUser({ email, password: runPassword(), email_confirm: true });
+  expect(created.error).toBeNull();
+  const userId = created.data.user!.id;
+  // A clinic this owner already trialled (and left).
+  const { data: old } = await admin.from("tenants").insert({ name: `E2E Synthetic Old ${tag}` }).select("id").single();
+  await admin.from("memberships").insert({ user_id: userId, tenant_id: (old as { id: string }).id, role: "owner", status: "active" });
+  await admin
+    .from("tenant_subscriptions")
+    .update({ status: "trialing", trial_start: new Date().toISOString(), trial_end: new Date(Date.now() + 86_400_000).toISOString(), access_ends_at: new Date(Date.now() + 2 * 86_400_000).toISOString(), trial_consumed: true })
+    .eq("tenant_id", (old as { id: string }).id);
+  await admin.from("memberships").update({ status: "removed", removed_at: new Date().toISOString() }).eq("user_id", userId);
+
+  await page.goto("/login");
+  const submit = page.getByRole("button", { name: "Sign in", exact: true });
+  await expect(submit).toBeEnabled();
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/^Password/).fill(runPassword());
+  await submit.click();
+  await page.waitForURL((u) => u.pathname !== "/login", { timeout: 30_000 });
+  await page.goto("/clinic/new");
+  await expect(page.getByTestId("clinic-new-not-member")).toBeVisible();
+  await axeClean(page, "neutral page");
+
+  // Admin override (SQL editor, platform admin; SUB §4): one more clinic, charged at once.
+  psql(
+    `insert into public.platform_admins (user_id, granted_by) values ('${userId}', '${userId}') on conflict do nothing; ` +
+      `select platform.grant_owner_new_clinic('${userId}', false, 'Synthetic e2e second clinic', '${userId}');`,
+  );
+
+  await page.goto("/clinic/new");
+  await page.getByLabel(/Clinic Name/).fill(`E2E Synthetic Repeat ${tag}`);
+  await page.getByRole("button", { name: /Create/ }).click();
+  await page.waitForURL((u) => u.pathname === "/onboarding/billing", { timeout: 30_000 });
+  await saveProfile(page);
+  await expect(page.getByTestId("trial-copy")).toContainText("Your plan starts today");
+  await expect(page.getByTestId("start-trial")).toHaveText("Set up AutoPay");
+});

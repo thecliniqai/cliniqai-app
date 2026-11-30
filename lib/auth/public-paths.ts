@@ -14,6 +14,8 @@ export const PUBLIC_PAGE_PREFIXES = [
   "/login",
   "/forgot-password",
   "/join",
+  // V2-13b 13B-02 (AUTH-07): owner signup (email + password, then the emailed code).
+  "/signup",
   // Share-token links (P0-04, ADR-0005 D3): the token is the authentication.
   "/r",
   "/reports/view",

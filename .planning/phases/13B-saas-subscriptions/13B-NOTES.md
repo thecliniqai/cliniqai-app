@@ -27,6 +27,30 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-18 | 13B-01: the Fake is `lib/billing/fake-provider.ts`, not `fake.ts`. | The 12B-01 ESLint rule (AI fake only from tests) matches any `./fake` import. |
 | E-19 | 13B-01: a statement trigger on `tenant_subscriptions` bumps `billing` and `settings` for every writer (provider path, start_trial, platform.extend_trial/set_comp, seeds). `clinic_versions.test.sql` resets its fixture versions after the subscription seed; `today_signals.test.sql` counts 29 statement triggers. | 09E R-18 live convergence for every access change, not only the provider path. |
 | E-20 | 13B-01: the case table also specifies the time rules (`tick`: T3 time rule, T5, T6, T7, T9) and T11/T12 in TypeScript (`sql: false` rows); 13B-03's `lifecycle_tick` runs the same rows as its SQL twin. | D-6: one spec; the tick is 13B-03's migration. |
+| E-21 | 13B-02: `save_billing_profile` takes `p_expected_version` (ROW_CHANGED) but no `client_request_id`: `private.command_claim` refuses clinics that are not full, and an upsert by value is idempotent. | The profile is written while the clinic is incomplete or locked. |
+| E-22 | 13B-02: the checkout status poll is the server action `refreshCheckoutAction` (owner/admin, every 3 s for 2 min), not a new `/api/billing/status` route; the page's load path calls it too. | One less route surface; same provider-truth path. |
+| E-23 | 13B-02: owner checkout actions reach provider truth through `features/subscriptions/system.ts`, imported only by `features/subscriptions/commands.ts`: proposed ADR-0005 A5 (eslint zone, the A3/A4 pattern), reason `billing.owner_checkout`. | Plan D-4; the ADR-0005 boundary allows a domain system module only from listed callers. |
+| E-24 | 13B-02: the per-address verify limiter (5 per 15 min) is a new `signup.verify` policy of the V2-12A limiter with an `ip`-scope key = HMAC of the normalised address, behind the public action `signupVerifyGateAction` (guard kind publicToken). It is advisory (verifyOtp is a browser call to GoTrue, R-5 keeps GoTrue's per-IP limits on the user's address); 8-digit codes and 10-minute expiry remain the primary control. | GoTrue has no per-account verify limit locally; the plan asks for one without moving verifyOtp server-side. |
+| E-25 | 13B-02: signup answers the same code step for every Auth outcome except invalid input, CAPTCHA and the rate limit (incl. `user_already_exists`, which the CLI GoTrue returns and hosted obfuscates, and a Send Email hook failure). The "account exists" email (A00-3) is not sent. | Enumeration resistance first; FF-7. |
+| E-26 | 13B-02: D-8 refuses a clinic for: unverified email (EMAIL_UNVERIFIED), an owner holding an incomplete clinic, an owner whose ledger shows a used trial or first charge, and any user who held a membership before (removed or past owner; AUTH §3.3 neutral page). A platform grant (`platform.grant_owner_new_clinic`, trial or charge) allows one clinic and is consumed. | AUTH §3.3 routing table; SUB §4 one trial per owner, admin override. |
+| E-27 | 13B-02: `enable_signup = true` in config.toml and the auth policy for local, staging and production (PO action 13B-P6 flips the hosted switch); code-less checkout still waits for D-10 (`public_signup_open` + supplier GSTIN). | Plan Done line; D-10 keeps debits closed without a GSTIN. |
+| E-28 | 13B-02: the Fake checkout modal approves through the dev control route (`checkout_authorize`, answers Razorpay's handler fields signed with the Fake's secret); the e2e server sets `BILLING_PROVIDER=fake` and `LOCAL_RAZORPAY_WEBHOOK_SECRET` (FF-6 closed). | D-19 same-shaped modal; no network. |
+| E-29 | 13B-02: the ₹749 extra-branch price is seeded as plan `extra_branch` (addon, hidden, not purchasable); the branch question is stored on `billing_profiles.plans_branches`. | D-11, CTO-1. |
+| E-30 | 13B-02/03: `ops.ensure_schedules` is replaced in 000192 from its 000165 body plus the four billing schedules (the ensure-schedules spec requires it). V2-13 replaces it too: at the merge the 13b body is rebuilt from V2-13's latest definition. | Every CREATE OR REPLACE starts from the latest body; CI checks the schedule list. |
+| E-31 | 13B-03: `lifecycle_tick` applies T3/T5/T6/T7 only; its pure twin `tick_next_state` also computes T9 so every tick row of the case table runs against SQL, but the archive itself stays 13C-04. | Plan: T9 is 13C-04; one spec for both implementations (D-6). |
+| E-32 | 13B-03: the locking side effects run in a row trigger on `tenant_subscriptions` entering `expired` (whichever writer: tick or provider apply), so `apply_provider_state` is not replaced (FF-2 closed). API keys and outbound webhooks get no stored flag: the API answers CLINIC_LOCKED and `claim_jobs` skips jobs of a clinic that is not full (R-27), so both resume on T8 by themselves. Cancelled queue rows carry `governance:CLINIC_LOCKED` like the claim-time refusal. | No second path to keep in sync; no re-enable bug possible. |
+| E-33 | 13B-03: notices are claim-before-send rows in `billing_internal.billing_notices` (one per clinic, notice, IST day), released on a failed send; WhatsApp stays off (D-12). The "at transition" notices of SUB §6.3 (trial started, payment failed, lock) are not sent in v2.0 beyond the in-app state; the plan's step 2 list (before-notices) is built. | Plan step 2 scope; FF-10. |
+| E-34 | 13B-03: alert rules `billing_divergence` (warn), `debit_without_gstin` (critical; any debit due within 5 days while `supplier_gstin` is NULL, comp beyond the window excluded), `payment_after_cancel` (warn, D-16) read tables directly (the 04-04 alert pattern); reconcile records `divergence` findings. | Alerts fire from data even if a job stops. |
+| E-35 | 13B-03: the lifecycle e2e (signup → day-15 charge → renewal → cancel → lock) moves to 13B-05 with the cancel UI; 13B-03's lifecycle acceptance is proven as time-travel pgTAP (`billing_lifecycle.test.sql`) and the TS/SQL tick parity. | The cancel action is 13B-05; the DB access rule cannot be time-travelled from the browser. |
+| E-36 | 13B-04: `pdf_sha256` is the SHA-256 of the canonical invoice content (number, date, parties, figures) computed at issue in SQL; the PDF render of a fixed invoice is pinned by a golden hash in `invoice-pdf-golden.spec.ts`. | D-13 renders on demand in Node; the row cannot hash a file it never stores. |
+| E-37 | 13B-04: credit-note numbers use `CQ/CN/<fy>/<6 digits>` (series CN, 13B-07); invoices `CQ/<fy>/<6 digits>`. The ₹5 mandate token is reported `refunded` by the provider, so only `captured` payments are invoiced. | Plan format; the token is never a charge. |
+| E-38 | 13B-04: a capture that differs from the expected amount: the invoice follows the money (the taxable value whose half-up tax makes the total exact, else the paisa absorbed) and an `invoice_mismatch` finding fires `billing_invoice_mismatch`. | SUB §14.5 step 5. |
+| E-39 | 13B-04: the payment writer is a separate `billing_record_payment_system` called by the sync job after `apply_provider_state` (FF-3 closed); the invoice email ("download in the app", no attachment, no link) is best effort with an idempotency key. | Keeps apply_provider_state unchanged; an invoice exists even if the email fails. |
+| E-40 | 13B-04: test teardown deletes a run's `saas_invoices`/`saas_payments` as postgres before its tenants (they are RESTRICT survivors in production, SUB §6.6). | Tests own their data; production never deletes them. |
+| E-41 | 13B-05: plan 13B-05 said "no migration"; the owner cancel and the subscription replacement (resume, change method, re-purchase) need definer commands: `000194_owner_billing_commands.sql`. The review fix round moves to 000197 (08a and 08b folded, E-2); coupons 000195, refunds 000196. | A cancel must be version-checked and atomic with its event; the mapping swap must clear the owner's cancel (FF-4). |
+| E-42 | 13B-05: the billing page stays at `/settings/plan` (nav "Plan & billing", existing specs); notices point to `/settings/plan`. | No churn in tested routes (the D-7 rule). |
+| E-43 | 13B-05: one replacement primitive serves resume, change method and re-purchase: a new provider subscription stored as pending before checkout, completed only from a provider snapshot of it (signature first), the old subscription cancelled after (change method in a paid period: at cycle end). Re-purchase applies the snapshot through provider_next_state (T8 when the first charge is in it). The Fake's checkout charges an immediate-start subscription at authorisation, as Razorpay does. | Razorpay subscriptions cannot be restarted or re-mandated (SUB §5.3, §8.2). |
+| E-44 | 13B-05: cancel and every mandate change are owner only, behind recent authentication (`billing.subscription.cancel`, `billing.mandate.change` on the sensitive and recent-auth lists; refusal `{ code: "recent_auth_required" }`); the page shows the refusal text, the re-auth dialog wiring is FF-11. Banners (trial days left, past due, cancelling) are FF-12; the billing page's status line carries the same facts. | Acceptance-critical parts first (deadline). |
 
 ## Forward-fix items
 
@@ -38,11 +62,19 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | FF-4 | 13B-01 | Re-purchase stores the NEW subscription id and clears `cancel_source`/`canceled_at`/`cancel_at_period_end` in the same command (E-12: after an owner cancel an `active` snapshot never revives access). A real production-build check that `TEST_NOW` is compiled out (E-15) in the e2e/build lane. | 13B-05 |
 | FF-5 | 13B-01 | `billing.sync_refund` handler and a backfill of unprocessed `refund.*` rows of `billing_internal.provider_webhook_events` (E-9). | 13B-07 |
 | FF-6 | 13B-01 | The e2e app server's allow-listed env (`tests/e2e/support/app-env.ts`) needs a locally generated `RAZORPAY_WEBHOOK_SECRET` once an e2e posts webhooks (BILLING_PROVIDER defaults to `fake` in e2e). | 13B-02/03 |
+| FF-7 | 13B-02 | A00-3 "account exists" email to a confirmed address that signs up again (needs the Send Email hook path or a server-side notice; hosted only). | V2-14 |
+| FF-8 | 13B-02 | `auth.signup_verified` / `clinic.created` auth events (AUTH §3.1 diagram): `log_auth_event` has a closed event list; add both with the auth-events catalogue. | V2-14 |
+| FF-9 | 13B-02 | Lane-only: `tests/integration/auth/password-auth.spec.ts` and `auth-config-applied.spec.ts` hard-code Mailpit at 54324, so their mail legs fail on an offset lane (CI is offset 0). | test infra |
+| FF-10 | 13B-03 | SUB §6.3 "at transition" owner notices (trial started, payment failed, access paused, welcome back) by email. | V2-14 |
+| FF-11 | 13B-05 | Open the re-auth dialog (components/auth/reauth-dialog) on a `recent_auth_required` answer of the billing actions, then retry. | V2-14 |
+| FF-12 | 13B-05 | App-wide subscription banners (trial days left, past due "update method", cancelling, AI preview ends with the trial). | V2-14 |
 
 ## Deferred to V2-13 merge
 
 - 13B-01: classify `billing_internal.provider_webhook_events` in the V2-13 retention registry and null its `payload` after 90 days in the retention sweep (T-13B-11; SUB §10.2 `platform.retention_sweep`). Everything else of 13B-01 is built.
 
+- 13B-02: classify `billing_profiles` and `billing_internal.billing_owner_ledger` in the retention registry; delete `incomplete` clinics after 7 days and purge unconfirmed auth users after 7 days (SUB §5.1, AUTH §3.1) through the purge machinery; add `billing-housekeeping` to `ops.ensure_schedules` (E-30).
+- 13B-03/04: retention registry rows for `billing_internal.billing_notices`, `reconcile_findings` and the survivors `saas_payments`, `saas_invoices` (statutory, SUB §6.6); `ops.ensure_schedules` learns `billing-tick`, `billing-reconcile`, `billing-notify`.
 ## 13B-01 Provider seam, Fake, Razorpay adapter, webhook ingress and the sync job (tracer)
 
 Migration `000190_billing_provider.sql` (provisional; plan text 000180).
@@ -117,3 +149,86 @@ restored from the scratch copy (the check is back; grep for `false &&` = 0) and 
 **Deferred to V2-13 merge**: retention classification and 90-day payload nulling of `provider_webhook_events` (above).
 **PO actions**: none new; 13B-P1 now names the env keys `RAZORPAY_KEY_ID` (rzp_test_ on staging), `RAZORPAY_KEY_SECRET`,
 `RAZORPAY_WEBHOOK_SECRET` (≥ 16 characters) and `BILLING_PROVIDER=razorpay`.
+
+
+## 13B-02 Owner signup, onboarding and mandate checkout (AUTH-07, PWA resume)
+
+Built by the orchestrator in its own turn (the 13B-01 executor's background runs had blocked the lane; E-5 adjusted: later plans are
+built inline to avoid forced hand-backs).
+
+- Migration `000191_owner_onboarding.sql` (provisional): `platform_settings.public_signup_open`; `billing_internal.gstin_valid` and
+  `gst_state_code_valid`; `public.billing_profiles` (owner/admin SELECT via `authz.billing_tenant_ids`, writes only via
+  `public.save_billing_profile`); `billing_internal.billing_owner_ledger` + row trigger + backfill; `tenant_subscriptions.trial_eligible`,
+  `checkout_started_at`; `create_clinic_with_owner` (same signature, D-8 refusals, grant consumption); `my_clinic_creation_eligibility`;
+  `platform.grant_owner_new_clinic`; `billing_internal.begin_checkout` + `public.billing_begin_checkout_system`; `my_billing_overview`;
+  housekeeping (`stale_checkouts`, `checkout_expired`, `public.billing_housekeeping_system`, `ops.enqueue_billing_housekeeping`, pg_cron
+  `billing-housekeeping` hourly); `extra_branch` price; `private.rate_limit_policies` from 000175 + `signup.verify`.
+- App: `/signup` (`features/auth/signup-flows.ts`, `features/auth/signup.ts`, actions `completeSignupAction`, `signupVerifyGateAction`);
+  login link "New clinic? Create an account"; `/clinic/new` neutral page (AUTH §3.3) and refusal texts; `/onboarding/billing` rebuilt
+  (profile form, trial copy "₹5 is verified and refunded… ₹1,499 + GST (₹1,768.82)", checkout modal Razorpay/Fake, "Confirming your
+  AutoPay…" poll, server fetch on every load); `features/subscriptions/{commands,system,queries,schemas}.ts`; `lib/billing/{anchor,gstin,sync}.ts`
+  (the sync job now shares `fetchProviderSnapshot`); job `billing.housekeeping`; dev route action `checkout_authorize`.
+- Registries: EXPECTED_MIGRATION 000191; schema snapshot `--check` PASS; `npm run db:types`; pgTAP FLOOR 11377 → 11513 (+ owner_onboarding
+  40, + authz_matrix 96) and REQUIRED_FILES; authz matrix row `billing_profiles` (`npm run authz:gen`, lock rule includes it for owner/admin);
+  definer catalogue (5 functions); guard manifest (6 actions, 3 leg-3 exemptions with reasons); server-routes regenerated; public path
+  `/signup`; auth-policy `signup` row true (config.toml staged from the committed blob, lane edits not committed).
+- Tests (tool output): `owner_onboarding.test.sql` `Files=1, Tests=40` PASS; definer_functions, subscription_invariant, authz_completeness,
+  authz_matrix, access_lock_rls, grants, today_signals, billing_provider, fk_indexes: PASS. Vitest: signup-flows + anchor-gstin + ci/auth
+  policy + public-paths + rate-limit + generator-drift + server-routes `12 files, 162 passed`; guard-actions after fixes (see final sweep).
+  E2E (desktop-chrome, pixel-7, iphone-15, --retries=0): `signup-checkout.spec.ts` (J-A1, checkout closed then confirmed from the provider,
+  repeat owner) + journey-02: `17 passed (1.3m)`.
+- Fails-without (High: mandate for an unverified email): with the verified-email clause removed from `private.clinic_creation_verdict`
+  (inside a rolled-back transaction), owner_onboarding went red: `not ok 16 - an unverified user: email_unverified` (have: allowed) and
+  `not ok 17 - an unverified email cannot create a clinic` (have: false); restored, re-run `Tests=40 PASS`.
+- Security-sensitive files: `supabase/migrations/000191_owner_onboarding.sql`, `app/(auth)/signup/**`, `features/auth/signup*.ts`,
+  `features/subscriptions/**`, `lib/billing/{anchor,gstin,sync}.ts`, `lib/jobs/internal/handlers/billing-housekeeping.ts`,
+  `app/api/dev/billing-fake/route.ts`, `lib/supabase/system.ts` (reason), `eslint.config.mjs` (A5 zone), `supabase/config.toml` + `auth-policy.json`.
+
+## 13B-03 Lifecycle tick, reconcile, notices
+
+- Migration `000192_billing_lifecycle.sql` (provisional): `lifecycle_cfg`, `tick_next_state` (TS twin), `lifecycle_tick`, A13 CHECK, the
+  lock side-effects trigger, `billing_notices` + `notices_due` + `public.billing_notices_system`, `reconcile_findings` +
+  `public.billing_reconcile_system`, `public.billing_tick_system`, alert rules `billing_divergence`, `debit_without_gstin`,
+  `payment_after_cancel`, `ops.enqueue_billing_job` and pg_cron `billing-tick` (15 min), `billing-reconcile` (21:30 UTC = 03:00 IST),
+  `billing-notify` (03:30 UTC = 09:00 IST).
+- App: `lib/jobs/internal/handlers/billing-lifecycle.ts` (billing.tick, billing.reconcile, billing.notify), `lib/email/templates/billing-notice.ts`
+  (tag `billing-notice`).
+- Tests: `billing_lifecycle.test.sql` 37 PASS (cancelled trial locked at trial_end exactly, active cancelling at period end, T3 after
+  anchor + 24 h with 4-day grace, least(grace, halted), buffer 0 / grace 0, comp D-17, share links revoked except prescription,
+  queued messages cancelled, idempotent second tick, A13, notice claim/dedupe/release, three alerts). Vitest `lifecycle-tick-db`
+  (every tick row SQL = TS), `notices-no-links` (13 passed).
+- Fails-without (High: access after cancel when jobs stop): the access-level assertions run BEFORE any tick at that instant
+  (`trial cancelled: locked at trial_end exactly` passes while the stored status is still `trialing`); the rule is timestamp-based.
+  Template regex: a signed storage URL inserted into the debit template turned `debit_3d` and `debit_1d` red; restored, 13 passed.
+
+## 13B-04 SaaS GST invoices and payments
+
+- Migration `000193_saas_invoices.sql` (provisional): `saas_payments`, `saas_invoices` (final shape, D-14; RESTRICT to tenants),
+  `billing_internal.saas_invoice_sequences` + `next_invoice_number` (row lock), `tax_split`, `issue_invoice`, `record_payment`,
+  `public.billing_record_payment_system`, `platform_settings.supplier_legal_name`, alert `billing_invoice_mismatch`.
+- App: `lib/billing/tax.ts`; `features/subscriptions/invoice-pdf/{document.tsx,render.ts}`; route `GET /api/billing/invoices/[id]/pdf`
+  (clinic:manage, billing scope, RLS read, `private, no-store`; guard manifest `session` resource invoice); the sync job records the payment
+  and emails "invoice ready in the app".
+- Tests: `saas_invoices.test.sql` 24 PASS (₹1,499.00 + ₹134.91 + ₹134.91 = ₹1,768.82 intra, IGST ₹269.82 inter, gapless 000001/000002,
+  FY rollover 31 Mar 23:59 / 1 Apr 00:00 IST, idempotent re-record, token not invoiced, mismatch back-calculated 74950 + 6746 + 6746 with
+  the alert, RLS owner/receptionist/clinic B, foreign subscription refused). Vitest `tax-split` (TS = SQL), `invoice-pdf-golden`
+  (byte-stable, pinned hash), `invoice-numbering-db` (50 parallel sessions → 000001..000050).
+- Fails-without (High: numbering gap/duplicate): with `FOR UPDATE` removed from `next_invoice_number` (and a 50 ms gap between read and
+  write, applied with psql on the local stack only), the 50-parallel spec went red: `duplicate key value violates unique constraint
+  "saas_invoices_number_key"`; restored by `db reset`, re-run green (23 passed with the tick and notice specs).
+- Registries for 000191-000193: EXPECTED_MIGRATION 000193; schema snapshot `--check` PASS; db:types; pgTAP FLOOR 11958 (full run
+  `Files=108, Tests=11959` incl. restore_drill_checks; all database files PASS after the fixes); authz matrix rows `saas_payments`,
+  `saas_invoices`, `billing_internal.billing_notices`, `reconcile_findings` (authz:gen); definer catalogue; platform RPC list (six);
+  rate-limit policy list; billing catalogue (five products); Vitest REQUIRED_FILES (+7).
+
+## 13B-05 Owner billing UI, locked pages, lock end to end
+
+- Migration `000194_owner_billing_commands.sql` (provisional, E-41): `owner_cancel`, pending replacement columns, `begin_replacement`,
+  `complete_replacement`, `public.billing_owner_command_system`.
+- App: `/settings/plan` rebuilt (status line "Free trial until …, then ₹1,499 + GST (₹1,768.82) per month via UPI AutoPay (…). Cancel
+  anytime.", method, access until, "AI features: Coming soon", invoices with PDF links; the "Plan management arrives with billing" copy is
+  gone); `components/subscription/{billing-actions,invoice-list,checkout-modal}.tsx`; `/billing/locked` gets Renew (owner) and the
+  invoices; actions `cancelSubscriptionAction`, `startReplacementAction`, `verifyReplacementAction` (owner, recent auth).
+- Tests: `owner_billing.test.sql` 17 PASS; recent-auth-db 53 passed and sensitive-actions-db green with the new entries; e2e
+  `tests/e2e/billing/owner-billing.spec.ts` (prices + AI coming soon + no AI buy control, cancel in trial with the provider cancelled at
+  once, resume, change method to card, renew from locked → Today with T8, spec 9 heartbeat lock) desktop-chrome 11 passed (with setup).

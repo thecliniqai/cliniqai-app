@@ -165,8 +165,9 @@ select set_eq(
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'platform' $$,
   array['extend_trial:true:true:authenticated,service_role', 'set_comp:true:true:authenticated,service_role',
         'grant_override:true:true:authenticated,service_role', 'create_plan_price:true:true:authenticated,service_role',
-        'set_product_availability:true:true:authenticated,service_role']::text[],
-  'platform has exactly the five RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only');
+        'set_product_availability:true:true:authenticated,service_role',
+        'grant_owner_new_clinic:true:true:authenticated,service_role']::text[],
+  'platform has exactly the six RPCs (13B-02 adds grant_owner_new_clinic): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||
           coalesce((select string_agg(a.grantee::regrole::text, ',' order by 1)

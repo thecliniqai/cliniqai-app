@@ -1,0 +1,350 @@
+"use server";
+
+import { resolveServiceContext } from "@/lib/auth/context";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
+import { getBillingProvider } from "@/lib/billing";
+import { billingNow } from "@/lib/billing/clock";
+import { trialFirstChargeAt } from "@/lib/billing/anchor";
+import { BillingProviderError, PROVIDER_ID_PATTERN } from "@/lib/billing/provider";
+import { serverEnv } from "@/lib/env-server";
+import { errorTag, log } from "@/lib/log";
+import { markAction } from "@/lib/observability/db-timing";
+import { en } from "@/messages/en";
+import { readBillingOverview } from "./queries";
+import { billingProfileSchema, verifyCheckoutSchema } from "./schemas";
+import {
+  beginCheckout,
+  checkoutPrice,
+  fetchSnapshot,
+  ownerCommand,
+  storedSubscriptionId,
+  syncCheckout,
+} from "@/features/subscriptions/system";
+
+/**
+ * Owner onboarding and checkout server actions (V2-13b 13B-02; SUB §5.1, §5.4; AUTH §3.1; D-4, D-10, D-18, D-19).
+ *
+ * Every action authenticates from the session cookie, resolves the clinic from the session (never from input) and checks the role:
+ * the billing profile is owner/admin (`clinic:manage`), checkout and its confirmation are the owner's (DR7). They run while the clinic
+ * is `incomplete` (access `billing`). Provider truth (D-4): the browser never sends a status; the checkout result is only a trigger
+ * for a server-side signature check and a provider fetch.
+ */
+
+type Msg = { ok: false; message: string; code?: "recent_auth_required" };
+const t = () => en.subscription.checkout;
+
+export type SaveProfileResult = { ok: true; version: number } | Msg;
+
+export async function saveBillingProfileAction(input: unknown): Promise<SaveProfileResult> {
+  await markAction("subscriptions.save_billing_profile");
+  const resolved = await resolveServiceContext("clinic:manage", "billing");
+  if (!resolved.ok) return { ok: false, message: resolved.error };
+  const parsed = billingProfileSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? t().profile_invalid };
+  const p = parsed.data;
+  const { data, error } = await resolved.ctx.db.rpc("save_billing_profile", {
+    p_tenant_id: resolved.ctx.tenantId,
+    p_legal_name: p.legalName,
+    p_gstin: p.gstin ?? (null as never),
+    p_state_code: p.stateCode,
+    p_address: p.address ?? (null as never),
+    p_billing_email: p.billingEmail ?? (null as never),
+    p_whatsapp_billing_opt_in: p.whatsappBillingOptIn,
+    p_plans_branches: p.plansBranches,
+    p_expected_version: p.expectedVersion ?? (null as never),
+  });
+  if (error) {
+    const message = error.message ?? "";
+    if (message.includes("ROW_CHANGED")) return { ok: false, message: t().profile_changed };
+    if (message.includes("INPUT_INVALID")) return { ok: false, message: t().profile_invalid };
+    log.warn({ event: "subscriptions.profile_save_failed", code: errorTag(error) });
+    return { ok: false, message: t().failed };
+  }
+  return { ok: true, version: Number((data as { version?: number } | null)?.version ?? 1) };
+}
+
+export type StartCheckoutResult =
+  | { ok: true; state: "checkout"; provider: "razorpay" | "fake"; keyId: string | null; subscriptionId: string; trial: boolean }
+  | { ok: true; state: "pending" | "started" | "signup_closed" | "profile_required" }
+  | Msg;
+
+export async function startTrialCheckoutAction(): Promise<StartCheckoutResult> {
+  await markAction("subscriptions.start_trial_checkout");
+  const resolved = await resolveServiceContext("clinic:manage", "billing");
+  if (!resolved.ok) return { ok: false, message: resolved.error };
+  const { ctx } = resolved;
+  if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
+
+  const overview = await readBillingOverview(ctx.db);
+  if (!overview) return { ok: false, message: t().failed };
+  if (overview.status !== "incomplete") return { ok: true, state: "started" };
+  if (!overview.profile) return { ok: true, state: "profile_required" };
+  if (overview.checkoutPending) {
+    // SUB §5.4: never a second checkout while a created one exists; the stored one may already be authorised.
+    const synced = await syncCheckout(ctx.tenantId);
+    if (synced === "applied") return { ok: true, state: "started" };
+    return { ok: true, state: "pending" };
+  }
+  // D-10: no code-less debit before the GSTIN exists and signup is opened (13B-06 adds the `uat` code path).
+  if (!overview.signupOpen) return { ok: true, state: "signup_closed" };
+  if (!overview.price) return { ok: false, message: t().unavailable };
+
+  const env = serverEnv();
+  const price = await checkoutPrice(overview.price.id);
+  const fake = env.BILLING_PROVIDER === "fake";
+  // D-18: a plan is never bought without its provider plan (the Fake accepts a placeholder in the local tiers only).
+  const planId = price?.providerPlanId ?? (fake ? "plan_fake_standard" : null);
+  if (!price || !planId || !PROVIDER_ID_PATTERN.test(planId)) return { ok: false, message: t().unavailable };
+
+  const now = billingNow();
+  const startAt = overview.trialEligible ? trialFirstChargeAt(now, overview.price.trialDays) : undefined;
+  let subscriptionId: string;
+  try {
+    const provider = getBillingProvider();
+    const created = await provider.createSubscription({
+      planId,
+      ...(startAt ? { startAt: Math.floor(startAt.getTime() / 1000) } : {}),
+      totalCount: 120,
+      customerNotify: false,
+      notes: { tenant_id: ctx.tenantId, subject: "base" },
+    });
+    subscriptionId = created.id;
+  } catch (error) {
+    log.warn({ event: "subscriptions.checkout_create_failed", code: error instanceof BillingProviderError ? error.code : errorTag(error) });
+    return { ok: false, message: t().unavailable };
+  }
+
+  const begun = await beginCheckout(ctx.tenantId, subscriptionId, price.id, fake && !price.providerPlanId);
+  if (!begun.ok) {
+    // Never leave an orphan subscription at the provider: cancel the one just created (best effort; housekeeping retries).
+    try {
+      await getBillingProvider().cancelSubscription(subscriptionId, { atCycleEnd: false });
+    } catch (error) {
+      log.warn({ event: "subscriptions.checkout_orphan_cancel_failed", code: errorTag(error) });
+    }
+    if (begun.reason === "in_progress") return { ok: true, state: "pending" };
+    if (begun.reason === "not_incomplete") return { ok: true, state: "started" };
+    return { ok: false, message: t().unavailable };
+  }
+
+  return {
+    ok: true,
+    state: "checkout",
+    provider: fake ? "fake" : "razorpay",
+    keyId: fake ? null : (env.RAZORPAY_KEY_ID ?? null),
+    subscriptionId,
+    trial: Boolean(startAt),
+  };
+}
+
+export type ConfirmCheckoutResult = { ok: true; status: string } | Msg;
+
+/**
+ * The checkout modal's `handler` result (SUB §5.1 step 4): the server checks the signature over `payment_id|subscription_id` with the
+ * key secret, that the subscription is the one stored on THIS clinic, then fetches it from the provider and applies it (T1).
+ */
+export async function verifyCheckoutAction(input: unknown): Promise<ConfirmCheckoutResult> {
+  await markAction("subscriptions.verify_checkout");
+  const resolved = await resolveServiceContext("clinic:manage", "billing");
+  if (!resolved.ok) return { ok: false, message: resolved.error };
+  const { ctx } = resolved;
+  if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
+  const parsed = verifyCheckoutSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: t().verify_failed };
+
+  const stored = await storedSubscriptionId(ctx.tenantId);
+  if (!stored || stored !== parsed.data.subscriptionId) return { ok: false, message: t().verify_failed };
+  let valid = false;
+  try {
+    valid = getBillingProvider().verifyCheckoutSignature({
+      paymentId: parsed.data.paymentId,
+      subscriptionId: parsed.data.subscriptionId,
+      signature: parsed.data.signature,
+    });
+  } catch {
+    valid = false;
+  }
+  if (!valid) {
+    log.warn({ event: "subscriptions.checkout_signature_invalid" });
+    return { ok: false, message: t().verify_failed };
+  }
+  await syncCheckout(ctx.tenantId);
+  const overview = await readBillingOverview(ctx.db);
+  return { ok: true, status: overview?.status ?? "incomplete" };
+}
+
+// --- 13B-05: the owner's billing after checkout (SUB §5.3, §8.2; AUTH §4.6 recent auth) -------------------------------------------
+
+export type OwnerBillingResult = { ok: true; message: string } | Msg;
+
+const ownerOnly = async (sensitive: "billing.subscription.cancel" | "billing.mandate.change") => {
+  const resolved = await resolveServiceContext("clinic:manage", "billing", { sensitive });
+  if (!resolved.ok) return { ok: false as const, message: resolved.error };
+  if (resolved.ctx.role !== "owner") return { ok: false as const, message: t().owner_only };
+  const recent = await requireRecentAuth(sensitive, "sensitive");
+  if (!recent.ok) {
+    return recent.reason === "RECENT_AUTH_REQUIRED"
+      ? { ok: false as const, code: "recent_auth_required" as const, message: recent.error }
+      : { ok: false as const, message: recent.error };
+  }
+  return { ok: true as const, ctx: resolved.ctx };
+};
+
+/**
+ * Cancel (SUB §5.3, §6.3): in the trial the provider subscription is cancelled at once (Razorpay refuses cycle-end cancels before
+ * the first cycle) and access continues to trial_end exactly; in a paid period it is cancelled at cycle end and access continues to
+ * the period end. The provider is told first; the clinic's flags follow (`owner_cancel`, version-checked).
+ */
+export async function cancelSubscriptionAction(input: unknown): Promise<OwnerBillingResult> {
+  await markAction("subscriptions.cancel_subscription");
+  const guard = await ownerOnly("billing.subscription.cancel");
+  if (!guard.ok) return guard;
+  const { ctx } = guard;
+  const expectedVersion = Number((input as { expectedVersion?: unknown } | null)?.expectedVersion);
+  const overview = await readBillingOverview(ctx.db);
+  if (!overview || !["trialing", "active"].includes(overview.status) || overview.cancelAtPeriodEnd) {
+    return { ok: false, message: t().cancel_unavailable };
+  }
+  const subscriptionId = await storedSubscriptionId(ctx.tenantId);
+  if (subscriptionId) {
+    try {
+      await getBillingProvider().cancelSubscription(subscriptionId, { atCycleEnd: overview.status === "active" });
+    } catch (error) {
+      log.warn({ event: "subscriptions.cancel_provider_failed", code: error instanceof BillingProviderError ? error.code : errorTag(error) });
+      return { ok: false, message: t().unavailable };
+    }
+  }
+  const done = await ownerCommand("cancel", ctx.tenantId, ctx.userId, {
+    expected_version: Number.isInteger(expectedVersion) ? expectedVersion : null,
+  });
+  if (!done.ok) return { ok: false, message: done.reason === "ROW_CHANGED" ? t().profile_changed : t().cancel_unavailable };
+  return { ok: true, message: t().cancelled };
+}
+
+export type ReplacementMode = "resume" | "change_method" | "repurchase";
+
+/**
+ * Resume, change the payment method, or re-purchase (SUB §5.3, §8.2, T8): a NEW provider subscription (Razorpay subscriptions cannot
+ * be restarted or have their mandate changed) is created and stored as pending before checkout opens; `verifyReplacementAction`
+ * completes it from provider truth. Start: resume/change method at the next anchor (trial end or period end), past due and
+ * re-purchase at once.
+ */
+export async function startReplacementAction(mode: ReplacementMode): Promise<StartCheckoutResult> {
+  await markAction("subscriptions.start_replacement");
+  const guard = await ownerOnly("billing.mandate.change");
+  if (!guard.ok) return guard;
+  const { ctx } = guard;
+  if (mode !== "resume" && mode !== "change_method" && mode !== "repurchase") return { ok: false, message: t().failed };
+  const overview = await readBillingOverview(ctx.db);
+  if (!overview?.price) return { ok: false, message: t().unavailable };
+  const env = serverEnv();
+  const price = await checkoutPrice(overview.price.id);
+  const fake = env.BILLING_PROVIDER === "fake";
+  const planId = price?.providerPlanId ?? (fake ? "plan_fake_standard" : null);
+  if (!price || !planId || !PROVIDER_ID_PATTERN.test(planId)) return { ok: false, message: t().unavailable };
+
+  const now = billingNow().getTime();
+  const anchor =
+    mode === "repurchase" || overview.status === "past_due"
+      ? null
+      : overview.status === "trialing"
+        ? overview.trialEnd
+        : overview.currentPeriodEnd;
+  const startAt = anchor && Date.parse(anchor) > now ? Math.floor(Date.parse(anchor) / 1000) : undefined;
+
+  let subscriptionId: string;
+  try {
+    const created = await getBillingProvider().createSubscription({
+      planId,
+      ...(startAt ? { startAt } : {}),
+      totalCount: 120,
+      customerNotify: false,
+      notes: { tenant_id: ctx.tenantId, subject: "base" },
+    });
+    subscriptionId = created.id;
+  } catch (error) {
+    log.warn({ event: "subscriptions.replacement_create_failed", code: error instanceof BillingProviderError ? error.code : errorTag(error) });
+    return { ok: false, message: t().unavailable };
+  }
+  const begun = await ownerCommand("begin_replacement", ctx.tenantId, ctx.userId, {
+    subscription_id: subscriptionId,
+    mode,
+    expected_version: overview.version,
+  });
+  if (!begun.ok) {
+    try {
+      await getBillingProvider().cancelSubscription(subscriptionId, { atCycleEnd: false });
+    } catch (error) {
+      log.warn({ event: "subscriptions.checkout_orphan_cancel_failed", code: errorTag(error) });
+    }
+    if (begun.reason === "CHECKOUT_IN_PROGRESS") return { ok: true, state: "pending" };
+    return { ok: false, message: begun.reason === "ROW_CHANGED" ? t().profile_changed : t().mode_unavailable };
+  }
+  return {
+    ok: true,
+    state: "checkout",
+    provider: fake ? "fake" : "razorpay",
+    keyId: fake ? null : (env.RAZORPAY_KEY_ID ?? null),
+    subscriptionId,
+    trial: false,
+  };
+}
+
+/** The replacement checkout's result: signature over the PENDING subscription of this clinic, then provider truth completes it. */
+export async function verifyReplacementAction(input: unknown): Promise<ConfirmCheckoutResult> {
+  await markAction("subscriptions.verify_replacement");
+  const guard = await ownerOnly("billing.mandate.change");
+  if (!guard.ok) return guard;
+  const { ctx } = guard;
+  const parsed = verifyCheckoutSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: t().verify_failed };
+  const pending = await ownerCommand("pending", ctx.tenantId, ctx.userId);
+  const pendingId = pending.ok ? pending.data.pending_subscription_id : null;
+  if (typeof pendingId !== "string" || pendingId !== parsed.data.subscriptionId) return { ok: false, message: t().verify_failed };
+  let valid = false;
+  try {
+    valid = getBillingProvider().verifyCheckoutSignature(parsed.data);
+  } catch {
+    valid = false;
+  }
+  if (!valid) return { ok: false, message: t().verify_failed };
+  let snapshot;
+  try {
+    snapshot = await fetchSnapshot(pendingId);
+  } catch {
+    return { ok: false, message: t().verify_failed };
+  }
+  const done = await ownerCommand("complete_replacement", ctx.tenantId, ctx.userId, { snapshot });
+  if (!done.ok) return { ok: false, message: t().verify_failed };
+  const oldId = done.data.old_subscription_id;
+  const mode = done.data.mode;
+  if (typeof oldId === "string" && oldId !== pendingId) {
+    const before = await readBillingOverview(ctx.db);
+    try {
+      // change method in a paid period: the old mandate covers the running cycle and ends at its end (SUB §8.2).
+      await getBillingProvider().cancelSubscription(oldId, { atCycleEnd: mode === "change_method" && before?.status === "active" });
+    } catch (error) {
+      // Already cancelled (resume, re-purchase) or ended at the provider: nothing left to cancel.
+      log.info({ event: "subscriptions.replaced_old_cancel_skipped", code: errorTag(error) });
+    }
+  }
+  const after = await readBillingOverview(ctx.db);
+  return { ok: true, status: after?.status ?? "unknown" };
+}
+
+/**
+ * The page's resume and poll path (SUB §5.4): while the clinic is incomplete with a stored provider subscription, fetch it from the
+ * provider and apply it. Owner/admin; answers the stored status only.
+ */
+export async function refreshCheckoutAction(): Promise<ConfirmCheckoutResult> {
+  await markAction("subscriptions.refresh_checkout");
+  const resolved = await resolveServiceContext("clinic:manage", "billing");
+  if (!resolved.ok) return { ok: false, message: resolved.error };
+  const { ctx } = resolved;
+  const before = await readBillingOverview(ctx.db);
+  if (!before) return { ok: false, message: t().failed };
+  if (before.status !== "incomplete" || !before.checkoutPending) return { ok: true, status: before.status };
+  await syncCheckout(ctx.tenantId);
+  const after = await readBillingOverview(ctx.db);
+  return { ok: true, status: after?.status ?? before.status };
+}

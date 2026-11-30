@@ -20,7 +20,9 @@ export type EmailTag =
   /** V2-05 05-07b (AUTH-06): a staff invitation from the `email.invite` job: clinic, role, link, expiry; no PHI. */
   | "staff-invite"
   /** V2-11 11-04 (D-16): an account notice (a sign-in factor added or removed, the sign-in email changed); no code, no link, no PHI. */
-  | "account-notice";
+  | "account-notice"
+  /** V2-13b 13B-03 (SUB §6.3): an owner billing notice (debit, failed payment, access end, archive, purge); no link, no code. */
+  | "billing-notice";
 
 export interface EmailMessage {
   /** One recipient. */

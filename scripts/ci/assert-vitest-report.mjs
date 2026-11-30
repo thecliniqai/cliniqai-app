@@ -638,6 +638,13 @@ const REQUIRED_FILES = [
   "tests/billing/lifecycle-next-state.spec.ts",
   "tests/billing/lifecycle-next-state-db.spec.ts",
   "tests/billing/razorpay-adapter.spec.ts",
+  "tests/auth/signup-flows.spec.ts",
+  "tests/billing/anchor-gstin.spec.ts",
+  "tests/billing/lifecycle-tick-db.spec.ts",
+  "tests/billing/notices-no-links.spec.ts",
+  "tests/billing/tax-split.spec.ts",
+  "tests/billing/invoice-pdf-golden.spec.ts",
+  "tests/billing/invoice-numbering-db.spec.ts",
   "tests/billing/fake-provider.spec.ts",
 ];
 

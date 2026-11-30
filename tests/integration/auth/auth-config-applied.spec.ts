@@ -60,7 +60,7 @@ describe("AUTH-02: the local GoTrue runs the auth policy (local column)", () => 
     owner = await seedTenantWithOwner(`Auth Config Clinic ${Date.now()}`);
   });
 
-  it("public settings: signups disabled, email confirmations on (no autoconfirm), email provider on, phone off", async () => {
+  it("public settings: owner signup on (AUTH-07), email confirmations on (no autoconfirm), email provider on, phone off", async () => {
     const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: PUBLISHABLE_KEY } });
     expect(res.status).toBe(200);
     const settings = (await res.json()) as {
@@ -68,7 +68,7 @@ describe("AUTH-02: the local GoTrue runs the auth policy (local column)", () => 
       mailer_autoconfirm: boolean;
       external: Record<string, boolean>;
     };
-    expect(settings.disable_signup).toBe(true);
+    expect(settings.disable_signup).toBe(false);
     expect(settings.mailer_autoconfirm).toBe(false);
     expect(settings.external.email).toBe(true);
     expect(settings.external.phone).toBe(false);
@@ -84,10 +84,11 @@ describe("AUTH-02: the local GoTrue runs the auth policy (local column)", () => 
     expect(claims.exp - claims.iat).toBe(900);
   });
 
-  it("signUp is refused with signup_disabled (A00-1)", async () => {
+  it("signUp creates an unconfirmed account and no session (AUTH-07: the emailed code confirms it)", async () => {
     const { data, error } = await client().auth.signUp({ email: syntheticAddress("signup"), password: `S-${randomBytes(12).toString("base64url")}` });
-    expect(error?.code).toBe("signup_disabled");
-    expect(data.user).toBeNull();
+    expect(error).toBeNull();
+    expect(data.session).toBeNull();
+    expect(data.user?.email_confirmed_at ?? null).toBeNull();
   });
 
   it("a second recovery request for the same address within 60 s is refused with over_email_send_rate_limit", async () => {
