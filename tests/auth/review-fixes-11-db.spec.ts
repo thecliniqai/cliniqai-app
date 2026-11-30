@@ -3,8 +3,9 @@
  *   - HIGH-1: the D-11 checks hold in the database too: with an 11-minute-old password the same token that the app refuses is
  *     refused by PostgREST (api_key_create, webhook_subscription_create, api_v1_set_enabled, set_ai_opt_in, transfer_ownership:
  *     RECENT_AUTH_REQUIRED; a direct INSERT into api_keys / webhook_subscriptions: 42501); a fresh password passes both.
- *   - HIGH-2: a factor enrolled through GoTrue on an unattended session (password 11 minutes old) reaches aal2 with a fresh code,
- *     yet neither the app gate nor the database accept it for 24 h; with the enrolment moved back 25 h both accept it.
+ *   - HIGH-2 (11-07b): a factor enrolled through GoTrue on an unattended session (password 11 minutes old) reaches aal2 with a
+ *     fresh code, yet neither the app gate nor the database accept it, at any factor age (moved back 25 h: still refused); the
+ *     password and a code (`password_totp`) prove it.
  *   - L-2: demoting an admin (updateStaffMember) needs recent authentication; nothing changes without it.
  *   - MEDIUM-1: re-authentication stops after 10 attempts of one session (rate_limited, GoTrue not asked), another session of the
  *     same user still gets its own budget; the email-change confirmation shares the buckets.
@@ -157,7 +158,7 @@ describe("V2-11 11-07: D-11 in the database, young factors, demotion, re-auth li
     expect(await rpcAnswer(stale, "api_key_create", keyArgs(t, "after reauth"))).toBe("ok");
   }, 60_000);
 
-  it("HIGH-2: a factor enrolled on an unattended session gives nothing for 24 h (app and database); older, it counts", async () => {
+  it("HIGH-2 / 11-07b: a factor enrolled on an unattended session gives nothing (app and database), however old; the password and a code prove it", async () => {
     const victim = await seedTenantWithOwner(`Synthetic Young Factor ${randomUUID().slice(0, 6)}`);
     const session = await signIn(victim.userEmail);
     await age(session, 11 * 60);
@@ -170,14 +171,60 @@ describe("V2-11 11-07: D-11 in the database, young factors, demotion, re-auth li
 
     request(session);
     const refused = await createApiKey("Synthetic young factor key", ["slots:read"]);
-    expect(recentAuthRefusal(refused)).toBe("totp");
+    expect(recentAuthRefusal(refused)).toBe("password_totp");
     expect(await rpcAnswer(session, "api_key_create", keyArgs(victim.tenantId, "young factor"))).toBe("P0001:RECENT_AUTH_REQUIRED");
 
-    // Control: the same factor 25 h old (the window has passed) and the same fresh code: both accept.
+    // 11-07b: the same factor 25 h old (the session's password still predates the enrolment by more than 600 s), the same fresh code:
+    // still refused by both (11-07 accepted it here).
     psql(`update auth.mfa_factors set created_at = now() - interval '25 hours' where id = '${enrolled!.id}'`);
+    psql(`update auth.mfa_amr_claims set updated_at = now() - interval '26 hours' where session_id = '${await sessionIdOf(session)}' and authentication_method = 'password'`);
+    expect((await session.auth.refreshSession()).error).toBeNull();
     request(session);
-    expect(await createApiKey("Synthetic old factor key", ["slots:read"])).toMatchObject({ success: true });
+    expect(recentAuthRefusal(await createApiKey("Synthetic old factor key", ["slots:read"]))).toBe("password_totp");
+    expect(await rpcAnswer(session, "api_key_create", keyArgs(victim.tenantId, "old factor"))).toBe("P0001:RECENT_AUTH_REQUIRED");
+
+    // Control: the owner proves the password and a code; app and database accept.
+    request(session);
+    expect(await reauthenticateAction({ method: "password_totp", password: seededUserPassword(), code: totpCode(enrolled!.totp.secret) })).toEqual({ ok: true });
+    request(session);
+    expect(await createApiKey("Synthetic proven factor key", ["slots:read"])).toMatchObject({ success: true });
+    expect(await rpcAnswer(session, "api_key_create", keyArgs(victim.tenantId, "proven factor"))).toBe("ok");
   }, 90_000);
+
+  it("11-07b: PostgREST refuses an admin invitation, an admin suspension and a webhook re-enable with an 11-minute-old password; disabling is free", async () => {
+    const t = owner.tenantId;
+    const admin = await addMemberToTenant(t, "admin");
+    const membershipId = psql(`select id from public.memberships where tenant_id = '${t}' and user_id = '${admin.userId}'`)[0]!;
+    const stale = await signIn(owner.userEmail);
+    await age(stale, 11 * 60);
+    const address = `recheck-${randomUUID().slice(0, 8)}@example.com`;
+    expect(await rpcAnswer(stale, "invite_staff", { p_tenant: t, p_email: address, p_role: "admin" })).toBe("P0001:RECENT_AUTH_REQUIRED");
+    expect(await rpcAnswer(stale, "invite_staff", { p_tenant: t, p_email: address, p_role: "owner" })).toBe("P0001:RECENT_AUTH_REQUIRED");
+    expect(psql(`select count(*) from public.invitations where invited_address = '${address}'`)).toEqual(["0"]);
+    expect(await rpcAnswer(stale, "suspend_member", { p_tenant_id: t, p_membership_id: membershipId, p_client_request_id: randomUUID() })).toBe(
+      "P0001:RECENT_AUTH_REQUIRED",
+    );
+    expect(psql(`select status from public.memberships where id = '${membershipId}'`)).toEqual(["active"]);
+
+    const fresh = await signIn(owner.userEmail);
+    const { data: hook, error: hookError } = await (fresh.rpc as unknown as (f: string, a: object) => Promise<{ data: { id: string } | null; error: unknown }>)(
+      "webhook_subscription_create",
+      { p_tenant_id: t, p_endpoint_url: "https://hooks.example.com/recheck", p_event_types: ["patient.created"] },
+    );
+    expect(hookError).toBeNull();
+    const subs = stale.from("webhook_subscriptions") as unknown as {
+      update: (r: object) => { eq: (c: string, v: string) => { select: (c: string) => Promise<{ data: unknown[] | null; error: { message?: string } | null }> } };
+    };
+    const off = await subs.update({ is_active: false }).eq("id", hook!.id).select("id");
+    expect(off.error).toBeNull();
+    expect(off.data).toHaveLength(1);
+    const on = await subs.update({ is_active: true }).eq("id", hook!.id).select("id");
+    expect(on.error?.message).toBe("RECENT_AUTH_REQUIRED");
+    expect(psql(`select is_active from public.webhook_subscriptions where id = '${hook!.id}'`)).toEqual(["f"]);
+    const freshSubs = fresh.from("webhook_subscriptions") as unknown as typeof subs;
+    expect((await freshSubs.update({ is_active: true }).eq("id", hook!.id).select("id")).error).toBeNull();
+    expect(psql(`select is_active from public.webhook_subscriptions where id = '${hook!.id}'`)).toEqual(["t"]);
+  }, 60_000);
 
   it("L-2: demoting an admin needs recent authentication; nothing changes without it", async () => {
     const admin = await addMemberToTenant(owner.tenantId, "admin");

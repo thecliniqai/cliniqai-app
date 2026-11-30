@@ -216,11 +216,13 @@ function InvitationRow({
   onRevoked: () => void;
 }) {
   const [busy, setBusy] = useState<"resend" | "revoke" | null>(null);
+  // D-11 (11-07b): re-issuing an owner or admin invitation asks for recent authentication; the resend is sent once more.
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
   const run = async (kind: "resend" | "revoke") => {
     setBusy(kind);
     try {
       if (kind === "resend") {
-        const res = await resendInvite({ invitationId: invitation.id });
+        const res = await guarded(() => resendInvite({ invitationId: invitation.id }));
         if (res.success) {
           onResent(res.expiresAt);
           notify.success(`A new invitation link was sent to ${invitation.invited_address}. The previous link no longer works.`);
@@ -261,6 +263,7 @@ function InvitationRow({
           </div>
         )}
       </div>
+      {reauthDialog}
     </li>
   );
 }
@@ -279,8 +282,10 @@ function StatusDialog({
   onDone: (id: string, status: "active" | "suspended") => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  // D-11 (11-07b): suspending or reactivating an owner or an admin asks for recent authentication; the same request is sent once more.
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
   const command = useConfirmedCommand<{ kind: "suspend" | "reactivate"; membershipId: string }, { membershipId: string; status: "active" | "suspended" }>({
-    call: (vars, id) => (vars.kind === "suspend" ? suspendStaffAction : reactivateStaffAction)({ membershipId: vars.membershipId }, id),
+    call: (vars, id) => guarded(() => (vars.kind === "suspend" ? suspendStaffAction : reactivateStaffAction)({ membershipId: vars.membershipId }, id)),
     keyOf: (vars) => `${vars.kind}:${vars.membershipId}`,
     onValue: (value) => {
       setError(null);
@@ -331,6 +336,7 @@ function StatusDialog({
             {suspend ? "Suspend" : "Reactivate"}
           </Button>
         </DialogFooter>
+        {reauthDialog}
       </DialogContent>
     </Dialog>
   );

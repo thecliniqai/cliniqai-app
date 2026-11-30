@@ -232,11 +232,13 @@ const codeSchema = z.string().trim().regex(/^\d{6}$/);
 const reauthSchema = z.discriminatedUnion("method", [
   z.object({ method: z.literal("password"), password: z.string().min(1).max(200), captchaToken: z.string().max(4096).nullish() }),
   z.object({ method: z.literal("totp"), code: codeSchema }),
+  // 11-07b: a TOTP user whose session predates the factor (its password is older than the enrolment - 600 s): both proofs.
+  z.object({ method: z.literal("password_totp"), password: z.string().min(1).max(200), code: codeSchema, captchaToken: z.string().max(4096).nullish() }),
 ]);
 
 /** The caller's newest verified TOTP factor id (GoTrue's own list for this session's user). */
-async function verifiedTotpFactorId(): Promise<string | null> {
-  const { data, error } = await (await createClient()).auth.mfa.listFactors();
+async function verifiedTotpFactorId(client?: Awaited<ReturnType<typeof createClient>>): Promise<string | null> {
+  const { data, error } = await (client ?? (await createClient())).auth.mfa.listFactors();
   if (error) throw error;
   return data?.totp?.find((f) => f.status === "verified")?.id ?? null;
 }
@@ -244,8 +246,9 @@ async function verifiedTotpFactorId(): Promise<string | null> {
 /**
  * Proves the user again for the recent-auth gate (D-11). TOTP users with a code (`mfa.challengeAndVerify`: the same session
  * becomes aal2 with a fresh `totp` amr). Users without a factor with their password: a new password session replaces this
- * one in the cookies (fresh `password` amr) and the replaced session is ended. A TOTP user cannot use the password (it would
- * lower the session to aal1). Writes `auth.reauthenticated`.
+ * one in the cookies (fresh `password` amr) and the replaced session is ended. A TOTP user cannot use the password alone (it
+ * would lower the session to aal1); 11-07b: `password_totp` (a session older than the factor) signs in with the password, then
+ * verifies the code on the new session (aal2, both amr entries fresh). Writes `auth.reauthenticated` per proof.
  */
 export async function reauthenticate(ctx: AccountCtx, input: unknown): Promise<SecurityResult> {
   return guarded(async () => {
@@ -267,7 +270,8 @@ export async function reauthenticate(ctx: AccountCtx, input: unknown): Promise<S
       return { ok: true };
     }
 
-    if (hasTotp || !claims.email) return failure("invalid_input");
+    // A TOTP user re-enters the password only together with a code (`password_totp`): alone it would lower the session to aal1.
+    if ((parsed.data.method === "password") === hasTotp || !claims.email) return failure("invalid_input");
     const { data: before } = await db.auth.getSession();
     const previousToken = before.session?.access_token;
     const captchaToken = parsed.data.captchaToken ?? undefined;
@@ -280,6 +284,15 @@ export async function reauthenticate(ctx: AccountCtx, input: unknown): Promise<S
     if (data.user?.id !== claims.userId) return failure("unauthenticated");
     if (data.session.access_token !== previousToken) await endSessionByToken(previousToken);
     await recordAuthEvent("auth.reauthenticated", { userId: claims.userId, method: "password", aal: "aal1", tenantId: ctx.tenantId });
+    if (parsed.data.method === "password") return { ok: true };
+
+    // 11-07b: then the code on the NEW session (aal2; its password amr is now newer than the factor's enrolment). A wrong code
+    // leaves the new aal1 session, whose next refusal asks for the code only.
+    const factorId = await verifiedTotpFactorId(db);
+    if (!factorId) return failure("invalid_input");
+    const { error: codeError } = await db.auth.mfa.challengeAndVerify({ factorId, code: parsed.data.code });
+    if (codeError) return authFailure(codeError, "invalid_code");
+    await recordAuthEvent("auth.reauthenticated", { userId: claims.userId, method: "totp", aal: "aal2", tenantId: ctx.tenantId });
     return { ok: true };
   });
 }

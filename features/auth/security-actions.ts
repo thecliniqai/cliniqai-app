@@ -58,8 +58,8 @@ export async function dismissTotpPromptAction(): Promise<SecurityResult> {
   return (await signedIn()) ?? dismissTotpPrompt();
 }
 
-/** The re-auth dialog: `{ method: "totp", code }` or `{ method: "password", password, captchaToken }`. */
-export async function reauthenticateAction(input: { method: "totp" | "password"; code?: string; password?: string; captchaToken?: string | null }): Promise<SecurityResult> {
+/** The re-auth dialog: `{ method: "totp", code }`, `{ method: "password", password, captchaToken }` or (11-07b) `password_totp` with both. */
+export async function reauthenticateAction(input: { method: "totp" | "password" | "password_totp"; code?: string; password?: string; captchaToken?: string | null }): Promise<SecurityResult> {
   await markAction("auth.reauthenticate_action");
   const resolved = await resolveServiceContext(undefined, ACCOUNT_ACCESS);
   if (!resolved.ok) return refused(resolved);

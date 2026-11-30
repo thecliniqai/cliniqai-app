@@ -5,7 +5,10 @@
  *      database, auth.mfa_enrolled recorded);
  *   2. sign out, sign in again: after the password the login asks for the code; the code lands on Today with an aal2 session;
  *   3. another device that stops after the password (aal1) asks to make a doctor an admin: the server refuses, the re-auth
- *      dialog asks for the authenticator code, and with it the same save goes through (the role in the database).
+ *      dialog asks for the authenticator code, and with it the same save goes through (the role in the database);
+ *   4. 11-07b: a device whose password sign-in predates the factor's enrolment by more than 10 minutes (its amr moved 30 minutes back,
+ *      as a second device signed in before TOTP was turned on): the dialog asks for the password AND a code (the code alone would
+ *      not do), and with both the save goes through.
  * Synthetic data only. 0 retries.
  */
 import type { Page } from "@playwright/test";
@@ -13,6 +16,7 @@ import { expect, test } from "../fixtures";
 import { ownClinic } from "../registers/support";
 import { awaitHydrated } from "../support/hydrated";
 import { guardedContext } from "../support/password-journeys";
+import { ageDevice } from "../support/reauth";
 import { addMemberToTenant, seededUserPassword } from "../../helpers/tenants";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { psql } from "../../helpers/sql";
@@ -44,7 +48,7 @@ async function passwordStep(page: Page, email: string): Promise<void> {
 }
 
 test("@golden J-A11: an owner enrols TOTP; sign-in asks for the code; a role grant on an aal1 session asks for it again", async ({ page, browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const used = new Set<string>();
   const { owner } = await ownClinic(page, "OwnerTotp");
 
@@ -110,5 +114,34 @@ test("@golden J-A11: an owner enrols TOTP; sign-in asks for the code; a role gra
     expect(psql(`select count(*) from ops.auth_events where user_id = '${owner.userId}' and event = 'auth.reauthenticated' and method = 'totp'`)).toEqual(["1"]);
   } finally {
     await other.context.close();
+  }
+
+  // 4. 11-07b: a device older than the factor: the password AND a code.
+  const nurse = await addMemberToTenant(owner.tenantId, "nurse");
+  const nurseMembership = psql(`select id from public.memberships where tenant_id = '${owner.tenantId}' and user_id = '${nurse.userId}'`)[0]!;
+  const older = await guardedContext(browser);
+  try {
+    await passwordStep(older.page, owner.userEmail);
+    await expect(older.page.getByLabel("Authenticator code")).toBeVisible();
+    await ageDevice(older.context, 30);
+    await older.page.goto("/settings/team");
+    await awaitHydrated(older.page, "[data-team-view]");
+    const row = older.page.locator(`[data-member-row="${nurseMembership}"]`);
+    await row.getByRole("button", { name: /^Change role/ }).click();
+    await older.page.locator("#role-name").fill("Synthetic Nurse");
+    await older.page.locator("#role-select").selectOption("admin");
+    await older.page.getByRole("button", { name: "Save" }).click();
+    const reauth = older.page.locator("[data-reauth-dialog]");
+    await expect(reauth).toBeVisible();
+    await expect(reauth).toContainText("This change needs your password and a fresh code from your authenticator app.");
+    expect(psql(`select role from public.memberships where id = '${nurseMembership}'`)).toEqual(["nurse"]);
+    await reauth.locator("#reauth-password").fill(seededUserPassword());
+    await reauth.getByLabel("Authenticator code").fill(await nextCode(secret, used));
+    await reauth.getByRole("button", { name: "Confirm" }).click();
+    await expect(older.page.getByText("Saved.")).toBeVisible();
+    expect(psql(`select role from public.memberships where id = '${nurseMembership}'`)).toEqual(["admin"]);
+    expect(psql(`select count(*) from ops.auth_events where user_id = '${owner.userId}' and event = 'auth.reauthenticated' and method = 'password'`)).toEqual(["1"]);
+  } finally {
+    await older.context.close();
   }
 });

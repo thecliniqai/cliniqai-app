@@ -1,7 +1,7 @@
 -- review_fixes_11.test.sql — V2-11 11-07 (migration 000175; 11-REVIEW.md triage).
---   1. private.recent_auth_ok: no factor (password 9 / 11 min, no amr, an emailed code only); a factor older than 24 h (aal1 refused, aal2 with a fresh
---      or an old totp); a factor enrolled < 24 h ago (HIGH-2: counts only with a password no older than 600 s before the enrolment); most-sensitive and a
---      dead session; my_totp_factor answers the enrolment time.
+--   1. private.recent_auth_ok: no factor (password 9 / 11 min, no amr, an emailed code only); a factor 3 days old (aal1 refused, aal2 with a fresh
+--      or an old totp); a factor counts only with a password no older than 600 s before its enrolment (HIGH-2; 11-07b: at any factor age, a 3-day-old
+--      factor on a session whose password is 4 days old is refused); most-sensitive and a dead session; my_totp_factor answers the enrolment time.
 --   2. HIGH-1 / L-2: every D-11 command at aal1 with an 11-minute-old password is refused RECENT_AUTH_REQUIRED and writes nothing; with a fresh password
 --      it passes (transfer_ownership, change_member_role grant and demotion, remove_member of an admin, api_v1_set_enabled, webhook_secret_rotate,
 --      set_ai_opt_in, api_key_create, webhook_subscription_create); a role change outside owner/admin needs nothing; the direct INSERTs are refused.
@@ -9,9 +9,11 @@
 --   4. MEDIUM-3: log_auth_event marks its rows source = 'app', stops at 10 a minute per user without writing, and the maintained counter equals the rows.
 --   5. I L-5: the referral directory listing moves the settings version (one bump).
 --   6. FF-17: view_patient_record is gone (review_fixes_09e.test.sql).
+--   7. 11-07b: invite_staff / resend_invitation of an owner/admin invitation, suspend_member / reactivate_member of an admin, and re-enabling a webhook
+--      (is_active false -> true) need recent authentication; doctor invitations, a nurse target and disabling a webhook do not.
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(55);
+select plan(75);
 
 insert into auth.users (id, email) values
   ('c1750000-0000-4000-8000-000000000101', 'c175-owner@example.test'),
@@ -19,7 +21,8 @@ insert into auth.users (id, email) values
   ('c1750000-0000-4000-8000-000000000103', 'c175-nurse@example.test'),
   ('c1750000-0000-4000-8000-000000000104', 'c175-admin2@example.test'),
   ('c1750000-0000-4000-8000-000000000105', 'c175-totp-old@example.test'),
-  ('c1750000-0000-4000-8000-000000000106', 'c175-totp-new@example.test');
+  ('c1750000-0000-4000-8000-000000000106', 'c175-totp-new@example.test'),
+  ('c1750000-0000-4000-8000-000000000107', 'c175-totp-second-device@example.test');
 insert into public.tenants (id, name) values ('c1750000-0000-4000-8000-00000000000a', 'Synthetic 000175 Clinic A');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
@@ -35,10 +38,12 @@ insert into public.memberships (id, user_id, tenant_id, role, status, full_name)
 insert into auth.sessions (id, user_id, created_at, updated_at, aal) values
   ('c1750000-0000-4000-8000-00000000d101', 'c1750000-0000-4000-8000-000000000101', now(), now(), 'aal1'),
   ('c1750000-0000-4000-8000-00000000d105', 'c1750000-0000-4000-8000-000000000105', now(), now(), 'aal2'),
-  ('c1750000-0000-4000-8000-00000000d106', 'c1750000-0000-4000-8000-000000000106', now(), now(), 'aal2');
+  ('c1750000-0000-4000-8000-00000000d106', 'c1750000-0000-4000-8000-000000000106', now(), now(), 'aal2'),
+  ('c1750000-0000-4000-8000-00000000d107', 'c1750000-0000-4000-8000-000000000107', now(), now(), 'aal2');
 insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret) values
   ('c1750000-0000-4000-8000-00000000f105', 'c1750000-0000-4000-8000-000000000105', 'Synthetic', 'totp', 'verified', now() - interval '3 days', now(), 'SYNTHETICSECRET'),
-  ('c1750000-0000-4000-8000-00000000f106', 'c1750000-0000-4000-8000-000000000106', 'Synthetic', 'totp', 'verified', now() - interval '2 hours', now(), 'SYNTHETICSECRET');
+  ('c1750000-0000-4000-8000-00000000f106', 'c1750000-0000-4000-8000-000000000106', 'Synthetic', 'totp', 'verified', now() - interval '2 hours', now(), 'SYNTHETICSECRET'),
+  ('c1750000-0000-4000-8000-00000000f107', 'c1750000-0000-4000-8000-000000000107', 'Synthetic', 'totp', 'verified', now() - interval '3 days', now(), 'SYNTHETICSECRET');
 insert into public.webhook_subscriptions (id, tenant_id, endpoint_url, event_types, signing_secret, created_by) values
   ('c1750000-0000-4000-8000-000000006001', 'c1750000-0000-4000-8000-00000000000a', 'https://hooks.example.test/c175', array['patient.created'],
    'whsec_' || repeat('ab', 24), 'c1750000-0000-4000-8000-000000000101');
@@ -93,13 +98,15 @@ select ok(not pg_temp.ok(jsonb_build_object('sub', 'c1750000-0000-4000-8000-0000
   'amr', jsonb_build_array(jsonb_build_object('method', 'otp', 'timestamp', floor(extract(epoch from now()))::bigint)))), 'no factor: an emailed code never counts');
 select ok(not pg_temp.ok(jsonb_build_object('role', 'anon')), 'no user: refused');
 select ok(not pg_temp.ok(pg_temp.claims('105', 'aal1', 5)), 'factor (3 days old): a fresh password at aal1 is refused');
-select ok(pg_temp.ok(pg_temp.claims('105', 'aal2', 9000, 5)), 'factor (3 days old): aal2 with a fresh code passes (the password may be old)');
+select ok(pg_temp.ok(pg_temp.claims('105', 'aal2', 9000, 5)), 'factor (3 days old): aal2 with a fresh code passes (the password may be old, not older than the factor)');
 select ok(not pg_temp.ok(pg_temp.claims('105', 'aal2', 9000, 660)), 'factor (3 days old): aal2 with an 11-minute-old code is refused');
 select ok(not pg_temp.ok(pg_temp.claims('106', 'aal2', 9000, 5)),
   'HIGH-2: a factor enrolled 2 h ago with a password 2.5 h old (more than 600 s before the enrolment) gives nothing');
 select ok(pg_temp.ok(pg_temp.claims('106', 'aal2', 7500, 5)),
   'HIGH-2: the same factor with a password 125 min old (at most 600 s before the enrolment) passes');
 select ok(pg_temp.ok(pg_temp.claims('106', 'aal2', 60, 5)), 'HIGH-2: a password entered after the enrolment passes (a later sign-in)');
+select ok(not pg_temp.ok(pg_temp.claims('107', 'aal2', 345600, 5)),
+  '11-07b: no 24-hour escape: a factor 3 days old on a session whose password is 4 days old (before the enrolment - 600 s) gives nothing');
 select ok(pg_temp.ok(pg_temp.claims('101', 'aal1', 5), 'most-sensitive'), 'most-sensitive: a live session passes');
 select ok(not pg_temp.ok(pg_temp.claims('101', 'aal1', 5, null, gen_random_uuid()), 'most-sensitive'), 'most-sensitive: a dead session is refused');
 select ok(not pg_temp.ok(pg_temp.claims('101', 'aal1', 5), 'anything'), 'an unknown level is refused');
@@ -175,6 +182,44 @@ select matches(pg_temp.as_c(pg_temp.fresh('101'), $$insert into public.webhook_s
   '^error:42501:', 'HIGH-1: a direct INSERT into webhook_subscriptions is refused (no grant)');
 select matches(pg_temp.as_c(pg_temp.fresh('101'), $$update public.webhook_subscriptions set endpoint_url = 'https://evil.example.test/' where id = 'c1750000-0000-4000-8000-000000006001' returning 'ok'$$),
   '^error:42501:', 'HIGH-1: a member cannot redirect a webhook (no UPDATE of endpoint_url)');
+
+-- 7. 11-07b: invitations, suspension, webhook re-enable -----------------------------------------------------------------------
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.invite_staff('c1750000-0000-4000-8000-00000000000a', 'c175-new-admin@example.test', 'admin')::text$$),
+  'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: invite_staff of an admin with an 11-minute-old password is refused');
+select is((select count(*)::int from public.invitations where invited_address = 'c175-new-admin@example.test'), 0, 'and no invitation was written');
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.invite_staff('c1750000-0000-4000-8000-00000000000a', 'c175-new-owner@example.test', 'owner')::text$$),
+  'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: invite_staff of an owner with an 11-minute-old password is refused');
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.invite_staff('c1750000-0000-4000-8000-00000000000a', 'c175-new-doctor@example.test', 'doctor') ->> 'role'$$),
+  'doctor', 'invite_staff of a doctor needs no recent authentication');
+select is(pg_temp.as_c(pg_temp.fresh('101'), $$select public.invite_staff('c1750000-0000-4000-8000-00000000000a', 'c175-new-admin@example.test', 'admin') ->> 'role'$$),
+  'admin', 'invite_staff of an admin with a fresh password passes');
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.resend_invitation((select id from public.invitations where invited_address = 'c175-new-admin@example.test'))::text$$),
+  'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: resending an admin invitation with an 11-minute-old password is refused');
+select is((select token_version from public.invitations where invited_address = 'c175-new-admin@example.test'), 1, 'and the invitation was not re-issued');
+select is(pg_temp.as_c(pg_temp.fresh('101'), $$select public.resend_invitation((select id from public.invitations where invited_address = 'c175-new-admin@example.test')) ->> 'token_version'$$),
+  '2', 'resending it with a fresh password passes');
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.resend_invitation((select id from public.invitations where invited_address = 'c175-new-doctor@example.test')) ->> 'token_version'$$),
+  '2', 'resending a doctor invitation needs no recent authentication');
+
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.suspend_member('c1750000-0000-4000-8000-00000000000a', 'c1750000-0000-4000-8000-00000000a102', gen_random_uuid())::text$$),
+  'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: suspending an admin with an 11-minute-old password is refused');
+select is((select status from public.memberships where id = 'c1750000-0000-4000-8000-00000000a102'), 'active', 'and the admin stays active');
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.suspend_member('c1750000-0000-4000-8000-00000000000a', 'c1750000-0000-4000-8000-00000000a103', gen_random_uuid()) ->> 'status'$$),
+  'suspended', 'suspending a nurse needs no recent authentication');
+select is(pg_temp.as_c(pg_temp.fresh('101'), $$select public.suspend_member('c1750000-0000-4000-8000-00000000000a', 'c1750000-0000-4000-8000-00000000a102', gen_random_uuid()) ->> 'status'$$),
+  'suspended', 'suspending the admin with a fresh password passes');
+select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.reactivate_member('c1750000-0000-4000-8000-00000000000a', 'c1750000-0000-4000-8000-00000000a102', gen_random_uuid())::text$$),
+  'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: reactivating an admin with an 11-minute-old password is refused');
+select is(pg_temp.as_c(pg_temp.fresh('101'), $$select public.reactivate_member('c1750000-0000-4000-8000-00000000000a', 'c1750000-0000-4000-8000-00000000a102', gen_random_uuid()) ->> 'status'$$),
+  'active', 'reactivating the admin with a fresh password passes');
+
+select is(pg_temp.as_c(pg_temp.stale('101'), $$update public.webhook_subscriptions set is_active = false where id = 'c1750000-0000-4000-8000-000000006001' returning 'ok'$$),
+  'ok', 'disabling a webhook needs no recent authentication');
+select is(pg_temp.as_c(pg_temp.stale('101'), $$update public.webhook_subscriptions set is_active = true where id = 'c1750000-0000-4000-8000-000000006001' returning 'ok'$$),
+  'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: re-enabling a webhook with an 11-minute-old password is refused');
+select is((select is_active from public.webhook_subscriptions where id = 'c1750000-0000-4000-8000-000000006001'), false, 'and it stays disabled');
+select is(pg_temp.as_c(pg_temp.fresh('101'), $$update public.webhook_subscriptions set is_active = true where id = 'c1750000-0000-4000-8000-000000006001' returning 'ok'$$),
+  'ok', 're-enabling it with a fresh password passes');
 
 -- 3. The session scope ---------------------------------------------------------------------------------------------------------
 select is(pg_temp.as_c(pg_temp.fresh('101'), $$select remaining::text from public.rate_limit_hit('auth.reauth.session')$$), '9', 'auth.reauth.session: the first hit of a session leaves 9');

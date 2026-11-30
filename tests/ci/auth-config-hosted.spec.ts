@@ -30,6 +30,9 @@ const TEMPLATES: Record<string, string> = {
   mailer_templates_confirmation_content: "confirmation.html",
   mailer_templates_email_change_content: "email_change.html",
   mailer_templates_password_changed_notification_content: "password_changed.html",
+  // V2-11 11-07b (E-95): GoTrue's MFA factor notices.
+  mailer_templates_mfa_factor_enrolled_notification_content: "mfa_factor_enrolled.html",
+  mailer_templates_mfa_factor_unenrolled_notification_content: "mfa_factor_unenrolled.html",
 };
 
 /** The synthetic staging response, as the PO would leave staging after applying the checklist (E3). */

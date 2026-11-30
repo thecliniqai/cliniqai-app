@@ -18,6 +18,8 @@ import { noteAppError } from "@/lib/pwa/skew";
  * user for the code from their authenticator app (TOTP users) or their password (with Turnstile when configured), proves
  * it through `reauthenticateAction` (the session itself is upgraded: aal2 with a fresh code, or a new password session),
  * then runs the call ONCE more and returns that answer. Cancel returns the refusal unchanged. Never sends email.
+ * 11-07b: `password_totp` (a TOTP user whose session is older than the factor, e.g. a second device signed in before it was
+ * enrolled) asks for the password AND a code in one form.
  */
 
 interface Pending {
@@ -65,6 +67,7 @@ export async function routeRefusal(response: Response): Promise<RecentAuthMethod
 
 function ReauthDialog({ method, onDone }: { method: RecentAuthMethod; onDone: (proved: boolean) => void }) {
   const [value, setValue] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const siteKey = publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -76,9 +79,13 @@ function ReauthDialog({ method, onDone }: { method: RecentAuthMethod; onDone: (p
     setBusy(true);
     setError(null);
     try {
-      const captchaToken = method === "password" && siteKey ? ((await turnstile.current?.token()) ?? null) : null;
+      const captchaToken = method !== "totp" && siteKey ? ((await turnstile.current?.token()) ?? null) : null;
       const result = await reauthenticateAction(
-        method === "totp" ? { method, code: value.trim() } : { method, password: value, captchaToken },
+        method === "totp"
+          ? { method, code: value.trim() }
+          : method === "password_totp"
+            ? { method, password: value, code: code.trim(), captchaToken }
+            : { method, password: value, captchaToken },
       );
       if (captchaToken) turnstile.current?.reset();
       if (result.ok) {
@@ -87,6 +94,7 @@ function ReauthDialog({ method, onDone }: { method: RecentAuthMethod; onDone: (p
       }
       setError(result.message);
       setValue("");
+      setCode("");
     } catch (err) {
       noteAppError(err);
       setError("We could not confirm it's you. Try again.");
@@ -103,7 +111,9 @@ function ReauthDialog({ method, onDone }: { method: RecentAuthMethod; onDone: (p
           <DialogDescription>
             {method === "totp"
               ? "This change needs a fresh code from your authenticator app."
-              : "This change needs your password again."}
+              : method === "password_totp"
+                ? "This change needs your password and a fresh code from your authenticator app. This device signed in before two-step sign-in was turned on."
+                : "This change needs your password again."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate>
@@ -132,6 +142,20 @@ function ReauthDialog({ method, onDone }: { method: RecentAuthMethod; onDone: (p
                     invalid={Boolean(error)}
                   />
                 </Field>
+                {method === "password_totp" && (
+                  <Field label="Authenticator code" htmlFor="reauth-code" required>
+                    <Input
+                      id="reauth-code"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                      invalid={Boolean(error)}
+                    />
+                  </Field>
+                )}
                 <TurnstileField ref={turnstile} siteKey={siteKey} id="reauth-turnstile" action="reauth" />
               </>
             )}
@@ -140,7 +164,7 @@ function ReauthDialog({ method, onDone }: { method: RecentAuthMethod; onDone: (p
             <Button type="button" variant="secondary" onClick={() => onDone(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={busy} disabled={value.length === 0}>
+            <Button type="submit" variant="primary" loading={busy} disabled={value.length === 0 || (method === "password_totp" && code.length === 0)}>
               Confirm
             </Button>
           </DialogFooter>

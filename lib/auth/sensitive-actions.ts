@@ -97,7 +97,8 @@ export function sensitiveEntryPoints(): Array<{ action: SensitiveAction; entry: 
  * V2-11 11-04 (D-11, AUTH_REDESIGN §3.5 / §4.6; T-11-05): the entry points that also need RECENT authentication
  * (`requireRecentAuth(action, level)` in `lib/auth/recent-auth.ts`: aal2 with a fresh TOTP code when the user has a verified
  * factor, else a password within 10 minutes; `most-sensitive` also re-checks the session is live). Each listed entry
- * point awaits it after its context guard and before any write; `tests/auth/recent-auth-db.spec.ts` calls every one with a
+ * point awaits it after its context guard and before any write (11-07b: staff.suspend / staff.reactivate are gated by their
+ * database command, which refuses and rolls back); `tests/auth/recent-auth-db.spec.ts` calls every one with a
  * stale session and expects `RECENT_AUTH_REQUIRED` (a new entry without a case there fails).
  *
  * D-11 list as written: subscription and mandate pages (no in-app write exists yet; a new one joins here), role grants
@@ -112,6 +113,14 @@ export const RECENT_AUTH_ACTIONS = {
   },
   // V2-11 11-07 (review L-2): removing an owner or an admin.
   "staff.remove": { level: "sensitive", entries: ["features/staff/actions.ts#removeStaff"], when: "owner or admin target" },
+  // V2-11 11-07b (review re-check of HIGH-1): an owner/admin invitation grants the role when consumed; a resend re-issues it.
+  "staff.invite": { level: "sensitive", entries: ["features/staff/actions.ts#inviteStaff"], when: "owner or admin role" },
+  "staff.invite.resend": { level: "sensitive", entries: ["features/staff/actions.ts#resendInvite"], when: "owner or admin invitation" },
+  // V2-11 11-07b (re-check MEDIUM): suspending or reactivating an owner or an admin (as removal). The database command is the gate
+  // (it knows the target's role after the lock; no app pre-read, so a staff suspension keeps its round trips); the action answers
+  // the refusal through recentAuthRefusalAfterDb, and nothing is written.
+  "staff.suspend": { level: "sensitive", entries: ["features/staff/actions.ts#suspendStaffAction"], when: "owner or admin target" },
+  "staff.reactivate": { level: "sensitive", entries: ["features/staff/actions.ts#reactivateStaffAction"], when: "owner or admin target" },
   "staff.owner_transfer": { level: "most-sensitive", entries: ["features/staff/actions.ts#transferOwnershipAction"] },
   "api_keys.create": { level: "sensitive", entries: ["features/api-keys/actions.ts#createApiKey"] },
   "api_keys.revoke": { level: "sensitive", entries: ["features/api-keys/actions.ts#revokeApiKey"] },

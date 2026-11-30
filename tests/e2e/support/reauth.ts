@@ -53,14 +53,22 @@ export async function deviceSessionId(context: BrowserContext): Promise<string> 
   return payload.session_id!;
 }
 
+/**
+ * Moves the device's session's amr `minutes` back in the local database and marks its access token expired, so the next navigation
+ * refreshes it and the new token carries the old amr (V2-11 11-07b: also used again after a re-auth, to make the device stale once more).
+ */
+export async function ageDevice(context: BrowserContext, minutes: number): Promise<void> {
+  const sessionId = await deviceSessionId(context);
+  psql(`update auth.mfa_amr_claims set updated_at = now() - interval '${minutes} minutes' where session_id = '${sessionId}'`);
+  const { base, template, session } = await readSession(context);
+  await writeSession(context, base, template, { ...session, expires_at: Math.floor(Date.now() / 1000) - 120 });
+}
+
 /** A fresh device of `user` whose session's password proof is 11 minutes old (the next D-11 action opens the re-auth dialog). */
 export async function staleDevice(browser: Browser, user: JourneyUser): Promise<{ context: BrowserContext; page: Page; blocked: string[] }> {
   const device = await guardedContext(browser);
   await uiSignIn(device.page, user);
-  const sessionId = await deviceSessionId(device.context);
-  psql(`update auth.mfa_amr_claims set updated_at = now() - interval '11 minutes' where session_id = '${sessionId}'`);
-  const { base, template, session } = await readSession(device.context);
-  await writeSession(device.context, base, template, { ...session, expires_at: Math.floor(Date.now() / 1000) - 120 });
+  await ageDevice(device.context, 11);
   return device;
 }
 

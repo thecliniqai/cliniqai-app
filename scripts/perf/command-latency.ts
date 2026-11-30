@@ -577,7 +577,11 @@ async function main(): Promise<void> {
       // 12A-06a (M-1): the platform switch (local lane; set as the deploy runbook does, by the database owner).
       const platform = await admin.from("platform_settings").update({ api_v1_enabled: true }).eq("id", true);
       if (platform.error) throw new Error(`platform_settings: ${platform.error.message}`);
-      const switched = await owner.client.rpc("api_v1_set_enabled", { p_tenant_id: t.tenantId, p_enabled: true });
+      // V2-11 11-07 / 11-07b (D-11): the switch and key creation need recent authentication in the database (a password within
+      // 10 minutes); the lane has run longer than that by now, so the owner signs in again (a fresh password amr) for this setup.
+      const { signInSeededUser } = await import("../../tests/helpers/tenants");
+      const recentOwner = await signInSeededUser(owner.userEmail);
+      const switched = await recentOwner.rpc("api_v1_set_enabled", { p_tenant_id: t.tenantId, p_enabled: true });
       if (switched.error) throw new Error(`api_v1_set_enabled: ${switched.error.message}`);
       const { data: apiPatient } = await admin
         .from("patients")
@@ -589,9 +593,10 @@ async function main(): Promise<void> {
         const hash = createHash("sha256").update(raw).digest("hex");
         // 12A-06a (H-1): the table stores the digest of the hash the request presents.
         const stored = createHash("sha256").update(hash).digest("hex");
-        const { error } = await owner.client.from("api_keys").insert({
-          tenant_id: t.tenantId, name: "Synthetic latency key", key_prefix: raw.slice(0, 16), key_hash: stored, created_by: t.userId,
-          scopes: ["slots:read", "appointments:read", "appointments:write", "patients:lookup"], last4: raw.slice(-4),
+        // 11-07 (E-78): keys are created only through the definer command (the direct INSERT is revoked).
+        const { error } = await recentOwner.rpc("api_key_create", {
+          p_tenant_id: t.tenantId, p_name: "Synthetic latency key", p_scopes: ["slots:read", "appointments:read", "appointments:write", "patients:lookup"],
+          p_key_prefix: raw.slice(0, 16), p_key_hash: stored, p_last4: raw.slice(-4),
         });
         if (error) throw new Error(`api key: ${error.message}`);
         return hash;

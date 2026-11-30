@@ -74,7 +74,7 @@ vi.mock("next/cache", async (importOriginal) => {
 import { RECENT_AUTH_ACTIONS } from "@/lib/auth/sensitive-actions";
 import { RECENT_AUTH_MESSAGES, recentAuthRefusal } from "@/lib/auth/recent-auth-rules";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
-import { removeStaff, transferOwnershipAction } from "@/features/staff/actions";
+import { inviteStaff, reactivateStaffAction, removeStaff, resendInvite, suspendStaffAction, transferOwnershipAction } from "@/features/staff/actions";
 import { updateStaffMember } from "@/features/settings/actions";
 import { createApiKey, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
@@ -120,10 +120,22 @@ const CASES: Record<string, Call> = {
   // V2-11 11-07 (review HIGH-2): enrolling a factor (the passing control of start leaves an unverified factor, removed by the next start).
   "features/auth/security-actions.ts#startTotpEnrolmentAction": () => startTotpEnrolmentAction(),
   "features/auth/security-actions.ts#verifyTotpEnrolmentAction": () => verifyTotpEnrolmentAction({ factorId: randomUUID(), code: "123456" }),
+  // V2-11 11-07b: an admin invitation (the control sends one to a fresh synthetic address), the resend of a pending admin invitation, and
+  // suspending / reactivating an admin (each its own seeded target).
+  "features/staff/actions.ts#inviteStaff": () => inviteStaff({ email: `recent-admin-${randomUUID().slice(0, 8)}@example.com`, role: "admin" }),
+  "features/staff/actions.ts#resendInvite": () => resendInvite({ invitationId: adminTarget.invitationId }),
+  "features/staff/actions.ts#suspendStaffAction": () => suspendStaffAction({ membershipId: adminTarget.suspendId }, randomUUID()),
+  "features/staff/actions.ts#reactivateStaffAction": () => reactivateStaffAction({ membershipId: adminTarget.reactivateId }, randomUUID()),
 };
 
-/** The admin the removeStaff case removes (an owner or admin target needs recent authentication). */
-const adminTarget = { membershipId: "" };
+/** 11-07b: entries whose database command is the gate: the one RPC the stale call may reach, and the target's status it must leave unchanged. */
+const DB_GATED: Record<string, { rpc: string; target: () => string; status: string }> = {
+  "features/staff/actions.ts#suspendStaffAction": { rpc: "rpc:suspend_member", target: () => adminTarget.suspendId, status: "active" },
+  "features/staff/actions.ts#reactivateStaffAction": { rpc: "rpc:reactivate_member", target: () => adminTarget.reactivateId, status: "suspended" },
+};
+
+/** The admins the removeStaff / suspend / reactivate cases act on and the admin invitation the resend case re-issues (owner/admin targets need recent authentication). */
+const adminTarget = { membershipId: "", suspendId: "", reactivateId: "", invitationId: "" };
 
 const ENTRIES = Object.entries(RECENT_AUTH_ACTIONS).flatMap(([action, spec]) => spec.entries.map((entry) => ({ action, entry, level: spec.level })));
 
@@ -185,6 +197,15 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
     owner = await seedTenantWithOwner(`Synthetic Recent Auth ${randomUUID().slice(0, 6)}`);
     const admin = await addMemberToTenant(owner.tenantId, "admin");
     adminTarget.membershipId = psql(`select id from public.memberships where tenant_id = '${owner.tenantId}' and user_id = '${admin.userId}'`)[0]!;
+    const toSuspend = await addMemberToTenant(owner.tenantId, "admin");
+    adminTarget.suspendId = psql(`select id from public.memberships where tenant_id = '${owner.tenantId}' and user_id = '${toSuspend.userId}'`)[0]!;
+    const toReactivate = await addMemberToTenant(owner.tenantId, "admin");
+    adminTarget.reactivateId = psql(
+      `update public.memberships set status = 'suspended' where tenant_id = '${owner.tenantId}' and user_id = '${toReactivate.userId}' returning id`,
+    )[0]!;
+    adminTarget.invitationId = psql(
+      `insert into public.invitations (tenant_id, role, invited_address, expires_at, created_by) values ('${owner.tenantId}', 'admin', 'recent-resend-${randomUUID().slice(0, 8)}@example.com', now() + interval '72 hours', '${owner.userId}') returning id`,
+    )[0]!;
     stale = await signIn(owner.userEmail);
     await age(stale, 11 * 60);
     fresh = await signIn(owner.userEmail);
@@ -203,8 +224,13 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
     const answer = await outcome(CASES[entry]!);
     expect(recentAuthRefusal(answer), JSON.stringify(answer).slice(0, 300)).toBe("password");
     if (entry.startsWith("app/")) expect(answer).toMatchObject({ status: 403, reason: "RECENT_AUTH_REQUIRED" });
-    const body = state.calls.filter((c) => !["from:memberships", "rpc:session_is_live", "rpc:my_tenant_access", "rpc:my_totp_factor"].includes(c));
+    // The gate's own reads: the session checks, the factor, and the target's role (a membership, or 11-07b an invitation) under RLS.
+    const gate = ["from:memberships", "from:invitations", "rpc:session_is_live", "rpc:my_tenant_access", "rpc:my_totp_factor"];
+    // 11-07b: suspend / reactivate are gated by their database command (it refuses after locking the target and rolls back).
+    const dbGate = DB_GATED[entry];
+    const body = state.calls.filter((c) => !gate.includes(c) && c !== dbGate?.rpc);
     expect(body, "nothing of the action body ran").toEqual([]);
+    if (dbGate) expect(psql(`select status from public.memberships where id = '${dbGate.target()}'`), "the database refused and wrote nothing").toEqual([dbGate.status]);
     expect(state.calls).toContain("rpc:my_totp_factor");
   }, 30_000);
 
@@ -304,6 +330,29 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
       request(aal1);
       expect(await createApiKey("Synthetic TOTP key", ["slots:read"])).toMatchObject({ success: true });
       expect(events(totpOwner.userId)).toContain("auth.reauthenticated:totp:aal2");
+    }, 60_000);
+
+    it("11-07b: a device whose session is older than the factor is asked for the password AND a code; both prove it", async () => {
+      const older = await signIn(totpOwner.userEmail);
+      await age(older, 30 * 60); // its password sign-in 30 minutes back: before the factor's enrolment - 600 s
+      request(older);
+      const refused = await createApiKey("Synthetic second device key", ["slots:read"]);
+      expect(recentAuthRefusal(refused)).toBe("password_totp");
+      expect(refused).toMatchObject({ success: false, error: RECENT_AUTH_MESSAGES.password_totp });
+      // The code alone is not enough on that session (aal2, but no password since the enrolment); the password alone is refused.
+      request(older);
+      expect(await reauthenticateAction({ method: "password", password: seededUserPassword() })).toMatchObject({ ok: false, code: "invalid_input" });
+      request(older);
+      expect(await reauthenticateAction({ method: "password_totp", password: "not-the-password-1", code: totpCode(secret) })).toMatchObject({
+        ok: false,
+        code: "invalid_credentials",
+      });
+      request(older);
+      expect(await reauthenticateAction({ method: "password_totp", password: seededUserPassword(), code: totpCode(secret) })).toEqual({ ok: true });
+      expect((await older.auth.getClaims()).data?.claims.aal).toBe("aal2");
+      request(older);
+      expect(await createApiKey("Synthetic second device key", ["slots:read"])).toMatchObject({ success: true });
+      expect(events(totpOwner.userId).slice(-2)).toEqual(["auth.reauthenticated:password:aal1", "auth.reauthenticated:totp:aal2"]);
     }, 60_000);
 
     it("an aal2 session whose code is 11 minutes old is refused again", async () => {

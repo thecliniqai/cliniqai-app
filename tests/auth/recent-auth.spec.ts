@@ -10,7 +10,6 @@ import {
   RECENT_AUTH_SECONDS,
   recentAuthRefusal,
   recentAuthVerdict,
-  YOUNG_FACTOR_SECONDS,
   type RecentAuthFacts,
 } from "@/lib/auth/recent-auth-rules";
 import { SESSION_IDLE_SECONDS, SESSION_MAX_AGE_SECONDS, sessionPastTimeBox } from "@/lib/auth/session-policy";
@@ -63,20 +62,40 @@ describe("recentAuthVerdict: the D-11 matrix", () => {
     ).toEqual({ ok: false, method: "totp" });
   });
 
-  it("11-07 HIGH-2: a factor enrolled < 24 h ago counts only with a password no older than 600 s before its enrolment", () => {
+  it("11-07 HIGH-2 / 11-07b: a factor counts only with a password no older than 600 s before its enrolment, at any factor age", () => {
     const enrolledAgo = (s: number) => NOW - s * 1000;
     const code = { method: "totp", timestamp: at(5) };
-    // Enrolled 2 h ago; the session's password 2.5 h old (an unattended session, the attacker enrolled without it): refused.
-    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, { method: "password", timestamp: at(9000) }], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({
+    const pw = (age: number) => ({ method: "password", timestamp: at(age) });
+    // Enrolled 2 h ago; the session's password 2.5 h old (an unattended session, the attacker enrolled without it): password AND code.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, pw(9000)], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({
       ok: false,
-      method: "totp",
+      method: "password_totp",
     });
     // The same factor with the password 125 min old (within 600 s before the enrolment), or entered after it: passes.
-    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, { method: "password", timestamp: at(7500) }], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: true });
-    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, { method: "password", timestamp: at(60) }], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: true });
-    // No password at all on a young factor: refused; a factor older than 24 h does not ask.
-    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: false, method: "totp" });
-    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code], factorEnrolledAtMs: enrolledAgo(YOUNG_FACTOR_SECONDS) }))).toEqual({ ok: true });
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, pw(7500)], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: true });
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, pw(60)], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: true });
+    // No password at all: refused.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: false, method: "password_totp" });
+    // 11-07b: no 24-hour escape. A factor 25 h / 3 days old on a session whose password predates it by more than 600 s: refused.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, pw(26 * 3600)], factorEnrolledAtMs: enrolledAgo(25 * 3600) }))).toEqual({
+      ok: false,
+      method: "password_totp",
+    });
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, pw(4 * 86400)], factorEnrolledAtMs: enrolledAgo(3 * 86400) }))).toEqual({
+      ok: false,
+      method: "password_totp",
+    });
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code], factorEnrolledAtMs: enrolledAgo(3 * 86400) }))).toEqual({ ok: false, method: "password_totp" });
+    // A later sign-in on that device (any password after the enrolment) satisfies it; the code still has to be fresh.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, pw(2 * 86400)], factorEnrolledAtMs: enrolledAgo(3 * 86400) }))).toEqual({ ok: true });
+    // The second device (signed in before the factor existed, aal1): asked for the password and a code, not the code alone.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal1", amr: [pw(4 * 86400)], factorEnrolledAtMs: enrolledAgo(3 * 86400) }))).toEqual({
+      ok: false,
+      method: "password_totp",
+    });
+    expect(
+      recentAuthVerdict(facts({ hasTotp: true, aal: "aal1", amr: [pw(4 * 86400)], factorEnrolledAtMs: enrolledAgo(3 * 86400), level: "most-sensitive", sessionLive: false })),
+    ).toEqual({ ok: false, method: "password_totp" });
   });
 
   it("a timestamp far in the future is not fresh (only 30 s of clock skew is tolerated)", () => {
@@ -94,6 +113,8 @@ describe("recentAuthRefusal: what the re-auth dialog reads from each result shap
     expect(recentAuthRefusal({ success: false, error: "You do not have permission to perform this action." })).toBeNull();
     expect(recentAuthRefusal({ ok: false, code: "recent_auth_required", message: RECENT_AUTH_MESSAGES.totp })).toBe("totp");
     expect(recentAuthRefusal({ ok: false, code: "invalid_code", message: RECENT_AUTH_MESSAGES.totp })).toBeNull();
+    expect(recentAuthRefusal({ success: false, error: RECENT_AUTH_MESSAGES.password_totp })).toBe("password_totp");
+    expect(recentAuthRefusal({ ok: false, code: "recent_auth_required", message: RECENT_AUTH_MESSAGES.password_totp })).toBe("password_totp");
     expect(recentAuthRefusal({ ok: true, value: 1 })).toBeNull();
     expect(recentAuthRefusal(null)).toBeNull();
   });

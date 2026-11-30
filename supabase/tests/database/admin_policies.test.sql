@@ -96,7 +96,9 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated',
+        -- 11-07b: a fresh password (owner/admin invitations need recent authentication, migration 000175).
+        'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     perform set_config('storage.allow_delete_query', 'true', true);
@@ -126,7 +128,9 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated',
+        -- 11-07b: a fresh password (owner/admin invitations need recent authentication, migration 000175).
+        'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     if p_user is null then set local role anon; else set local role authenticated; end if;

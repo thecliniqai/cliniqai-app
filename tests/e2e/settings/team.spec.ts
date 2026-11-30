@@ -4,6 +4,8 @@
  *     clinic; after Reactivate they sign in again and work;
  *   - invitations: the expiry is shown, Resend sends a new link (the old one is dead), Revoke removes it (database checked);
  *   - owner transfer with step down: roles in the database, the former owner no longer sees "Make owner";
+ *   - D-11 (11-07b): from a device whose password is older than 10 minutes, an admin invitation, its resend, and suspending / reactivating an admin
+ *     each open the re-auth dialog first (nothing written before), then go through with the password;
  *   - the old settings addresses answer 308 to the IA ones (D-15);
  *   - axe (0 serious/critical) on every settings page at 360, 820 and 1280 px (desktop Chromium).
  * Synthetic data only. 0 retries.
@@ -16,6 +18,7 @@ import { psql } from "../../helpers/sql";
 import { guardedContext, uiSignIn } from "../support/password-journeys";
 import { expectAxeClean, ownClinic, settled, WIDTHS } from "../registers/support";
 import { invitationLink, inviteFromTeam } from "../support/team-journey";
+import { ageDevice, completePasswordReauth, staleDevice } from "../support/reauth";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -112,6 +115,58 @@ test("the owner makes an admin owner and steps down; the roles follow in the dat
   // As an admin, the former owner manages neither the new owner nor ownership.
   await expect(row.getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Make owner/ })).toHaveCount(0);
+});
+
+test("D-11 (11-07b): an admin invitation, its resend, and suspending / reactivating an admin each ask for the password first", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const { owner } = await ownClinic(page, "TeamReauth");
+  const admin = await addMemberToTenant(owner.tenantId, "admin");
+  const member = await membershipOf(owner.tenantId, admin.userId);
+  const email = `e2e-team-admin-${Date.now()}@example.test`;
+  const invitations = () => psql(`select count(*) || ':' || coalesce(max(token_version), 0) from public.invitations where tenant_id = '${owner.tenantId}' and invited_address = '${email}' and revoked_at is null`)[0];
+  const reauth = (p: Page) => p.locator("[data-reauth-dialog]");
+  const device = await staleDevice(browser, { email: owner.userEmail, password: seededUserPassword() });
+  const d = device.page;
+  try {
+    // Invite an admin: the dialog first, nothing written; then the invitation.
+    await openTeam(d);
+    await d.getByRole("button", { name: "Invite staff" }).click();
+    const sheet = d.locator("[data-invite-sheet]");
+    await sheet.getByLabel(/^Email/).fill(email);
+    await sheet.getByLabel(/^Role/).selectOption("admin");
+    await sheet.getByRole("button", { name: "Send invitation" }).click();
+    await expect(reauth(d)).toBeVisible({ timeout: 20_000 });
+    expect(invitations()).toBe("0:0");
+    await completePasswordReauth(d, seededUserPassword());
+    await expect(d.getByText(`Invitation created for ${email}.`)).toBeVisible();
+    expect(invitations()).toBe("1:1");
+
+    // Resend it from a stale session again.
+    await ageDevice(device.context, 11);
+    await openTeam(d);
+    await d.locator("[data-invitation-row]").filter({ hasText: email }).getByRole("button", { name: /^Resend/ }).click();
+    await expect(reauth(d)).toBeVisible({ timeout: 20_000 });
+    expect(invitations()).toBe("1:1");
+    await completePasswordReauth(d, seededUserPassword());
+    await expect(d.getByText(`A new invitation link was sent to ${email}. The previous link no longer works.`)).toBeVisible();
+    expect(invitations()).toBe("1:2");
+
+    // Suspend the admin, then reactivate: each from a stale session.
+    for (const [action, status] of [["Suspend", "suspended"], ["Reactivate", "active"]] as const) {
+      await ageDevice(device.context, 11);
+      await openTeam(d);
+      const row = d.locator(`[data-member-row="${member.id}"]`);
+      await row.getByRole("button", { name: new RegExp(`^${action}`) }).click();
+      await d.locator("[data-status-dialog]").getByRole("button", { name: action, exact: true }).click();
+      await expect(reauth(d)).toBeVisible({ timeout: 20_000 });
+      expect((await membershipOf(owner.tenantId, admin.userId)).status).toBe(status === "suspended" ? "active" : "suspended");
+      await completePasswordReauth(d, seededUserPassword());
+      await expect(row).toHaveAttribute("data-member-status", status);
+      expect((await membershipOf(owner.tenantId, admin.userId)).status).toBe(status);
+    }
+  } finally {
+    await device.context.close();
+  }
 });
 
 test("the old settings addresses answer 308 to the IA ones", async ({ request }, testInfo) => {

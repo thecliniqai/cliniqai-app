@@ -11,6 +11,7 @@ import { createClient } from "@supabase/supabase-js";
 import { publicEnv } from "@/lib/env";
 import { Database } from "@/lib/db/types";
 import { addMemberToTenant, seedTenantWithOwner, seededUserPassword, type SeededTenant } from "../../helpers/tenants";
+import { totpCode } from "../../helpers/totp";
 
 const MAILPIT = "http://127.0.0.1:54324";
 const SUPABASE_URL = publicEnv.NEXT_PUBLIC_SUPABASE_URL;
@@ -125,5 +126,21 @@ describe("AUTH-02: the local GoTrue runs the auth policy (local column)", () => 
     expect(data?.type).toBe("totp");
     const { error: unenrollError } = await c.auth.mfa.unenroll({ factorId: data!.id });
     expect(unenrollError).toBeNull();
+  });
+
+  it("11-07b: a factor added or removed straight at GoTrue (not through the app) sends the code-free security notices", async () => {
+    const user = await addMemberToTenant(owner.tenantId, "doctor");
+    const c = client();
+    expect((await c.auth.signInWithPassword({ email: user.userEmail, password: seededUserPassword() })).error).toBeNull();
+    const { data, error } = await c.auth.mfa.enroll({ factorType: "totp", friendlyName: "authcfg-notice" });
+    expect(error).toBeNull();
+    expect((await c.auth.mfa.challengeAndVerify({ factorId: data!.id, code: totpCode(data!.totp.secret) })).error).toBeNull();
+    const added = await waitForMail(user.userEmail, "Two-step sign-in was turned on for your ClinicOS account");
+    expect(/\d{6,}/.test(added.Text)).toBe(false);
+    expect(/https?:\/\//.test(added.Text) || /href=/i.test(added.HTML)).toBe(false);
+
+    expect((await c.auth.mfa.unenroll({ factorId: data!.id })).error).toBeNull();
+    const removed = await waitForMail(user.userEmail, "Two-step sign-in was turned off for your ClinicOS account");
+    expect(/\d{6,}/.test(removed.Text)).toBe(false);
   });
 });

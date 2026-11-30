@@ -220,6 +220,9 @@
  *  11316 — V2-11 11-07 (000175 review_fixes_11): 11272 + review_fixes_11 55 (new file, required) + api_v1 1 (80 -> 81: key creation through
  *           api_key_create splits one case in two) - review_fixes_09e 12 (54 -> 42: view_patient_record dropped, FF-17; 13 cases -> 1 hasnt_function)
  *           = 11316 (103 files; measured). The other edited files keep their counts (claims gained a fresh password amr; lists regenerated).
+ *  11336 — V2-11 11-07b (000175 edited in place, re-check of the review Highs): 11316 + review_fixes_11 20 (55 -> 75: the 24-hour escape gone,
+ *           owner/admin invite and resend, admin suspend and reactivate, webhook re-enable) = 11336 (103 files; measured). admin_policies,
+ *           invitations_v2 (claims gained a fresh password amr) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -231,7 +234,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 11316;
+export const FLOOR = 11336;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.

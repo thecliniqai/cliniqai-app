@@ -4,11 +4,12 @@
 --
 -- 1. HIGH-1 / HIGH-2 / L-2 (D-11 in the database): `private.recent_auth_ok(level)` reads the JWT the database sees
 --    (`auth.jwt()` amr and aal) and the caller's verified TOTP factors (`auth.mfa_factors`), with the rule of
---    `lib/auth/recent-auth-rules.ts`: a user with a verified TOTP factor needs aal2 and a `totp` amr at most 600 s old; a
---    factor enrolled less than 24 h ago counts only when the session also holds a `password` amr no older than 600 s before
---    the factor's enrolment (GoTrue moves `updated_at` on every challenge, so `created_at` is the enrolment time; an
---    attacker who enrols a factor on an unattended session without the password gets nothing for 24 h); a user without a
---    factor needs a `password` amr at most 600 s old; `most-sensitive` also needs the session live (`session_is_live`).
+--    `lib/auth/recent-auth-rules.ts`: a user with a verified TOTP factor needs aal2 and a `totp` amr at most 600 s old, and
+--    the factor counts only when the session also holds a `password` amr no older than 600 s before the factor's enrolment
+--    (any later password sign-in satisfies it; GoTrue moves `updated_at` on every challenge, so `created_at` is the
+--    enrolment time; 11-07b: no 24-hour escape, so an attacker who enrols a factor on an unattended session without the
+--    password never gets anything from it); a user without a factor needs a `password` amr at most 600 s old;
+--    `most-sensitive` also needs the session live (`session_is_live`).
 --    `private.assert_recent_auth(level)` raises RECENT_AUTH_REQUIRED (P0001). Called by `transfer_ownership`
 --    (most-sensitive), `change_member_role` (an owner/admin grant or a change to an owner/admin row), `remove_member`
 --    (an owner/admin target), `api_v1_set_enabled`, `webhook_secret_rotate`, `set_ai_opt_in`, and the two new definer
@@ -23,6 +24,10 @@
 -- 4. I L-5: `private.cv_tenants_update` raises the settings version when `referral_directory_listed` changes.
 -- 5. FF-17 (contract): `public.view_patient_record` has no caller since 11-06 (FF-6; grep of app, features, lib, tests,
 --    supabase/tests): dropped.
+-- 6. 11-07b (re-check of the review Highs; 11-NOTES "## 11-07b"): recent authentication also in `invite_staff` and
+--    `resend_invitation` for an owner/admin invitation (consuming it grants the role), in `suspend_member` /
+--    `reactivate_member` for an owner/admin target, and on re-enabling a webhook (`is_active` false -> true by a signed-in
+--    member, BEFORE UPDATE trigger; disabling stays free).
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 1. Recent authentication in the database
@@ -64,8 +69,7 @@ BEGIN
     IF v_factor_at IS NOT NULL THEN
         RETURN coalesce(v_claims ->> 'aal', '') = 'aal2'
            AND v_totp IS NOT NULL AND v_now - v_totp BETWEEN -30 AND 600
-           AND (v_factor_at <= now() - INTERVAL '24 hours'
-                OR (v_password IS NOT NULL AND v_password >= floor(extract(epoch FROM v_factor_at)) - 600));
+           AND v_password IS NOT NULL AND v_password >= floor(extract(epoch FROM v_factor_at)) - 600;
     END IF;
     RETURN v_password IS NOT NULL AND v_now - v_password BETWEEN -30 AND 600;
 END;
@@ -962,3 +966,332 @@ $function$;
 -- ---------------------------------------------------------------------------------------------------------------------
 
 DROP FUNCTION public.view_patient_record(uuid, uuid);
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 6. 11-07b: recent authentication for owner/admin invitations, owner/admin suspension and reactivation, webhook re-enable
+-- ---------------------------------------------------------------------------------------------------------------------
+
+-- invite_staff (000094): an owner/admin invitation needs recent authentication (after the owner check, before any write).
+CREATE OR REPLACE FUNCTION public.invite_staff(p_tenant uuid, p_email text, p_role text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+SET lock_timeout TO '5s'
+AS $function$
+DECLARE
+    v_uid UUID := auth.uid();
+    v_caller_role TEXT;
+    v_email TEXT := lower(btrim(p_email));
+    v_existing public.invitations;
+    v_row public.invitations;
+    v_replaced TEXT;
+BEGIN
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'ACTOR_INVALID' USING ERRCODE = '42501';
+    END IF;
+
+    v_caller_role := private.invitation_inviter_role(p_tenant);
+    IF p_tenant IS NULL OR v_caller_role IS NULL THEN
+        RAISE EXCEPTION 'STAFF_INVITE_FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+
+    IF p_role IS NULL OR p_role NOT IN ('owner', 'admin', 'doctor', 'receptionist', 'nurse')
+       OR v_email IS NULL OR char_length(v_email) > 254
+       OR v_email !~ '^[^@[:space:][:cntrl:]]+@[^@[:space:][:cntrl:]]+\.[^@[:space:][:cntrl:]]+$' THEN
+        RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+
+    IF p_role IN ('owner', 'admin') AND v_caller_role <> 'owner' THEN
+        RAISE EXCEPTION 'OWNER_REQUIRED' USING ERRCODE = '42501';
+    END IF;
+    -- 11-07b (D-11): an owner/admin invitation grants the role when it is consumed: recent authentication first.
+    IF p_role IN ('owner', 'admin') THEN
+        PERFORM private.assert_recent_auth('sensitive');
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+          FROM public.memberships m
+          JOIN auth.users u ON u.id = m.user_id
+         WHERE m.tenant_id = p_tenant
+           AND m.status IN ('active', 'suspended')
+           AND lower(btrim(u.email)) = v_email
+    ) THEN
+        RAISE EXCEPTION 'ALREADY_MEMBER' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT * INTO v_existing
+      FROM public.invitations i
+     WHERE i.tenant_id = p_tenant
+       AND lower(i.invited_address) = v_email
+       AND i.consumed_at IS NULL
+       AND i.revoked_at IS NULL
+       FOR UPDATE;
+
+    IF FOUND THEN
+        IF v_existing.expires_at > now() AND v_existing.role = p_role THEN
+            RETURN jsonb_build_object('id', v_existing.id, 'expires_at', v_existing.expires_at, 'deduped', true,
+                                      'role', v_existing.role);
+        END IF;
+        IF v_existing.expires_at > now() THEN
+            -- 05-12 (M-REINVITE): a pending invitation for ANOTHER role is replaced, never silently kept. Revoking an
+            -- owner/admin invitation is owner-only, as in revoke_invitation.
+            IF v_existing.role IN ('owner', 'admin') AND v_caller_role <> 'owner' THEN
+                RAISE EXCEPTION 'OWNER_REQUIRED' USING ERRCODE = '42501';
+            END IF;
+            v_replaced := v_existing.role;
+        END IF;
+        -- An expired, or replaced, pending invitation is revoked first; a new one follows.
+        UPDATE public.invitations
+           SET revoked_at = now(), revoked_by = v_uid, token_hash = NULL
+         WHERE id = v_existing.id;
+        IF v_replaced IS NOT NULL THEN
+            PERFORM private.invitation_audit(p_tenant, v_uid, v_caller_role, 'staff.invite_revoked', v_existing.id,
+                jsonb_build_object('role', v_existing.role, 'token_version', v_existing.token_version,
+                                   'replaced_by_role', p_role));
+        END IF;
+    END IF;
+
+    INSERT INTO public.invitations (tenant_id, role, invited_address, token_hash, expires_at, created_by)
+    VALUES (p_tenant, p_role, v_email, NULL, now() + interval '72 hours', v_uid)
+    ON CONFLICT (tenant_id, lower(invited_address)) WHERE consumed_at IS NULL AND revoked_at IS NULL DO NOTHING
+    RETURNING * INTO v_row;
+
+    IF v_row.id IS NULL THEN
+        -- A concurrent invite for the same address won: return it, enqueue nothing. 000094 (N-2): the answer names the
+        -- STORED role, which may differ from p_role when the winner asked for another role; the app shows that role.
+        SELECT * INTO v_existing
+          FROM public.invitations i
+         WHERE i.tenant_id = p_tenant
+           AND lower(i.invited_address) = v_email
+           AND i.consumed_at IS NULL
+           AND i.revoked_at IS NULL;
+        RETURN jsonb_build_object('id', v_existing.id, 'expires_at', v_existing.expires_at, 'deduped', true,
+                                  'role', v_existing.role);
+    END IF;
+
+    PERFORM private.invitation_enqueue_send(v_row.id, p_tenant, v_row.token_version);
+    PERFORM private.invitation_audit(p_tenant, v_uid, v_caller_role, 'staff.invited', v_row.id,
+        jsonb_build_object('role', p_role, 'token_version', v_row.token_version)
+        || CASE WHEN v_replaced IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('replaced_role', v_replaced) END);
+
+    RETURN jsonb_build_object('id', v_row.id, 'expires_at', v_row.expires_at, 'deduped', false, 'role', v_row.role)
+        || CASE WHEN v_replaced IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('replaced_role', v_replaced) END;
+END;
+$function$;
+
+-- resend_invitation (000092): re-issuing an owner/admin invitation needs recent authentication (after the pending check).
+CREATE OR REPLACE FUNCTION public.resend_invitation(p_invitation_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+SET lock_timeout TO '5s'
+AS $function$
+DECLARE
+    v_row public.invitations;
+    v_role TEXT;
+BEGIN
+    v_role := private.invitation_manager_role(p_invitation_id);
+    SELECT * INTO v_row FROM public.invitations WHERE id = p_invitation_id;
+    IF v_row.consumed_at IS NOT NULL OR v_row.revoked_at IS NOT NULL THEN
+        RAISE EXCEPTION 'INVITATION_NOT_PENDING' USING ERRCODE = 'P0001';
+    END IF;
+    -- 11-07b (D-11): a resend re-issues an owner/admin invitation (a new link that grants the role): recent authentication first.
+    IF v_row.role IN ('owner', 'admin') THEN
+        PERFORM private.assert_recent_auth('sensitive');
+    END IF;
+
+    UPDATE public.invitations
+       SET token_version = token_version + 1,
+           token_hash = NULL,
+           expires_at = now() + interval '72 hours'
+     WHERE id = v_row.id
+    RETURNING * INTO v_row;
+
+    PERFORM private.invitation_enqueue_send(v_row.id, v_row.tenant_id, v_row.token_version);
+    PERFORM private.invitation_audit(v_row.tenant_id, auth.uid(), v_role, 'staff.invite_resent', v_row.id,
+        jsonb_build_object('role', v_row.role, 'token_version', v_row.token_version));
+
+    RETURN jsonb_build_object('id', v_row.id, 'expires_at', v_row.expires_at, 'token_version', v_row.token_version);
+END;
+$function$;
+
+-- suspend_member (000173): an owner/admin target needs recent authentication (after the owner-only check; the claim rolls back with it).
+CREATE OR REPLACE FUNCTION public.suspend_member(p_tenant_id uuid, p_membership_id uuid, p_client_request_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+SET lock_timeout TO '2s'
+AS $function$
+DECLARE
+    v_uid uuid := auth.uid();
+    v_caller_role text;
+    v_replay jsonb;
+    v_target public.memberships;
+    v_owners integer;
+    v_sessions integer := 0;
+    v_other_active boolean;
+BEGIN
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'ACTOR_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+    IF p_tenant_id IS NULL OR p_tenant_id IS DISTINCT FROM (SELECT authz.full_tenant_ids() LIMIT 1) THEN
+        RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    SELECT m.role INTO v_caller_role
+      FROM public.memberships m
+     WHERE m.tenant_id = p_tenant_id AND m.user_id = v_uid AND m.status = 'active';
+    IF v_caller_role IS NULL OR NOT authz.role_has_permission(v_caller_role, 'staff:invite') THEN
+        RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    IF p_membership_id IS NULL THEN
+        RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+
+    v_replay := private.command_claim(p_tenant_id, p_client_request_id, 'public.suspend_member',
+                                      private.command_request_hash(jsonb_build_object('membership', p_membership_id)));
+    IF v_replay IS NOT NULL THEN
+        RETURN v_replay;
+    END IF;
+
+    SELECT * INTO v_target FROM public.memberships m WHERE m.tenant_id = p_tenant_id AND m.id = p_membership_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_target.user_id = v_uid THEN
+        RAISE EXCEPTION 'SELF_SUSPENSION' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_target.role IN ('owner', 'admin') AND v_caller_role <> 'owner' THEN
+        RAISE EXCEPTION 'OWNER_REQUIRED' USING ERRCODE = '42501';
+    END IF;
+    -- 11-07b (D-11): suspending or reactivating an owner or an admin needs recent authentication (as remove_member).
+    IF v_target.role IN ('owner', 'admin') THEN
+        PERFORM private.assert_recent_auth('sensitive');
+    END IF;
+    IF v_target.status <> 'active' THEN
+        RAISE EXCEPTION 'MEMBER_NOT_ACTIVE' USING ERRCODE = 'P0001';
+    END IF;
+    IF v_target.role = 'owner' THEN
+        PERFORM 1 FROM public.memberships m WHERE m.tenant_id = p_tenant_id AND m.role = 'owner' FOR UPDATE;
+        SELECT count(*) INTO v_owners FROM public.memberships m WHERE m.tenant_id = p_tenant_id AND m.role = 'owner' AND m.status = 'active';
+        IF v_owners <= 1 THEN
+            RAISE EXCEPTION 'LAST_OWNER' USING ERRCODE = 'P0001';
+        END IF;
+    END IF;
+
+    UPDATE public.memberships m SET status = 'suspended' WHERE m.id = v_target.id;
+
+    -- D-6: the user's sessions end when this was their only active clinic; else the status gates refuse this clinic and the others keep working.
+    v_other_active := EXISTS (SELECT 1 FROM public.memberships o WHERE o.user_id = v_target.user_id AND o.status = 'active');
+    IF NOT v_other_active THEN
+        BEGIN
+            WITH s AS (DELETE FROM auth.sessions WHERE user_id = v_target.user_id RETURNING 1)
+            SELECT count(*) INTO v_sessions FROM s;
+        EXCEPTION
+            WHEN insufficient_privilege THEN
+                v_sessions := NULL;
+        END;
+    END IF;
+
+    INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
+    VALUES (p_tenant_id, v_uid, v_caller_role, 'staff.suspended', 'membership', v_target.id,
+            jsonb_build_object('target_user_id', v_target.user_id, 'role', v_target.role, 'sessions_revoked', v_sessions,
+                               'other_clinics_active', v_other_active));
+
+    RETURN private.command_complete(p_tenant_id, p_client_request_id, jsonb_build_object(
+        'membership_id', v_target.id, 'user_id', v_target.user_id, 'status', 'suspended', 'sessions_revoked', v_sessions, 'replayed', false));
+END;
+$function$;
+
+-- reactivate_member (000173): the same for an owner/admin target.
+CREATE OR REPLACE FUNCTION public.reactivate_member(p_tenant_id uuid, p_membership_id uuid, p_client_request_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+SET lock_timeout TO '2s'
+AS $function$
+DECLARE
+    v_uid uuid := auth.uid();
+    v_caller_role text;
+    v_replay jsonb;
+    v_target public.memberships;
+BEGIN
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'ACTOR_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+    IF p_tenant_id IS NULL OR p_tenant_id IS DISTINCT FROM (SELECT authz.full_tenant_ids() LIMIT 1) THEN
+        RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    SELECT m.role INTO v_caller_role
+      FROM public.memberships m
+     WHERE m.tenant_id = p_tenant_id AND m.user_id = v_uid AND m.status = 'active';
+    IF v_caller_role IS NULL OR NOT authz.role_has_permission(v_caller_role, 'staff:invite') THEN
+        RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    IF p_membership_id IS NULL THEN
+        RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+
+    v_replay := private.command_claim(p_tenant_id, p_client_request_id, 'public.reactivate_member',
+                                      private.command_request_hash(jsonb_build_object('membership', p_membership_id)));
+    IF v_replay IS NOT NULL THEN
+        RETURN v_replay;
+    END IF;
+
+    SELECT * INTO v_target FROM public.memberships m WHERE m.tenant_id = p_tenant_id AND m.id = p_membership_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_target.role IN ('owner', 'admin') AND v_caller_role <> 'owner' THEN
+        RAISE EXCEPTION 'OWNER_REQUIRED' USING ERRCODE = '42501';
+    END IF;
+    -- 11-07b (D-11): suspending or reactivating an owner or an admin needs recent authentication (as remove_member).
+    IF v_target.role IN ('owner', 'admin') THEN
+        PERFORM private.assert_recent_auth('sensitive');
+    END IF;
+    IF v_target.status <> 'suspended' THEN
+        RAISE EXCEPTION 'MEMBER_NOT_SUSPENDED' USING ERRCODE = 'P0001';
+    END IF;
+
+    UPDATE public.memberships m SET status = 'active' WHERE m.id = v_target.id;
+
+    INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
+    VALUES (p_tenant_id, v_uid, v_caller_role, 'staff.reactivated', 'membership', v_target.id,
+            jsonb_build_object('target_user_id', v_target.user_id, 'role', v_target.role));
+
+    RETURN private.command_complete(p_tenant_id, p_client_request_id, jsonb_build_object(
+        'membership_id', v_target.id, 'user_id', v_target.user_id, 'status', 'active', 'replayed', false));
+END;
+$function$;
+
+-- Re-enabling a webhook (review LOW): `authenticated` keeps UPDATE (is_active) so a member can disable an endpoint at once;
+-- turning one back on (false -> true) by a signed-in member needs recent authentication. No app path writes `is_active`
+-- (the direct PostgREST path is the one this closes); service-role and definer paths without a user are not asked.
+CREATE FUNCTION private.webhook_subscriptions_reenable_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    IF auth.uid() IS NOT NULL THEN
+        PERFORM private.assert_recent_auth('sensitive');
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION private.webhook_subscriptions_reenable_guard() IS
+    'V2-11 11-07b (D-11): a signed-in member turning a webhook endpoint back on (is_active false -> true) needs recent authentication; disabling stays free.';
+
+REVOKE ALL ON FUNCTION private.webhook_subscriptions_reenable_guard() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER webhook_subscriptions_reenable_guard
+    BEFORE UPDATE OF is_active ON public.webhook_subscriptions
+    FOR EACH ROW
+    WHEN (NEW.is_active AND OLD.is_active IS DISTINCT FROM NEW.is_active)
+    EXECUTE FUNCTION private.webhook_subscriptions_reenable_guard();
