@@ -11,6 +11,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { seedPatient } from "../support/m0-data";
+import { settleAnimations } from "../support/settle";
 import { ownClinic, settled, WIDTHS } from "./support";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -20,6 +21,9 @@ const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 async function dialogAxeAtEveryWidth(page: Page, where: string): Promise<void> {
   for (const size of WIDTHS) {
     await page.setViewportSize(size);
+    // axe reads computed colours: scanning during the Dialog's 200 ms open fade (or the submit button's enable fade) blends
+    // the text toward the scrim and fails contrast that both ends pass (CI run 46374704518, close loop at 360: #3675ce on #e7edf6).
+    await settleAnimations(page);
     const result = await new AxeBuilder({ page }).withTags(TAGS).include('[role="dialog"]').analyze();
     const blocking = result.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     expect(blocking.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`), `axe ${where} at ${size.width}`).toEqual([]);
