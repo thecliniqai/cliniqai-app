@@ -873,3 +873,68 @@ The overwritten 06-08 files were restored (`git checkout` + `git clean` of that 
 ### Security-sensitive files
 None of the D-11/auth/RLS paths changed. Touched near security: `components/settings/developer/*` (dialogs only; actions and `guarded(...)` unchanged),
 `features/patients/service.ts` (v1 reads removed; `getPatient` keeps its fail-closed `patient.view` write), `eslint.config.mjs`, `scripts/ci/ui-policy*`.
+
+## 11-07 Review fixes
+
+Scope: every "Fix" row of the 11-REVIEW.md triage, the CI 46326048421 / 11-06 PR-lane e2e failures, FF-15, FF-16, FF-17. Migration
+`000175_review_fixes_11.sql` (the only one). Decisions E-77..E-89. Commit 45f2821c (code, tests, migration, registries) and the notes commit after it.
+
+### Per finding (fix / test / fails-without)
+| Finding | Fix | Test | Fails-without (red line, rolled back / local edit restored) |
+|---|---|---|---|
+| A HIGH-1 | `private.recent_auth_ok` / `assert_recent_auth` in `transfer_ownership` (most-sensitive), `change_member_role`, `remove_member`, `api_v1_set_enabled`, `webhook_secret_rotate`, `set_ai_opt_in`, new `api_key_create`, `webhook_subscription_create`; INSERT on `api_keys` / `webhook_subscriptions` and UPDATE(endpoint_url, event_types) revoked (E-77, E-78) | pgTAP `review_fixes_11.test.sql` section 2 (stale password refused, writes nothing; fresh passes; direct INSERT/UPDATE 42501); Vitest `review-fixes-11-db.spec.ts` "HIGH-1" (real GoTrue tokens through PostgREST; after `reauthenticateAction` the new token passes the database: D-11 end to end) | `assert_recent_auth` replaced by a no-op in a copy: `Failed test 18: "change_member_role: an admin grant with an 11-minute-old password is refused"` ... 14 failures (18-20, 24-27, 29, 31, 32, 34, 36, 37, 41) |
+| A HIGH-2 | enrolment start/verify behind `requireRecentAuth` (`account.mfa_enrol`, E-80); young-factor rule in TS and SQL (E-77) | Vitest `recent-auth.spec.ts` "11-07 HIGH-2" (pure rule); pgTAP section 1 (factor 2 h old, password 2.5 h / 125 min / 1 min); Vitest "HIGH-2" (GoTrue enrolment on an 11-minute session, aal2 fresh code: app and database refuse; factor 25 h old: both pass); `recent-auth-db.spec.ts` stale cases for start/verify | SQL clause removed: `Failed test 9: "HIGH-2: a factor enrolled 2 h ago with a password 2.5 h old ... gives nothing"`; TS `youngFactorProven` bypassed: `× ... 11-07 HIGH-2 ... → expected { ok: true } to deeply equal { ok: false, method: 'totp' }` |
+| A MEDIUM-1 | `auth.reauth.session` (10/600 s) + `auth.reauth.user` (20/600 s), new `session` scope, on `reauthenticate` and `confirmEmailChange` (E-81); browser re-auth = backlog | Vitest "MEDIUM-1" (10 wrong attempts, 11th `rate_limited` with the right password, email confirm limited too, another session passes); pgTAP section 3 (session buckets, token without session_id refused) | limiter call removed: `× ... MEDIUM-1 ... → expected { ok: true } to match object { ok: false, code: 'rate_limited' }` |
+| A MEDIUM-3 | counter table + per-minute internal policy + `source` (E-82) | pgTAP section 4 (11th call false, 10 rows `app`, counter = rows after insert and delete) | limit removed in a copy: `Failed test 51: "MEDIUM-3: the 11th event of a user in a minute is refused"`, test 52 |
+| A L-2 | demotion gate in the settings service before any write, removal gate in `removeStaff` (target read under RLS), SQL repeats (E-79); Team remove dialog `guarded()` | Vitest "L-2" (stale: refusal with the password step, role AND name unchanged; fresh: demoted); pgTAP demotion/removal cases; `recent-auth-db.spec.ts` case for `removeStaff` | service gate removed: `→ expected [ 'admin|true' ] to deeply equal [ 'admin|false' ]` (the profile update had been written) |
+| A L-4 | email via sessionStorage after the purge (E-85) | `tests/pwa/hard-sign-out.spec.ts` (order purge -> remember -> replace /login, no `email=`); J-A7 asserts no email in the URL and the prefilled field | - |
+| I M-1 | revalidations dropped (E-86) | `referral-dialogs.spec.ts`: `patient.view` rows = 1 after issuing from the record | (Low-risk; the assertion is the outcome) |
+| I M-2 | Documents tab "Document details" (title, type, report date, abnormal, notes) | `patients/profile.spec.ts` "an upload stores the details": imaging + abnormal + date + notes in the row, listed after reload, fields cleared | - |
+| I L-1 | idle guard wall-clock deadline checked on return; the page stays covered | J-A7 "back to a hidden record after the deadline with no timer fired" (`page.clock.setSystemTime`, no sleeps); Today-exempt case without `waitForTimeout` | - |
+| I L-3 | `from` preset on cursor links (E-89) | `registers/visits.spec.ts`: Previous -> page 1 with no start/end/cursor/preset and no Dates chip | - |
+| I L-4 | Settings tab "AI (Preview)" for the owner (E-87) | covered by the settings e2e | - |
+| I L-5 | `cv_tenants_update` + `referral_directory_listed` | pgTAP section 5 (one settings bump) | - |
+| I L-6 | `reloadPatientAllergies` answers the list only | typecheck + guard manifest | - |
+| FF-15/16/17 | E-87 | guard manifest / valid-inputs rows; `review_fixes_09e` `hasnt_function` | - |
+| CI e2e | scribe / developer-secrets: own stale device + dialog (E-84); public/*: per-test and per-visit synthetic address after verifying the production address source (E-83); rx-type-after-diagnosis: tile wherever shown (E-88) | the specs themselves | - |
+
+D-11 actions after the database check (the token GoTrue issues after re-auth): password re-auth replaces the cookie session; the retry is a new request with
+the new token (fresh `password` amr), which the database accepts (Vitest "HIGH-1" last step, `recent-auth-db.spec.ts` "a password re-entry replaces the stale
+session ... the same call then passes", e2e scribe / developer-secrets / J-A11 / team). No action needed a session refresh first.
+
+### Commands and counts (tool output)
+- `npx supabase db reset --local` (000175 applied); `npm run db:types`; schema snapshot `--write` 3506 lines, `--check` PASS; `expected-migration` 000175.
+- pgTAP full: `Files=103, Tests=11316`, `pgtap-report-gate: files=103 tests=11316 passed=11316 failed=0 ... floor=11272 required=102`, PASS; FLOOR -> 11316
+  (11272 + review_fixes_11 55 + api_v1 1 - review_fixes_09e 12), REQUIRED_FILES + review_fixes_11. First full run before the test updates: 14 files failing
+  (claims without amr, direct INSERTs, policy/grant lists), all updated as listed in the diff.
+- Vitest full (`npx vitest run`, once): `Test Files 3 failed | 456 passed (459)`, `Tests 7 failed | 9101 passed (9108)`: table-matrix.spec targets (INSERT
+  rpc_only), sensitive-actions-db (the two enrolment entry points had no case), membership-guard (the sole-owner self-demotion now meets the recent-auth gate
+  first in that sessionless service call); fixed, the three files rerun: `Test Files 3 passed (3)`, `Tests 144 passed (144)`. Vitest REQUIRED_FILES +
+  `tests/auth/review-fixes-11-db.spec.ts`.
+- Static (ci.yml): typecheck clean; `npx eslint .` `✖ 199 problems (0 errors, 199 warnings)`; inventory `0 flagged, 5 noted`; `ci:ai-l1` PASS (after
+  the tab label fix: L1-R5 refused a bare "AI"); `ci:ui-policy` PASS (0 enforced findings); doc-grep PASS; migration-immutability PASS (6 new above 169);
+  openapi check + breaking PASS; env-example PASS; auth-policy PASS (41); workflow-policy PASS; `assert-no-env-files` fails locally only on the git-ignored
+  `.claude/worktrees/*/.env.*` (as before).
+- Targeted e2e (three projects, `--retries=0`, scribe + settings + public + registers + profile + auth + rx-type): first `6 failed, 143 passed` (the
+  re-auth helper's password locator and the 30 s default timeout; the dialog itself appeared in every case), fixed; scribe + developer-secrets `31 passed`.
+- Full PR lane once (`npm run e2e:build`, `npm run e2e:pr -- --retries=0`, after 45f2821c): `1504 passed (1.8h)`, `380 skipped`, 0 failed, 0 flaky,
+  0 did-not-run; `network-block.spec.ts:27` shown as ✘ on desktop-chrome and pixel-7 (its `test.fail()` expected failure). The 14 CI failures of run
+  46326048421 (scribe:190, developer-secrets x2, public x5, rx-type-after-diagnosis on phones) pass. Overwritten 09B screenshots restored.
+
+### Registries
+`000175` in `app/api/ready/expected-migration.ts`; schema snapshot; `types/database.ts`; pgTAP FLOOR 11316 + REQUIRED_FILES; Vitest REQUIRED_FILES;
+`tests/authz/table-matrix.ts` (INSERT rpc_only on api_keys / webhook_subscriptions) + `npm run authz:gen` (authz_matrix, authz_completeness, AUTHZ-MATRIX.md);
+`definer_functions.test.sql` (api_key_create, webhook_subscription_create, my_totp_factor); `admin_policies.test.sql` (the two INSERT policies gone);
+`rate_limits.test.sql` + `lib/rate-limit/policies.ts` (three policies); `lib/db/errors.ts` RECENT_AUTH_REQUIRED; `lib/auth/sensitive-actions.ts`
+(`account.mfa_enrol`, `staff.remove` on the recent-auth list); guard manifest / valid-inputs (12B consult objection action removed, reloadPatientProfile
+renamed reloadPatientAllergies). No new command (no catalog entry), no route added (observability routes unchanged).
+
+### PO items (for PO-ACTIONS)
+- 11-P4 (A MEDIUM-2): decide whether every screen needs aal2 once an owner has enrolled TOTP (today: AUTH §4.6 as written, aal2 for sensitive actions only).
+- 11-P3 extension (A L-5 and E-83): on the hosted project check "Secure password change" (`secure_password_change`) is on, and confirm staging/production
+  serve the app on Vercel with no proxy or trusted-proxy in front (the public-token limiter trusts the first `x-forwarded-for` entry, which Vercel overwrites).
+
+### Security-sensitive files
+`supabase/migrations/000175_review_fixes_11.sql`; `lib/auth/{recent-auth,recent-auth-rules,sensitive-actions,hard-sign-out,idle}.ts`; `lib/rate-limit/policies.ts`;
+`lib/db/errors.ts`; `features/auth/{security,security-actions}.ts`; `features/{api-keys,webhooks,settings,staff}/*`; `features/ai/opt-in-action.ts`;
+`app/(auth)/login/page.tsx`; `components/shell/idle-guard.tsx`; the edited pgTAP files (claims now carry a fresh password amr).

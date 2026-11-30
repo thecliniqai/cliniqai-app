@@ -59,16 +59,16 @@
 
 | Finding | Decision |
 |---|---|
-| A HIGH-1 | Fix: `private.recent_auth_ok(level)` in SQL, called by `transfer_ownership`, `change_member_role` (owner/admin grants and owner/admin demotion), `api_v1_set_enabled`, `webhook_secret_rotate`, the clinic AI opt-in write; API-key and webhook creation through DEFINER RPCs calling it, direct INSERT grants revoked; pgTAP proves a direct RPC/INSERT at aal1 without a fresh password is refused. |
-| A HIGH-2 | Fix: TOTP enrolment behind `requireRecentAuth("sensitive")`; a factor verified < 24 h ago counts only with a `password` amr within 600 s before its verification (app and SQL rule). |
-| A MEDIUM-1 | Fix: per-user and per-session `enforce` limit on `reauthenticateAction` and `confirmEmailChangeAction`. Moving re-auth to the browser is backlog. |
+| A HIGH-1 | Fix: `private.recent_auth_ok(level)` in SQL, called by `transfer_ownership`, `change_member_role` (owner/admin grants and owner/admin demotion), `api_v1_set_enabled`, `webhook_secret_rotate`, the clinic AI opt-in write; API-key and webhook creation through DEFINER RPCs calling it, direct INSERT grants revoked; pgTAP proves a direct RPC/INSERT at aal1 without a fresh password is refused. Done 45f2821c (11-07). |
+| A HIGH-2 | Fix: TOTP enrolment behind `requireRecentAuth("sensitive")`; a factor verified < 24 h ago counts only with a `password` amr within 600 s before its verification (app and SQL rule). Done 45f2821c (11-07). |
+| A MEDIUM-1 | Fix: per-user and per-session `enforce` limit on `reauthenticateAction` and `confirmEmailChangeAction`. Moving re-auth to the browser is backlog. Done 45f2821c (11-07). |
 | A MEDIUM-2 | PO decision (11-P4): require aal2 for every screen once an owner enrols TOTP. Today follows AUTH §4.6 as written. |
-| A MEDIUM-3 | Fix: maintained counter instead of `count(*)`; per-user per-minute limit. EXECUTE stays with `authenticated` (actor is `auth.uid()`; a user can only write their own history); rows from the client path are marked `source = 'app'`. |
-| A L-1, I L-6 | Fix L-6 (answer limited to the allergy list); L-1 backlog (direct reads were already unaudited; V2-13 audit work). |
-| A L-2 | Fix: owner/admin demotion and removal behind recent auth (with HIGH-1). |
+| A MEDIUM-3 | Fix: maintained counter instead of `count(*)`; per-user per-minute limit. EXECUTE stays with `authenticated` (actor is `auth.uid()`; a user can only write their own history); rows from the client path are marked `source = 'app'`. Done 45f2821c (11-07). |
+| A L-1, I L-6 | Fix L-6 (answer limited to the allergy list); L-1 backlog (direct reads were already unaudited; V2-13 audit work). Done 45f2821c (11-07). |
+| A L-2 | Fix: owner/admin demotion and removal behind recent auth (with HIGH-1). Done 45f2821c (11-07). |
 | A L-3 | Backlog (V2-12 webhook governance): suspended member's webhooks. |
-| A L-4 | Fix: prefill from `sessionStorage`, no email in the URL. |
+| A L-4 | Fix: prefill from `sessionStorage`, no email in the URL. Done 45f2821c (11-07). |
 | A L-5 | PO check folded into 11-P3 (hosted "secure password change"). |
-| I M-1, M-2, L-1, L-3, L-4, L-5 | Fix. |
+| I M-1, M-2, L-1, L-3, L-4, L-5 | Fix. Done 45f2821c (11-07). |
 | I L-2 | Accepted as documented. |
-| CI run 46326048421 (14 e2e failures) and FF-15 | Fix in the same round. |
+| CI run 46326048421 (14 e2e failures) and FF-15 | Fix in the same round. Done 45f2821c (11-07). |
