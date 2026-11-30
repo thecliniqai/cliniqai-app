@@ -1,10 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import { Drawer, DrawerBody, DrawerContent, DrawerHeader } from "@/components/ui/drawer";
-import { notify } from "@/components/ui/toast";
 import type { NavDestination } from "@/lib/nav/nav-for-role";
 import { useInstallMode } from "@/lib/pwa/install";
 import { currentPageDeploymentId } from "@/lib/pwa/session-status";
@@ -12,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
 import { installEntryLabel, runInstallAction } from "./install-entry";
 import { NavIcon } from "./nav-icon";
-import { checkForUpdatesNow } from "./pwa-runtime";
+import { useUpdateCheck } from "./use-update-check";
 
 const ROW = cn(
   "flex min-h-control w-full cursor-pointer items-center gap-3 rounded-md px-3 text-start text-body-md text-fg hover:bg-surface-muted",
@@ -22,8 +20,7 @@ const ROW = cn(
   FOCUS_RING,
 );
 
-export const LATEST_TEXT = "You're on the latest version";
-export const CHECK_FAILED_TEXT = "Couldn't check for updates. Try again when you're online.";
+export { CHECK_FAILED_TEXT, LATEST_TEXT } from "./use-update-check";
 
 /**
  * More sheet (< 768 px; 06-UI-SPEC §6 "MoreSheet", IA §3.3 "More"): a bottom Drawer with every destination the
@@ -45,22 +42,9 @@ export function MoreSheet({
 }) {
   const mode = useInstallMode();
   const installLabel = installEntryLabel(mode);
-  const [checking, setChecking] = useState(false);
   const version = open ? currentPageDeploymentId() : null;
-
-  async function checkUpdates() {
-    setChecking(true);
-    try {
-      const outcome = await checkForUpdatesNow();
-      onOpenChange(false);
-      if (outcome === "update") return; // the update toast is showing
-      if (outcome === "none") notify.info(LATEST_TEXT);
-      // 06-09c (IND L-1): a check that got no answer (offline, timeout, 5xx) is not "latest".
-      else if (outcome === "skipped" || outcome === "failed") notify.info(CHECK_FAILED_TEXT);
-    } finally {
-      setChecking(false);
-    }
-  }
+  // V2-11 11-05: the shared check (also in the user menu and Profile); the sheet closes before the toast.
+  const { checking, check: checkUpdates } = useUpdateCheck(() => onOpenChange(false));
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>

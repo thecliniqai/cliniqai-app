@@ -116,15 +116,15 @@ export function VitalsBlock({
     vitals.height;
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4 mb-4">
+    <div className="rounded-xl border border-border bg-surface p-5 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4 mb-4">
         <div>
-          <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">
+          <h3 className="text-base font-semibold text-fg flex items-center gap-2">
             <Activity className="w-5 h-5 text-accent" />
             Vital Signs
           </h3>
           {(recordedBy || recordedAt) && (
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-fg-muted mt-0.5">
               Recorded by {recordedBy || "Staff"}{" "}
               {recordedAt ? `at ${new Date(recordedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
             </p>
@@ -158,11 +158,12 @@ export function VitalsBlock({
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4">
           {/* BP */}
           <div className="space-y-1 col-span-2 sm:col-span-2">
-            <label className="text-xs font-medium text-gray-700">Blood Pressure (mmHg)</label>
+            <p className="text-xs font-medium text-fg-secondary">Blood Pressure (mmHg)</p>
             <div className="flex items-center gap-2">
               <Input
                 type="number"
                 placeholder="Sys"
+                aria-label="Systolic blood pressure (mmHg)"
                 value={vitals.systolic ?? ""}
                 onChange={(e) => handleFieldChange("systolic", e.target.value)}
                 aria-invalid={invalid.systolic ? true : undefined}
@@ -174,6 +175,7 @@ export function VitalsBlock({
               <Input
                 type="number"
                 placeholder="Dia"
+                aria-label="Diastolic blood pressure (mmHg)"
                 value={vitals.diastolic ?? ""}
                 onChange={(e) => handleFieldChange("diastolic", e.target.value)}
                 aria-invalid={invalid.diastolic ? true : undefined}
@@ -183,14 +185,14 @@ export function VitalsBlock({
               />
             </div>
             {vitals.systolic && vitals.diastolic && vitals.systolic <= vitals.diastolic && (
-              <p className="text-[11px] text-rose-600 font-medium">Sys must be &gt; Dia</p>
+              <p className="text-caption text-danger-fg font-medium">Sys must be &gt; Dia</p>
             )}
           </div>
 
           {/* Pulse */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-gray-700">Pulse (bpm)</label>
-            <Input
+            <label htmlFor="vitals-pulse" className="text-xs font-medium text-fg-secondary">Pulse (bpm)</label>
+            <Input id="vitals-pulse"
               type="number"
               placeholder="72"
               value={vitals.pulse ?? ""}
@@ -204,8 +206,8 @@ export function VitalsBlock({
 
           {/* SpO2 */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-gray-700">SpO2 (%)</label>
-            <Input
+            <label htmlFor="vitals-spo2" className="text-xs font-medium text-fg-secondary">SpO2 (%)</label>
+            <Input id="vitals-spo2"
               type="number"
               placeholder="98"
               value={vitals.spo2 ?? ""}
@@ -219,8 +221,8 @@ export function VitalsBlock({
 
           {/* Temperature */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-gray-700">Temp (°F)</label>
-            <Input
+            <label htmlFor="vitals-temp" className="text-xs font-medium text-fg-secondary">Temp (°F)</label>
+            <Input id="vitals-temp"
               type="number"
               step="0.1"
               placeholder="98.6"
@@ -235,8 +237,8 @@ export function VitalsBlock({
 
           {/* Weight */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-gray-700">Weight (kg)</label>
-            <Input
+            <label htmlFor="vitals-weight" className="text-xs font-medium text-fg-secondary">Weight (kg)</label>
+            <Input id="vitals-weight"
               type="number"
               step="0.1"
               placeholder="70"
@@ -251,8 +253,8 @@ export function VitalsBlock({
 
           {/* Height */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-gray-700">Height (cm)</label>
-            <Input
+            <label htmlFor="vitals-height" className="text-xs font-medium text-fg-secondary">Height (cm)</label>
+            <Input id="vitals-height"
               type="number"
               placeholder="170"
               value={vitals.height ?? ""}
@@ -268,17 +270,17 @@ export function VitalsBlock({
         /* Read / Dashboard Summary Cards */
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
           {/* BP */}
-          <div className="rounded-lg border border-gray-100 bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
               <span className="flex items-center gap-1 font-medium">
-                <Heart className="w-3.5 h-3.5 text-rose-500" /> BP
+                <Heart className="w-3.5 h-3.5 text-danger-fg" /> BP
               </span>
               {bpBadge && <Badge color={bpBadge.color} size="sm">{bpBadge.label}</Badge>}
             </div>
-            <div className="text-base font-semibold text-gray-900">
+            <div className="text-base font-semibold text-fg">
               {vitals.systolic && vitals.diastolic ? (
                 <span>
-                  {vitals.systolic}/{vitals.diastolic} <span className="text-xs text-gray-500 font-normal">mmHg</span>
+                  {vitals.systolic}/{vitals.diastolic} <span className="text-xs text-fg-muted font-normal">mmHg</span>
                 </span>
               ) : (
                 <span className="text-fg-subtle font-normal text-sm">--</span>
@@ -287,17 +289,17 @@ export function VitalsBlock({
           </div>
 
           {/* Pulse */}
-          <div className="rounded-lg border border-gray-100 bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
               <span className="flex items-center gap-1 font-medium">
                 <Activity className="w-3.5 h-3.5 text-accent" /> Pulse
               </span>
               {pulseBadge && <Badge color={pulseBadge.color} size="sm">{pulseBadge.label}</Badge>}
             </div>
-            <div className="text-base font-semibold text-gray-900">
+            <div className="text-base font-semibold text-fg">
               {vitals.pulse ? (
                 <span>
-                  {vitals.pulse} <span className="text-xs text-gray-500 font-normal">bpm</span>
+                  {vitals.pulse} <span className="text-xs text-fg-muted font-normal">bpm</span>
                 </span>
               ) : (
                 <span className="text-fg-subtle font-normal text-sm">--</span>
@@ -306,17 +308,17 @@ export function VitalsBlock({
           </div>
 
           {/* SpO2 */}
-          <div className="rounded-lg border border-gray-100 bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
               <span className="flex items-center gap-1 font-medium">
-                <Wind className="w-3.5 h-3.5 text-sky-500" /> SpO2
+                <Wind className="w-3.5 h-3.5 text-info-fg" /> SpO2
               </span>
               {spo2Badge && <Badge color={spo2Badge.color} size="sm">{spo2Badge.label}</Badge>}
             </div>
-            <div className="text-base font-semibold text-gray-900">
+            <div className="text-base font-semibold text-fg">
               {vitals.spo2 ? (
                 <span>
-                  {vitals.spo2} <span className="text-xs text-gray-500 font-normal">%</span>
+                  {vitals.spo2} <span className="text-xs text-fg-muted font-normal">%</span>
                 </span>
               ) : (
                 <span className="text-fg-subtle font-normal text-sm">--</span>
@@ -325,17 +327,17 @@ export function VitalsBlock({
           </div>
 
           {/* Temp */}
-          <div className="rounded-lg border border-gray-100 bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
               <span className="flex items-center gap-1 font-medium">
-                <Thermometer className="w-3.5 h-3.5 text-amber-500" /> Temp
+                <Thermometer className="w-3.5 h-3.5 text-warning-fg" /> Temp
               </span>
               {tempBadge && <Badge color={tempBadge.color} size="sm">{tempBadge.label}</Badge>}
             </div>
-            <div className="text-base font-semibold text-gray-900">
+            <div className="text-base font-semibold text-fg">
               {vitals.temperature ? (
                 <span>
-                  {vitals.temperature} <span className="text-xs text-gray-500 font-normal">°F</span>
+                  {vitals.temperature} <span className="text-xs text-fg-muted font-normal">°F</span>
                 </span>
               ) : (
                 <span className="text-fg-subtle font-normal text-sm">--</span>
@@ -344,13 +346,13 @@ export function VitalsBlock({
           </div>
 
           {/* Weight & Height */}
-          <div className="rounded-lg border border-gray-100 bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
               <span className="flex items-center gap-1 font-medium">
-                <Weight className="w-3.5 h-3.5 text-gray-600" /> Wt / Ht
+                <Weight className="w-3.5 h-3.5 text-fg-secondary" /> Wt / Ht
               </span>
             </div>
-            <div className="text-sm font-semibold text-gray-900">
+            <div className="text-sm font-semibold text-fg">
               {vitals.weight || vitals.height ? (
                 <span>
                   {vitals.weight ? `${vitals.weight}kg` : "--"}{" "}
@@ -364,17 +366,17 @@ export function VitalsBlock({
           </div>
 
           {/* BMI */}
-          <div className="rounded-lg border border-gray-100 bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
               <span className="flex items-center gap-1 font-medium">
-                <Ruler className="w-3.5 h-3.5 text-indigo-500" /> BMI
+                <Ruler className="w-3.5 h-3.5 text-accent-fg" /> BMI
               </span>
               {bmiInfo && <Badge color={bmiInfo.color} size="sm">{bmiInfo.label}</Badge>}
             </div>
-            <div className="text-base font-semibold text-gray-900">
+            <div className="text-base font-semibold text-fg">
               {bmiInfo ? (
                 <span>
-                  {bmiInfo.val} <span className="text-xs text-gray-500 font-normal">kg/m²</span>
+                  {bmiInfo.val} <span className="text-xs text-fg-muted font-normal">kg/m²</span>
                 </span>
               ) : (
                 <span className="text-fg-subtle font-normal text-sm">--</span>

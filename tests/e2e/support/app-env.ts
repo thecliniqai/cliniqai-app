@@ -25,6 +25,7 @@ import {
   LOCAL_SESSION_CONTEXT_SECRET,
   LOCAL_RATE_LIMIT_KEY_SECRET,
   LOCAL_JOBS_RUNNER_SECRET,
+  LOCAL_MSG91_WEBHOOK_SECRET,
   LOCAL_MAILPIT_API_URL,
   LOCAL_SUPABASE_API_URL,
   lanePortOffset,
@@ -47,6 +48,8 @@ export const LOCAL_SUPABASE_URL = LOCAL_SUPABASE_API_URL;
 export const E2E_CRON_SECRET = "e2e-not-real";
 /** V2-04 04-02: the e2e server's `/api/jobs/run` bearer (the lane's synthetic one; the guard allows no other). */
 export const E2E_JOBS_RUNNER_SECRET = LOCAL_JOBS_RUNNER_SECRET;
+/** V2-11 11-05 (journey 10): the e2e server's messaging webhook secret (a placeholder; the guard allows no other). */
+export const E2E_MSG91_WEBHOOK_SECRET = LOCAL_MSG91_WEBHOOK_SECRET;
 /** The e2e server's auth-email sender address (03-11b; Mailpit accepts any). */
 export const E2E_EMAIL_FROM = "no-reply@auth.example.com";
 
@@ -107,6 +110,8 @@ export function buildAppServerEnv(options: AppServerEnvOptions = {}): EnvMap {
     // V2-04 04-03a (R-9): a runner pass in e2e sends nothing and writes no .planning/dev-messages.txt.
     MESSAGING_PROVIDER: "sink",
     MSG91_AUTH_KEY: "x",
+    // V2-11 11-05 (journey 10, D-14): the delivery-report webhook verifies the synthetic secret; the provider stays `sink` (no network).
+    MSG91_WEBHOOK_SECRET: E2E_MSG91_WEBHOOK_SECRET,
     // V2-12B 12B-03 (D-5): the AI gateway runs against the loopback Vertex stub global setup starts (no key, the synthetic project); the
     // platform kill switch, the clinic's opt-in and the entitlement still decide per call, as in production.
     AI_ENABLED: "true",

@@ -1,7 +1,7 @@
 /**
  * V2-13 13-02 tracer (P1-11, P1-17, D-4): the restrict path through the staff UI.
  *
- * A receptionist records an erasure request on a fresh synthetic patient's record (Consent & Privacy tab); the owner decides
+ * A receptionist records an erasure request on a fresh synthetic patient's record (the record's Consent tab); the owner decides
  * "restrict" with a reason in /settings/privacy; the receptionist then cannot open the record (404) nor see the patient in the directory,
  * while the owner still sees the record, read-only, under the restricted banner; the owner lifts the restriction and the receptionist
  * sees the record again. axe (0 serious or critical) on the register and the privacy card at 360/820/1280, no horizontal scroll at 360.
@@ -53,8 +53,7 @@ async function asRole(browser: Browser, role: "receptionist"): Promise<{ page: P
 }
 
 async function openPrivacyTab(page: Page) {
-  await page.goto(`/patients/${patientId}`);
-  await page.getByRole("button", { name: "Consent & Privacy" }).click();
+  await page.goto(`/patients/${patientId}/consent`);
   await expect(page.getByTestId("privacy-section")).toBeVisible({ timeout: 20_000 });
 }
 
@@ -105,9 +104,8 @@ test("receptionist records an erasure request; owner restricts; the receptionist
     await expect(rec.page.getByText(patientName)).toHaveCount(0);
 
     // 4. The owner sees the record, read-only, under the banner; the privacy card is axe-clean.
-    await page.goto(`/patients/${patientId}`);
+    await page.goto(`/patients/${patientId}/consent`);
     await expect(page.getByTestId("privacy-restricted-banner")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Consent & Privacy" }).click();
     await expect(page.getByTestId("privacy-section")).toBeVisible();
     await axeClean(page, "[data-testid='privacy-section']");
     await page.setViewportSize({ width: 1280, height: 900 });

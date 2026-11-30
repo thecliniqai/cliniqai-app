@@ -4,7 +4,8 @@
  * name, the scope that decides what the caller passes, and what happens when the limiter itself cannot answer).
  * tests/rate-limit/policies-db.spec.ts fails when the two lists differ.
  *
- * Scopes: `user` and `tenant` keys are derived by the database from the session (the caller passes no key), `ip` keys
+ * Scopes: `user`, `session` (the JWT's session id, V2-11 11-07) and `tenant` keys are derived by the database from the
+ * session (the caller passes no key), `ip` keys
  * are the client address read from the platform header ({@link clientIp}), `internal` policies are called only from the
  * API v1 definer functions (12A-05) and are refused by `public.rate_limit_hit`.
  *
@@ -12,7 +13,7 @@
  * staff-only surfaces behind a session and a permission, where a database hiccup must not block the clinic's day;
  * `closed` refuses it, for anonymous surfaces and for actions that send something or cost money.
  */
-export type RateLimitScope = "user" | "tenant" | "ip" | "internal";
+export type RateLimitScope = "user" | "session" | "tenant" | "ip" | "internal";
 
 export interface RateLimitPolicy {
   windowSeconds: number;
@@ -33,6 +34,11 @@ export const RATE_LIMIT_POLICIES = {
   "invite.tenant": { windowSeconds: 3600, limit: 20, scope: "tenant", onError: "closed" },
   "session.status": { windowSeconds: 60, limit: 60, scope: "user", onError: "open" },
   "palette.user": { windowSeconds: 60, limit: 60, scope: "user", onError: "open" },
+  // V2-11 11-07 (review MEDIUM-1): re-authentication and the email-change confirmation, per user and per session.
+  "auth.reauth.user": { windowSeconds: 600, limit: 20, scope: "user", onError: "closed" },
+  "auth.reauth.session": { windowSeconds: 600, limit: 10, scope: "session", onError: "closed" },
+  // V2-11 11-07 (review MEDIUM-3): auth events per user, applied inside public.log_auth_event.
+  "auth.event.user": { windowSeconds: 60, limit: 10, scope: "internal", onError: "closed" },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;

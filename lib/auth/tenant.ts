@@ -194,6 +194,9 @@ export interface SessionClaims {
   email: string | null;
   phone: string | null;
   userMetadata: Record<string, unknown>;
+  /** V2-11 11-04 (D-11): the JWT `aal` (`aal1`/`aal2`) and `amr` (methods with their timestamps), for `requireRecentAuth`. */
+  aal: string | null;
+  amr: unknown;
 }
 
 /** A short fingerprint of this request's Supabase auth cookies, so a memoised session never outlives a session change. */
@@ -263,6 +266,8 @@ async function readSessionClaims(): Promise<SessionClaims> {
     email: text(claims.email),
     phone: text(claims.phone),
     userMetadata: typeof metadata === "object" && metadata !== null ? (metadata as Record<string, unknown>) : {},
+    aal: text(claims.aal),
+    amr: claims.amr,
   };
 }
 

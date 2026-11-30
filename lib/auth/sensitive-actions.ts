@@ -28,6 +28,10 @@ export const SENSITIVE_ACTIONS = {
   "staff.invite.revoke": ["features/staff/actions.ts#revokeInvite"],
   "staff.remove": ["features/staff/actions.ts#removeStaff"],
   "staff.role_edit": ["features/settings/actions.ts#updateStaffMember"],
+  // V2-11 11-03 (D-6, D-7): suspend, reactivate, owner transfer (transfer and admin grants also pass lib/auth/recent-auth-site.ts, 11-04).
+  "staff.suspend": ["features/staff/actions.ts#suspendStaffAction"],
+  "staff.reactivate": ["features/staff/actions.ts#reactivateStaffAction"],
+  "staff.owner_transfer": ["features/staff/actions.ts#transferOwnershipAction"],
   // API keys, the clinic's API switch and webhook subscriptions: create, rotate, delete (12A-05: switch and rotation added).
   "api_keys.create": ["features/api-keys/actions.ts#createApiKey"],
   "api_keys.revoke": ["features/api-keys/actions.ts#revokeApiKey"],
@@ -41,6 +45,8 @@ export const SENSITIVE_ACTIONS = {
   "clinic_settings.update": ["features/settings/actions.ts#updateClinicSettings"],
   "clinic_settings.statutory": ["features/settings/actions.ts#updateStatutorySettings"],
   "clinic_settings.rx_print": ["features/settings/actions.ts#updateRxPrintSettings"],
+  // V2-11 11-01 (R-35): the referral directory opt-in.
+  "clinic_settings.referral_directory": ["features/referrals/actions.ts#setReferralDirectoryListing"],
   // V2-12A 12A-04: the appointment-reminder switch and windows.
   "clinic_settings.reminders": ["features/settings/actions.ts#updateReminderSettings"],
   "clinic_settings.profile": [
@@ -63,6 +69,12 @@ export const SENSITIVE_ACTIONS = {
   // Password and account security.
   "account.password.change": ["features/auth/actions.ts#changePasswordAction"],
   "account.password.reset": ["features/auth/actions.ts#setNewPasswordAction"],
+  // V2-11 11-04 (D-11): the owner's sign-in email change and removing the TOTP factor (membership guard with the three
+  // checks, then requireRecentAuth).
+  "account.email_change": ["features/auth/security-actions.ts#requestEmailChangeAction"],
+  "account.mfa_unenrol": ["features/auth/security-actions.ts#unenrolTotpAction"],
+  // V2-11 11-07 (review HIGH-2): enrolling a TOTP factor (start and verify).
+  "account.mfa_enrol": ["features/auth/security-actions.ts#startTotpEnrolmentAction", "features/auth/security-actions.ts#verifyTotpEnrolmentAction"],
   // Any call to an external AI provider (every AI gateway entry point).
   "ai.scribe.generate": ["features/ai/scribe-action.ts#generateScribeDraft"],
   // V2-12B 12B-02: the owner's AI opt-in and opt-out (consent to the AI terms).
@@ -84,6 +96,55 @@ export function sensitiveEntryPoints(): Array<{ action: SensitiveAction; entry: 
     entries.map((entry) => ({ action, entry })),
   );
 }
+
+/**
+ * V2-11 11-04 (D-11, AUTH_REDESIGN §3.5 / §4.6; T-11-05): the entry points that also need RECENT authentication
+ * (`requireRecentAuth(action, level)` in `lib/auth/recent-auth.ts`: aal2 with a fresh TOTP code when the user has a verified
+ * factor, else a password within 10 minutes; `most-sensitive` also re-checks the session is live). Each listed entry
+ * point awaits it after its context guard and before any write (11-07b: staff.suspend / staff.reactivate are gated by their
+ * database command, which refuses and rolls back); `tests/auth/recent-auth-db.spec.ts` calls every one with a
+ * stale session and expects `RECENT_AUTH_REQUIRED` (a new entry without a case there fails).
+ *
+ * D-11 list as written: subscription and mandate pages (no in-app write exists yet; a new one joins here), role grants
+ * (`updateStaffMember` when the requested role is owner or admin), owner transfer, owner email change, API keys and
+ * webhooks, data export, clinic deletion (none exists in-app), MFA unenrol. Refund/void are not on it (D-11).
+ */
+export const RECENT_AUTH_ACTIONS = {
+  "staff.role_edit": {
+    level: "sensitive",
+    entries: ["features/settings/actions.ts#updateStaffMember"],
+    when: "owner or admin grant, or (11-07, review L-2) a role change of an owner or admin",
+  },
+  // V2-11 11-07 (review L-2): removing an owner or an admin.
+  "staff.remove": { level: "sensitive", entries: ["features/staff/actions.ts#removeStaff"], when: "owner or admin target" },
+  // V2-11 11-07b (review re-check of HIGH-1): an owner/admin invitation grants the role when consumed; a resend re-issues it.
+  "staff.invite": { level: "sensitive", entries: ["features/staff/actions.ts#inviteStaff"], when: "owner or admin role" },
+  "staff.invite.resend": { level: "sensitive", entries: ["features/staff/actions.ts#resendInvite"], when: "owner or admin invitation" },
+  // V2-11 11-07b (re-check MEDIUM): suspending or reactivating an owner or an admin (as removal). The database command is the gate
+  // (it knows the target's role after the lock; no app pre-read, so a staff suspension keeps its round trips); the action answers
+  // the refusal through recentAuthRefusalAfterDb, and nothing is written.
+  "staff.suspend": { level: "sensitive", entries: ["features/staff/actions.ts#suspendStaffAction"], when: "owner or admin target" },
+  "staff.reactivate": { level: "sensitive", entries: ["features/staff/actions.ts#reactivateStaffAction"], when: "owner or admin target" },
+  "staff.owner_transfer": { level: "most-sensitive", entries: ["features/staff/actions.ts#transferOwnershipAction"] },
+  "api_keys.create": { level: "sensitive", entries: ["features/api-keys/actions.ts#createApiKey"] },
+  "api_keys.revoke": { level: "sensitive", entries: ["features/api-keys/actions.ts#revokeApiKey"] },
+  "api_keys.switch": { level: "sensitive", entries: ["features/api-keys/actions.ts#setApiEnabled"] },
+  "webhooks.create": { level: "sensitive", entries: ["features/webhooks/actions.ts#createWebhookSubscription"] },
+  "webhooks.delete": { level: "sensitive", entries: ["features/webhooks/actions.ts#deleteWebhookSubscription"] },
+  "webhooks.rotate_secret": { level: "sensitive", entries: ["features/webhooks/actions.ts#rotateWebhookSecret"] },
+  "dpdp.export": { level: "most-sensitive", entries: ["app/api/patients/[id]/export/route.ts#GET"] },
+  "account.email_change": { level: "most-sensitive", entries: ["features/auth/security-actions.ts#requestEmailChangeAction"] },
+  "account.mfa_unenrol": { level: "sensitive", entries: ["features/auth/security-actions.ts#unenrolTotpAction"] },
+  // V2-11 11-07 (review HIGH-2): enrolment (an unattended aal1 session must not enrol an attacker's factor).
+  "account.mfa_enrol": {
+    level: "sensitive",
+    entries: ["features/auth/security-actions.ts#startTotpEnrolmentAction", "features/auth/security-actions.ts#verifyTotpEnrolmentAction"],
+  },
+  // V2-11 merge (12B FF-1): the owner's AI opt-in and opt-out (consent to the AI terms for the clinic).
+  "ai.opt_in": { level: "sensitive", entries: ["features/ai/opt-in-action.ts#setAiOptIn"] },
+} as const satisfies Partial<Record<SensitiveAction, { level: "sensitive" | "most-sensitive"; entries: readonly string[]; when?: string }>>;
+
+export type RecentAuthAction = keyof typeof RECENT_AUTH_ACTIONS;
 
 /** Options of the context guards: name the sensitive action to get the three checks above. */
 export interface GuardOptions {

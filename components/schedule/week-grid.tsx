@@ -160,7 +160,7 @@ export function WeekGrid({ data }: { data: ScheduleData }) {
                       data-free-slot-date={day.date}
                       aria-label={moving ? `Move ${moving.name} to ${label}` : `Book ${label}`}
                       className={cn(
-                        "flex h-full items-center rounded-sm border border-dashed px-1.5 text-caption tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus",
+                        "flex h-full items-center rounded-sm border border-dashed px-1.5 text-caption tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
                         moving
                           ? "border-accent bg-surface-soft font-semibold text-accent hover:bg-surface-muted"
                           : "border-border-strong text-fg-secondary hover:bg-surface-muted",
@@ -246,7 +246,7 @@ function AppointmentBlock({
             aria-label={`${a.name}, ${formatClinicTime(a.time)} to ${formatClinicTime(a.endTime)}, ${status.label}${a.overbooked ? ", overbooked" : ""}`}
             data-appointment-block=""
             className={cn(
-              "flex h-full w-full flex-col items-start overflow-hidden rounded-sm border-l-4 px-1.5 py-0.5 text-left text-caption focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus",
+              "flex h-full w-full flex-col items-start overflow-hidden rounded-sm border-l-4 px-1.5 py-0.5 text-left text-caption focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
               STATUS_CHIP_TONE[status.tone],
               a.overbooked && "ring-1 ring-warning-fg ring-inset",
             )}

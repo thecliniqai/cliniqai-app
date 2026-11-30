@@ -15,6 +15,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 export const AI_OBJECTION_LABEL = "Patient does not want AI used on their records";
 export const AI_OBJECTION_NOTICE =
   "An AI tool may help the doctor write notes. Names and phone numbers are removed first, and it runs in India. You can ask the clinic not to use AI for your records.";
+/**
+ * The patient record's objection card (V2-11 11-02, Overview tab) takes its copy from here, so the AI label stays in
+ * this AI-02 labelled file and the profile tab itself carries no "AI" copy (L1-R5).
+ */
+export const AI_OBJECTION_CARD_TITLE = "AI-assisted features";
+export const AI_OBJECTION_OFF_NOTE = "AI-assisted features stay off for this patient.";
+export const AI_OBJECTION_RECORDED = "Objection to AI-assisted features recorded";
+export const AI_OBJECTION_CLEARED = "Objection to AI-assisted features cleared";
 
 export interface AiObjectionFieldProps {
   checked: boolean;

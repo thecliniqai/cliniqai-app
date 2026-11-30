@@ -101,10 +101,10 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
       {/* Top Header & Actions Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-fg tracking-tight">
             Financial Collections & Billing Register
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-fg-muted mt-1">
             Real-time daily collection ledger, payment method breakdowns, and accounting exports.
           </p>
         </div>
@@ -117,9 +117,9 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             href={csvHref}
             download
             data-collections-csv=""
-            className={buttonClassName({ variant: "outline", size: "sm", className: "gap-1.5 text-xs font-medium text-slate-700 bg-white border-slate-200 hover:bg-slate-50" })}
+            className={buttonClassName({ variant: "outline", size: "sm", className: "gap-1.5 text-xs font-medium text-fg-secondary bg-surface border-border hover:bg-hover" })}
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <FileSpreadsheet className="w-3.5 h-3.5 text-success-fg" />
             <span>Export CSV</span>
           </a>
 
@@ -127,27 +127,27 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             variant="outline"
             size="sm"
             onClick={handlePrint}
-            className="gap-1.5 text-xs font-medium text-slate-700 bg-white border-slate-200 hover:bg-slate-50 print:hidden"
+            className="gap-1.5 text-xs font-medium text-fg-secondary bg-surface border-border hover:bg-hover print:hidden"
           >
-            <Printer className="w-3.5 h-3.5 text-slate-600" />
+            <Printer className="w-3.5 h-3.5 text-fg-secondary" />
             <span>Print Register</span>
           </Button>
         </div>
       </div>
 
       {/* Date Filter Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs space-y-3 print:hidden">
+      <div className="p-4 bg-surface border border-border rounded-xl shadow-xs space-y-3 print:hidden">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           {/* Quick Preset Buttons */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-medium text-slate-500 mr-1">Period:</span>
+            <span className="text-xs font-medium text-fg-muted mr-1">Period:</span>
             <button
               type="button"
               onClick={() => handleDatePreset("today")}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                 startDate === endDate && startDate === todayInTz(timeZone)
-                  ? "bg-blue-50 text-blue-700 border border-blue-200 font-semibold"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "bg-accent-tint text-accent-fg border border-accent-border font-semibold"
+                  : "bg-surface-muted text-fg-secondary hover:bg-border"
               }`}
             >
               Today
@@ -155,21 +155,21 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             <button
               type="button"
               onClick={() => handleDatePreset("yesterday")}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-muted text-fg-secondary hover:bg-border transition-colors"
             >
               Yesterday
             </button>
             <button
               type="button"
               onClick={() => handleDatePreset("7days")}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-muted text-fg-secondary hover:bg-border transition-colors"
             >
               Last 7 Days
             </button>
             <button
               type="button"
               onClick={() => handleDatePreset("month")}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-muted text-fg-secondary hover:bg-border transition-colors"
             >
               This Month
             </button>
@@ -177,24 +177,24 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
 
           {/* Custom Date Pickers */}
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 text-xs text-slate-600">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <div className="flex items-center gap-1.5 text-xs text-fg-secondary">
+              <Calendar className="w-3.5 h-3.5 text-fg-subtle" />
               <span>From:</span>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="px-2.5 py-1 text-xs border border-border rounded-lg bg-surface focus:outline-none focus:ring-1 focus:ring-ring"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs text-slate-600">
+            <div className="flex items-center gap-1.5 text-xs text-fg-secondary">
               <span>To:</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="px-2.5 py-1 text-xs border border-border rounded-lg bg-surface focus:outline-none focus:ring-1 focus:ring-ring"
               />
             </div>
 
@@ -203,7 +203,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
               variant="secondary"
               onClick={() => fetchReport(startDate, endDate)}
               disabled={isPending}
-              className="gap-1 h-7 text-xs bg-slate-800 text-white hover:bg-slate-700"
+              className="gap-1 h-7 text-xs bg-fg text-fg-on-accent hover:bg-fg/90"
             >
               <RefreshCw className={`w-3 h-3 ${isPending ? "animate-spin" : ""}`} />
               <span>Apply</span>
@@ -212,8 +212,8 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
         </div>
 
         {error && (
-          <div className="flex items-center gap-2 p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
-            <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+          <div className="flex items-center gap-2 p-2.5 bg-danger-bg border border-danger-border/30 rounded-lg text-xs text-danger-fg">
+            <AlertCircle className="w-4 h-4 text-danger-fg shrink-0" />
             <span>{error}</span>
           </div>
         )}
@@ -222,33 +222,33 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
       {/* Metric Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
         {/* Total Collections */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-4 bg-surface border border-border rounded-xl shadow-xs">
+          <div className="flex items-center justify-between text-fg-muted mb-2">
             <span className="text-xs font-medium uppercase tracking-wider">Net Collection</span>
-            <div className="w-7 h-7 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
+            <div className="w-7 h-7 rounded-lg bg-accent-tint flex items-center justify-center text-accent-fg">
               <IndianRupee className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          <div className="text-xl sm:text-2xl font-bold text-fg tracking-tight">
             {formatINR(toPaise(data.summary.totalCollection))}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">
+          <p className="text-caption text-fg-muted mt-1">
             {data.summary.paymentsCount} payments and refunds · {data.summary.invoicesCount} bills created
           </p>
         </div>
 
         {/* Cash in Hand */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-4 bg-surface border border-border rounded-xl shadow-xs">
+          <div className="flex items-center justify-between text-fg-muted mb-2">
             <span className="text-xs font-medium uppercase tracking-wider">Cash in Hand</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
+            <div className="w-7 h-7 rounded-lg bg-success-bg flex items-center justify-center text-success-fg">
               <Coins className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          <div className="text-xl sm:text-2xl font-bold text-fg tracking-tight">
             {formatINR(toPaise(data.summary.cashTotal))}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">
+          <p className="text-caption text-fg-muted mt-1">
             {data.summary.totalCollection > 0
               ? `${Math.round((data.summary.cashTotal / data.summary.totalCollection) * 100)}% of total`
               : "0%"}
@@ -256,64 +256,64 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
         </div>
 
         {/* UPI Payments */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-4 bg-surface border border-border rounded-xl shadow-xs">
+          <div className="flex items-center justify-between text-fg-muted mb-2">
             <span className="text-xs font-medium uppercase tracking-wider">UPI Collections</span>
-            <div className="w-7 h-7 rounded-lg bg-purple-50 flex items-center justify-center text-purple-600">
+            <div className="w-7 h-7 rounded-lg bg-accent-2-bg flex items-center justify-center text-accent-2-fg">
               <QrCode className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          <div className="text-xl sm:text-2xl font-bold text-fg tracking-tight">
             {formatINR(toPaise(data.summary.upiTotal))}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Direct bank settlements</p>
+          <p className="text-caption text-fg-muted mt-1">Direct bank settlements</p>
         </div>
 
         {/* Card Payments */}
-        <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-4 bg-surface border border-border rounded-xl shadow-xs">
+          <div className="flex items-center justify-between text-fg-muted mb-2">
             <span className="text-xs font-medium uppercase tracking-wider">Card Payments</span>
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
+            <div className="w-7 h-7 rounded-lg bg-accent-tint flex items-center justify-center text-accent-fg">
               <CreditCard className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          <div className="text-xl sm:text-2xl font-bold text-fg tracking-tight">
             {formatINR(toPaise(data.summary.cardTotal))}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">POS swipe / chip</p>
+          <p className="text-caption text-fg-muted mt-1">POS swipe / chip</p>
         </div>
       </div>
 
       {/* Secondary Highlights */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 print:hidden">
-        <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+        <div className="p-3.5 bg-surface-soft border border-border rounded-xl flex items-center justify-between">
           <div>
-            <span className="text-xs font-medium text-slate-500">Average Invoice Value</span>
-            <p className="text-lg font-bold text-slate-900">
+            <span className="text-xs font-medium text-fg-muted">Average Invoice Value</span>
+            <p className="text-lg font-bold text-fg">
               {formatINR(toPaise(data.summary.averageInvoiceValue))}
             </p>
           </div>
-          <span className="text-xs text-slate-500">Per patient consultation</span>
+          <span className="text-xs text-fg-muted">Per patient consultation</span>
         </div>
 
-        <div className="p-3.5 bg-amber-50/60 border border-amber-200 rounded-xl flex items-center justify-between">
+        <div className="p-3.5 bg-warning-bg/60 border border-warning-border/30 rounded-xl flex items-center justify-between">
           <div>
-            <span className="text-xs font-medium text-amber-800">Outstanding Balance Due</span>
-            <p className="text-lg font-bold text-amber-900">
+            <span className="text-xs font-medium text-warning-fg">Outstanding Balance Due</span>
+            <p className="text-lg font-bold text-warning-fg">
               {formatINR(toPaise(data.summary.outstandingReceivables))}
             </p>
           </div>
-          <span className="text-xs text-amber-700">Pending front desk settlement</span>
+          <span className="text-xs text-warning-fg">Pending front desk settlement</span>
         </div>
       </div>
 
       {/* Payment Transactions Register Table */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+      <div className="bg-surface border border-border rounded-xl shadow-xs overflow-hidden">
         {/* Table Controls */}
-        <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
+        <div className="p-4 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">Transaction Register</h2>
-            <span className="px-2 py-0.5 text-[11px] font-medium bg-slate-100 text-slate-600 rounded-full">
+            <h2 className="text-sm font-semibold text-fg">Transaction Register</h2>
+            <span className="px-2 py-0.5 text-caption font-medium bg-surface-muted text-fg-secondary rounded-full">
               {filteredPayments.length} records
             </span>
           </div>
@@ -321,13 +321,13 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
           <div className="flex items-center gap-2 flex-wrap">
             {/* Search */}
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Search patient, invoice, UTR..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-56"
+                className="pl-8 pr-3 py-1.5 text-xs border border-border rounded-lg bg-surface-soft focus:bg-surface focus:outline-none focus:ring-1 focus:ring-ring w-56"
               />
             </div>
 
@@ -335,7 +335,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
             <select
               value={methodFilter}
               onChange={(e) => setMethodFilter(e.target.value as "all" | "cash" | "upi" | "card")}
-              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="px-2.5 py-1.5 text-xs border border-border rounded-lg bg-surface-soft text-fg-secondary focus:outline-none focus:ring-1 focus:ring-ring"
             >
               <option value="all">All Methods</option>
               <option value="cash">Cash Only</option>
@@ -347,7 +347,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
 
         {/* 10-06: the list is the newest 1,000 of a long range; the search and the method filter apply to the listed rows only, and say so. */}
         {data.listing.truncated && (
-          <p role="status" data-collections-truncated="" className="px-4 py-2.5 text-xs text-amber-800 bg-amber-50 border-b border-amber-200 print:hidden">
+          <p role="status" data-collections-truncated="" className="px-4 py-2.5 text-xs text-warning-fg bg-warning-bg border-b border-warning-border/30 print:hidden">
             Showing the newest {formatCount(data.listing.listed)} of {formatCount(data.listing.total)} payments and refunds; search and
             the method filter look at these only. The totals above cover the whole range, and Export CSV has every row.{" "}
             <Link href="/billing/collections" className="font-semibold underline">
@@ -359,7 +359,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
         {/* Table Body */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50/75 border-b border-slate-200 text-slate-500 font-medium uppercase tracking-wider">
+            <thead className="bg-surface-soft/75 border-b border-border text-fg-muted font-medium uppercase tracking-wider">
               <tr>
                 <th className="py-2.5 px-4">Date & Time</th>
                 <th className="py-2.5 px-4">Invoice #</th>
@@ -370,17 +370,17 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                 <th className="py-2.5 px-4 text-center print:hidden">Receipt</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
+            <tbody className="divide-y divide-border-subtle text-fg-secondary">
               {filteredPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-fg-subtle">
                     No payment transactions recorded for the selected period.
                   </td>
                 </tr>
               ) : (
                 filteredPayments.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-4 tabular-nums text-[11px] text-slate-500">
+                  <tr key={p.id} className="hover:bg-hover/60 transition-colors">
+                    <td className="py-3 px-4 tabular-nums text-caption text-fg-muted">
                       {new Date(p.recorded_at).toLocaleDateString([], {
                         month: "short",
                         day: "numeric",
@@ -391,29 +391,29 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                         minute: "2-digit",
                       })}
                     </td>
-                    <td className="py-3 px-4 tabular-nums font-medium text-slate-900">
+                    <td className="py-3 px-4 tabular-nums font-medium text-fg">
                       {p.invoice_number}
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900">{p.patient_name}</div>
+                      <div className="font-medium text-fg">{p.patient_name}</div>
                     </td>
                     <td className="py-3 px-4">
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-caption font-semibold uppercase tracking-wider ${
                           p.payment_method === "cash"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? "bg-success-bg text-success-fg border border-success-border/30"
                             : p.payment_method === "upi"
-                              ? "bg-purple-50 text-purple-700 border border-purple-200"
-                              : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              ? "bg-accent-2-bg text-accent-2-fg border border-accent-2/30"
+                              : "bg-accent-tint text-accent-fg border border-accent-border"
                         }`}
                       >
                         {p.kind === "payment" ? p.payment_method : `${p.kind === "void" ? "void refund" : "refund"} · ${p.payment_method}`}
                       </span>
                     </td>
-                    <td className="py-3 px-4 tabular-nums text-[11px] text-slate-500">
+                    <td className="py-3 px-4 tabular-nums text-caption text-fg-muted">
                       {p.reference_number || "—"}
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-slate-900">
+                    <td className="py-3 px-4 text-right font-semibold text-fg">
                       {formatINR(toPaise(p.amount))}
                     </td>
                     <td className="py-3 px-4 text-center print:hidden">
@@ -421,7 +421,7 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                         size="sm"
                         variant="ghost"
                         onClick={() => setSelectedInvoiceId(p.invoice_id)}
-                        className="h-7 px-2 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 gap-1"
+                        className="h-7 px-2 text-xs text-accent-fg hover:text-accent-hover hover:bg-accent-subtle gap-1"
                         title="View PDF Receipt"
                       >
                         <Receipt className="w-3.5 h-3.5" />

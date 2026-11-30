@@ -30,6 +30,8 @@ export interface PaginationProps {
    */
   hasPrevious?: boolean;
   hasNext?: boolean;
+  /** V2-11 11-01 (D-1): the total is a capped count ("of 1,000+"). */
+  totalCapped?: boolean;
   className?: string;
 }
 
@@ -41,8 +43,9 @@ export function pageRange(page: number, pageSize: number, total: number): { firs
   return { first, last: Math.min(total, current * pageSize), pages };
 }
 
-export function Pagination({ page, pageSize, total, hrefFor, onPageChange, label = "Pagination", className, ...cursors }: PaginationProps) {
-  const { first, last, pages } = pageRange(page, pageSize, total);
+export function Pagination({ page, pageSize, total, hrefFor, onPageChange, label = "Pagination", className, totalCapped = false, ...cursors }: PaginationProps) {
+  // A capped total (D-1) does not bound the page: past the cap the range is the page's own.
+  const { first, last, pages } = pageRange(page, pageSize, totalCapped ? Math.max(total, page * pageSize) : total);
   const hasPrevious = cursors.hasPrevious ?? page > 1;
   const hasNext = cursors.hasNext ?? page < pages;
   const previousRef = useRef<HTMLButtonElement>(null);
@@ -92,6 +95,7 @@ export function Pagination({ page, pageSize, total, hrefFor, onPageChange, label
     <nav aria-label={label} className={cn("flex flex-wrap items-center justify-between gap-3", className)}>
       <p aria-live="polite" className="text-label tabular-nums text-fg-muted">
         Showing {formatCount(first)}–{formatCount(last)} of {formatCount(total)}
+        {totalCapped ? "+" : ""}
       </p>
       <div className="flex items-center gap-2">
         {control("previous", page - 1, hasPrevious, "Previous", <ChevronLeft aria-hidden="true" className="size-4" />)}

@@ -1,7 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { closeReferralLoop } from "@/features/referrals/actions";
 import { ReferralItem } from "@/features/referrals/types";
 import { useClinicToday } from "@/lib/datetime/client";
@@ -25,8 +31,6 @@ export function CloseLoopModal({
   const [closureNotes, setClosureNotes] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,136 +64,68 @@ export function CloseLoopModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="close-loop-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto"
-    >
-      <div className="bg-white rounded-2xl shadow-theme-lg border border-gray-200 max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-sunken">
-          <div>
-            <h2
-              id="close-loop-title"
-              className="text-base font-bold text-gray-900"
-            >
-              Close Referral Loop
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Patient:{" "}
-              <span className="font-semibold text-gray-800">
-                {referral.patient?.full_name || "Patient"}
-              </span>{" "}
-              • Ref: {referral.id.slice(0, 8).toUpperCase()}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-subtle hover:text-gray-700 hover:bg-gray-100 transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+    <Dialog open={isOpen} onOpenChange={(open) => (open || isSubmitting ? undefined : onClose())}>
+      <DialogContent size="lg" closeLabel="Close dialog" dirty={closureNotes.trim().length > 0 && !isSubmitting}>
+        <DialogHeader>
+          <DialogTitle>Close referral loop</DialogTitle>
+          <DialogDescription>
+            Patient: <span className="font-semibold text-fg">{referral.patient?.full_name || "Patient"}</span> · Ref:{" "}
+            {referral.id.slice(0, 8).toUpperCase()}
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Content & Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {error && (
-            <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-800 flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-rose-600 flex-shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          {error && <Alert tone="danger">{error}</Alert>}
 
-          {/* Specialist Context Banner */}
-          <div className="rounded-xl border border-blue-200 bg-accent-subtle p-3 text-xs text-blue-900">
-            <div className="font-bold">
-              Referred to: Dr. {referral.referred_to_name}
-            </div>
-            <div className="text-blue-800 mt-0.5">
-              {referral.referred_to_specialty
-                ? `${referral.referred_to_specialty} • `
-                : ""}
+          <div className="rounded-md bg-accent-subtle p-3 text-body-sm text-accent-fg">
+            <div className="font-semibold">Referred to: Dr. {referral.referred_to_name}</div>
+            <div className="mt-0.5">
+              {referral.referred_to_specialty ? `${referral.referred_to_specialty} · ` : ""}
               {referral.referred_to_facility || "External Specialist"}
             </div>
             {referral.reason_for_referral && (
-              <div className="mt-1 pt-1 border-t border-blue-200/60 text-[11px] text-blue-700">
+              <div className="mt-1 border-t border-accent-border pt-1 text-label">
                 <span className="font-semibold">Reason:</span> {referral.reason_for_referral}
               </div>
             )}
           </div>
 
-          {/* Return Date */}
-          <div>
-            <label
-              htmlFor="return-date-input"
-              className="block text-xs font-semibold text-gray-700 mb-1"
-            >
-              Return / Review Date
-            </label>
-            <input
-              id="return-date-input"
-              type="date"
-              value={returnDate}
-              onChange={(e) => setReturnDate(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
-            />
-          </div>
+          <Field label="Return / review date" htmlFor="return-date-input">
+            <Input id="return-date-input" type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} />
+          </Field>
 
-          {/* Specialist Findings & Follow-up Plan */}
-          <div>
-            <label
-              htmlFor="closure-notes-input"
-              className="block text-xs font-semibold text-gray-700 mb-1"
-            >
-              Specialist Findings & Ongoing Care Plan <span className="text-rose-500">*</span>
-            </label>
-            <textarea
+          <Field
+            label="Specialist findings and ongoing care plan"
+            htmlFor="closure-notes-input"
+            required
+            hint="Closing the loop marks the referral as completed and attaches the return notes to the patient's visit history."
+          >
+            <Textarea
               id="closure-notes-input"
               rows={4}
               required
               value={closureNotes}
               onChange={(e) => setClosureNotes(e.target.value)}
-              placeholder="e.g. Patient underwent 2D Echo showing EF 58%, trivial MR. Started on Beta-blocker. Routine 3-month review advised..."
-              className="w-full p-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+              placeholder="e.g. 2D Echo showed EF 58%, trivial MR. Started on a beta-blocker. Review in 3 months."
             />
-            <p className="text-[11px] text-fg-subtle mt-1">
-              Documenting loop closure marks the referral as completed and attaches return notes to the patient visit history.
-            </p>
-          </div>
+          </Field>
 
-          {/* Footer CTAs */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={onClose}
-              className="min-h-[44px] px-4 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors disabled:opacity-50"
-            >
+          <DialogFooter>
+            <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onClose}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              disabled={isSubmitting || !closureNotes.trim()}
-              className="min-h-[44px] px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold flex items-center gap-2 shadow-theme-xs transition-colors disabled:opacity-50 cursor-pointer"
+              variant="primary"
+              loading={isSubmitting}
+              disabled={!closureNotes.trim()}
+              startIcon={<CheckCircle2 aria-hidden="true" />}
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Completing...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Save & Complete Referral</span>
-                </>
-              )}
-            </button>
-          </div>
+              Save and complete referral
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

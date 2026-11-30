@@ -2,726 +2,443 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { FileText } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Badge, type BadgeColor } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DataView } from "@/components/ui/data-view";
+import type { DataColumn } from "@/components/ui/data-table";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogClose } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field } from "@/components/ui/field";
+import { FilterBar, type AppliedFilter } from "@/components/ui/filter-chip";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchField } from "@/components/ui/search-field";
+import { Switch } from "@/components/ui/switch";
+import { TabLinks } from "@/components/ui/tabs";
+import { notify } from "@/components/ui/toast";
+import { clinicDateText } from "@/lib/datetime";
+import { formatCount } from "@/lib/datetime/format";
+import { useClinicTimeZone } from "@/lib/datetime/client";
+import { encodeCursor } from "@/lib/pagination/keyset";
+import { urlWith, type UrlFilterValues } from "@/lib/pagination/url-filters";
+import { acknowledgeReferral, getReferralSignedUrl, setReferralDirectoryListing } from "@/features/referrals/actions";
+import type { ConsentedHistorySnapshot, ReferralItem } from "@/features/referrals/types";
 import {
-  Share2,
-  Search,
-  FileText,
-  CheckCircle2,
-  AlertCircle,
-  ShieldCheck,
-  X,
-  Loader2,
-  ArrowUpRight,
-  ArrowDownLeft,
-} from "lucide-react";
-import { ReferralItem, ConsentedHistorySnapshot } from "@/features/referrals/types";
-import {
-  acknowledgeReferral,
-  getReferralSignedUrl,
-  getOutboundReferrals,
-  getInboundReferrals,
-} from "@/features/referrals/actions";
+  REFERRAL_FILTER_SPEC,
+  REFERRAL_STATUSES,
+  REFERRAL_STATUS_LABEL,
+  REFERRAL_URGENCIES,
+  REFERRAL_URGENCY_LABEL,
+  REGISTER_PAGE_SIZE,
+  type ReferralRow,
+  type ReferralsPage,
+} from "@/features/registers/schema";
 import { CloseLoopModal } from "./close-loop-modal";
-import { reportClientError } from "@/lib/log/client";
+
+type Filters = UrlFilterValues<typeof REFERRAL_FILTER_SPEC>;
+type Change = Partial<Record<keyof Filters & string, string | undefined>>;
 
 export interface ReferralsRegisterProps {
-  initialOutbound: ReferralItem[];
-  initialInbound: ReferralItem[];
+  filters: Filters;
+  pageNumber: number;
+  data: ReferralsPage | null;
+  error: string | null;
+  /** consultations:edit: acknowledge an inbound referral, close the loop of an outbound one. */
+  canEdit: boolean;
+  /** clinic:manage: the referral directory opt-in (05 R-35). */
+  canManageClinic: boolean;
+  /** A role without consultations:view: referrals are clinical records; the register shows a notice instead of rows. */
+  restricted?: boolean;
 }
 
-export function ReferralsRegister({
-  initialOutbound,
-  initialInbound,
-}: ReferralsRegisterProps) {
-  const [activeTab, setActiveTab] = useState<"outbound" | "inbound">("outbound");
-  const [outboundList, setOutboundList] = useState<ReferralItem[]>(initialOutbound);
-  const [inboundList, setInboundList] = useState<ReferralItem[]>(initialInbound);
-  const [search, setSearch] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [urgencyFilter, setUrgencyFilter] = useState<string>("all");
+const STATUS_COLOR: Record<ReferralRow["status"], BadgeColor> = { sent: "warning", acknowledged: "primary", completed: "success", cancelled: "gray" };
+const URGENCY_COLOR: Record<ReferralRow["urgency"], BadgeColor> = { routine: "gray", priority: "warning", urgent: "error" };
 
-  const [selectedForLoopClosure, setSelectedForLoopClosure] = useState<ReferralItem | null>(null);
-  const [selectedForHistory, setSelectedForHistory] = useState<ReferralItem | null>(null);
-  const [isOpeningUrl, setIsOpeningUrl] = useState<string | null>(null);
-  const [isAcknowledging, setIsAcknowledging] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+/** The v1 close-loop dialog reads a ReferralItem; it uses only these fields. */
+function asReferralItem(r: ReferralRow): ReferralItem {
+  return {
+    id: r.id,
+    patient: r.patient ? { full_name: r.patient.fullName, phone: r.patient.phone, uhid: null } : null,
+    referred_to_name: r.referredToName,
+    referred_to_specialty: r.referredToSpecialty,
+    referred_to_facility: r.referredToFacility,
+    reason_for_referral: r.reason,
+  } as unknown as ReferralItem;
+}
 
-  const refreshData = async () => {
-    try {
-      const [outRes, inRes] = await Promise.all([
-        getOutboundReferrals(),
-        getInboundReferrals(),
-      ]);
-      if (outRes.success) setOutboundList(outRes.referrals);
-      if (inRes.success) setInboundList(inRes.referrals);
-    } catch (err) {
-      reportClientError("referrals.list_refresh.failed", err);
-    }
+/**
+ * The referrals register (V2-11 11-01, D-1, D-2; DESIGN §6.6, §6.7): outbound and inbound as route tabs (`?dir=`), the status, urgency and search
+ * filters and the keyset cursor in the URL; one database read per page (`public.referrals_page`). Inbound rows show the sender clinic, never its patient
+ * record; the consented history only when the patient consented. An owner lists or unlists the clinic in the referral directory here (R-35).
+ */
+export function ReferralsRegister({ filters, pageNumber, data, error, canEdit, canManageClinic, restricted = false }: ReferralsRegisterProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const timeZone = useClinicTimeZone();
+  const [query, setQuery] = useState(filters.q ?? "");
+  const [addOpen, setAddOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [closing, setClosing] = useState<ReferralRow | null>(null);
+  const [history, setHistory] = useState<ReferralRow | null>(null);
+  const [listed, setListed] = useState<boolean | null>(null);
+  const direction = data?.direction ?? filters.dir ?? "outbound";
+  const outbound = direction === "outbound";
+  const directoryListed = listed ?? data?.directoryListed ?? false;
+
+  const go = (changes: Change) => {
+    setAddOpen(false);
+    router.push(`${pathname}${urlWith(REFERRAL_FILTER_SPEC, filters, changes)}`, { scroll: false });
+  };
+  const search = (q: string) => {
+    const next = q.trim();
+    if (next === (filters.q ?? "")) return;
+    router.replace(`${pathname}${urlWith(REFERRAL_FILTER_SPEC, filters, { q: next || undefined })}`, { scroll: false });
+  };
+  const hrefFor = (target: number) => {
+    if (!data) return pathname;
+    const cursor = target > pageNumber ? data.nextCursor : data.prevCursor;
+    if (target <= 1 || !cursor) return `${pathname}${urlWith(REFERRAL_FILTER_SPEC, filters)}`;
+    return `${pathname}${urlWith(REFERRAL_FILTER_SPEC, filters, {}, { cursor: encodeCursor(cursor), page: String(target) })}`;
   };
 
-  const handleOpenPdf = async (referralId: string) => {
-    setIsOpeningUrl(referralId);
-    setActionError(null);
+  const openLetter = async (id: string) => {
+    setBusy(`letter-${id}`);
     try {
-      const res = await getReferralSignedUrl(referralId);
-      if (res.success && res.signedUrl) {
-        window.open(res.signedUrl, "_blank", "noopener,noreferrer");
-      } else {
-        setActionError(res.error || "Failed to retrieve signed referral letter URL.");
-      }
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to open referral letter.");
+      const res = await getReferralSignedUrl(id);
+      if (res.success && res.signedUrl) window.open(res.signedUrl, "_blank", "noopener,noreferrer");
+      else notify.error(res.error || "The referral letter could not be opened.");
+    } catch {
+      notify.error("The referral letter could not be opened.");
     } finally {
-      setIsOpeningUrl(null);
+      setBusy(null);
     }
   };
-
-  const handleAcknowledge = async (referralId: string) => {
-    setIsAcknowledging(referralId);
-    setActionError(null);
+  const acknowledge = async (id: string) => {
+    setBusy(`ack-${id}`);
     try {
-      const res = await acknowledgeReferral(referralId);
+      const res = await acknowledgeReferral(id);
       if (res.success) {
-        await refreshData();
-      } else {
-        setActionError(res.error || "Failed to acknowledge referral.");
-      }
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to acknowledge referral.");
+        notify.success("Referral acknowledged");
+        router.refresh();
+      } else notify.error(res.error || "The referral could not be acknowledged.");
+    } catch {
+      notify.error("The referral could not be acknowledged.");
     } finally {
-      setIsAcknowledging(null);
+      setBusy(null);
+    }
+  };
+  const toggleDirectory = async (next: boolean) => {
+    setBusy("directory");
+    try {
+      const res = await setReferralDirectoryListing(next);
+      if (res.success) {
+        setListed(res.listed ?? next);
+        notify.success(next ? "The clinic is listed in the referral directory" : "The clinic is no longer listed");
+      } else notify.error(res.error || "The directory setting could not be saved.");
+    } catch {
+      notify.error("The directory setting could not be saved.");
+    } finally {
+      setBusy(null);
     }
   };
 
-  const activeList = activeTab === "outbound" ? outboundList : inboundList;
+  const applied: AppliedFilter[] = [];
+  if (filters.status) applied.push({ id: "status", label: "Status", value: REFERRAL_STATUS_LABEL[filters.status] });
+  if (filters.urgency) applied.push({ id: "urgency", label: "Urgency", value: REFERRAL_URGENCY_LABEL[filters.urgency] });
 
-  // Filter items
-  const filteredList = activeList.filter((item) => {
-    const q = search.toLowerCase().trim();
-    if (q) {
-      const patName = item.patient?.full_name?.toLowerCase() || "";
-      const patPhone = item.patient?.phone?.toLowerCase() || "";
-      const refDoctor = item.referred_to_name?.toLowerCase() || "";
-      const refFacility = item.referred_to_facility?.toLowerCase() || "";
-      const refSpecialty = item.referred_to_specialty?.toLowerCase() || "";
-      const origClinic = item.originating_clinic?.name?.toLowerCase() || "";
+  const columns: DataColumn<ReferralRow>[] = [
+    {
+      id: "patient",
+      header: "Patient",
+      list: "title",
+      cell: (r) =>
+        r.patient ? (
+          <div className="min-w-0">
+            <Link href={`/patients/${r.patient.id}`} prefetch={false} className="font-medium text-fg underline-offset-2 hover:underline">
+              {r.patient.fullName}
+            </Link>
+            <p className="text-caption text-fg-muted">{[r.patient.age !== null ? `${r.patient.age}y` : null, r.patient.sex, r.patient.phone].filter(Boolean).join(" · ")}</p>
+          </div>
+        ) : (
+          <span className="font-medium text-fg">Referred patient</span>
+        ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      list: "status",
+      cell: (r) => (
+        <Badge color={STATUS_COLOR[r.status]} size="sm">
+          {REFERRAL_STATUS_LABEL[r.status]}
+        </Badge>
+      ),
+    },
+    {
+      id: "party",
+      header: outbound ? "Referred to" : "From clinic",
+      cell: (r) =>
+        outbound ? (
+          <div>
+            <p className="font-medium text-fg">{r.referredToName}</p>
+            <p className="text-caption text-fg-muted">{[r.referredToSpecialty, r.referredToFacility].filter(Boolean).join(" · ") || "External specialist"}</p>
+          </div>
+        ) : (
+          <div>
+            <p className="font-medium text-fg">{r.clinic?.name ?? "Partner clinic"}</p>
+            {r.clinic?.phone ? <p className="text-caption text-fg-muted">{r.clinic.phone}</p> : null}
+          </div>
+        ),
+    },
+    {
+      id: "reason",
+      header: "Reason",
+      cell: (r) => (
+        <div className="max-w-xs" data-referral-row={r.id}>
+          <p className="line-clamp-1 text-fg">{r.reason}</p>
+          {r.provisionalDiagnosis ? <p className="line-clamp-1 text-caption text-fg-muted">Provisional: {r.provisionalDiagnosis}</p> : null}
+          {r.status === "completed" && r.closureNotes ? <p className="line-clamp-1 text-caption text-success-fg">Returned: {r.closureNotes}</p> : null}
+        </div>
+      ),
+    },
+    {
+      id: "urgency",
+      header: "Urgency",
+      cell: (r) => (
+        <Badge color={URGENCY_COLOR[r.urgency]} size="sm">
+          {REFERRAL_URGENCY_LABEL[r.urgency]}
+        </Badge>
+      ),
+    },
+    { id: "sent", header: "Sent", cell: (r) => <span className="whitespace-nowrap text-fg-muted">{clinicDateText(r.at, timeZone)}</span> },
+  ];
 
-      const matches =
-        patName.includes(q) ||
-        patPhone.includes(q) ||
-        refDoctor.includes(q) ||
-        refFacility.includes(q) ||
-        refSpecialty.includes(q) ||
-        origClinic.includes(q);
+  const actions = (r: ReferralRow) => (
+    <span className="inline-flex items-center gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={busy === `letter-${r.id}`}
+        onClick={() => openLetter(r.id)}
+        startIcon={<FileText aria-hidden="true" className="size-4" />}
+        aria-label={`Open the referral letter to ${r.referredToName}`}
+      >
+        <span className="hidden sm:inline">Letter</span>
+      </Button>
+      {outbound && canEdit && (r.status === "sent" || r.status === "acknowledged") && (
+        <Button variant="secondary" size="sm" onClick={() => setClosing(r)}>
+          Close loop
+        </Button>
+      )}
+      {!outbound && canEdit && r.status === "sent" && (
+        <Button variant="secondary" size="sm" disabled={busy === `ack-${r.id}`} onClick={() => acknowledge(r.id)}>
+          Acknowledge
+        </Button>
+      )}
+      {!outbound && r.consented && r.history !== null && (
+        <Button variant="ghost" size="sm" onClick={() => setHistory(r)}>
+          History
+        </Button>
+      )}
+    </span>
+  );
 
-      if (!matches) return false;
-    }
+  const countText = (n: number, capped: boolean) => (capped ? "1,000+" : formatCount(n));
+  const tabHref = (dir: "outbound" | "inbound") => `${pathname}${urlWith(REFERRAL_FILTER_SPEC, {}, { dir: dir === "outbound" ? undefined : dir })}`;
 
-    if (statusFilter !== "all" && item.status !== statusFilter) {
-      return false;
-    }
-
-    if (urgencyFilter !== "all" && item.urgency !== urgencyFilter) {
-      return false;
-    }
-
-    return true;
-  });
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "sent":
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-bg text-warning-fg border border-warning-border">
-            Sent
-          </span>
-        );
-      case "acknowledged":
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-accent-subtle text-accent border border-accent-border">
-            Acknowledged
-          </span>
-        );
-      case "completed":
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-success-bg text-success-fg border border-success-border">
-            Completed
-          </span>
-        );
-      case "cancelled":
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-danger-bg text-danger-fg border border-danger-border">
-            Cancelled
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700">
-            {status}
-          </span>
-        );
-    }
-  };
-
-  const getUrgencyBadge = (urgency: string) => {
-    switch (urgency) {
-      case "urgent":
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-danger-bg text-danger-fg border border-danger-border">
-            URGENT
-          </span>
-        );
-      case "priority":
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-warning-bg text-warning-fg border border-warning-border">
-            Priority
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-gray-100 text-gray-600">
-            Routine
-          </span>
-        );
-    }
-  };
+  if (restricted) {
+    return (
+      <div className="space-y-4" data-referrals-register="">
+        <h1 className="text-title-2 font-semibold text-fg">Referrals</h1>
+        <EmptyState
+          title="Referrals are clinical records"
+          description="Doctors and nurses see the clinic's referrals here. Ask a doctor for a patient's referral letter."
+          headingLevel={2}
+        />
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {/* 1. Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="space-y-4" data-referrals-register="">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
-            Referrals Register
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-1">
-            Track outbound specialist consultations and in-network inbound patient transfers.
-          </p>
+          <h1 className="text-title-2 font-semibold text-fg">Referrals</h1>
+          <p className="text-body-sm text-fg-muted">Specialist referrals sent from this clinic and referrals received from partner clinics.</p>
         </div>
-
-        {/* Tab Switcher */}
-        <div className="flex items-center bg-gray-100 p-1 rounded-xl self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("outbound");
-              setSearch("");
-            }}
-            className={`min-h-[38px] px-4 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === "outbound"
-                ? "bg-white text-gray-900 shadow-xs"
-                : "text-gray-600 hover:text-gray-900"
-            }`}
-          >
-            <ArrowUpRight className="h-4 w-4 text-accent" />
-            <span>Outbound Referrals</span>
-            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-gray-100 text-gray-700">
-              {outboundList.length}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("inbound");
-              setSearch("");
-            }}
-            className={`min-h-[38px] px-4 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === "inbound"
-                ? "bg-white text-gray-900 shadow-xs"
-                : "text-gray-600 hover:text-gray-900"
-            }`}
-          >
-            <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
-            <span>Inbound Referrals</span>
-            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-gray-100 text-gray-700">
-              {inboundList.length}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {actionError && (
-        <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-rose-600 flex-shrink-0" />
-            <span>{actionError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="text-rose-600 hover:text-rose-800 font-semibold"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* 2. Filter Toolbar */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-2xs flex flex-col md:flex-row md:items-center gap-3">
-        {/* Search */}
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-subtle" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              activeTab === "outbound"
-                ? "Search by patient name, phone, specialist, facility..."
-                : "Search by patient name, originating clinic..."
-            }
-            className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-gray-200 text-xs text-gray-900 placeholder:text-fg-placeholder bg-sunken focus:bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+        {canManageClinic && data && (
+          <Switch
+            checked={directoryListed}
+            disabled={busy === "directory"}
+            onCheckedChange={(next) => toggleDirectory(next)}
+            label="List this clinic in the referral directory"
+            data-referral-directory=""
           />
-        </div>
-
-        {/* Status Filter */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-[44px] px-3 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
-          >
-            <option value="all">All Statuses</option>
-            <option value="sent">Sent</option>
-            <option value="acknowledged">Acknowledged</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-
-          {/* Urgency Filter */}
-          <select
-            value={urgencyFilter}
-            onChange={(e) => setUrgencyFilter(e.target.value)}
-            className="min-h-[44px] px-3 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
-          >
-            <option value="all">All Urgencies</option>
-            <option value="routine">Routine</option>
-            <option value="priority">Priority</option>
-            <option value="urgent">Urgent</option>
-          </select>
-        </div>
+        )}
       </div>
 
-      {/* 3. Table / Card List */}
-      {filteredList.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center shadow-2xs">
-          <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-3">
-            <Share2 className="h-6 w-6 text-fg-subtle" />
-          </div>
-          <h3 className="text-sm font-bold text-gray-900">
-            {search || statusFilter !== "all" || urgencyFilter !== "all"
-              ? "No referrals match your filters"
-              : activeTab === "outbound"
-              ? "No outbound referrals created yet"
-              : "No inbound referrals received yet"}
-          </h3>
-          <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1">
-            {activeTab === "outbound"
-              ? "Initiate referrals directly inside an active consultation visit or from the patient profile."
-              : "Inbound referrals from connected partner clinics will appear here with consented clinical history."}
-          </p>
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
-          {/* Desktop Table View (>= 768px) */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-200 bg-sunken">
-                  <th className="py-3.5 px-4 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                    Patient
-                  </th>
-                  <th className="py-3.5 px-4 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                    {activeTab === "outbound" ? "Referred To" : "Originating Clinic"}
-                  </th>
-                  <th className="py-3.5 px-4 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                    Reason & Notes
-                  </th>
-                  <th className="py-3.5 px-4 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                    Urgency
-                  </th>
-                  <th className="py-3.5 px-4 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                    Date Sent
-                  </th>
-                  <th className="py-3.5 px-4 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                    Status
-                  </th>
-                  <th className="py-3.5 px-4 text-[11px] font-bold text-gray-500 uppercase tracking-wider text-right">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 text-xs">
-                {filteredList.map((item) => (
-                  <tr key={item.id} className="hover:bg-gray-50/70 transition-colors">
-                    {/* Patient */}
-                    <td className="py-3.5 px-4">
-                      <Link
-                        href={`/patients/${item.patient_id}`}
-                        prefetch={false}
-                        className="font-bold text-gray-900 hover:text-accent transition-colors"
-                      >
-                        {item.patient?.full_name || "Patient"}
-                      </Link>
-                      <div className="text-[11px] text-fg-subtle mt-0.5">
-                        {item.patient?.age ? `${item.patient.age}y` : ""}
-                        {item.patient?.sex ? ` • ${item.patient.sex.toUpperCase()}` : ""}
-                        {item.patient?.phone ? ` • ${item.patient.phone}` : ""}
-                      </div>
-                    </td>
+      <TabLinks
+        label="Referral direction"
+        items={[
+          { href: tabHref("outbound"), current: outbound, label: `Sent${data ? ` (${countText(data.counts.outbound, data.counts.outboundCapped)})` : ""}` },
+          { href: tabHref("inbound"), current: !outbound, label: `Received${data ? ` (${countText(data.counts.inbound, data.counts.inboundCapped)})` : ""}` },
+        ]}
+      />
 
-                    {/* Specialist / Origin */}
-                    <td className="py-3.5 px-4">
-                      {activeTab === "outbound" ? (
-                        <div>
-                          <div className="font-semibold text-gray-900">
-                            Dr. {item.referred_to_name}
-                          </div>
-                          <div className="text-[11px] text-gray-500">
-                            {item.referred_to_specialty
-                              ? `${item.referred_to_specialty} • `
-                              : ""}
-                            {item.referred_to_facility || "External Specialist"}
-                          </div>
-                        </div>
-                      ) : (
-                        <div>
-                          <div className="font-semibold text-gray-900">
-                            {item.originating_clinic?.name || "Partner Clinic"}
-                          </div>
-                          {item.originating_clinic?.phone && (
-                            <div className="text-[11px] text-fg-subtle">
-                              Ph: {item.originating_clinic.phone}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </td>
+      <div className="flex flex-col gap-2 md:flex-row md:items-start">
+        <SearchField
+          value={query}
+          onValueChange={setQuery}
+          onSearch={search}
+          placeholder={outbound ? "Search patient, specialist or facility" : "Search specialist or facility"}
+          aria-label="Search referrals"
+          wrapperClassName="md:max-w-sm"
+        />
+        <FilterBar
+          label="Referral filters"
+          filters={applied}
+          onRemove={(id) => go({ [id]: undefined })}
+          onClearAll={() => {
+            setQuery("");
+            router.push(`${pathname}${urlWith(REFERRAL_FILTER_SPEC, { dir: filters.dir })}`, { scroll: false });
+          }}
+          addFilter={<AddFilterForm key={`${filters.status ?? ""}|${filters.urgency ?? ""}`} filters={filters} onApply={go} />}
+          addFilterOpen={addOpen}
+          onAddFilterOpenChange={setAddOpen}
+        />
+      </div>
 
-                    {/* Reason */}
-                    <td className="py-3.5 px-4 max-w-xs">
-                      <div className="font-medium text-gray-800 line-clamp-1">
-                        {item.reason_for_referral}
-                      </div>
-                      {item.provisional_diagnosis && (
-                        <div className="text-[11px] text-gray-500 mt-0.5 line-clamp-1">
-                          <span className="font-semibold">Dx:</span> {item.provisional_diagnosis}
-                        </div>
-                      )}
-                      {item.status === "completed" && item.closure_notes && (
-                        <div className="text-[11px] text-emerald-700 mt-0.5 line-clamp-1">
-                          <span className="font-semibold">Returned:</span> {item.closure_notes}
-                        </div>
-                      )}
-                    </td>
-
-                    {/* Urgency */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      {getUrgencyBadge(item.urgency)}
-                    </td>
-
-                    {/* Date */}
-                    <td className="py-3.5 px-4 whitespace-nowrap text-gray-600">
-                      {new Date(item.sent_at).toLocaleDateString([], {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      {getStatusBadge(item.status)}
-                    </td>
-
-                    {/* Actions */}
-                    <td className="py-3.5 px-4 whitespace-nowrap text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {/* Outbound actions */}
-                        {activeTab === "outbound" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenPdf(item.id)}
-                              disabled={isOpeningUrl === item.id}
-                              className="min-h-[36px] px-2.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-[11px] inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-                              title="View Branded PDF Referral Letter"
-                            >
-                              {isOpeningUrl === item.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-500" />
-                              ) : (
-                                <FileText className="h-3.5 w-3.5 text-gray-500" />
-                              )}
-                              <span>Letter</span>
-                            </button>
-
-                            {(item.status === "sent" || item.status === "acknowledged") && (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedForLoopClosure(item)}
-                                className="min-h-[36px] px-3 rounded-lg bg-accent hover:bg-accent-hover text-white font-semibold text-[11px] inline-flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
-                                title="Record specialist findings and mark completed"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                <span>Close Loop</span>
-                              </button>
-                            )}
-                          </>
-                        )}
-
-                        {/* Inbound actions */}
-                        {activeTab === "inbound" && (
-                          <>
-                            {item.status === "sent" && (
-                              <button
-                                type="button"
-                                onClick={() => handleAcknowledge(item.id)}
-                                disabled={isAcknowledging === item.id}
-                                className="min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] inline-flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
-                              >
-                                {isAcknowledging === item.id ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                )}
-                                <span>Acknowledge</span>
-                              </button>
-                            )}
-
-                            {item.patient_consents_history_sharing && (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedForHistory(item)}
-                                className="min-h-[36px] px-2.5 rounded-lg border border-blue-200 bg-accent-subtle hover:bg-blue-100 text-accent font-semibold text-[11px] inline-flex items-center gap-1 transition-colors"
-                              >
-                                <ShieldCheck className="h-3.5 w-3.5" />
-                                <span>Consented History</span>
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleOpenPdf(item.id)}
-                              disabled={isOpeningUrl === item.id}
-                              className="min-h-[36px] px-2.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-[11px] inline-flex items-center gap-1 transition-colors"
-                            >
-                              <FileText className="h-3.5 w-3.5 text-gray-500" />
-                              <span>Letter</span>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Card Layout (< 768px) */}
-          <div className="md:hidden divide-y divide-gray-100">
-            {filteredList.map((item) => (
-              <div key={item.id} className="p-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <Link
-                      href={`/patients/${item.patient_id}`}
-                        prefetch={false}
-                      className="font-bold text-sm text-gray-900 hover:text-accent"
-                    >
-                      {item.patient?.full_name || "Patient"}
-                    </Link>
-                    <div className="text-[11px] text-fg-subtle mt-0.5">
-                      {item.patient?.phone ? `${item.patient.phone} • ` : ""}
-                      {new Date(item.sent_at).toLocaleDateString()}
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    {getStatusBadge(item.status)}
-                    {getUrgencyBadge(item.urgency)}
-                  </div>
-                </div>
-
-                <div className="text-xs text-gray-700">
-                  <div className="font-semibold text-gray-900">
-                    {activeTab === "outbound"
-                      ? `To: Dr. ${item.referred_to_name} (${item.referred_to_specialty || "Specialist"})`
-                      : `From: ${item.originating_clinic?.name || "Partner Clinic"}`}
-                  </div>
-                  <div className="text-gray-500 mt-0.5">{item.reason_for_referral}</div>
-                </div>
-
-                {item.status === "completed" && item.closure_notes && (
-                  <div className="p-2.5 rounded-lg bg-success-bg border border-success-border text-xs text-success-fg">
-                    <span className="font-bold">Loop Closed: </span>
-                    {item.closure_notes}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPdf(item.id)}
-                    disabled={isOpeningUrl === item.id}
-                    className="min-h-[38px] px-3 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-1"
-                  >
-                    <FileText className="h-3.5 w-3.5 text-gray-500" />
-                    <span>Letter</span>
-                  </button>
-
-                  {activeTab === "outbound" &&
-                    (item.status === "sent" || item.status === "acknowledged") && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedForLoopClosure(item)}
-                        className="min-h-[38px] px-3 rounded-lg bg-accent text-white text-xs font-semibold flex items-center gap-1"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Close Loop</span>
-                      </button>
-                    )}
-
-                  {activeTab === "inbound" && item.status === "sent" && (
-                    <button
-                      type="button"
-                      onClick={() => handleAcknowledge(item.id)}
-                      disabled={isAcknowledging === item.id}
-                      className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Acknowledge</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      {error && (
+        <Alert tone="danger" live="alert">
+          {error}
+        </Alert>
       )}
 
-      {/* 4. Close the Loop Modal */}
-      {selectedForLoopClosure && (
+      {data && (
+        <>
+          <DataView
+            label={outbound ? "Referrals sent" : "Referrals received"}
+            columns={columns}
+            rows={data.rows}
+            rowKey={(r) => r.id}
+            actions={actions}
+            empty={
+              <EmptyState
+                title={applied.length > 0 || filters.q ? "No referrals match" : outbound ? "No referrals sent yet" : "No referrals received yet"}
+                description={outbound ? "Refer a patient from the consultation or the patient record." : "Referrals from partner clinics appear here."}
+                headingLevel={3}
+              />
+            }
+          />
+          {data.total > 0 && (
+            <Pagination
+              page={pageNumber}
+              pageSize={REGISTER_PAGE_SIZE}
+              total={data.total}
+              totalCapped={data.totalCapped}
+              hasPrevious={data.prevCursor !== null}
+              hasNext={data.nextCursor !== null}
+              hrefFor={hrefFor}
+              label="Referral pages"
+            />
+          )}
+        </>
+      )}
+
+      {closing && (
         <CloseLoopModal
-          referral={selectedForLoopClosure}
-          isOpen={true}
-          onClose={() => setSelectedForLoopClosure(null)}
-          onSuccess={async () => {
-            setSelectedForLoopClosure(null);
-            await refreshData();
+          referral={asReferralItem(closing)}
+          isOpen
+          onClose={() => setClosing(null)}
+          onSuccess={() => {
+            setClosing(null);
+            router.refresh();
           }}
         />
       )}
 
-      {/* 5. Consented History Modal */}
-      {selectedForHistory && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto"
-        >
-          <div className="bg-white rounded-2xl shadow-theme-lg border border-gray-200 max-w-xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-accent-subtle">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-accent" />
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">
-                    DPDP Consented Clinical History
-                  </h3>
-                  <p className="text-[11px] text-gray-500">
-                    Patient: {selectedForHistory.patient?.full_name} • Transferred securely
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedForHistory(null)}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-subtle hover:text-gray-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
-              {(() => {
-                const snapshot = selectedForHistory.consented_history_snapshot as unknown as ConsentedHistorySnapshot | null;
-                const encounters = snapshot?.encounters;
-                if (!encounters || encounters.length === 0) {
-                  return (
-                    <p className="text-xs text-gray-500">
-                      No previous encounter snapshots were bundled with this referral.
-                    </p>
-                  );
-                }
-                return encounters.map((enc, i: number) => {
-                  const vitals = enc.vitals as {
-                    systolic?: number | string;
-                    diastolic?: number | string;
-                    pulse?: number | string;
-                    temperature?: number | string;
-                  } | null;
-                  return (
-                    <div
-                      key={enc.visit_id || i}
-                      className="p-3.5 rounded-xl border border-gray-200 bg-sunken space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-gray-900">
-                          Visit Date: {enc.visit_date}
-                        </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-gray-200 text-gray-700">
-                          Encounter #{i + 1}
-                        </span>
-                      </div>
-
-                      {enc.diagnoses && enc.diagnoses.length > 0 && (
-                        <div className="text-xs">
-                          <span className="font-semibold text-gray-700">Diagnoses: </span>
-                          <span className="text-gray-900 font-medium">
-                            {enc.diagnoses.join(", ")}
-                          </span>
-                        </div>
-                      )}
-
-                      {vitals && (
-                        <div className="text-xs text-gray-600 flex flex-wrap gap-2">
-                          {vitals.systolic && (
-                            <span>BP: {vitals.systolic}/{vitals.diastolic}</span>
-                          )}
-                          {vitals.pulse && <span>Pulse: {vitals.pulse} bpm</span>}
-                          {vitals.temperature && (
-                            <span>Temp: {vitals.temperature}°F</span>
-                          )}
-                        </div>
-                      )}
-
-                      {enc.medications && enc.medications.length > 0 && (
-                        <div className="text-xs">
-                          <span className="font-semibold text-gray-700">Medications: </span>
-                          <span className="text-gray-900">
-                            {enc.medications
-                              .map((m) => `${m.medicine_name} (${m.dosage})`)
-                              .join(", ")}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                });
-              })()}
-            </div>
-
-            <div className="flex justify-end p-4 border-t border-gray-100 bg-gray-50">
-              <button
-                type="button"
-                onClick={() => setSelectedForHistory(null)}
-                className="min-h-[44px] px-4 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-700"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog open={history !== null} onOpenChange={(open) => !open && setHistory(null)}>
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>Consented clinical history</DialogTitle>
+            <DialogDescription>Shared by {history?.clinic?.name ?? "the referring clinic"} with the patient&apos;s consent.</DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <HistoryList snapshot={history?.history as ConsentedHistorySnapshot | null | undefined} />
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="secondary">Close</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
+  );
+}
+
+function HistoryList({ snapshot }: { snapshot: ConsentedHistorySnapshot | null | undefined }) {
+  const encounters = snapshot?.encounters ?? [];
+  if (encounters.length === 0) return <p className="text-body-sm text-fg-muted">No earlier visits were shared with this referral.</p>;
+  return (
+    <ol className="space-y-3">
+      {encounters.map((enc, i) => {
+        const vitals = enc.vitals as { systolic?: number | string; diastolic?: number | string; pulse?: number | string; temperature?: number | string } | null;
+        return (
+          <li key={enc.visit_id || i} className="space-y-1 rounded-md border border-border bg-surface-soft p-3 text-body-sm">
+            <p className="font-semibold text-fg">Visit of {enc.visit_date}</p>
+            {enc.diagnoses && enc.diagnoses.length > 0 ? <p>Diagnoses: {enc.diagnoses.join(", ")}</p> : null}
+            {vitals ? (
+              <p className="text-fg-muted">
+                {[vitals.systolic ? `BP ${vitals.systolic}/${vitals.diastolic}` : null, vitals.pulse ? `Pulse ${vitals.pulse}` : null, vitals.temperature ? `Temp ${vitals.temperature}°F` : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            ) : null}
+            {enc.medications && enc.medications.length > 0 ? <p>Medicines: {enc.medications.map((m) => `${m.medicine_name} (${m.dosage})`).join(", ")}</p> : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function AddFilterForm({ filters, onApply }: { filters: Filters; onApply: (next: Change) => void }) {
+  const [status, setStatus] = useState(filters.status ?? "");
+  const [urgency, setUrgency] = useState(filters.urgency ?? "");
+  return (
+    <form
+      className="grid w-64 max-w-full gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onApply({ status: status || undefined, urgency: urgency || undefined });
+      }}
+    >
+      <Field label="Status" htmlFor="referrals-status">
+        <NativeSelect id="referrals-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Any status</option>
+          {REFERRAL_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {REFERRAL_STATUS_LABEL[s]}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field label="Urgency" htmlFor="referrals-urgency">
+        <NativeSelect id="referrals-urgency" value={urgency} onChange={(e) => setUrgency(e.target.value)}>
+          <option value="">Any urgency</option>
+          {REFERRAL_URGENCIES.map((u) => (
+            <option key={u} value={u}>
+              {REFERRAL_URGENCY_LABEL[u]}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Button type="submit" size="sm" requiresNetwork={false}>
+        Apply filters
+      </Button>
+    </form>
   );
 }

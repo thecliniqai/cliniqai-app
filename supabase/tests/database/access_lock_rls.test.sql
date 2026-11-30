@@ -98,6 +98,7 @@ insert into ops.jobs (id, tenant_id, kind, dedupe_key, status) values ('a5a00000
 insert into ops.error_events (fingerprint, occurred_on, environment, error_name, message, tenant_id) values (repeat('d', 64), '2030-01-01', 'test', 'SyntheticError', 'synthetic', 'a5a00000-0000-4000-8000-00000000000a');
 insert into ops.audit_seals (scope, tenant_id, day, row_count, root_hash, seal_hash) values ('clinic', 'a5a00000-0000-4000-8000-00000000000a', '2030-01-01', 0, repeat('a', 64), repeat('b', 64));
 insert into ops.storage_deletions (id, bucket, path, tenant_id, reason) values ('a5a00000-0000-4000-8000-000000002055', 'clinic-records', 'authz/fixture.pdf', 'a5a00000-0000-4000-8000-00000000000a', 'authz_fixture');
+insert into ops.auth_events (user_id, tenant_id, event, method, aal) values ('a5a00000-0000-4000-8000-000000000101', 'a5a00000-0000-4000-8000-00000000000a', 'auth.mfa_enrolled', 'totp', 'aal2');
 insert into storage.objects (bucket_id, name) values ('prescriptions', 'a5a00000-0000-4000-8000-00000000000a/a5a00000-0000-4000-8000-000000001002/rx_v1.pdf');
 insert into storage.objects (bucket_id, name) values ('prescriptions', 'a5a00000-0000-4000-8000-00000000000a/receipts/inv_a5a00000-0000-4000-8000-000000001005.pdf');
 insert into storage.objects (bucket_id, name) values ('prescriptions', 'not-a-uuid/x.pdf');

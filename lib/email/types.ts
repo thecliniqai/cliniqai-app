@@ -18,7 +18,9 @@ export type EmailTag =
   /** V2-04 04-04: an ops alert from the `alert.notify` job to `OPS_ALERT_EMAIL` (no PHI). */
   | "ops-alert"
   /** V2-05 05-07b (AUTH-06): a staff invitation from the `email.invite` job: clinic, role, link, expiry; no PHI. */
-  | "staff-invite";
+  | "staff-invite"
+  /** V2-11 11-04 (D-16): an account notice (a sign-in factor added or removed, the sign-in email changed); no code, no link, no PHI. */
+  | "account-notice";
 
 export interface EmailMessage {
   /** One recipient. */

@@ -1,13 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { buildPatientSearchFilter } from "@/features/patients/service";
-import { mockCtx } from "../helpers/context";
-import { getClinicVisitsRegister } from "@/features/visits/service";
 
 describe("Flexible Phone Search Normalization (D-06, D-07 / Plan 05.2-03)", () => {
-  const tenantId = "tenant-test-clinic-01";
-  const userId = "doctor-01";
-  const mockSession = { userId, tenantId };
-
   describe("buildPatientSearchFilter (Query Normalization & Filter Construction)", () => {
     it("returns empty string for empty or whitespace-only queries", async () => {
       expect(await buildPatientSearchFilter("")).toBe("");
@@ -71,70 +65,6 @@ describe("Flexible Phone Search Normalization (D-06, D-07 / Plan 05.2-03)", () =
       expect(filter).toContain("phone.ilike.%+9198765%");
     });
   });
-
-  describe("getClinicVisitsRegister Action (Flexible Phone Search in Visits)", () => {
-    it("expands patient search to match both bare and +91 phone numbers while strictly isolating tenant", async () => {
-      let patientTenantId = "";
-      let patientOrClause = "";
-      let visitsTenantId = "";
-
-      const mockSupabase: any = {
-        from: vi.fn((table: string) => {
-          if (table === "patients") {
-            const patientQuery: any = {
-              select: vi.fn().mockReturnThis(),
-              eq: vi.fn((col: string, val: string) => {
-                if (col === "tenant_id") patientTenantId = val;
-                return patientQuery;
-              }),
-              or: vi.fn((clause: string) => {
-                patientOrClause = clause;
-                return patientQuery;
-              }),
-              limit: vi.fn().mockResolvedValue({
-                data: [{ id: "patient-123" }],
-                error: null,
-              }),
-            };
-            return patientQuery;
-          }
-
-          if (table === "visits") {
-            const visitsQuery: any = {
-              select: vi.fn().mockReturnThis(),
-              eq: vi.fn((col: string, val: string) => {
-                if (col === "tenant_id") visitsTenantId = val;
-                return visitsQuery;
-              }),
-              gte: vi.fn().mockReturnThis(),
-              lt: vi.fn().mockReturnThis(),
-              in: vi.fn().mockReturnThis(),
-              order: vi.fn().mockResolvedValue({
-                data: [],
-                error: null,
-              }),
-            };
-            return visitsQuery;
-          }
-
-          if (table === "invoices") {
-            return {
-              select: vi.fn().mockReturnThis(),
-              eq: vi.fn().mockReturnThis(),
-              in: vi.fn().mockResolvedValue({ data: [], error: null }),
-            };
-          }
-
-          return {};
-        }),
-      };
-
-      await getClinicVisitsRegister(mockCtx(mockSupabase, mockSession), { searchQuery: "9876543210" });
-
-      expect(patientTenantId).toBe(tenantId);
-      expect(visitsTenantId).toBe(tenantId);
-      expect(patientOrClause).toContain("phone.ilike.%9876543210%");
-      expect(patientOrClause).toContain("phone.ilike.%+919876543210%");
-    });
-  });
+  // V2-11 11-01: the visits register's patient search is in SQL now (public.visits_page, migration 000171): its mobile-digit, name and ABHA
+  // matching is asserted in supabase/tests/database/registers.test.sql (parity with this service's old query and the digits-only rule).
 });

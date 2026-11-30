@@ -12,6 +12,7 @@ import { readRunData, storageStatePath } from "../support/run-data";
 import AxeBuilder from "@axe-core/playwright";
 import { clearSupabaseLatency, setSupabaseLatency } from "../support/latency";
 import { clickNavLink, holdNavigation } from "./support/slow-navigation";
+import { awaitHydrated } from "../support/hydrated";
 
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "status codes and navigation are width-independent");
@@ -89,39 +90,36 @@ test.describe("the skeleton shows during a slow client navigation", () => {
     });
   }
 
-  test("a patient record opened from Patients (its links are not prefetched, R-9): the skeleton shows once the layout has answered while the page's read is pending, then the record", async ({ page, context }) => {
+  test("a patient record's tab opened from the record (V2-11 11-02: tabs are sub-routes, not prefetched): the tab skeleton shows under the header while the tab's read is pending, then the tab", async ({ page, context }) => {
     const { tenantA } = readRunData();
-    const path = `/patients/${tenantA.patientId}`;
+    const record = `/patients/${tenantA.patientId}`;
+    const path = `${record}/visits`;
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/patients");
-    await page.getByPlaceholder("Search by name, phone, or ABHA...").fill(tenantA.patientName);
-    const link = page.getByRole("main").locator(`a[href="${path}"]`).first();
-    await expect(link).toBeVisible();
-    // 09E-ci (CI 45624794749): the layout's 404 read (`GET patients`) and the page's audited read (`rpc/view_patient_record`, 09E-14a) start in the same
-    // millisecond and, at one delay for every call, end within a few ms of each other (one round trip, R-9): whether the route skeleton flashes in that gap
-    // was chance (3 of 5 failed locally). The page's read is made the slow one (1.2 s more), so the layout answers first and the boundary under it has a
-    // window of its own: the 404 decision above it, the skeleton below it, then the record.
-    await setSupabaseLatency(context, 300, { serverExtra: { "POST /rest/v1/rpc/view_patient_record": 1_200 } });
+    await page.goto(record);
+    await expect(page.getByRole("main").getByRole("heading", { level: 1, name: tenantA.patientName })).toBeVisible();
+    await awaitHydrated(page, "[data-profile-header]");
+    // The record's layout answered once (header, counts, Overview); the Visits tab has one read of its own, made the slow one here.
+    await setSupabaseLatency(context, 300, { serverExtra: { "POST /rest/v1/rpc/patient_history_page": 1_200 } });
     try {
-      // A MutationObserver on this document (a client navigation keeps it), installed before the click, records when the patient skeleton and the record's
-      // heading first appear, whatever the polling does.
-      await page.evaluate((name) => {
-        const w = window as unknown as { __seen: { skeleton: number | null; record: number | null } };
-        w.__seen = { skeleton: null, record: null };
+      await page.evaluate(() => {
+        const w = window as unknown as { __seen: { skeleton: number | null; tab: number | null } };
+        w.__seen = { skeleton: null, tab: null };
         const look = () => {
-          if (w.__seen.skeleton === null && document.querySelector('[role="status"][aria-label="Loading"] [data-route-skeleton="patient"]')) w.__seen.skeleton = performance.now();
-          if (w.__seen.record === null && [...document.querySelectorAll("main h1")].some((h) => h.textContent?.trim() === name)) w.__seen.record = performance.now();
+          if (w.__seen.skeleton === null && document.querySelector('[role="status"][aria-label="Loading"] [data-route-skeleton="patient-tab"]')) w.__seen.skeleton = performance.now();
+          if (w.__seen.tab === null && document.querySelector("[data-profile-history]")) w.__seen.tab = performance.now();
         };
         new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-      }, tenantA.patientName);
-      await link.click();
+      });
+      await page.getByRole("navigation", { name: "Patient record" }).getByRole("link", { name: /^Visits/ }).click();
       await page.waitForURL((url) => url.pathname === path);
-      await expect(page.getByRole("main").getByRole("heading", { level: 1, name: tenantA.patientName })).toBeVisible({ timeout: 15_000 });
-      await expect(page.locator('[data-route-skeleton="patient"]')).toHaveCount(0);
-      const seen = await page.evaluate(() => (window as unknown as { __seen: { skeleton: number | null; record: number | null } }).__seen);
-      expect(seen.skeleton, "the patient skeleton showed after the click").not.toBeNull();
-      expect(seen.record, "the record's heading showed").not.toBeNull();
-      expect(seen.skeleton!, "the skeleton came before the record").toBeLessThan(seen.record!);
+      await expect(page.locator("[data-profile-history]")).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[data-route-skeleton="patient-tab"]')).toHaveCount(0);
+      // The header stayed on screen the whole time (the layout is not re-rendered by a tab switch).
+      await expect(page.getByRole("main").getByRole("heading", { level: 1, name: tenantA.patientName })).toBeVisible();
+      const seen = await page.evaluate(() => (window as unknown as { __seen: { skeleton: number | null; tab: number | null } }).__seen);
+      expect(seen.skeleton, "the tab skeleton showed after the click").not.toBeNull();
+      expect(seen.tab, "the tab showed").not.toBeNull();
+      expect(seen.skeleton!, "the skeleton came before the tab").toBeLessThan(seen.tab!);
     } finally {
       clearSupabaseLatency();
     }
@@ -137,16 +135,15 @@ const SKELETON_PAGES = [
   { name: "Today", path: "/today", from: "/patients", kind: "today" },
   { name: "Schedule", path: "/schedule", from: "/today", kind: "schedule" },
   { name: "Patients", path: "/patients", from: "/today", kind: "list" },
-  // Not prefetched (R-9), so its layout answers first and the record's own reads run beside it (one round trip): the record has no gap to fill with a route
-  // skeleton; what is pending when it first paints is the history (streamed), which has its own.
-  { name: "a patient (history streams)", path: () => `/patients/${readRunData().tenantA.patientId}`, from: "/patients", kind: "patient-history" },
+  // V2-11 11-02: the record is one read in its layout (no gap to fill under it); a tab with a read of its own (Visits) shows the tab skeleton under the header.
+  { name: "a patient's Visits tab", path: () => `/patients/${readRunData().tenantA.patientId}/visits`, from: () => `/patients/${readRunData().tenantA.patientId}`, kind: "patient-tab" },
   { name: "Visits", path: "/visits", from: "/today", kind: "list" },
   { name: "Billing reports", path: "/billing/reports", from: "/today", kind: "list" },
   { name: "Settings, clinic", path: "/settings/clinic", from: "/today", kind: "settings" },
-  { name: "Settings, subscription", path: "/settings/billing", from: "/today", kind: "settings" },
-  { name: "Settings, developer", path: "/settings/developer", from: "/today", kind: "settings" },
+  { name: "Settings, subscription", path: "/settings/plan", from: "/today", kind: "settings" },
+  { name: "Settings, developer", path: "/settings/integrations", from: "/today", kind: "settings" },
   { name: "Settings, privacy", path: "/settings/privacy", from: "/today", kind: "settings" },
-  { name: "Staff", path: "/staff", from: "/today", kind: "list" },
+  { name: "Team", path: "/settings/team", from: "/today", kind: "list" },
   { name: "Profile", path: "/profile", from: "/today", kind: "settings" },
   { name: "Referrals", path: "/referrals", from: "/today", kind: "list" },
 ] as const;
@@ -161,10 +158,10 @@ test.describe("every main screen shows its own skeleton while its calls are pend
         test.setTimeout(120_000);
         const path = typeof def.path === "function" ? def.path() : def.path;
         await page.setViewportSize({ width, height: 900 });
-        await page.goto(def.from);
+        await page.goto(typeof def.from === "function" ? def.from() : def.from);
         await expect(page.getByRole("main")).toBeVisible();
         await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0, { timeout: 20_000 });
-        if (def.kind !== "patient-history") {
+        if (def.kind !== "patient-tab") {
           // The loading boundary is prefetched before the click (see slow-navigation.ts: a prefetch still in flight at the click hides the skeleton); at 360 px
           // the link may be in the More sheet, so the prefetch is asked for explicitly and awaited.
           const prefetched = page.waitForResponse((r) => new URL(r.url()).pathname === path && r.request().headers()["next-router-prefetch"] !== undefined && r.request().headers()["next-router-segment-prefetch"] !== "/_tree", { timeout: 15_000 }).catch(() => null);
@@ -172,16 +169,14 @@ test.describe("every main screen shows its own skeleton while its calls are pend
           await prefetched;
           await page.waitForTimeout(500);
         }
-        // The history is the quick part to catch: it gets a longer wait, so axe can run while its skeleton is up.
         // 09E-14a (flake, full lane: "No elements found for include" on Referrals at 1,280 px): at 0.7 s a one-call page keeps its skeleton for about 0.7 s, which the
         // visibility wait and the axe run can outlast on a loaded machine. A longer delay widens the window; the checks are the same.
-        await setSupabaseLatency(context, def.kind === "patient-history" ? 1_800 : 1_500);
+        await setSupabaseLatency(context, 1_500);
         await page.evaluate((href) => (window as unknown as { next: { router: { push(h: string): void } } }).next.router.push(href), path);
-        const history = def.kind === "patient-history";
-        const skeleton = history ? page.getByRole("status", { name: "Loading visit history" }) : page.locator(`[data-route-skeleton="${def.kind}"]`);
+        const skeleton = page.locator(`[data-route-skeleton="${def.kind}"]`);
         await expect(skeleton).toBeVisible({ timeout: 10_000 });
         // The skeleton's own region (the shell around it has its own axe specs).
-        const axe = await new AxeBuilder({ page }).include(history ? '[role="status"][aria-label="Loading visit history"]' : '[role="status"][aria-label="Loading"]').analyze();
+        const axe = await new AxeBuilder({ page }).include('[role="status"][aria-label="Loading"]').analyze();
         expect(axe.violations.map((v) => `${v.id}: ${v.nodes.length}`), "axe on the skeleton").toEqual([]);
         await page.waitForURL((url) => url.pathname === path);
         await expect(skeleton).toHaveCount(0, { timeout: 30_000 });

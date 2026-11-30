@@ -96,7 +96,9 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated',
+        -- 11-07b: a fresh password (owner/admin invitations need recent authentication, migration 000175).
+        'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     perform set_config('storage.allow_delete_query', 'true', true);
@@ -126,7 +128,9 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated',
+        -- 11-07b: a fresh password (owner/admin invitations need recent authentication, migration 000175).
+        'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     if p_user is null then set local role anon; else set local role authenticated; end if;
@@ -164,10 +168,10 @@ select set_eq(
     'tenants.tenants_select', 'tenants.tenants_update',
     'memberships.memberships_select', 'memberships.memberships_update',
     'invitations.invitations_select',
-    'api_keys.api_keys_select', 'api_keys.api_keys_insert', 'api_keys.api_keys_update',
+    'api_keys.api_keys_select', 'api_keys.api_keys_update',
     -- V2-13 (12A forward-fix): usage counters are written only by the API RPCs.
     'api_key_usage_daily.api_key_usage_daily_select',
-    'webhook_subscriptions.webhook_subscriptions_select', 'webhook_subscriptions.webhook_subscriptions_insert',
+    'webhook_subscriptions.webhook_subscriptions_select',
     'webhook_subscriptions.webhook_subscriptions_update',
     'webhook_delivery_queue.webhook_delivery_queue_select',
     'tenant_messaging_config.tenant_messaging_config_select', 'tenant_messaging_config.tenant_messaging_config_insert',

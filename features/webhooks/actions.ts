@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { resolveServiceContext } from "@/lib/auth/context";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
 import * as webhooksService from "./service";
 import { markAction } from "@/lib/observability/db-timing";
 
@@ -14,7 +15,7 @@ type Result<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>;
 
 function revalidate() {
   try {
-    revalidatePath("/settings/developer");
+    revalidatePath("/settings/integrations");
   } catch {
     // Outside a Next.js request (tests) revalidation is a no-op
   }
@@ -34,6 +35,9 @@ export async function createWebhookSubscription(data: {
   await markAction("webhooks.create_webhook_subscription");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "webhooks.create" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 (V2-11 11-04): recent authentication.
+  const recent = await requireRecentAuth("webhooks.create", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await webhooksService.createWebhookSubscription(resolved.ctx, data);
   if (result.success) revalidate();
   return result;
@@ -45,6 +49,9 @@ export async function deleteWebhookSubscription(
   await markAction("webhooks.delete_webhook_subscription");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "webhooks.delete" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 (V2-11 11-04): recent authentication.
+  const recent = await requireRecentAuth("webhooks.delete", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await webhooksService.deleteWebhookSubscription(resolved.ctx, subscriptionId);
   if (result.success) revalidate();
   return result;
@@ -56,6 +63,8 @@ export async function rotateWebhookSecret(
   await markAction("webhooks.rotate_webhook_secret");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "webhooks.rotate_secret" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  const recent = await requireRecentAuth("webhooks.rotate_secret", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await webhooksService.rotateWebhookSecret(resolved.ctx, subscriptionId);
   if (result.success) revalidate();
   return result;

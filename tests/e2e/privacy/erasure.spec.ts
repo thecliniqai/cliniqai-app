@@ -61,8 +61,7 @@ async function receptionistPage(page: Page) {
 test("request -> owner erase -> execution: messages and share link gone, clinical record kept for the owner only", async ({ page }) => {
   const { rec, close, blocked } = await receptionistPage(page);
   try {
-    await rec.goto(`/patients/${patientId}`);
-    await rec.getByRole("button", { name: "Consent & Privacy" }).click();
+    await rec.goto(`/patients/${patientId}/consent`);
     await expect(rec.getByTestId("privacy-section")).toBeVisible({ timeout: 20_000 });
     await rec.getByTestId("privacy-record-kind").selectOption("erasure");
     await rec.getByTestId("privacy-record-submit").click();
@@ -74,8 +73,7 @@ test("request -> owner erase -> execution: messages and share link gone, clinica
     expect(before.status()).toBe(200);
 
     // The owner erases from the patient's record.
-    await page.goto(`/patients/${patientId}`);
-    await page.getByRole("button", { name: "Consent & Privacy" }).click();
+    await page.goto(`/patients/${patientId}/consent`);
     await page.getByTestId(`privacy-decide-${requestId}`).click();
     const dialog = page.getByTestId("privacy-decide-dialog");
     await dialog.getByTestId("privacy-decision-erase").click();
@@ -95,7 +93,7 @@ test("request -> owner erase -> execution: messages and share link gone, clinica
     expect(psql(`select count(*) from public.patient_documents where patient_id = '${patientId}'`)).toEqual(["1"]);
 
     // The owner still sees the record (erased, read-only); the receptionist does not.
-    await page.goto(`/patients/${patientId}`);
+    await page.goto(`/patients/${patientId}/consent`);
     await expect(page.getByTestId("privacy-restricted-banner")).toBeVisible({ timeout: 20_000 });
     const hidden = await rec.goto(`/patients/${patientId}`);
     expect(hidden?.status()).toBe(404);

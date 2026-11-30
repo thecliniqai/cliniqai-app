@@ -5,7 +5,7 @@ const ARBITRARY_COLOR = /^[a-z-]+-\[(#[0-9a-fA-F]{3,8}|(rgb|rgba|hsl|hsla|oklch|
 
 export default {
   id: "arbitrary-color",
-  mode: "report",
+  mode: "enforce",
   reason: "Arbitrary colour in a class; use a semantic token utility (DESIGN_SYSTEM §2.3, §10).",
   check(file, sourceFile) {
     return classTokens(sourceFile)

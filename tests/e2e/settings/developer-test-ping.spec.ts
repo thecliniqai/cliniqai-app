@@ -87,7 +87,7 @@ test("the owner's test ping is queued: status line, one ping row and one job; ax
   subscriptionId = id;
 
   await page.setViewportSize(WIDTHS[2]);
-  await page.goto("/settings/developer");
+  await page.goto("/settings/integrations");
   const row = page.getByRole("row").filter({ hasText: endpoint });
   await expect(row).toBeVisible();
   const ping = row.getByRole("button", { name: `Send test ping to ${endpoint}` });

@@ -101,7 +101,7 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     perform set_config('storage.allow_delete_query', 'true', true);
@@ -131,7 +131,7 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     if p_user is null then set local role anon; else set local role authenticated; end if;
@@ -239,6 +239,10 @@ insert into c2c_definer values
   ('public.ops_ingest_rum', 'exempt', 'real-user timing ingest (000122, 09E-02): signed in, closed-list samples only, stores no tenant or user'),
   ('public.is_platform_admin', 'exempt', 'platform admin: own platform_admins row + aal2, not a clinic role (000085, 05-09b)'),
   ('public.session_is_live', 'exempt', 'the caller''s own JWT session only, no tenant data (000087, 05-05)'),
+  ('public.log_auth_event', 'exempt', 'the caller''s own auth event only (p_user_id = auth.uid()); a clinic kept only for the caller''s active membership; writes ops.auth_events, returns a boolean (000174, 11-04, D-10)'),
+  ('public.my_account_security', 'exempt', 'the caller''s own last sign-in and verified TOTP factor only, no tenant data (000174, 11-04)'),
+  ('public.my_totp_enrolled', 'exempt', 'whether the caller has a verified TOTP factor, own row only, no tenant data (000174, 11-04, D-11)'),
+  ('public.my_totp_factor', 'exempt', 'whether the caller has a verified TOTP factor and its enrolment time, own rows only, no tenant data (000175, 11-07, D-11)'),
   -- service_role only (system paths; no session)
   ('public.claim_jobs', 'system', 'job runner'), ('public.complete_job', 'system', 'job runner'),
   ('public.defer_job', 'system', 'job runner'), ('public.fail_job', 'system', 'job runner'),
@@ -279,6 +283,7 @@ insert into c2c_definer values
   ('private.message_subject', 'internal', 'subject lookup for the enqueue RPCs'),
   ('private.webhook_event_subject', 'internal', 'subject lookup for the enqueue RPCs'),
   ('private.visits_create_clinical_notes', 'internal', 'trigger (05-02a)'),
+  ('private.webhook_subscriptions_reenable_guard', 'internal', 'trigger: a signed-in member re-enabling a webhook needs recent authentication (000175, 11-07b, D-11)'),
   ('private.referrals_directory_consent_guard', 'internal', 'trigger: referral target listed + consent (05-06); actor, target doctor, consent coverage (000074, 05-11b)'),
   ('private.invoice_items_sync_invoice', 'internal', 'trigger: invoice totals and status follow its items (000072, 05-11b); never promotes to paid (000075, 05-11d)'),
   ('private.invoice_items_integrity_guard', 'internal', 'trigger: computed line total, keys, paid/collected locks (000075, 05-11d)'),
@@ -300,6 +305,12 @@ insert into c2c_definer values
   ('private.invoice_correction_result', 'internal', 'step: the scalar invoice money the correction commands return; no API grant (000143, 10-04)'),
   ('private.step_record_refund', 'internal', 'step: one invoice_refunds row as the session user; called by refund_payment and void_invoice under the invoice lock, no API grant (000143, 10-04)'),
   ('private.cv_invoice_refunds', 'internal', 'statement trigger: invoice_refunds insert -> billing (000143, 10-04)'),
+  ('public.void_patient_document', 'bound', 'p_tenant_id = active clinic with labs:edit; the document is locked in that clinic only; a voided document refuses; its share links in that clinic are revoked (000172, 11-02, D-5)'),
+  ('private.share_token_document_live', 'internal', 'trigger: BEFORE INSERT on document_share_tokens, refuses a link to a voided patient document; definer to read the document FOR SHARE (000172, 11-02, D-5)'),
+  ('public.suspend_member', 'bound', 'p_tenant_id = active full clinic with staff:invite; the membership is locked in that clinic only; owner/admin targets need an owner; self refused; last-owner guard (000173, 11-03, D-6)'),
+  ('public.reactivate_member', 'bound', 'p_tenant_id = active full clinic with staff:invite; the membership is locked in that clinic only; owner/admin targets need an owner (000173, 11-03, D-6)'),
+  ('public.transfer_ownership', 'bound', 'p_tenant_id = active full clinic; the caller an active owner there; the target an active admin of that clinic; owners locked (000173, 11-03, D-7)'),
+  ('private.team_member_auth', 'bound', 'has_permission(p_tenant_id, staff:invite): the active full clinic; only that clinic''s active and suspended members'' email and last sign-in (000173, 11-03)'),
   ('public.record_patient_allergies', 'bound', 'p_tenant_id = active clinic with patients:edit AND consultations:view (the front desk cannot); the patient is locked in that clinic only (an erased or deleted one is not found); the list is validated and de-duplicated; a stored list other than p_expected is refused (000118, 09C-02, R-8; 000120, A-8, S-6)'),
   ('public.repeat_visit_plan', 'bound', 'p_tenant_id = active clinic with prescriptions:edit AND consultations:edit; the target visit is locked in that clinic only and refused when sealed, completed or cancelled; the source must be a completed signed visit of the same patient in that clinic; every read and write filters on the tenant (000119, 09C-03, R-10)'),
   ('private.save_consultation_draft_core', 'internal', 'the 000116 body of save_consultation_draft, moved unchanged; called only by public.save_consultation_draft, no API grant (000166, 12B-03)'),
@@ -349,6 +360,8 @@ insert into c2c_definer values
   ('public.api_v1_patient_lookup', 'exempt', 'anon, API key hash + scope patients:lookup; the D-12 DTO only (000163, 12A-05)'),
   ('public.api_v1_set_enabled', 'bound', 'p_tenant_id = the active, full clinic; its owner only (000163, 12A-05, C-3)'),
   ('public.webhook_secret_rotate', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; the subscription in that clinic only (000163, 12A-05, D-16)'),
+  ('public.api_key_create', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; recent authentication; creator and principal = the caller (000175, 11-07, D-11)'),
+  ('public.webhook_subscription_create', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; recent authentication; the secret generated inside (000175, 11-07, D-11)'),
   ('private.api_principal', 'internal', 'the API key of a request: match, expiry, principal, access, switch, limits, usage, scope; no API grant (000163)'),
   ('private.patient_reply_opt_out_apply', 'internal', 'one patient''s STOP: whatsapp_opt_out + withdrawn consent (patient_reply) + audit; called by the two service-role STOP RPCs, no API grant (000164, 12A-06a)'),
   ('private.api_usage_error', 'internal', 'counts a refused API request on the key''s day; no API grant (000163)'),
@@ -407,6 +420,7 @@ select set_eq(
     'public.resolve_share_token:anon,authenticated,service_role', 'public.readiness_probe:anon',
     'public.ops_ingest_error:anon,authenticated', 'public.ops_ingest_rum:authenticated', 'public.is_platform_admin:authenticated',
     'public.remove_member:authenticated', 'public.session_is_live:authenticated',
+    'public.log_auth_event:authenticated', 'public.my_account_security:authenticated', 'public.my_totp_enrolled:authenticated', 'public.my_totp_factor:authenticated',
     'public.invite_staff:authenticated', 'public.resend_invitation:authenticated',
     'public.revoke_invitation:authenticated', 'public.peek_invitation:anon,authenticated',
     'public.ai_preflight:authenticated', 'public.ai_reserve:authenticated', 'public.ai_commit:authenticated,service_role',
@@ -430,7 +444,7 @@ select set_eq(
     'private.log_system_audit:service_role',
     'private.enqueue_message_internal:', 'private.enqueue_webhook_internal:', 'private.message_subject:',
     'private.webhook_event_subject:', 'private.visits_create_clinical_notes:',
-    'public.referral_directory_search:authenticated', 'private.referrals_directory_consent_guard:',
+    'public.referral_directory_search:authenticated', 'private.referrals_directory_consent_guard:', 'private.webhook_subscriptions_reenable_guard:',
     'public.record_payment:authenticated,service_role', 'private.invoice_items_sync_invoice:',
     'private.invoice_items_integrity_guard:', 'private.visit_revisions_actor_guard:',
     'private.tenants_create_subscription:', 'private.tenants_timezone_audit:', 'private.patients_ai_objection_audit:', 'private.patients_allergies_audit:',
@@ -449,6 +463,8 @@ select set_eq(
     'private.invoice_lines_open:', 'private.invoice_lines_result:',
     'public.cancel_invoice:authenticated', 'public.refund_payment:authenticated', 'public.void_invoice:authenticated',
     'private.invoice_correction_open:', 'private.invoice_correction_result:', 'private.step_record_refund:', 'private.cv_invoice_refunds:',
+    'public.void_patient_document:authenticated', 'private.share_token_document_live:',
+    'public.suspend_member:authenticated', 'public.reactivate_member:authenticated', 'public.transfer_ownership:authenticated', 'private.team_member_auth:authenticated',
     'public.enqueue_walk_in:authenticated', 'public.register_and_book:authenticated', 'public.complete_and_bill:authenticated',
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
     'private.tenants_create_default_location:', 'private.fill_default_location:',
@@ -457,7 +473,7 @@ select set_eq(
     'public.reminder_scan_system:service_role', 'private.produce_appointment_reminders:', 'private.appointment_reminders_follow_queue:',
     'public.api_v1_slots:anon', 'public.api_v1_appointments_list:anon', 'public.api_v1_book:anon', 'public.api_v1_reschedule:anon',
     'public.api_v1_cancel:anon', 'public.api_v1_patient_lookup:anon', 'public.api_v1_set_enabled:authenticated',
-    'public.webhook_secret_rotate:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
+    'public.webhook_secret_rotate:authenticated', 'public.api_key_create:authenticated', 'public.webhook_subscription_create:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
     'private.api_act_end:', 'private.api_v1_finish:', 'private.api_v1_claim:', 'private.api_v1_appointment_exists:',
     'private.api_v1_appointment_data:', 'private.memberships_revoke_api_keys:',
     'public.record_patient_reply_opt_out_by_number:service_role', 'private.patient_reply_opt_out_apply:',
@@ -644,7 +660,8 @@ insert into c2c_access values
   ('public.available_slots', 'refuses'), ('public.find_patient_duplicates', 'refuses'),
   ('public.start_consultation', 'refuses'), ('public.save_consultation_draft', 'refuses'), ('public.change_prescription', 'refuses'), ('public.record_patient_allergies', 'refuses'), ('public.repeat_visit_plan', 'refuses'), ('public.complete_visit', 'refuses'),
   ('public.add_invoice_item', 'refuses'), ('public.update_invoice_item', 'refuses'), ('public.remove_invoice_item', 'refuses'), ('public.set_invoice_discount', 'refuses'), ('public.register_patient', 'refuses'),
-  ('public.cancel_invoice', 'refuses'), ('public.refund_payment', 'refuses'), ('public.void_invoice', 'refuses'),
+  ('public.cancel_invoice', 'refuses'), ('public.refund_payment', 'refuses'), ('public.void_invoice', 'refuses'), ('public.void_patient_document', 'refuses'),
+  ('public.suspend_member', 'refuses'), ('public.reactivate_member', 'refuses'), ('public.transfer_ownership', 'refuses'), ('private.team_member_auth', 'refuses'),
   ('public.enqueue_walk_in', 'refuses'), ('public.register_and_book', 'refuses'), ('public.complete_and_bill', 'refuses'),
   ('public.has_permission', 'refuses'),
   ('public.referral_directory_search', 'refuses'), ('public.invite_staff', 'refuses'),
@@ -660,6 +677,7 @@ insert into c2c_access values
   ('public.my_entitlements', 'neutral'), ('public.consume_invitation', 'neutral'), ('public.peek_invitation', 'neutral'),
   ('public.create_clinic_with_owner', 'neutral'), ('public.readiness_probe', 'neutral'), ('public.ops_ingest_error', 'neutral'), ('public.ops_ingest_rum', 'neutral'),
   ('public.is_platform_admin', 'neutral'), ('public.session_is_live', 'neutral'),
+  ('public.log_auth_event', 'neutral'), ('public.my_account_security', 'neutral'), ('public.my_totp_enrolled', 'neutral'), ('public.my_totp_factor', 'neutral'),
   -- 000160 (12A-02): a limiter hit reads no tenant data; session_status_check answers my_tenant_access (the level itself).
   ('public.rate_limit_hit', 'neutral'), ('public.session_status_check', 'neutral'),
   -- 000161 (12A-03): record_consent needs the active, full clinic; a patient's STOP reply is honoured at any level (it only withdraws).
@@ -670,7 +688,7 @@ insert into c2c_access values
   -- secret rotation need the active, full clinic.
   ('public.api_v1_slots', 'refuses'), ('public.api_v1_appointments_list', 'refuses'), ('public.api_v1_book', 'refuses'),
   ('public.api_v1_reschedule', 'refuses'), ('public.api_v1_cancel', 'refuses'), ('public.api_v1_patient_lookup', 'refuses'),
-  ('public.api_v1_set_enabled', 'refuses'), ('public.webhook_secret_rotate', 'refuses'),
+  ('public.api_v1_set_enabled', 'refuses'), ('public.webhook_secret_rotate', 'refuses'), ('public.api_key_create', 'refuses'), ('public.webhook_subscription_create', 'refuses'),
   ('public.consume_reschedule_token', 'token'), ('public.get_reschedule_context', 'token'), ('public.get_reschedule_slots', 'token'), ('public.resolve_share_token', 'token'),
   ('public.share_token_object', 'token'),
   ('public.claim_jobs', 'claim'), ('public.complete_job', 'claim'), ('public.defer_job', 'claim'), ('public.fail_job', 'claim'),

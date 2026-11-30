@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React from "react";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { DialogTitle } from "@/components/ui/dialog";
 import Link from "next/link";
 import {
   X,
@@ -50,26 +52,26 @@ function getCategoryIcon(category: NotificationCategory) {
     case "clinical":
       return <Stethoscope className="w-4 h-4 text-accent" />;
     case "queue":
-      return <Users className="w-4 h-4 text-emerald-700" />;
+      return <Users className="w-4 h-4 text-success-fg" />;
     case "billing":
-      return <Receipt className="w-4 h-4 text-purple-700" />;
+      return <Receipt className="w-4 h-4 text-accent-2-fg" />;
     case "system":
     default:
-      return <AlertCircle className="w-4 h-4 text-amber-700" />;
+      return <AlertCircle className="w-4 h-4 text-warning-fg" />;
   }
 }
 
 function getCategoryBadgeBg(category: NotificationCategory) {
   switch (category) {
     case "clinical":
-      return "bg-blue-50";
+      return "bg-accent-tint";
     case "queue":
-      return "bg-emerald-50";
+      return "bg-success-bg";
     case "billing":
-      return "bg-purple-50";
+      return "bg-accent-2-bg";
     case "system":
     default:
-      return "bg-amber-50";
+      return "bg-warning-bg";
   }
 }
 
@@ -84,17 +86,6 @@ export function NotificationDrawer({
   onMarkAsRead,
   onMarkAllAsRead,
 }: NotificationDrawerProps) {
-  // ESC keyboard listener
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   const categories: { key: FilterCategory; label: string }[] = [
@@ -106,22 +97,14 @@ export function NotificationDrawer({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
-      {/* Semi-transparent backdrop */}
-      <div
-        className="fixed inset-0 bg-black/25 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Slide-over Drawer Panel */}
-      <div className="relative w-full max-w-[400px] bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200">
+    <Sheet open onOpenChange={(next) => (next ? undefined : onClose())}>
+      <SheetContent placement="right" aria-describedby={undefined} className="flex h-full flex-col">
         {/* Header */}
-        <div className="p-4 border-b border-gray-200 flex items-center justify-between bg-white shrink-0">
+        <div className="p-4 border-b border-border flex items-center justify-between bg-surface shrink-0">
           <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-fg">Notifications</h2>
+            <DialogTitle className="font-sans text-base font-bold text-fg">Notifications</DialogTitle>
             {unreadCount > 0 && (
-              <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-accent text-white">
+              <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-accent text-fg-on-accent">
                 {unreadCount > 99 ? "99+" : unreadCount}
               </span>
             )}
@@ -142,7 +125,7 @@ export function NotificationDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-fg-subtle hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted transition-colors cursor-pointer"
               aria-label="Close notification drawer"
             >
               <X className="w-5 h-5" />
@@ -151,7 +134,7 @@ export function NotificationDrawer({
         </div>
 
         {/* Filter Category Tabs */}
-        <div className="px-4 py-2.5 border-b border-gray-100 bg-sunken flex items-center gap-1.5 overflow-x-auto shrink-0 no-scrollbar">
+        <div className="px-4 py-2.5 border-b border-border-subtle bg-sunken flex items-center gap-1.5 overflow-x-auto shrink-0 no-scrollbar">
           {categories.map((cat) => {
             const isSelected = activeCategory === cat.key;
             return (
@@ -162,7 +145,7 @@ export function NotificationDrawer({
                 className={`text-xs px-3 py-1 rounded-full font-medium whitespace-nowrap transition-colors cursor-pointer ${
                   isSelected
                     ? "bg-accent-subtle text-accent font-semibold"
-                    : "text-fg-secondary hover:text-fg hover:bg-gray-200/60"
+                    : "text-fg-secondary hover:text-fg hover:bg-border/60"
                 }`}
               >
                 {cat.label}
@@ -176,12 +159,12 @@ export function NotificationDrawer({
           {loading && notifications.length === 0 ? (
             <div className="space-y-3">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-16 bg-gray-100 rounded-xl animate-pulse" />
+                <div key={i} className="h-16 bg-surface-muted rounded-xl animate-pulse" />
               ))}
             </div>
           ) : notifications.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-8 space-y-3 my-auto">
-              <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center text-fg-subtle">
+              <div className="w-12 h-12 rounded-full bg-surface-muted flex items-center justify-center text-fg-subtle">
                 <BellOff className="w-6 h-6" />
               </div>
               <div>
@@ -201,14 +184,9 @@ export function NotificationDrawer({
                 <div
                   className={`p-3.5 rounded-xl border transition-all flex items-start gap-3 relative ${
                     item.is_read
-                      ? "bg-white border-gray-200 hover:border-gray-300"
-                      : "bg-accent-tint border-blue-100 hover:border-blue-200 shadow-2xs"
+                      ? "bg-surface border-border hover:border-border-strong"
+                      : "bg-accent-tint border-accent-border hover:border-accent-border shadow-2xs"
                   }`}
-                  onClick={() => {
-                    if (!item.is_read) {
-                      onMarkAsRead(item.id);
-                    }
-                  }}
                 >
                   {/* Category icon */}
                   <div
@@ -223,7 +201,7 @@ export function NotificationDrawer({
                       <span className="text-xs font-semibold text-fg truncate">
                         {item.title}
                       </span>
-                      <span className="text-[10px] text-fg-subtle shrink-0 font-medium">
+                      <span className="text-caption text-fg-subtle shrink-0 font-medium">
                         {relativeTime}
                       </span>
                     </div>
@@ -233,7 +211,7 @@ export function NotificationDrawer({
                     </p>
 
                     {item.link_url && (
-                      <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline">
+                      <div className="mt-2 inline-flex items-center gap-1 text-caption font-semibold text-accent hover:underline">
                         <span>Open Details</span>
                         <ChevronRight className="w-3 h-3" />
                       </div>
@@ -266,15 +244,23 @@ export function NotificationDrawer({
                 );
               }
 
+              // 11-06 (jsx-a11y at error): a notification without a link is a button that marks it read (was a clickable div).
               return (
-                <div key={item.id} className="cursor-pointer">
+                <button
+                  key={item.id}
+                  type="button"
+                  className="block w-full cursor-pointer text-left"
+                  onClick={() => {
+                    if (!item.is_read) onMarkAsRead(item.id);
+                  }}
+                >
                   {content}
-                </div>
+                </button>
               );
             })
           )}
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }

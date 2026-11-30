@@ -1,7 +1,7 @@
 "use server";
 
 import { resolveServiceContext } from "@/lib/auth/context";
-import type { VisitsFilterInput, ClinicVisitsRegisterResult, ActiveDoctorOption } from "./schema";
+import type { ActiveDoctorOption } from "./schema";
 import type { RecordVitalsInput } from "@/features/consultation/schema";
 import * as visitsService from "./service";
 import type { GetVisitsResult, RecordVisitVitalsResult } from "./service";
@@ -31,25 +31,6 @@ export async function getActiveClinicDoctors(): Promise<ActiveDoctorOption[]> {
   const resolved = await resolveServiceContext("appointments:view");
   if (!resolved.ok) return [];
   return visitsService.getActiveClinicDoctors(resolved.ctx);
-}
-
-/**
- * Retrieves the unified register of clinic visits with filtering, search, pagination, and metrics.
- * An unauthenticated or unauthorised caller gets an explicit failure (ADR-0005 V1), never an empty register that
- * reads as "no visits".
- */
-export type GetClinicVisitsRegisterActionResult =
-  | ({ success: true } & ClinicVisitsRegisterResult)
-  | { success: false; error: string };
-
-export async function getClinicVisitsRegister(
-  input: Partial<VisitsFilterInput> = {}
-): Promise<GetClinicVisitsRegisterActionResult> {
-  await markAction("visits.get_clinic_visits_register");
-  const resolved = await resolveServiceContext("appointments:view");
-  if (!resolved.ok) return { success: false, error: resolved.error };
-  const register = await visitsService.getClinicVisitsRegister(resolved.ctx, input);
-  return { success: true, ...register };
 }
 
 /**

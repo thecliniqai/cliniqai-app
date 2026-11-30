@@ -20,6 +20,16 @@ import { WebhookSubscriptionList } from "./webhook-subscription-list";
 import { CreateWebhookModal } from "./create-webhook-modal";
 import { WebhookDeliveryLogsDrawer } from "./webhook-delivery-logs-drawer";
 import { reportClientError } from "@/lib/log/client";
+import { useRecentAuth } from "@/components/auth/reauth-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export interface DeveloperSettingsViewProps {
   initialKeys: ApiKeyItem[];
@@ -35,6 +45,9 @@ export function DeveloperSettingsView({
   initialSubscriptions,
   initialApiAccess,
 }: DeveloperSettingsViewProps) {
+  // D-11 (V2-11 11-04): key and webhook changes ask for recent authentication; the dialog proves it and the call runs once more.
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
+
   // State: API Keys
   const [keys, setKeys] = useState<ApiKeyItem[]>(initialKeys);
   const [isCreateKeyOpen, setIsCreateKeyOpen] = useState(false);
@@ -51,6 +64,7 @@ export function DeveloperSettingsView({
   const [subscriptions, setSubscriptions] = useState<WebhookSubscriptionItem[]>(initialSubscriptions);
   const [isCreateWebhookOpen, setIsCreateWebhookOpen] = useState(false);
   const [isWebhookActionLoading, setIsWebhookActionLoading] = useState(false);
+  const [deletingSub, setDeletingSub] = useState<WebhookSubscriptionItem | null>(null);
 
   // State: Delivery Logs Drawer
   const [activeDrawerSub, setActiveDrawerSub] = useState<WebhookSubscriptionItem | null>(null);
@@ -61,7 +75,7 @@ export function DeveloperSettingsView({
   const handleGenerateKey = async (name: string, scopes: ApiScope[]) => {
     setIsKeyActionLoading(true);
     try {
-      const res = await createApiKey(name, scopes);
+      const res = await guarded(() => createApiKey(name, scopes));
       if (!res.success || !res.key) {
         throw new Error(res.error || "Failed to create API key.");
       }
@@ -78,7 +92,7 @@ export function DeveloperSettingsView({
   const handleConfirmRevokeKey = async (keyId: string) => {
     setIsKeyActionLoading(true);
     try {
-      const res = await revokeApiKey(keyId);
+      const res = await guarded(() => revokeApiKey(keyId));
       if (!res.success) {
         throw new Error(res.error || "Failed to revoke API key.");
       }
@@ -98,7 +112,7 @@ export function DeveloperSettingsView({
   const handleSaveWebhook = async (data: { endpointUrl: string; eventTypes: string[] }) => {
     setIsWebhookActionLoading(true);
     try {
-      const res = await createWebhookSubscription(data);
+      const res = await guarded(() => createWebhookSubscription(data));
       if (!res.success || !res.subscription) {
         throw new Error(res.error || "Failed to save webhook subscription.");
       }
@@ -113,13 +127,11 @@ export function DeveloperSettingsView({
     }
   };
 
+  // 11-06 (M5): the delete is confirmed in an AlertDialog (was window.confirm).
   const handleDeleteWebhook = async (sub: WebhookSubscriptionItem) => {
-    if (!window.confirm(`Are you sure you want to delete webhook endpoint "${sub.endpointUrl}"?`)) {
-      return;
-    }
-
+    setDeletingSub(null);
     try {
-      const res = await deleteWebhookSubscription(sub.id);
+      const res = await guarded(() => deleteWebhookSubscription(sub.id));
       if (res.success) {
         setSubscriptions((prev) => prev.filter((s) => s.id !== sub.id));
       }
@@ -149,7 +161,7 @@ export function DeveloperSettingsView({
     setRotatingId(sub.id);
     setRotateError(null);
     try {
-      const res = await rotateWebhookSecret(sub.id);
+      const res = await guarded(() => rotateWebhookSecret(sub.id));
       if (!res.success || !res.signingSecret) {
         setRotateError(res.error || "Failed to rotate the signing secret.");
         return;
@@ -173,7 +185,7 @@ export function DeveloperSettingsView({
     setIsSwitching(true);
     setApiAccessError(null);
     try {
-      const res = await setApiEnabled(enabled);
+      const res = await guarded(() => setApiEnabled(enabled));
       if (!res.success) {
         setApiAccessError(res.error || "Failed to change the API setting.");
         return;
@@ -188,20 +200,20 @@ export function DeveloperSettingsView({
     <div className="space-y-8">
       {/* Page Header (06-UI-SPEC.md §1.1) */}
       <div>
-        <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-semibold text-fg tracking-tight">
           Developer Settings
         </h1>
-        <p className="text-sm text-gray-500 mt-1.5 leading-relaxed">
+        <p className="text-sm text-fg-muted mt-1.5 leading-relaxed">
           Manage tenant-scoped API keys, outgoing webhook subscriptions, and external developer integrations.
         </p>
       </div>
 
       {/* The clinic's API switch (12A-05, C-3): owner only; every key of the clinic is refused while it is off. */}
-      <section id="api-access" aria-labelledby="api-access-heading" className="rounded-xl border border-border bg-white shadow-theme-xs p-6 space-y-2">
-        <h2 id="api-access-heading" className="text-xl font-semibold text-gray-900 tracking-tight">
+      <section id="api-access" aria-labelledby="api-access-heading" className="rounded-xl border border-border bg-surface shadow-theme-xs p-6 space-y-2">
+        <h2 id="api-access-heading" className="text-xl font-semibold text-fg tracking-tight">
           Voice-bot API
         </h2>
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-fg-muted">
           When on, keys of this clinic can read free slots, book, reschedule and cancel appointments, and look up patients by mobile
           number. No clinical data is reachable.
         </p>
@@ -213,7 +225,7 @@ export function DeveloperSettingsView({
             onCheckedChange={(v) => handleApiSwitch(v === true)}
           />
         ) : (
-          <p className="text-sm font-medium text-gray-900" data-testid="api-access-state">
+          <p className="text-sm font-medium text-fg" data-testid="api-access-state">
             {apiAccess.enabled ? "The API is on for this clinic." : "The API is off for this clinic."} Only the clinic owner can change this.
           </p>
         )}
@@ -235,7 +247,7 @@ export function DeveloperSettingsView({
       <WebhookSubscriptionList
         subscriptions={subscriptions}
         onAddEndpoint={() => setIsCreateWebhookOpen(true)}
-        onDeleteSubscription={handleDeleteWebhook}
+        onDeleteSubscription={setDeletingSub}
         onViewLogs={handleOpenLogsDrawer}
         onTestPing={handleTestPing}
         onRotateSecret={handleRotateSecret}
@@ -246,6 +258,19 @@ export function DeveloperSettingsView({
           {rotateError}
         </p>
       ) : null}
+
+      <AlertDialog open={Boolean(deletingSub)} onOpenChange={(open) => (open ? undefined : setDeletingSub(null))}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete webhook endpoint?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Deliveries to <span className="font-semibold text-fg break-all">{deletingSub?.endpointUrl}</span> stop at once.
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep endpoint</AlertDialogCancel>
+            <AlertDialogAction onClick={() => deletingSub && void handleDeleteWebhook(deletingSub)}>Delete endpoint</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Modal 1: Create Key Input Dialog */}
       <CreateApiKeyModal
@@ -290,6 +315,8 @@ export function DeveloperSettingsView({
         logs={drawerLogs}
         isLoading={isDrawerLoading}
       />
+
+      {reauthDialog}
     </div>
   );
 }

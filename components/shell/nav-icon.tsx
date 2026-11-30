@@ -2,7 +2,9 @@ import {
   Building2,
   Calendar,
   ClipboardList,
+  CalendarClock,
   CreditCard,
+  IndianRupee,
   KeyRound,
   LayoutDashboard,
   Receipt,
@@ -26,6 +28,8 @@ const ICONS: Record<NavIconKey, LucideIcon> = {
   clinic: Building2,
   subscription: Receipt,
   developer: KeyRound,
+  collections: IndianRupee,
+  schedules: CalendarClock,
   privacy: ShieldCheck,
 };
 

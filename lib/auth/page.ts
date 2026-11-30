@@ -72,6 +72,17 @@ export async function redirectIfTenantLocked(err: unknown): Promise<void> {
 }
 
 /**
+ * 11-CI (E-44): a register page whose permission check refused. A locked clinic goes to its locked page; a missing session,
+ * Auth being unavailable and the active clinic's membership having ended are rethrown to {@link withPageAuth} (sign-in,
+ * the unavailable state, `MembershipEnded`), never folded into "no permission"; only a plain refusal goes to Today.
+ */
+export async function redirectRefusedPage(err: unknown): Promise<never> {
+  await redirectIfTenantLocked(err);
+  if (isUnauthenticated(err) || err instanceof AuthUnavailableError || err instanceof ActiveClinicMembershipEndedError) throw err;
+  redirect("/today");
+}
+
+/**
  * V2-05 05-12 (ACC L-4, IND I-7): the access check every wrapped page runs BEFORE its loader. Loaders that read through
  * `getActiveMembership()` and RLS (not a guard) would otherwise render an empty page for a locked clinic on a client
  * navigation (the layout's redirect runs only on a full load). A membership that cannot be resolved is left to the

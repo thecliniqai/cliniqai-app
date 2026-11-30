@@ -3,15 +3,12 @@ import "server-only";
 import { assertPerm, hasPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
-import { requestMemo } from "@/lib/auth/request-memo";
-import { VERSIONS_VIA_TENANT_EMBED, parseVersionRows, versionsOfTenantEmbed, type Versions } from "@/lib/live/domains";
-import { patientSchema, PatientInput, PatientVisitHistoryItem } from "./schema";
+import { patientSchema, PatientInput } from "./schema";
 import { Patient } from "@/lib/db/types";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { unaffectedRowsError } from "@/lib/db/errors";
-import { clinicalNotesEmbed, withClinicalNotes } from "@/lib/db/clinical-notes";
 import { getTenantTimeZone } from "@/lib/datetime/server";
 import { isYmd, ymdOf } from "@/lib/datetime";
 import { formatAgeToday } from "@/lib/ui/age";
@@ -91,16 +88,18 @@ export async function updatePatient(
     // changes allergies or chronic conditions is refused before the write; unchanged values are not sent, so the
     // patients_clinical_fields_guard trigger (000055, the control) never sees them.
     const allergies = data.allergies;
-    const chronicConditions = data.chronic_conditions || [];
+    // V2-11 11-02: chronic conditions not sent are unchanged (the record's edit sheet of a front-desk role cannot read them), never "cleared".
+    const chronicConditions = data.chronic_conditions;
+    const chronicChanged = chronicConditions !== undefined && !sameList(existing.chronic_conditions, chronicConditions);
     const allergiesAreChanged = allergiesChanged(existing.allergies, allergies);
-    const clinicalFieldsChanged = allergiesAreChanged || !sameList(existing.chronic_conditions, chronicConditions);
+    const clinicalFieldsChanged = allergiesAreChanged || chronicChanged;
     const mayEditClinicalFields = hasPerm(ctx.role, "consultations:view");
     if (clinicalFieldsChanged && !mayEditClinicalFields) {
       return { success: false, error: PATIENT_CLINICAL_FIELDS_FORBIDDEN_MESSAGE };
     }
     // 09C-06a (S-2): the audit row names the clinical fields that changed too (names only, never the values).
     if (allergiesAreChanged) changedFields.push("allergies");
-    if (!sameList(existing.chronic_conditions, chronicConditions)) changedFields.push("chronic_conditions");
+    if (chronicChanged) changedFields.push("chronic_conditions");
 
     // 09C-06a (ruling R-AL, A-8): an allergy change is the allergy command, never a column write here: the list is validated, the write is audited by
     // the command, and a list that changed since the form was opened (`allergies_expected`, else the row just read) is refused (ALLERGIES_CHANGED).
@@ -124,7 +123,7 @@ export async function updatePatient(
         age: data.age ?? null,
         sex: data.sex || null,
         address: data.address || null,
-        ...(mayEditClinicalFields ? { chronic_conditions: chronicConditions } : {}),
+        ...(mayEditClinicalFields && chronicConditions !== undefined ? { chronic_conditions: chronicConditions } : {}),
         emergency_contact: data.emergency_contact || null,
         abha_id: data.abha_id,
         updated_at: new Date().toISOString(),
@@ -169,80 +168,27 @@ export async function getPatient(
   patientId: string,
   includeErased = false
 ): Promise<Patient | null> {
-  return (await readPatient(ctx, patientId, includeErased, false))?.patient ?? null;
-}
-
-/**
- * The record page's read (V2-09e 09E-06, R-9, R-18): the patient AND the clinic versions of the same statement (an embed on the patient's clinic: no call of
- * its own), the basis of the "Changed on another device" notice. The row handed back is the patient only.
- */
-export async function getPatientWithVersions(ctx: ServiceContext, patientId: string): Promise<{ patient: Patient; versions: Versions | null } | null> {
-  return readPatient(ctx, patientId, false, true);
-}
-
-export type PatientRecordRead =
-  | { status: "ok"; patient: Patient; versions: Versions | null }
-  | { status: "missing" }
-  | { status: "error" };
-
-/**
- * One read of a patient's record with the clinic versions of the same statement (V2-09e 09E-06, R-9, R-18), shared inside a request: the record's layout
- * (which decides 404 before the page streams) and the page both ask for it and the database is asked once (the in-flight read is the one answer). It writes no
- * audit row: the view is written (fail-closed, in the same call as the page's read: `view_patient_record`) by `getPatientWithVersions`, once, by the page. `error` is a read that failed (not "no such record").
- */
-export async function readPatientRecord(ctx: ServiceContext, patientId: string): Promise<PatientRecordRead> {
-  assertPerm(ctx.role, "patients:view");
-  return requestMemo(`patient-record:${ctx.tenantId.toLowerCase()}:${patientId.toLowerCase()}`, async (): Promise<PatientRecordRead> => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await (ctx.db.from("patients") as any)
-      .select(`*, ${VERSIONS_VIA_TENANT_EMBED}`)
-      .eq("id", patientId)
-      .eq("tenant_id", ctx.tenantId)
-      .eq("is_deleted", false)
-      .maybeSingle();
-    if (error) return { status: "error" };
-    if (!data) return { status: "missing" };
-    const { tenants: embedded, ...patient } = data as Record<string, unknown>;
-    return { status: "ok", patient: patient as unknown as Patient, versions: versionsOfTenantEmbed({ tenants: embedded }) };
-  }, { keep: (r) => r.status !== "error" });
+  return (await readPatient(ctx, patientId, includeErased))?.patient ?? null;
 }
 
 async function readPatient(
   ctx: ServiceContext,
   patientId: string,
   includeErased: boolean,
-  withVersions: boolean
-): Promise<{ patient: Patient; versions: Versions | null } | null> {
+): Promise<{ patient: Patient } | null> {
   assertPerm(ctx.role, "patients:view");
-  if (withVersions && !includeErased) {
-    // The record page (09E-14a, B): the read and the `patient.view` audit row are ONE call (`view_patient_record`), so the record is never returned without its row
-    // (the function raises when the row cannot be written: fail-closed) and the page's first paint does not wait for a second round trip.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await (ctx.db as any).rpc("view_patient_record", { p_tenant_id: ctx.tenantId, p_patient_id: patientId });
-    if (error) await failViewAudit(ctx, error);
-    if (!data) return null;
-    const body = data as { patient?: unknown; versions?: unknown };
-    if (typeof body.patient !== "object" || body.patient === null) return null;
-    return { patient: body.patient as Patient, versions: parseVersionRows(body.versions) };
-  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let query = (ctx.db.from("patients") as any).select("*").eq("id", patientId).eq("tenant_id", ctx.tenantId);
   if (!includeErased) query = query.eq("is_deleted", false);
   const { data, error } = await query.maybeSingle();
   if (error || !data) return null;
-  const found = { patient: data as Patient, versions: null as Versions | null };
+  const found = { patient: data as Patient };
 
   // Record view access in the audit log, once per opening. Fail-closed: the write is awaited before the record is returned and a failure throws (`recordAudit` never
   // swallows one), so a record is never returned without its view row.
   await recordAudit(ctx, { action: "patient.view", entityType: "patient", entityId: patientId });
   return found;
-}
-
-/** The audited read could not be made: the failure is the audit's (it raises), never "no such record". Class name only is logged. */
-async function failViewAudit(ctx: ServiceContext, error: unknown): Promise<never> {
-  log.error({ event: "patients.view_audit.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
-  throw new Error("patient view could not be read");
 }
 
 /**
@@ -407,203 +353,3 @@ export async function getPatients(ctx: ServiceContext): Promise<Patient[]> {
   return data as Patient[];
 }
 
-/**
- * Loads full chronological clinical visit history for a patient in the current tenant.
- * Includes doctor credentials, diagnoses, prescriptions, items, vitals, and billing/invoice state.
- */
-export async function getPatientVisitHistory(
-  ctx: ServiceContext,
-  patientId: string
-): Promise<PatientVisitHistoryItem[]> {
-  const supabase = ctx.db;
-
-  try {
-    assertPerm(ctx.role, "patients:view");
-    const session = ctx;
-
-    // 1. Fetch all visits for this patient within the active tenant, reverse chronologically
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: visitRows, error: visitsErr } = await (supabase.from("visits") as any)
-      .select(
-        `id, tenant_id, patient_id, doctor_id, origin_type, status, scheduled_at, reason_for_visit, specialty, created_at, updated_at, ${clinicalNotesEmbed()}`
-      )
-      .eq("tenant_id", session.tenantId)
-      .eq("patient_id", patientId)
-      .order("created_at", { ascending: false });
-
-    if (visitsErr) {
-      log.error({ event: "patients.visit_history_query.failed", code: errorTag(visitsErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
-      return [];
-    }
-    // Clinical content from clinical_notes (V2-05 05-02a): absent (null) for a role without consultations:view.
-    const visits: any[] | null = visitRows ? visitRows.map(withClinicalNotes) : null;
-
-    if (!visits || visits.length === 0) {
-      return [];
-    }
-
-    const visitIds = visits.map((v: { id: string }) => v.id);
-    const doctorUserIds = Array.from(new Set(visits.map((v: { doctor_id: string }) => v.doctor_id).filter(Boolean)));
-
-    // 2. Fetch doctors (memberships), queue tokens, diagnoses, prescriptions, and invoices in parallel
-    const [doctorsRes, tokensRes, diagRes, rxRes, invRes] = await Promise.all([
-      doctorUserIds.length > 0
-        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (supabase.from("memberships") as any)
-            .select("user_id, full_name, qualifications, medical_council_reg_no, default_specialty, role")
-            .eq("tenant_id", session.tenantId)
-            .in("user_id", doctorUserIds)
-        : Promise.resolve({ data: [] }),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (supabase.from("queue_tokens") as any)
-        .select("visit_id, token_number")
-        .eq("tenant_id", session.tenantId)
-        .in("visit_id", visitIds),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (supabase.from("consultation_diagnoses") as any)
-        .select("id, visit_id, diagnosis_name, icd11_code, snomed_concept_id, is_chronic, notes")
-        .eq("tenant_id", session.tenantId)
-        .in("visit_id", visitIds),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (supabase.from("prescriptions") as any)
-        // The lines and the payments ride on the same statements (V2-09e 09E-06, R-9: the history is two round trips, the visits and then everything that hangs on them).
-        .select(
-          "id, visit_id, version, status, signed_at, created_at, prescription_items(id, prescription_id, medicine_name, generic_name, dose_form, dosage, timing, duration, special_instructions, sort_order)"
-        )
-        .eq("tenant_id", session.tenantId)
-        .in("visit_id", visitIds)
-        .order("version", { ascending: false })
-        .order("sort_order", { ascending: true, referencedTable: "prescription_items" }),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (supabase.from("invoices") as any)
-        .select("id, visit_id, invoice_number, total_amount, status, payments(amount)")
-        .eq("tenant_id", session.tenantId)
-        .in("visit_id", visitIds),
-    ]);
-
-    // Map doctors by user_id
-    const doctorMap = new Map<
-      string,
-      {
-        full_name: string;
-        qualifications?: string | null;
-        medical_council_reg_no?: string | null;
-        specialty?: string | null;
-      }
-    >();
-    for (const d of doctorsRes.data || []) {
-      doctorMap.set(d.user_id, {
-        full_name: d.full_name || (d.role === "doctor" ? "Doctor" : "Staff"),
-        qualifications: d.qualifications || null,
-        medical_council_reg_no: d.medical_council_reg_no || null,
-        specialty: d.default_specialty || null,
-      });
-    }
-
-    // Map queue tokens by visit_id
-    const tokenMap = new Map<string, number>();
-    for (const t of tokensRes.data || []) {
-      if (t.visit_id) tokenMap.set(t.visit_id, t.token_number);
-    }
-
-    // Map diagnoses by visit_id
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const diagMap = new Map<string, any[]>();
-    for (const d of diagRes.data || []) {
-      const list = diagMap.get(d.visit_id) || [];
-      list.push(d);
-      diagMap.set(d.visit_id, list);
-    }
-
-    // Process prescriptions: get latest active (or latest version) per visit
-    const rxList = rxRes.data || [];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const latestRxPerVisit = new Map<string, any>();
-    for (const rx of rxList) {
-      if (!latestRxPerVisit.has(rx.visit_id)) {
-        latestRxPerVisit.set(rx.visit_id, rx);
-      } else if (rx.status === "active" && latestRxPerVisit.get(rx.visit_id).status !== "active") {
-        latestRxPerVisit.set(rx.visit_id, rx);
-      }
-    }
-
-    // The lines of each prescription came with it (an embed), in their own order.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const itemsByRx: Record<string, any[]> = {};
-    for (const rx of latestRxPerVisit.values()) itemsByRx[rx.id] = rx.prescription_items || [];
-
-    // Invoices and what was paid on them (the payments came with the invoice).
-    const invoiceList = invRes.data || [];
-    const paymentsByInvoice: Record<string, number> = {};
-    for (const inv of invoiceList as Array<{ id: string; payments?: Array<{ amount: number | string }> | null }>) {
-      for (const p of inv.payments || []) paymentsByInvoice[inv.id] = (paymentsByInvoice[inv.id] || 0) + Number(p.amount);
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const invoiceByVisit = new Map<string, any>();
-    for (const inv of invoiceList) {
-      const totalPaid = paymentsByInvoice[inv.id] || 0;
-      const totalAmount = Number(inv.total_amount) || 0;
-      invoiceByVisit.set(inv.visit_id, {
-        id: inv.id,
-        invoice_number: inv.invoice_number,
-        total_amount: totalAmount,
-        status: inv.status,
-        total_paid: totalPaid,
-        balance_due: Math.max(0, totalAmount - totalPaid),
-      });
-    }
-
-    // 3. Assemble and return history items
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return visits.map((v: any) => {
-      const doc = doctorMap.get(v.doctor_id) || {
-        full_name: "Doctor",
-        qualifications: null,
-        medical_council_reg_no: null,
-        specialty: null,
-      };
-
-      const rx = latestRxPerVisit.get(v.id);
-      const rxItems = rx ? itemsByRx[rx.id] || [] : [];
-
-      return {
-        id: v.id,
-        patient_id: v.patient_id,
-        scheduled_at: v.scheduled_at,
-        created_at: v.created_at,
-        status: v.status,
-        origin_type: v.origin_type,
-        specialty: v.specialty,
-        reason_for_visit: v.reason_for_visit,
-        clinical_notes: v.clinical_notes,
-        investigations_advised: v.investigations_advised || [],
-        advice: v.advice || [],
-        vitals: v.vitals,
-        chief_complaints: v.chief_complaints,
-        doctor: {
-          id: v.doctor_id,
-          full_name: doc.full_name,
-          qualifications: doc.qualifications,
-          medical_council_reg_no: doc.medical_council_reg_no,
-          specialty: doc.specialty,
-        },
-        token_number: tokenMap.get(v.id) || null,
-        diagnoses: diagMap.get(v.id) || [],
-        prescription: rx
-          ? {
-              id: rx.id,
-              version: rx.version,
-              status: rx.status,
-              signed_at: rx.signed_at,
-              items: rxItems,
-            }
-          : null,
-        invoice: invoiceByVisit.get(v.id) || null,
-      };
-    });
-  } catch (err: unknown) {
-    log.error({ event: "patients.visit_history.failed", code: errorTag(err), requestId: await getRequestId(), tenantId: ctx.tenantId });
-    return [];
-  }
-}

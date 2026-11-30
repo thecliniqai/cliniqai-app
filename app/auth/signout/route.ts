@@ -6,6 +6,7 @@ import { serverEnv } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { isSameOriginRequest } from "@/lib/auth/same-origin";
+import { recordAuthEvent } from "@/features/auth/security";
 
 /**
  * `POST /auth/signout` (V2-03 03-12b; AUTH-04b, PWA D-5, T-03-13). Server-side sign-out: the session is revoked at
@@ -92,6 +93,19 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const supabase = await createClient();
+  // V2-11 11-04 (D-10, AUTH §4.5): "Sign out of all devices" writes `auth.sign_out_all` with the session it is about to end
+  // (no session: nothing to record). A failed write never holds the sign-out.
+  if (scope === "global") {
+    try {
+      const { data } = await supabase.auth.getClaims();
+      const sub = data?.claims?.sub;
+      if (typeof sub === "string") {
+        await recordAuthEvent("auth.sign_out_all", { userId: sub, aal: typeof data?.claims?.aal === "string" ? data.claims.aal : null }, supabase as never);
+      }
+    } catch {
+      // recorded best effort
+    }
+  }
   let failed = false;
   try {
     const { error } = await supabase.auth.signOut({ scope });

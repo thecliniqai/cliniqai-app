@@ -324,7 +324,7 @@ test("the patient record's Book Slot opens the booking sheet on that patient", a
   const name = `E2E Synthetic Profile ${testTag()}`;
   const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
   await page.goto(`/patients/${patient.id}`);
-  await page.getByRole("link", { name: /Book Slot|Schedule Visit/ }).first().click();
+  await page.getByRole("link", { name: /Book visit|Book Slot|Schedule Visit/ }).first().click();
   const sheet = page.getByRole("dialog", { name: "Book appointment" });
   await expect(sheet).toBeVisible();
   await expect(sheet.locator("[data-booking-patient]")).toContainText(name);

@@ -1,5 +1,6 @@
 "use client";
 
+import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import React, { useEffect, useRef, useState } from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { BookmarkCheck, Plus, Search } from "lucide-react";
@@ -491,7 +492,7 @@ export function DiagnosisSection({
                         type="text"
                         aria-label={`Note on ${item.diagnosis_name}`}
                         value={editingNote}
-                        autoFocus
+                        ref={focusOnMount}
                         placeholder="e.g. Mild flare-up, symptoms onset 3 days ago"
                         maxLength={500}
                         onChange={(e) => setEditingNote(e.target.value)}

@@ -52,7 +52,7 @@ begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
       case when p_user is null then json_build_object('role', 'service_role')::text
-           else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+           else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers', json_build_object('x-clinicos-tenant', 'b11b0000-0000-4000-8000-00000000030a')::text, true);
     if p_user is null then set local role service_role;
     elsif not p_postgres then set local role authenticated;
@@ -91,18 +91,16 @@ select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   'denied:permission denied for table api_keys', 'keys are revoked, never deleted (INT L-6: audit attribution survives)');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by)
-    values ('b11b0000-0000-4000-8000-00000000030a', 'Planted', 'fixture-pla', repeat('a', 64), 'b11b0000-0000-4000-8000-000000000301')$$),
-  'denied:API_KEY_ACTOR_INVALID', 'a key cannot be created in the owner''s name');
+    values ('b11b0000-0000-4000-8000-00000000030a', 'Planted', 'fixture-pla', repeat('a', 64), 'b11b0000-0000-4000-8000-000000000301')$$, true),
+  'denied:API_KEY_ACTOR_INVALID', 'a key cannot be created in the owner''s name (the guard, for any writer with a session; members have no INSERT since 11-07)');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes)
-    values ('b11b0000-0000-4000-8000-00000000030a', 'Scoped', 'fixture-sco', repeat('a', 64), 'b11b0000-0000-4000-8000-000000000302', '{exports:create}')$$),
+  $$select public.api_key_create('b11b0000-0000-4000-8000-00000000030a', 'Scoped', '{exports:create}', 'clq_live_aaaaaab', repeat('a', 64), 'aaab')$$),
   'denied:API_KEY_SCOPE_FORBIDDEN', 'the scope rule still holds on INSERT (000163: a scope outside the D-11 list)');
 
 -- 2. API keys: what the app does still works ------------------------------------------------------------------------------
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-    values ('b11b0000-0000-4000-8000-00000000030a', 'Admin key', 'fixture-new', repeat('a', 64), 'b11b0000-0000-4000-8000-000000000302', '{slots:read}', 'aaaa')$$),
-  '1', 'an admin creates a key in their own name (createApiKey)');
+  $$select public.api_key_create('b11b0000-0000-4000-8000-00000000030a', 'Admin key', '{slots:read}', 'clq_live_aaaaaaa', repeat('a', 64), 'aaaa')$$),
+  '1', 'an admin creates a key in their own name (createApiKey -> api_key_create, V2-11 11-07)');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000302',
   $$update public.api_keys set revoked_at = now(), updated_at = now() where id = 'b11b0000-0000-4000-8000-000000003001'$$),
   '1', 'and revokes a key (revokeApiKey)');

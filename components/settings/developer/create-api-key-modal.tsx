@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Modal } from "@/components/ui/modal";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
@@ -85,13 +85,12 @@ export function CreateApiKeyModal({ isOpen, onClose, onSubmit, isLoading = false
   };
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={handleClose}
-      title="Create API key"
-      description="Name the service that will use this key and choose what it may do. The key is shown once."
-      maxWidth="md"
-    >
+    <Dialog open={isOpen} onOpenChange={(open) => (open ? undefined : handleClose())}>
+      <DialogContent size="md" closeLabel="Close dialog">
+        <DialogHeader>
+          <DialogTitle>Create API key</DialogTitle>
+          <DialogDescription>Name the service that will use this key and choose what it may do. The key is shown once.</DialogDescription>
+        </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-6">
         <Field label="Key name" htmlFor="api-key-name" required error={error || undefined} helpText="For example: Voice receptionist.">
           <Input
@@ -104,7 +103,6 @@ export function CreateApiKeyModal({ isOpen, onClose, onSubmit, isLoading = false
             placeholder="Voice receptionist"
             disabled={isLoading}
             maxLength={80}
-            autoFocus
           />
         </Field>
 
@@ -157,7 +155,7 @@ export function CreateApiKeyModal({ isOpen, onClose, onSubmit, isLoading = false
 
         <p className="text-sm text-fg-secondary">The key expires after 365 days, or when you remove its creator from the clinic.</p>
 
-        <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
+        <div className="flex items-center justify-end gap-3 pt-2 border-t border-border-subtle">
           <Button type="button" variant="secondary" size="md" onClick={handleClose} disabled={isLoading}>
             Cancel
           </Button>
@@ -166,6 +164,7 @@ export function CreateApiKeyModal({ isOpen, onClose, onSubmit, isLoading = false
           </Button>
         </div>
       </form>
-    </Modal>
+      </DialogContent>
+    </Dialog>
   );
 }

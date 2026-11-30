@@ -6,7 +6,7 @@ const GLOBALS = new Set(["window", "globalThis", "self"]);
 
 export default {
   id: "window-dialog",
-  mode: "report",
+  mode: "enforce",
   reason: "Native browser dialog; use the Dialog/AlertDialog primitives or a toast (DESIGN_SYSTEM §6.4).",
   check(file, sourceFile) {
     const out = [];

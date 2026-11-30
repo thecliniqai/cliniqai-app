@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Modal } from "@/components/ui/modal";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
@@ -107,13 +107,12 @@ export function CreateWebhookModal({
   const allSelected = selectedEvents.length === ALLOWED_WEBHOOK_EVENTS.length;
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={handleClose}
-      title="Add Webhook Endpoint"
-      description="Configure an HTTPS URL to receive automated clinical lifecycle webhook events."
-      maxWidth="lg"
-    >
+    <Dialog open={isOpen} onOpenChange={(open) => (open ? undefined : handleClose())}>
+      <DialogContent size="lg" closeLabel="Close dialog">
+        <DialogHeader>
+          <DialogTitle>Add Webhook Endpoint</DialogTitle>
+          <DialogDescription>Configure an HTTPS URL to receive automated clinical lifecycle webhook events.</DialogDescription>
+        </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-6">
         <Field
           label="Endpoint URL"
@@ -128,15 +127,14 @@ export function CreateWebhookModal({
             onChange={(e) => handleUrlChange(e.target.value)}
             placeholder="https://api.example.com/webhooks"
             disabled={isLoading}
-            autoFocus
           />
         </Field>
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-gray-700 uppercase tracking-wider">
-              Events to Send <span className="text-rose-500">*</span>
-            </label>
+            <p id="webhook-events-label" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
+              Events to Send <span className="text-danger-fg">*</span>
+            </p>
             <button
               type="button"
               onClick={handleSelectAll}
@@ -150,35 +148,33 @@ export function CreateWebhookModal({
             <p className="text-xs text-danger-fg">{eventError}</p>
           )}
 
-          <div className="space-y-2 border border-gray-200 rounded-xl p-3 bg-gray-50/50 max-h-60 overflow-y-auto">
+          <div role="group" aria-labelledby="webhook-events-label" className="space-y-2 border border-border rounded-xl p-3 bg-surface-soft/50 max-h-60 overflow-y-auto">
             {ALLOWED_WEBHOOK_EVENTS.map((event) => {
               const checked = selectedEvents.includes(event);
               return (
                 <label
                   key={event}
-                  className="flex items-start gap-3 p-2 rounded-lg hover:bg-white transition-colors cursor-pointer"
+                  htmlFor={`webhook-event-${event}`}
+                  className="flex items-start gap-3 p-2 rounded-lg hover:bg-surface transition-colors cursor-pointer"
                 >
                   <input
+                    id={`webhook-event-${event}`}
                     type="checkbox"
                     checked={checked}
                     onChange={() => handleToggleEvent(event)}
-                    className="mt-0.5 rounded border-gray-300 text-accent focus:ring-ring"
+                    className="mt-0.5 rounded border-border-strong text-accent focus:ring-ring"
                   />
-                  <div className="text-xs leading-relaxed">
-                    <span className="font-mono font-semibold text-gray-900 block">
-                      {event}
-                    </span>
-                    <span className="text-gray-500">
-                      {EVENT_DESCRIPTIONS[event] || event}
-                    </span>
-                  </div>
+                  <span className="text-xs leading-relaxed">
+                    <span className="font-mono font-semibold text-fg block">{event}</span>
+                    <span className="text-fg-muted">{EVENT_DESCRIPTIONS[event] || event}</span>
+                  </span>
                 </label>
               );
             })}
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
+        <div className="flex items-center justify-end gap-3 pt-3 border-t border-border-subtle">
           <Button
             type="button"
             variant="secondary"
@@ -200,6 +196,7 @@ export function CreateWebhookModal({
           </Button>
         </div>
       </form>
-    </Modal>
+      </DialogContent>
+    </Dialog>
   );
 }

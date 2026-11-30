@@ -12,7 +12,7 @@ for (const [path, words] of [
   ["/profile", "My Profile"],
   ["/referrals", "Referrals Register"],
   ["/billing/reports", "Billing & Financial Reports"],
-  ["/settings/developer", "Developer Settings"],
+  ["/settings/integrations", "Developer Settings"],
   ["/settings/privacy", "Privacy requests"],
 ] as const) {
   test(`${path}: the title is "${words} · ${PRODUCT_NAME}", the brand once`, async ({ page }, testInfo) => {

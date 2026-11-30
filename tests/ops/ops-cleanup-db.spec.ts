@@ -164,6 +164,9 @@ describe("ops.cleanup(): retention per table", () => {
       // 000122 (09E-02): the real-user timing tables are cleaned too (rows older than 90 days).
       rum_daily: 0,
       rum_overflow: 0,
+      // 000174 (11-04, D-10): auth events and their overflow counter (180 days; the cases are in auth_events.test.sql).
+      auth_events: 0,
+      auth_events_overflow: 0,
       // V2-13 (000177): retention runs, finished storage deletions and seal checks (limiter buckets, idempotency keys and
       // error events moved to the retention registry).
       retention_runs: 0,

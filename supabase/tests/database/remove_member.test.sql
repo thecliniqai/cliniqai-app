@@ -107,7 +107,7 @@ declare
 begin
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims',
-    case when p_user is null then '' else (jsonb_build_object('sub', p_user, 'role', 'authenticated') || p_claims)::text end, true);
+    case when p_user is null then '' else (jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', jsonb_build_array(jsonb_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint))) || p_claims)::text end, true);
   perform set_config('request.headers',
     case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
   begin

@@ -78,7 +78,12 @@ export interface HardSignOutDeps {
   conceal: () => void;
   purge: () => Promise<{ failed: string[] }>;
   replace: (url: string) => void;
+  /** V2-11 11-07 (review A L-4): keeps the idle sign-out's email for the login page in this tab's sessionStorage (never the URL). */
+  rememberLoginEmail?: (email: string) => void;
 }
+
+/** V2-11 11-07 (review A L-4): the sessionStorage key the login page reads (and removes) to prefill the email after an idle sign-out. */
+export const IDLE_LOGIN_EMAIL_KEY = "clinicos.idle.loginEmail";
 
 /** Hides `document` and makes it inert (also used by a tab that follows another tab's sign-out). */
 export function concealDocument(doc: Document = document): void {
@@ -112,6 +117,13 @@ function browserDeps(): HardSignOutDeps {
     },
     conceal: () => concealDocument(),
     purge: () => purgeDeviceState(),
+    rememberLoginEmail: (email) => {
+      try {
+        window.sessionStorage.setItem(IDLE_LOGIN_EMAIL_KEY, email);
+      } catch {
+        // Storage unavailable: the login page starts empty.
+      }
+    },
     replace: (url) => window.location.replace(url),
   };
 }
@@ -155,6 +167,9 @@ async function within<T>(work: () => Promise<T>, ms: number): Promise<T | typeof
 
 interface RunState {
   reason: SignOutReason;
+  target: string;
+  /** V2-11 11-04 (D-9) / 11-07 (A L-4): the email an idle sign-out prefills on this device (sessionStorage, written after the purge). */
+  loginEmail: string | null;
   /** Set when "everywhere" is asked for, at the start or during the run (A L-3). */
   wantsGlobal: boolean;
   /** The scope actually sent to the server, once sent. */
@@ -250,19 +265,40 @@ async function run(state: RunState, deps: HardSignOutDeps): Promise<void> {
       reportClientError("auth.hard_sign_out_purge", new Error(`purge failed: ${purged.failed.join(",")}`));
     }
     const partial = outcome === "partial" || (state.wantsGlobal && outcome !== "done");
-    if (state.reason !== "recovery") deps.replace(partial ? PARTIAL_SIGN_OUT_TARGET : SIGN_OUT_TARGET);
+    if (state.loginEmail && deps.rememberLoginEmail) {
+      try {
+        deps.rememberLoginEmail(state.loginEmail);
+      } catch (err) {
+        reportClientError("auth.hard_sign_out_email", err);
+      }
+    }
+    if (state.reason !== "recovery") deps.replace(partial ? PARTIAL_SIGN_OUT_TARGET : state.target);
   }
 }
 
 let current: { state: RunState; promise: Promise<void> } | null = null;
 
-export function hardSignOut(reason: SignOutReason, deps: HardSignOutDeps = browserDeps()): Promise<void> {
+/**
+ * V2-11 11-04 (D-9, AUTH §3.6): the idle sign-out's target. 11-07 (review A L-4): plain `/login`; the email is prefilled from this
+ * tab's sessionStorage ({@link IDLE_LOGIN_EMAIL_KEY}), so it never lands in history, access logs or RUM.
+ */
+export function idleSignOutTarget(): string {
+  return SIGN_OUT_TARGET;
+}
+
+export function hardSignOut(
+  reason: SignOutReason,
+  deps: HardSignOutDeps = browserDeps(),
+  options: { email?: string | null } = {},
+): Promise<void> {
   if (!SIGN_OUT_REASONS.includes(reason)) throw new Error("unknown sign-out reason");
   if (current) {
     if (reason === "everywhere") current.state.wantsGlobal = true;
     return current.promise;
   }
-  const state: RunState = { reason, wantsGlobal: reason === "everywhere", sentScope: null, over: false };
+  const target = reason === "idle" ? idleSignOutTarget() : SIGN_OUT_TARGET;
+  const loginEmail = reason === "idle" && options.email ? options.email : null;
+  const state: RunState = { reason, target, loginEmail, wantsGlobal: reason === "everywhere", sentScope: null, over: false };
   const promise = run(state, deps).finally(() => {
     current = null;
   });

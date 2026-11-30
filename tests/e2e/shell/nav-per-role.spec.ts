@@ -21,8 +21,15 @@ const REFUSAL = /You do not have permission|Access Denied|not allowed to/i;
 /** Dashboard pages reached from inside other screens, not from the navigation (with where they are reached from). */
 const NOT_IN_NAV: Record<string, string> = {
   "/patients/[id]": "a patient row on Patients, the palette's Patients group",
+  // V2-11 11-02 (D-3): the record's tabs are sub-routes reached from the record's own tab bar.
+  "/patients/[id]/visits": "the record's tab bar",
+  "/patients/[id]/documents": "the record's tab bar",
+  "/patients/[id]/billing": "the record's tab bar",
+  "/patients/[id]/consent": "the record's tab bar",
   "/consultation/[id]": "Open consult / Call in on a Today row",
   "/profile": "the account menu (My Profile)",
+  // V2-11 11-04: the account's Security page (TOTP, sign-in email, recent sign-in) is opened from My Profile and from the owner TOTP prompt.
+  "/profile/security": "the Security link on My Profile, the owner TOTP prompt",
   "/billing/register": "a v1 redirect, to /billing/collections since V2-10 10-05 (IA §1 row 12)",
   "/billing/collections": "V2-10 10-05: the Collections register link on Billing & Reports (a nav entry is an IA change, E-48)",
   "/diag/client-error": "an e2e/staging diagnostic page, off in production",

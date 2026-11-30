@@ -12,6 +12,8 @@ import { en } from "@/messages/en";
 import { AUTH_ERROR_MESSAGES, authErrorCodeOf, type AuthErrorCode } from "./errors";
 import type { SetPasswordResult } from "./password-flows";
 import { changePasswordSchema, setNewPasswordSchema } from "./schemas";
+import { recordAuthEvent } from "./security";
+import { publicEnv } from "@/lib/env";
 
 /**
  * Password changes on the session user's own account (V2-03 03-12a: AUTH-04b change password, FT-05, A00-5, R-5).
@@ -131,6 +133,12 @@ async function updatePassword(
     return fail("unknown");
   }
 
+  // V2-11 11-04 (D-10, AUTH §4.5): the auth event, written with this session before it (reset) or the others (change) end.
+  await recordAuthEvent(op === "set_new_password" ? "auth.password_reset_completed" : "auth.password_changed", {
+    userId,
+    method: op === "set_new_password" ? "email_code" : "password",
+  }, db as never);
+
   if (op === "set_new_password") return endRecoverySession(db, userId);
 
   let otherSessionsSignedOut = false;
@@ -238,4 +246,22 @@ export async function setNewPassword(input: unknown, deps: PasswordServiceDeps =
     undefined,
     deps.checkPwned ?? ((p) => isPwnedPassword(p)),
   );
+}
+
+/**
+ * Ends one session at GoTrue by its access token (`POST /auth/v1/logout?scope=local`; the token is its own credential, no
+ * service role). Used for the session a password re-entry or an email-change verification replaces or creates, so no
+ * orphan session stays live. Best effort. Lives here (V2-11 11-05) because the sign-out guard (ui-policy `signout-guard`) exempts this
+ * server-only module by name; `features/auth/security.ts` calls it.
+ */
+export async function endSessionByToken(accessToken: string | undefined): Promise<void> {
+  if (!accessToken) return;
+  try {
+    await fetch(`${publicEnv.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/auth/v1/logout?scope=local`, {
+      method: "POST",
+      headers: { apikey: publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${accessToken}` },
+    });
+  } catch (err) {
+    log.warn({ event: "auth.session_end.failed", code: errorTag(err), requestId: await getRequestId() });
+  }
 }

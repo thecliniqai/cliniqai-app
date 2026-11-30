@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CONTEXT_FAILURE_MESSAGE, resolveServiceContext } from "@/lib/auth/context";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
 import { DPDP_EXPORT_PERMISSION, exportPatientDpdpArchive, recordDpdpExportAudit } from "@/features/dpdp/export";
 import { generateDpdpMedicalSummaryPdf } from "@/features/dpdp/pdf/generator";
 import { errorTag, log } from "@/lib/log";
@@ -39,6 +40,17 @@ async function handleGet(req: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: CONTEXT_FAILURE_MESSAGE }, { status: 500 });
   }
   const ctx = resolved.ctx;
+
+  // D-11 (V2-11 11-04): the data export needs recent authentication at the most-sensitive level. 403 with the machine
+  // reason; the export button opens the re-auth dialog on it and asks again.
+  const recent = await requireRecentAuth("dpdp.export", "most-sensitive");
+  if (!recent.ok) {
+    if (recent.reason === "UNAUTHENTICATED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (recent.reason === "UNAVAILABLE") {
+      return NextResponse.json({ error: CONTEXT_FAILURE_MESSAGE }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    }
+    return NextResponse.json({ error: recent.error, reason: recent.reason }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  }
 
   const { id } = await params;
   if (!UUID_RE.test(id)) {

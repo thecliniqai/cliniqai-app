@@ -74,6 +74,18 @@ enabled = true
 subject = "Your ClinicOS password was changed"
 content_path = "./supabase/templates/password_changed.html"
 
+# V2-11 11-07b (review HIGH-2 re-check): GoTrue tells the owner when a TOTP factor is added or removed, whichever path did it
+# (the app's own notice covers only the app path). Local: Mailpit. Hosted: PO action 11-P3 (and the send-email hook route).
+[auth.email.notification.mfa_factor_enrolled]
+enabled = true
+subject = "Two-step sign-in was turned on for your ClinicOS account"
+content_path = "./supabase/templates/mfa_factor_enrolled.html"
+
+[auth.email.notification.mfa_factor_unenrolled]
+enabled = true
+subject = "Two-step sign-in was turned off for your ClinicOS account"
+content_path = "./supabase/templates/mfa_factor_unenrolled.html"
+
 [auth.sms]
 enable_signup = false
 

@@ -349,16 +349,16 @@ export function SignAndBillModal({
 
             {/* Success Body */}
             <SheetBody>
-              <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-100 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <div className="p-4 rounded-xl bg-success-bg/60 border border-success-border/30 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-success-bg text-success-fg flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-gray-900">
+                  <h3 className="text-sm font-bold text-fg">
                     Encounter Completed Successfully
                   </h3>
-                  <p className="text-xs text-gray-600 mt-0.5">
-                    The consultation for <span className="font-semibold text-gray-900">{patientName}</span> is complete. You can print or download documents below.
+                  <p className="text-xs text-fg-secondary mt-0.5">
+                    The consultation for <span className="font-semibold text-fg">{patientName}</span> is complete. You can print or download documents below.
                   </p>
                 </div>
               </div>
@@ -366,7 +366,7 @@ export function SignAndBillModal({
               {receiptState?.kind === "already_billed" ? (
                 <div
                   role="status"
-                  className="p-3.5 rounded-xl bg-accent-subtle border border-accent-border flex items-center gap-3 text-xs text-gray-900"
+                  className="p-3.5 rounded-xl bg-accent-subtle border border-accent-border flex items-center gap-3 text-xs text-fg"
                 >
                   <Receipt className="w-4 h-4 text-accent shrink-0" />
                   <p>{receiptState.message}</p>
@@ -374,8 +374,8 @@ export function SignAndBillModal({
               ) : null}
 
               {completedResult.whatsAppError ? (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-3 text-xs text-amber-900">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <div className="p-3.5 rounded-xl bg-warning-bg border border-warning-border/30 flex items-center gap-3 text-xs text-warning-fg">
+                  <AlertCircle className="w-4 h-4 text-warning-fg shrink-0" />
                   <p>
                     <span className="font-semibold">WhatsApp Delivery Notice: </span>
                     {completedResult.whatsAppError}
@@ -386,25 +386,25 @@ export function SignAndBillModal({
               {/* Action Cards */}
               <div className="space-y-3 pt-1">
                 {/* 1. Prescription Print & WhatsApp */}
-                <div className="p-4 rounded-xl border border-gray-200 bg-white hover:border-accent/40 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+                <div className="p-4 rounded-xl border border-border bg-surface hover:border-accent/40 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-accent-subtle text-accent flex items-center justify-center shrink-0 border border-accent-border">
                       <Printer className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-gray-900">
+                        <h4 className="text-sm font-bold text-fg">
                           Medical Prescription (℞)
                         </h4>
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                        <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-success-bg text-success-fg border border-success-border/30 shrink-0">
                           Signed
                         </span>
                       </div>
-                      <p className="text-xs text-gray-500 mt-0.5">
+                      <p className="text-xs text-fg-muted mt-0.5">
                         Formatted OPD Rx with vitals, diagnoses, and medication instructions.
                       </p>
                       {rxWaError && (
-                        <p className="text-[11px] text-red-600 mt-1">{rxWaError}</p>
+                        <p className="text-caption text-danger-fg mt-1">{rxWaError}</p>
                       )}
                     </div>
                   </div>
@@ -414,8 +414,8 @@ export function SignAndBillModal({
                       // A-19: an opted-out patient or one with no number is offered no WhatsApp send here either (the review says why).
                       <WhatsAppUnavailable reason={whatsapp.unavailableReason} />
                     ) : rxWaStatus === "success" ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-fg border border-success-border/30">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-success-fg" />
                         <span>WhatsApp Sent</span>
                       </span>
                     ) : (
@@ -423,13 +423,13 @@ export function SignAndBillModal({
                         type="button"
                         disabled={isSendingRxWa}
                         onClick={handleSendPrescriptionWhatsApp}
-                        className="h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer disabled:opacity-50"
+                        className="h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-success-border bg-success-bg hover:bg-success-bg text-success-fg cursor-pointer disabled:opacity-50"
                         title="Send digital prescription directly to patient's WhatsApp"
                       >
                         {isSendingRxWa ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                          <MessageSquare className="w-3.5 h-3.5 text-success-fg" />
                         )}
                         <span>WhatsApp</span>
                       </button>
@@ -444,7 +444,7 @@ export function SignAndBillModal({
                         target="_blank"
                         rel="noreferrer"
                         data-print-rx="pdf"
-                        className="h-9 px-3.5 rounded-lg bg-accent text-white hover:bg-accent-hover text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                        className="h-9 px-3.5 rounded-lg bg-accent text-fg-on-accent hover:bg-accent-hover text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>Print Rx</span>
@@ -459,30 +459,30 @@ export function SignAndBillModal({
                 </div>
 
                 {/* 2. Invoice / Payment Receipt Print & WhatsApp */}
-                <div className="p-4 rounded-xl border border-gray-200 bg-white hover:border-emerald-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+                <div className="p-4 rounded-xl border border-border bg-surface hover:border-success-border/30 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
                   <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200">
+                    <div className="w-10 h-10 rounded-xl bg-success-bg text-success-fg flex items-center justify-center shrink-0 border border-success-border/30">
                       <Receipt className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-gray-900">
+                        <h4 className="text-sm font-bold text-fg">
                           Payment Receipt
                         </h4>
                         <span
                           className={cn(
-                            "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0",
+                            "text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0",
                             receiptState?.kind === "paid"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              ? "bg-success-bg text-success-fg border-success-border/30"
                               : receiptState?.kind === "already_billed"
                                 ? "bg-accent-subtle text-accent border-accent-border"
-                                : "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-warning-bg text-warning-fg border-warning-border/30"
                           )}
                         >
                           {receiptState?.badge}
                         </span>
                       </div>
-                      <p className="text-xs text-gray-500 mt-0.5">
+                      <p className="text-xs text-fg-muted mt-0.5">
                         {receiptState?.kind === "already_billed"
                           ? receiptState.message
                           : receiptState?.kind === "paid"
@@ -490,7 +490,7 @@ export function SignAndBillModal({
                             : "Receipt bill routed to reception for payment collection."}
                       </p>
                       {invWaError && (
-                        <p className="text-[11px] text-red-600 mt-1">{invWaError}</p>
+                        <p className="text-caption text-danger-fg mt-1">{invWaError}</p>
                       )}
                     </div>
                   </div>
@@ -499,8 +499,8 @@ export function SignAndBillModal({
                     {!whatsapp.available ? (
                       <WhatsAppUnavailable reason={whatsapp.unavailableReason} />
                     ) : invWaStatus === "success" ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-fg border border-success-border/30">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-success-fg" />
                         <span>WhatsApp Sent</span>
                       </span>
                     ) : (
@@ -508,13 +508,13 @@ export function SignAndBillModal({
                         type="button"
                         disabled={isSendingInvWa}
                         onClick={handleSendReceiptWhatsApp}
-                        className="h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer disabled:opacity-50"
+                        className="h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-success-border bg-success-bg hover:bg-success-bg text-success-fg cursor-pointer disabled:opacity-50"
                         title="Send official payment receipt directly to patient's WhatsApp"
                       >
                         {isSendingInvWa ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                          <MessageSquare className="w-3.5 h-3.5 text-success-fg" />
                         )}
                         <span>WhatsApp</span>
                       </button>
@@ -524,9 +524,9 @@ export function SignAndBillModal({
                       href={`/api/invoices/${completedResult.invoiceId}/receipt-pdf`}
                       target="_blank"
                       rel="noreferrer"
-                      className="h-9 px-3.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                      className="h-9 px-3.5 rounded-lg border border-border-strong bg-surface hover:bg-hover text-fg text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
                     >
-                      <Receipt className="w-3.5 h-3.5 text-emerald-600" />
+                      <Receipt className="w-3.5 h-3.5 text-success-fg" />
                       <span>Print Receipt</span>
                     </a>
                   </div>
@@ -571,8 +571,8 @@ export function SignAndBillModal({
             <form ref={formRef} noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
               <SheetBody>
               {error && (
-                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-800">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div className="p-3.5 rounded-xl bg-danger-bg border border-danger-border/30 flex items-start gap-2.5 text-xs text-danger-fg">
+                  <AlertCircle className="w-4 h-4 text-danger-fg shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
               )}
@@ -588,17 +588,17 @@ export function SignAndBillModal({
               {/* Billing & Fee Collection */}
               <div className="space-y-4 pt-1">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-fg-muted">
                     Consultation Fee &amp; Checkout
                   </h3>
-                  <span className="text-xs text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                  <span className="text-xs text-success-fg font-semibold bg-success-bg px-2 py-0.5 rounded-full border border-success-border/30">
                     OPD Visit
                   </span>
                 </div>
 
                 {contextError ? (
-                  <div role="alert" data-sign-bill-context="failed" className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-800">
-                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div role="alert" data-sign-bill-context="failed" className="p-3.5 rounded-xl bg-danger-bg border border-danger-border/30 flex items-start gap-2.5 text-xs text-danger-fg">
+                    <AlertCircle className="w-4 h-4 text-danger-fg shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="flex-1 space-y-2">
                       <p>{contextError}</p>
                       <Button type="button" size="sm" variant="secondary" loading={contextQuery.isFetching} onClick={() => void contextQuery.refetch()}>
@@ -609,7 +609,7 @@ export function SignAndBillModal({
                 ) : null}
 
                 {context?.invoice ? (
-                  <div role="note" data-sign-bill-invoice="" className="p-3 rounded-xl bg-accent-subtle border border-accent-border flex items-center gap-2.5 text-xs text-gray-900">
+                  <div role="note" data-sign-bill-invoice="" className="p-3 rounded-xl bg-accent-subtle border border-accent-border flex items-center gap-2.5 text-xs text-fg">
                     <Receipt className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
                     <p>
                       This visit was billed at the desk ({formatINR(context.invoice.totalPaise)}, {formatINR(context.invoice.paidPaise)} collected). Signing will not bill it again.
@@ -660,33 +660,33 @@ export function SignAndBillModal({
                 ) : null}
 
                 {/* Total Payable Banner */}
-                <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-600">Net Amount Payable:</span>
-                  <span className="text-lg font-bold text-gray-900" data-sign-bill-total="">{formatINR(totalPayable)}</span>
+                <div className="p-3 rounded-xl bg-surface-soft border border-border flex items-center justify-between">
+                  <span className="text-xs font-semibold text-fg-secondary">Net Amount Payable:</span>
+                  <span className="text-lg font-bold text-fg" data-sign-bill-total="">{formatINR(totalPayable)}</span>
                 </div>
 
                 {/* Payment Collection Toggle (collectors only, PO-3); everyone else routes the bill to reception */}
                 {!canCollect ? (
                   <div
                     role="note"
-                    className="p-3.5 rounded-xl border border-gray-200 bg-white flex items-start gap-2.5"
+                    className="p-3.5 rounded-xl border border-border bg-surface flex items-start gap-2.5"
                   >
-                    <Receipt className="w-4 h-4 text-gray-500 shrink-0 mt-0.5" aria-hidden="true" />
+                    <Receipt className="w-4 h-4 text-fg-muted shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
-                      <span className="text-xs font-semibold text-gray-900 block">Payment at reception</span>
-                      <span className="text-[11px] text-gray-600">
+                      <span className="text-xs font-semibold text-fg block">Payment at reception</span>
+                      <span className="text-caption text-fg-secondary">
                         The bill is sent to the front desk; the patient pays at reception.
                       </span>
                     </div>
                   </div>
                 ) : (
-                <div className="p-3.5 rounded-xl border border-gray-200 bg-white space-y-3">
+                <div className="p-3.5 rounded-xl border border-border bg-surface space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-semibold text-gray-900 block">
+                      <span className="text-xs font-semibold text-fg block">
                         Collect Fee at Doctor&apos;s Desk
                       </span>
-                      <span className="text-[11px] text-gray-500">
+                      <span className="text-caption text-fg-muted">
                         {paymentCollected
                           ? "Payment received directly in cabin"
                           : "Leave unpaid; patient will pay at reception desk"}
@@ -700,13 +700,13 @@ export function SignAndBillModal({
                         onChange={(e) => setPaymentCollected(e.target.checked)}
                         className="sr-only peer"
                       />
-                      <div className="w-10 h-5.5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent" />
+                      <div className="w-10 h-5.5 bg-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-surface after:border-border-strong after:border after:rounded-full after:h-4.5 after:w-4.5 after:transition-all peer-checked:bg-accent" />
                     </label>
                   </div>
 
                   {/* Payment Method Selector */}
                   {paymentCollected && (
-                    <div className="pt-2 border-t border-gray-100 space-y-3">
+                    <div className="pt-2 border-t border-border-subtle space-y-3">
                       <div className="grid grid-cols-3 gap-2">
                         {methods.includes("cash") && (
                         <button
@@ -717,7 +717,7 @@ export function SignAndBillModal({
                             "p-2.5 rounded-xl border flex flex-col items-center gap-1 text-xs font-semibold transition-all cursor-pointer",
                             method === "cash"
                               ? "bg-accent-subtle border-accent text-accent ring-1 ring-accent"
-                              : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                              : "bg-surface border-border text-fg-secondary hover:bg-hover"
                           )}
                         >
                           <Banknote className="w-4 h-4" />
@@ -734,7 +734,7 @@ export function SignAndBillModal({
                             "p-2.5 rounded-xl border flex flex-col items-center gap-1 text-xs font-semibold transition-all cursor-pointer",
                             method === "upi"
                               ? "bg-accent-subtle border-accent text-accent ring-1 ring-accent"
-                              : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                              : "bg-surface border-border text-fg-secondary hover:bg-hover"
                           )}
                         >
                           <QrCode className="w-4 h-4" />
@@ -751,7 +751,7 @@ export function SignAndBillModal({
                             "p-2.5 rounded-xl border flex flex-col items-center gap-1 text-xs font-semibold transition-all cursor-pointer",
                             method === "card"
                               ? "bg-accent-subtle border-accent text-accent ring-1 ring-accent"
-                              : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                              : "bg-surface border-border text-fg-secondary hover:bg-hover"
                           )}
                         >
                           <CreditCard className="w-4 h-4" />
@@ -808,12 +808,12 @@ export function SignAndBillModal({
 function WhatsAppUnavailable({ reason }: { reason?: string }) {
   const text = reason ?? "WhatsApp is not available for this patient.";
   return (
-    <span data-whatsapp-unavailable="" className="inline-flex max-w-56 items-center gap-1.5 text-xs text-gray-600">
+    <span data-whatsapp-unavailable="" className="inline-flex max-w-56 items-center gap-1.5 text-xs text-fg-secondary">
       <button
         type="button"
         disabled
         title={text}
-        className="h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border border-gray-300 bg-gray-50 text-gray-500 cursor-not-allowed"
+        className="h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border border-border-strong bg-surface-soft text-fg-muted cursor-not-allowed"
       >
         <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
         <span>WhatsApp</span>
