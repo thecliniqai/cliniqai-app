@@ -113,7 +113,7 @@ begin
         perform set_config('request.jwt.claims', '', true);
         if p[i] = 'anon' then set local role anon; elsif p[i] = 'service_role' then set local role service_role; end if;
       else
-        perform set_config('request.jwt.claims', json_build_object('sub', p[i], 'role', 'authenticated')::text, true);
+        perform set_config('request.jwt.claims', json_build_object('sub', p[i], 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
         set local role authenticated;
       end if;
       execute p[i + 1] into v_out;

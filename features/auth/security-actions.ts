@@ -19,8 +19,8 @@ import {
  * V2-11 11-04: account security actions on the session user's own Auth account (guard kind `member` in
  * tests/security/guard-manifest.ts): each resolves the caller's membership from the session (`resolveServiceContext()`, no
  * permission, `billing` access: a locked clinic's members can still secure their account) before reading any input; no
- * user id, tenant or `*Override` is taken from input; no service-role client. The two on the D-11 list
- * (`requestEmailChangeAction`, `unenrolTotpAction`) are sensitive actions (`session_is_live`, fresh membership and level;
+ * user id, tenant or `*Override` is taken from input; no service-role client. The ones on the D-11 list
+ * (`requestEmailChangeAction`, `unenrolTotpAction`, and since 11-07 `startTotpEnrolmentAction` / `verifyTotpEnrolmentAction`) are sensitive actions (`session_is_live`, fresh membership and level;
  * lib/auth/sensitive-actions.ts) and call `requireRecentAuth` before acting. See features/auth/security.ts.
  */
 
@@ -66,16 +66,17 @@ export async function reauthenticateAction(input: { method: "totp" | "password";
   return reauthenticate(resolved.ctx, input);
 }
 
+/** D-11 (V2-11 11-07, review HIGH-2): enrolling a factor needs recent authentication (start and verify). */
 export async function startTotpEnrolmentAction(): Promise<SecurityResult<{ factorId: string; qrCode: string; secret: string }>> {
   await markAction("auth.start_totp_enrolment_action");
-  const resolved = await resolveServiceContext(undefined, ACCOUNT_ACCESS);
+  const resolved = await resolveServiceContext(undefined, ACCOUNT_ACCESS, { sensitive: "account.mfa_enrol" });
   if (!resolved.ok) return refused(resolved);
   return startTotpEnrolment();
 }
 
 export async function verifyTotpEnrolmentAction(input: { factorId: string; code: string }): Promise<SecurityResult> {
   await markAction("auth.verify_totp_enrolment_action");
-  const resolved = await resolveServiceContext(undefined, ACCOUNT_ACCESS);
+  const resolved = await resolveServiceContext(undefined, ACCOUNT_ACCESS, { sensitive: "account.mfa_enrol" });
   if (!resolved.ok) return refused(resolved);
   return verifyTotpEnrolment(resolved.ctx, input);
 }

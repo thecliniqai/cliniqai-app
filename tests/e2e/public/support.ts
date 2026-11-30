@@ -11,6 +11,24 @@ import { expect } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { seedTenantSubscription, seedTenantWithOwner } from "../../helpers/tenants";
 import { testTag } from "../support/m0-data";
+import { uniqueSyntheticIp } from "../../helpers/rate-limit";
+
+/**
+ * V2-11 11-07 (CI 46326048421): the public token routes are limited per client address (12A `public.token_ip`, 30 a minute). The local e2e
+ * server is not behind the platform, so it takes `x-forwarded-for` as sent: each test, and each visit of a state loop, comes from its own
+ * synthetic documentation address (2001:db8::/32), as `security/public-token-rate-limit.spec.ts` does; that spec keeps the 429 case. In
+ * production the address is the platform's (Vercel overwrites a client-sent X-Forwarded-For; lib/rate-limit/limit.ts `clientIp`).
+ */
+export const PER_TEST_ADDRESS = {
+  extraHTTPHeaders: async ({}, provide: (headers: Record<string, string>) => Promise<void>) => {
+    await provide({ "x-forwarded-for": uniqueSyntheticIp() });
+  },
+} as const;
+
+/** A new synthetic client address for the page's next visit (a state loop's 30+ visits stay under the per-address limit). */
+export async function asNewVisitor(page: Page): Promise<void> {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": uniqueSyntheticIp() });
+}
 
 export const PUBLIC_WIDTHS = [
   { width: 320, height: 640 },

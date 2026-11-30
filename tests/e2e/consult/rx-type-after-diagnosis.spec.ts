@@ -36,6 +36,19 @@ async function openConsult(page: Page): Promise<string> {
   return visitId;
 }
 
+/**
+ * The diagnosis tile wherever the consult shows it (11-07, CI 46326048421 on pixel-7 / iphone-15): once the run's doctor has signed visits with it
+ * (journey 6 seeds that history; the phone projects run after desktop), the quick chip moves to "Likely" or "Your recent"
+ * (`quickChipsBesideLearned` drops a chip the doctor's history already shows), as journey 6 taps it. One tap, the same diagnosis command.
+ */
+function diagnosisTile(page: Page) {
+  const name = new RegExp(`^${DIAGNOSIS}`);
+  return page
+    .locator('[data-diagnosis-likely], [role="group"][aria-label="Your recent diagnoses"], [role="group"][aria-label="Quick OPD diagnoses"]')
+    .getByRole("button", { name })
+    .first();
+}
+
 /** Holds every Server Action POST to the consult page until `release()`; the held ones then continue in order. */
 function holdActions(page: Page, visitId: string) {
   const held: Route[] = [];
@@ -63,7 +76,7 @@ for (const mode of ["keys", "fill"] as const) {
     const hold = holdActions(page, visitId);
     await hold.ready;
 
-    await page.getByRole("group", { name: "Quick OPD diagnoses" }).getByRole("button", { name: new RegExp(`^${DIAGNOSIS}`) }).click();
+    await diagnosisTile(page).click();
     await expect(page.getByRole("list", { name: "Diagnoses" })).toContainText(DIAGNOSIS);
     await expect.poll(() => hold.count(), { message: "the diagnosis command is held" }).toBeGreaterThan(0);
 

@@ -10,6 +10,7 @@ import {
   RECENT_AUTH_SECONDS,
   recentAuthRefusal,
   recentAuthVerdict,
+  YOUNG_FACTOR_SECONDS,
   type RecentAuthFacts,
 } from "@/lib/auth/recent-auth-rules";
 import { SESSION_IDLE_SECONDS, SESSION_MAX_AGE_SECONDS, sessionPastTimeBox } from "@/lib/auth/session-policy";
@@ -60,6 +61,22 @@ describe("recentAuthVerdict: the D-11 matrix", () => {
     expect(
       recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [{ method: "totp", timestamp: at(5) }], level: "most-sensitive", sessionLive: false })),
     ).toEqual({ ok: false, method: "totp" });
+  });
+
+  it("11-07 HIGH-2: a factor enrolled < 24 h ago counts only with a password no older than 600 s before its enrolment", () => {
+    const enrolledAgo = (s: number) => NOW - s * 1000;
+    const code = { method: "totp", timestamp: at(5) };
+    // Enrolled 2 h ago; the session's password 2.5 h old (an unattended session, the attacker enrolled without it): refused.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, { method: "password", timestamp: at(9000) }], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({
+      ok: false,
+      method: "totp",
+    });
+    // The same factor with the password 125 min old (within 600 s before the enrolment), or entered after it: passes.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, { method: "password", timestamp: at(7500) }], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: true });
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code, { method: "password", timestamp: at(60) }], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: true });
+    // No password at all on a young factor: refused; a factor older than 24 h does not ask.
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code], factorEnrolledAtMs: enrolledAgo(7200) }))).toEqual({ ok: false, method: "totp" });
+    expect(recentAuthVerdict(facts({ hasTotp: true, aal: "aal2", amr: [code], factorEnrolledAtMs: enrolledAgo(YOUNG_FACTOR_SECONDS) }))).toEqual({ ok: true });
   });
 
   it("a timestamp far in the future is not fresh (only 30 s of clock skew is tolerated)", () => {
@@ -131,8 +148,8 @@ describe("idle sign-out (D-9)", () => {
   });
 
   it("lands on /login with the email prefilled (this device only)", () => {
-    expect(idleSignOutTarget("dr.a+1@example.test")).toBe("/login?email=dr.a%2B1%40example.test");
-    expect(idleSignOutTarget(null)).toBe("/login");
+    // 11-07 (review A L-4): never the email in the URL (sessionStorage instead; tests/pwa/hard-sign-out.spec.ts).
+    expect(idleSignOutTarget()).toBe("/login");
   });
 });
 

@@ -340,12 +340,14 @@ function RemoveDialog({ member, onClose, onDone }: { member: TeamMember | null; 
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // D-11 (11-07, review L-2): removing an owner or an admin asks for recent authentication; the dialog proves it and retries once.
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
   const trimmed = reason.trim();
   const submit = async () => {
     if (!member || trimmed.length === 0) return;
     setBusy(true);
     try {
-      const res = await removeStaff({ membershipId: member.id, reason: trimmed });
+      const res = await guarded(() => removeStaff({ membershipId: member.id, reason: trimmed }));
       if (res.success) {
         setReason("");
         setError(null);
@@ -399,6 +401,7 @@ function RemoveDialog({ member, onClose, onDone }: { member: TeamMember | null; 
             </Button>
           </DialogFooter>
         </form>
+        {reauthDialog}
       </DialogContent>
     </Dialog>
   );

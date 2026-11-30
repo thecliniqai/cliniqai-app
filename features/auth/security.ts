@@ -13,6 +13,7 @@ import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { getEmailSender } from "@/lib/email";
 import { renderAccountNotice, type AccountNoticeKind } from "@/lib/email/templates/account-notice";
+import { enforce } from "@/lib/rate-limit/limit";
 import { authErrorCodeOf, isRateLimitCode } from "./errors";
 import { endSessionByToken } from "./service";
 
@@ -212,6 +213,21 @@ export async function dismissTotpPrompt(nowMs: number = Date.now()): Promise<Sec
 // Re-authentication (the dialog)
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * V2-11 11-07 (review MEDIUM-1): proving the user again is limited per session and per user (the shared limiter; keys derived by
+ * the database from the JWT), so one member looping wrong passwords cannot spend GoTrue's per-address bucket, which counts the
+ * app server's address for these server-side calls, for everyone. Both buckets take a hit on every attempt; closed on a
+ * limiter failure. Returns the refusal, or null.
+ */
+async function proofAttemptLimited(): Promise<Extract<SecurityResult, { ok: false }> | null> {
+  const db = await createClient();
+  const session = await enforce(db, "auth.reauth.session");
+  if (!session.ok) return failure("rate_limited");
+  const user = await enforce(db, "auth.reauth.user");
+  if (!user.ok) return failure("rate_limited");
+  return null;
+}
+
 const codeSchema = z.string().trim().regex(/^\d{6}$/);
 const reauthSchema = z.discriminatedUnion("method", [
   z.object({ method: z.literal("password"), password: z.string().min(1).max(200), captchaToken: z.string().max(4096).nullish() }),
@@ -235,6 +251,8 @@ export async function reauthenticate(ctx: AccountCtx, input: unknown): Promise<S
   return guarded(async () => {
     const parsed = reauthSchema.safeParse(input);
     if (!parsed.success) return failure("invalid_input");
+    const limited = await proofAttemptLimited();
+    if (limited) return limited;
     const claims = await getSessionClaims();
     const db = await createClient();
     const hasTotp = await callerHasTotp();
@@ -270,9 +288,15 @@ export async function reauthenticate(ctx: AccountCtx, input: unknown): Promise<S
 // TOTP enrolment
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Starts a TOTP enrolment: abandoned unverified factors are removed first; answers the QR (SVG data URL) and the secret. */
+/**
+ * Starts a TOTP enrolment: abandoned unverified factors are removed first; answers the QR (SVG data URL) and the secret.
+ * V2-11 11-07 (review HIGH-2): recent authentication first (for a user without a factor: the password within 10 minutes), so
+ * an unattended session cannot enrol an attacker's factor through the app.
+ */
 export async function startTotpEnrolment(): Promise<SecurityResult<{ factorId: string; qrCode: string; secret: string }>> {
   return guarded(async () => {
+    const recent = await requireRecentAuth("account.mfa_enrol", "sensitive");
+    if (!recent.ok) return recentAuthFailure(recent);
     await getSessionClaims();
     const db = await createClient();
     const { data: list, error: listError } = await db.auth.mfa.listFactors();
@@ -287,11 +311,17 @@ export async function startTotpEnrolment(): Promise<SecurityResult<{ factorId: s
   });
 }
 
-/** Confirms the enrolment with the first code: the factor is verified, this session becomes aal2; event and notice. */
+/**
+ * Confirms the enrolment with the first code: the factor is verified, this session becomes aal2; event and notice. Recent
+ * authentication again (11-07, HIGH-2): the password stays within 10 minutes of the verification, which the 24-hour rule of
+ * a young factor relies on.
+ */
 export async function verifyTotpEnrolment(ctx: AccountCtx, input: unknown): Promise<SecurityResult> {
   return guarded(async () => {
     const parsed = z.object({ factorId: z.string().uuid(), code: codeSchema }).safeParse(input);
     if (!parsed.success) return failure("invalid_input");
+    const recent = await requireRecentAuth("account.mfa_enrol", "sensitive");
+    if (!recent.ok) return recentAuthFailure(recent);
     const claims = await getSessionClaims();
     const { error } = await (await createClient()).auth.mfa.challengeAndVerify({ factorId: parsed.data.factorId, code: parsed.data.code });
     if (error) return authFailure(error, "invalid_code");
@@ -362,6 +392,8 @@ export async function confirmEmailChange(ctx: AccountCtx, input: unknown): Promi
     const parsed = z.object({ newEmail: emailSchema, currentCode: z.string().trim().regex(/^\d{6,10}$/), newCode: z.string().trim().regex(/^\d{6,10}$/) }).safeParse(input);
     if (!parsed.success) return failure("invalid_input");
     if (ctx.role !== "owner") return failure("forbidden");
+    const limited = await proofAttemptLimited();
+    if (limited) return limited;
     const claims = await getSessionClaims();
     const oldEmail = claims.email;
     if (!oldEmail) return failure("invalid_input");

@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { resolveServiceContext } from "@/lib/auth/context";
 import { NotificationCategory } from "@/lib/db/types";
 import * as notificationsService from "./service";
@@ -12,13 +11,8 @@ export type { GetNotificationsOptions, GetNotificationsResult, UnreadCountResult
 // Each action resolves the caller's membership (tenant, user and role) from the session before it reads any
 // input (ADR-0005 D1) and delegates to the server-only service. Failure shapes are unchanged.
 
-function revalidateLayout() {
-  try {
-    revalidatePath("/", "layout");
-  } catch {
-    // Outside a Next.js request (tests) revalidation is a no-op
-  }
-}
+// V2-11 11-07 (review I M-1): no revalidation after a read mark. `revalidatePath("/", "layout")` re-rendered the whole current page
+// (on the patient record: a second patient.view row); the bell and the drawer update their own state optimistically.
 
 /**
  * Fetches in-app notifications scoped strictly to the current tenant and authorized user/role.
@@ -47,9 +41,7 @@ export async function markNotificationRead(notificationId: string): Promise<{ su
   await markAction("notifications.mark_notification_read");
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return { success: false, error: resolved.error };
-  const result = await notificationsService.markNotificationRead(resolved.ctx, notificationId);
-  if (result.success) revalidateLayout();
-  return result;
+  return notificationsService.markNotificationRead(resolved.ctx, notificationId);
 }
 
 /**
@@ -61,7 +53,5 @@ export async function markAllNotificationsRead(
   await markAction("notifications.mark_all_notifications_read");
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return { success: false, error: resolved.error };
-  const result = await notificationsService.markAllNotificationsRead(resolved.ctx, category);
-  if (result.success) revalidateLayout();
-  return result;
+  return notificationsService.markAllNotificationsRead(resolved.ctx, category);
 }

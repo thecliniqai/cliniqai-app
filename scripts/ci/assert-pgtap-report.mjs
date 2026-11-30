@@ -217,6 +217,9 @@
  *           + patient_profile 67 + staff_lifecycle 63 + session_policy 24 + auth_events 34 + authz_matrix 96 (the ops.auth_events row:
  *           7008 -> 7104, regenerated)) = 11272 (102 files; measured). V2-11's migrations renumbered 000150-000154 -> 000170-000174
  *           (above feature/v2's 000169; 11-NOTES E-69); same counts.
+ *  11316 — V2-11 11-07 (000175 review_fixes_11): 11272 + review_fixes_11 55 (new file, required) + api_v1 1 (80 -> 81: key creation through
+ *           api_key_create splits one case in two) - review_fixes_09e 12 (54 -> 42: view_patient_record dropped, FF-17; 13 cases -> 1 hasnt_function)
+ *           = 11316 (103 files; measured). The other edited files keep their counts (claims gained a fresh password amr; lists regenerated).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -228,7 +231,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 11272;
+export const FLOOR = 11316;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -402,6 +405,8 @@ export const REQUIRED_FILES = [
   // V2-12B 12B-01 (000165), 12B-03 (000166)
   "supabase/tests/database/ai_calls.test.sql",
   "supabase/tests/database/scribe_provenance.test.sql",
+  // V2-11 11-07 (000175)
+  "supabase/tests/database/review_fixes_11.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

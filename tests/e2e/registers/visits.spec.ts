@@ -55,6 +55,13 @@ test("page 1 of 50, Next by cursor, Back; a status filter in the URL survives a 
   const day = todayInTz("Asia/Kolkata");
   await expect(page).toHaveURL(new RegExp(`[?&]start=${day}&end=${day}`));
   await expect(rows(page)).toHaveCount(2);
+  // V2-11 11-07 (review I L-3): Previous to page 1 is the Today preset again, not a custom range (no Dates chip, no start/end).
+  await pages.getByRole("link", { name: "Previous" }).click();
+  await expect(pages.getByText("Showing 1–50 of 52")).toBeVisible();
+  await expect(page).not.toHaveURL(/[?&](start|end|cursor|preset)=/);
+  await expect(page.locator('[data-filter-chip="dates"]')).toHaveCount(0);
+  await page.goBack();
+  await expect(pages.getByText("Showing 51–52 of 52")).toBeVisible();
   await page.goBack();
   await settled(page, "[data-visits-register]");
   await expect(pages.getByText("Showing 1–50 of 52")).toBeVisible();

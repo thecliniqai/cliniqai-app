@@ -3619,6 +3619,17 @@ export type Database = {
         Args: { p_feature: string; p_timeout_s: number; p_visit_id: string };
         Returns: string;
       };
+      api_key_create: {
+        Args: {
+          p_key_hash: string;
+          p_key_prefix: string;
+          p_last4: string;
+          p_name: string;
+          p_scopes: string[];
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       api_v1_appointments_list: {
         Args: {
           p_doctor_id?: string;
@@ -4180,6 +4191,7 @@ export type Database = {
       };
       my_tenant_access: { Args: { p_tenant: string }; Returns: string };
       my_totp_enrolled: { Args: Record<PropertyKey, never>; Returns: boolean };
+      my_totp_factor: { Args: Record<PropertyKey, never>; Returns: Json };
       normalize_indian_phone_e164: {
         Args: { raw_phone: string };
         Returns: string;
@@ -4667,10 +4679,6 @@ export type Database = {
         };
         Returns: Json;
       };
-      view_patient_record: {
-        Args: { p_patient_id: string; p_tenant_id: string };
-        Returns: Json;
-      };
       visit_slot: { Args: { p_at: string; p_mins: number }; Returns: unknown };
       visits_page: {
         Args: {
@@ -4734,6 +4742,14 @@ export type Database = {
       };
       webhook_secret_rotate: {
         Args: { p_subscription_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      webhook_subscription_create: {
+        Args: {
+          p_endpoint_url: string;
+          p_event_types: string[];
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
     };

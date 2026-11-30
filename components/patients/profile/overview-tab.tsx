@@ -14,7 +14,7 @@ import {
   AI_OBJECTION_OFF_NOTE,
   AI_OBJECTION_RECORDED,
 } from "@/components/clinical/ai-objection-field";
-import { reloadPatientProfile, setPatientAiObjectionAction } from "@/features/patients/profile-actions";
+import { reloadPatientAllergies, setPatientAiObjectionAction } from "@/features/patients/profile-actions";
 import { clinicDateText } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
 import { hasPerm } from "@/lib/permissions";
@@ -154,10 +154,10 @@ export function OverviewTab() {
           initial={p.allergies}
           onSaved={(list) => setPatient({ allergies: list })}
           reload={async () => {
-            const res = await reloadPatientProfile(p.id).catch(() => null);
+            const res = await reloadPatientAllergies(p.id).catch(() => null);
             if (!res?.ok) return undefined;
-            setPatient({ allergies: res.value.patient.allergies });
-            return res.value.patient.allergies;
+            setPatient({ allergies: res.value.allergies });
+            return res.value.allergies;
           }}
         />
       )}

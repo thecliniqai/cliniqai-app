@@ -12,9 +12,11 @@ import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { seedTenantSubscription, seedTenantWithOwner } from "../../helpers/tenants";
 import { freeBookingDate, istInstant, run, seedPatient, seedVisit, testTag, visitById } from "../support/m0-data";
-import { expectPublicHeaders, expectPublicPageClean, newToken, widthsFor } from "./support";
+import { asNewVisitor, expectPublicHeaders, expectPublicPageClean, newToken, PER_TEST_ADDRESS, widthsFor } from "./support";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+// V2-11 11-07: one synthetic client address per test (support.ts PER_TEST_ADDRESS); the state loops take a new one per visit.
+test.use(PER_TEST_ADDRESS);
 
 const card = (page: Page, state: string) => page.locator(`[data-public-state="${state}"]`);
 
@@ -108,6 +110,7 @@ test("every state of /reschedule at 320, 360, 820 and 1280 px; a slot is confirm
   for (const size of widthsFor(testInfo.project.name)) {
     if (size) await page.setViewportSize(size);
     for (const s of states) {
+      await asNewVisitor(page);
       await page.goto(s.path);
       await s.check();
       await expectPublicPageClean(page, testInfo, `reschedule-${s.label}`);

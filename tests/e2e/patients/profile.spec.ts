@@ -180,3 +180,46 @@ test("every tab of the record is axe clean at 360, 820 and 1280 px", async ({ pa
     }
   }
 });
+
+// V2-11 11-07 (review I M-2): the upload keeps the details staff set (the v1 upload let them set all six): an imaging report marked abnormal, with
+// its title, report date and notes, is stored as such (database row) and listed with them after a reload.
+test("an upload stores the details set before it: imaging, abnormal, title, report date, notes", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chrome", "one browser is enough for the stored row; the tab's widths are in the axe test");
+  test.setTimeout(120_000);
+  const { owner, tag } = await ownClinic(page, "ProfileUpload");
+  const s = await seedRecord(owner.tenantId, owner.userId, tag);
+  await page.goto(`/patients/${s.patientId}/documents`);
+  await awaitHydrated(page, "[data-profile-documents]");
+
+  const details = page.locator("[data-upload-details]");
+  await details.getByLabel("Title").fill(`E2E Synthetic Chest X-ray ${tag}`);
+  await details.getByLabel("Type").selectOption("imaging");
+  await details.getByRole("textbox", { name: "Report date", exact: true }).fill("03/11/2026");
+  await details.getByRole("textbox", { name: "Report date", exact: true }).press("Tab");
+  await details.getByRole("checkbox", { name: "Abnormal result" }).click();
+  await details.getByLabel("Notes").fill("E2E synthetic: right lower zone opacity");
+  const pdf = Buffer.from(`%PDF-1.4\n% E2EPROFILEUPLOAD${tag}\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`);
+  await page.locator("[data-file-drop] input[type=file]").setInputFiles([{ name: `e2e-xray-${tag}.pdf`, mimeType: "application/pdf", buffer: pdf }]);
+
+  const title = `E2E Synthetic Chest X-ray ${tag}`;
+  await expect(page.locator("[data-document-row]").filter({ hasText: title })).toHaveCount(1, { timeout: 30_000 });
+  await expect
+    .poll(async () => {
+      const { data } = await getAdminClient()
+        .from("patient_documents")
+        .select("document_type, is_abnormal, report_date, notes")
+        .eq("patient_id", s.patientId)
+        .eq("title", title);
+      return data ?? [];
+    })
+    .toEqual([{ document_type: "imaging", is_abnormal: true, report_date: "2026-11-03", notes: "E2E synthetic: right lower zone opacity" }]);
+  // The details are cleared for the next file.
+  await expect(details.getByLabel("Title")).toHaveValue("");
+  await expect(details.getByLabel("Type")).toHaveValue("lab_report");
+
+  await page.reload();
+  await awaitHydrated(page, "[data-profile-documents]");
+  const row = page.locator("[data-document-row]").filter({ hasText: title });
+  await expect(row).toContainText("Imaging");
+  await expect(row).toContainText("Abnormal");
+});

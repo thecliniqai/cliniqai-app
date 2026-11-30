@@ -2,7 +2,8 @@
  * V2-11 11-06 (M5; FF-4, FF-7): the referral dialogs rebuilt on the V2-06 Dialog. From the patient record the owner opens
  * "Refer", issues a referral (the dialog closes with a toast; the row is written, status `sent`); in the referrals register "Close
  * loop" opens the close-loop dialog, Escape closes it with nothing written, and "Save and complete referral" moves the row to
- * `completed` (database checked; after a reload the row no longer offers Close loop). Both dialogs are named by their title, trap
+ * `completed` (database checked; after a reload the row no longer offers Close loop). 11-07 (I M-1): issuing from the record writes no
+ * second `patient.view` row (no revalidation re-renders the record). Both dialogs are named by their title, trap
  * focus (Radix), and have no serious or critical axe violation at 360, 820 and 1280 px. Synthetic data only. 0 retries.
  */
 import AxeBuilder from "@axe-core/playwright";
@@ -56,6 +57,15 @@ test("issue a referral from the record, then close its loop from the register (b
   await expect(page.getByText("Referral to Dr. Synthetic Cardiologist created. It is in Referrals.")).toBeVisible();
   const [issued] = await referralRows(patient.id);
   expect(issued?.status).toBe("sent");
+  // V2-11 11-07 (review I M-1): issuing from the record does not re-render it: one patient.view row (the opening), not two.
+  const { data: views } = await getAdminClient()
+    .from("audit_logs")
+    .select("id")
+    .eq("tenant_id", owner.tenantId)
+    .eq("action", "patient.view")
+    .eq("entity_id", patient.id)
+    .throwOnError();
+  expect((views ?? []).length, "patient.view rows after issuing a referral from the record").toBe(1);
 
   await page.goto("/referrals");
   await settled(page, "[data-referrals-register]");

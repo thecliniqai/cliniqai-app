@@ -73,6 +73,8 @@ export const SENSITIVE_ACTIONS = {
   // checks, then requireRecentAuth).
   "account.email_change": ["features/auth/security-actions.ts#requestEmailChangeAction"],
   "account.mfa_unenrol": ["features/auth/security-actions.ts#unenrolTotpAction"],
+  // V2-11 11-07 (review HIGH-2): enrolling a TOTP factor (start and verify).
+  "account.mfa_enrol": ["features/auth/security-actions.ts#startTotpEnrolmentAction", "features/auth/security-actions.ts#verifyTotpEnrolmentAction"],
   // Any call to an external AI provider (every AI gateway entry point).
   "ai.scribe.generate": ["features/ai/scribe-action.ts#generateScribeDraft"],
   // V2-12B 12B-02: the owner's AI opt-in and opt-out (consent to the AI terms).
@@ -103,7 +105,13 @@ export function sensitiveEntryPoints(): Array<{ action: SensitiveAction; entry: 
  * webhooks, data export, clinic deletion (none exists in-app), MFA unenrol. Refund/void are not on it (D-11).
  */
 export const RECENT_AUTH_ACTIONS = {
-  "staff.role_edit": { level: "sensitive", entries: ["features/settings/actions.ts#updateStaffMember"], when: "owner or admin grant" },
+  "staff.role_edit": {
+    level: "sensitive",
+    entries: ["features/settings/actions.ts#updateStaffMember"],
+    when: "owner or admin grant, or (11-07, review L-2) a role change of an owner or admin",
+  },
+  // V2-11 11-07 (review L-2): removing an owner or an admin.
+  "staff.remove": { level: "sensitive", entries: ["features/staff/actions.ts#removeStaff"], when: "owner or admin target" },
   "staff.owner_transfer": { level: "most-sensitive", entries: ["features/staff/actions.ts#transferOwnershipAction"] },
   "api_keys.create": { level: "sensitive", entries: ["features/api-keys/actions.ts#createApiKey"] },
   "api_keys.revoke": { level: "sensitive", entries: ["features/api-keys/actions.ts#revokeApiKey"] },
@@ -114,6 +122,11 @@ export const RECENT_AUTH_ACTIONS = {
   "dpdp.export": { level: "most-sensitive", entries: ["app/api/patients/[id]/export/route.ts#GET"] },
   "account.email_change": { level: "most-sensitive", entries: ["features/auth/security-actions.ts#requestEmailChangeAction"] },
   "account.mfa_unenrol": { level: "sensitive", entries: ["features/auth/security-actions.ts#unenrolTotpAction"] },
+  // V2-11 11-07 (review HIGH-2): enrolment (an unattended aal1 session must not enrol an attacker's factor).
+  "account.mfa_enrol": {
+    level: "sensitive",
+    entries: ["features/auth/security-actions.ts#startTotpEnrolmentAction", "features/auth/security-actions.ts#verifyTotpEnrolmentAction"],
+  },
   // V2-11 merge (12B FF-1): the owner's AI opt-in and opt-out (consent to the AI terms for the clinic).
   "ai.opt_in": { level: "sensitive", entries: ["features/ai/opt-in-action.ts#setAiOptIn"] },
 } as const satisfies Partial<Record<SensitiveAction, { level: "sensitive" | "most-sensitive"; entries: readonly string[]; when?: string }>>;

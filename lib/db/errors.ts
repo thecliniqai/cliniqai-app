@@ -187,6 +187,9 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   SELF_SUSPENSION: "VALIDATION_FAILED",
   MEMBER_NOT_SUSPENDED: "CONFLICT",
   TRANSFER_TARGET_INVALID: "CONFLICT",
+  // V2-11 11-07 (migration 000175, D-11): a D-11 command refused in the database for want of recent authentication (the app
+  // re-runs its gate for the dialog's step: recentAuthRefusalAfterDb).
+  RECENT_AUTH_REQUIRED: "FORBIDDEN",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

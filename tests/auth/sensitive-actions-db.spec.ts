@@ -119,7 +119,7 @@ import {
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateScribeDraft } from "@/features/ai/scribe-action";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
-import { requestEmailChangeAction, unenrolTotpAction } from "@/features/auth/security-actions";
+import { requestEmailChangeAction, startTotpEnrolmentAction, unenrolTotpAction, verifyTotpEnrolmentAction } from "@/features/auth/security-actions";
 import { checkInVisit } from "@/features/queue/actions";
 import { publicEnv } from "@/lib/env";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -190,6 +190,9 @@ const CASES: Record<string, Call> = {
   // V2-11 11-04 (D-11): membership guard with the three checks, then requireRecentAuth.
   "features/auth/security-actions.ts#requestEmailChangeAction": () => requestEmailChangeAction({ newEmail: `sensitive-${randomUUID().slice(0, 8)}@example.com` }),
   "features/auth/security-actions.ts#unenrolTotpAction": () => unenrolTotpAction({ factorId: randomUUID() }),
+  // V2-11 11-07 (review HIGH-2): TOTP enrolment (start and verify) is on the list.
+  "features/auth/security-actions.ts#startTotpEnrolmentAction": () => startTotpEnrolmentAction(),
+  "features/auth/security-actions.ts#verifyTotpEnrolmentAction": () => verifyTotpEnrolmentAction({ factorId: randomUUID(), code: "123456" }),
   // 12B: the scribe (AI is off in this lane: a live call answers "killed") and the owner's opt-in (a live call turns it off).
   "features/ai/scribe-action.ts#generateScribeDraft": () =>
     generateScribeDraft({ visitId: "00000000-0000-4000-8000-0000000000b1", shorthand: "Synthetic shorthand" }),

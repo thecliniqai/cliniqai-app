@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Switch } from "@/components/ui/switch";
-import { setPatientAiObjection } from "@/features/patients/actions";
+import { setPatientAiObjectionAction } from "@/features/patients/profile-actions";
 import { AI_OBJECTION_LABEL } from "@/lib/integrations/ai/terms";
 
 /**
@@ -26,13 +26,14 @@ export function AiObjectionToggle({ patientId, objected }: { patientId: string; 
         onCheckedChange={async (next: boolean) => {
           setBusy(true);
           setError(null);
-          const result = await setPatientAiObjection({ patientId, objected: next });
+          // V2-11 11-07 (FF-15): the record's command (one id per change; the write is idempotent by value).
+          const result = await setPatientAiObjectionAction({ patientId, objected: next }, crypto.randomUUID());
           setBusy(false);
           if (!result.ok) {
-            setError(result.message);
+            setError(result.error.message);
             return;
           }
-          setValue(result.objected);
+          setValue(result.value.aiObjected);
           router.refresh();
         }}
       />

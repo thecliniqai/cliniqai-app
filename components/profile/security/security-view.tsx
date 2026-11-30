@@ -96,7 +96,7 @@ function TotpSection({
 
   const start = () =>
     run(async () => {
-      const res = await startTotpEnrolmentAction();
+      const res = await guarded(() => startTotpEnrolmentAction());
       if (!res.ok) return setError(res.message);
       setSetup({ factorId: res.factorId, qrCode: res.qrCode, secret: res.secret });
       setCode("");
@@ -105,7 +105,7 @@ function TotpSection({
   const verify = () =>
     run(async () => {
       if (!setup) return;
-      const res = await verifyTotpEnrolmentAction({ factorId: setup.factorId, code: code.trim() });
+      const res = await guarded(() => verifyTotpEnrolmentAction({ factorId: setup.factorId, code: code.trim() }));
       if (!res.ok) {
         setCode("");
         return setError(res.message);

@@ -36,12 +36,15 @@ export async function setPatientAiObjectionAction(
   return profileService.setPatientAiObjection(resolved.ctx, input.patientId, input.objected);
 }
 
-/** The record's header and overview read again (no `patient.view` row: the record is already open), e.g. after the allergy list changed elsewhere. */
-export async function reloadPatientProfile(patientId: string): Promise<Result<PatientProfile>> {
-  await markAction("patients.reload_patient_profile");
+/**
+ * The patient's allergy list read again after the allergy editor met a conflict (no `patient.view` row: the record is already open).
+ * V2-11 11-07 (review I L-6): the answer is the allergy list only (it was the whole profile, unaudited).
+ */
+export async function reloadPatientAllergies(patientId: string): Promise<Result<{ allergies: string[] | null }>> {
+  await markAction("patients.reload_patient_allergies");
   const resolved = await resolveServiceContext("patients:view");
   if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
   const read = await profileService.readPatientProfile(resolved.ctx, patientId, false);
-  if (read.status === "ok") return { ok: true, value: read.profile };
+  if (read.status === "ok") return { ok: true, value: { allergies: read.profile.patient.allergies } };
   return { ok: false, error: appError(read.status === "missing" ? "NOT_FOUND" : "INTERNAL", { message: profileService.PROFILE_MESSAGES.FAILED }) };
 }

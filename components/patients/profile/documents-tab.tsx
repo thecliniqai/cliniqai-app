@@ -6,9 +6,13 @@ import { ExternalLink, Link2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DateField } from "@/components/ui/date-field";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { FileDrop, type FileDropResult } from "@/components/ui/file-drop";
 import { Pagination } from "@/components/ui/pagination";
 import { Textarea } from "@/components/ui/textarea";
@@ -54,17 +58,23 @@ export function DocumentsTab({ pageNumber, data, error }: { pageNumber: number; 
   const canEdit = hasPerm(role, "labs:edit") && !profile.patient.erased;
   const [rows, setRows] = useState<PatientDocumentRow[]>(data?.rows ?? []);
   const [voiding, setVoiding] = useState<PatientDocumentRow | null>(null);
+  // V2-11 11-07 (review I M-2): the details staff set before the file goes (as the v1 upload did): title (else the file name), type,
+  // report date (else the clinic's today, server-side), abnormal, notes. Kept until an upload succeeds, then cleared.
+  const [details, setDetails] = useState<UploadDetails>(EMPTY_DETAILS);
 
   const upload = async (file: File, requestId: string): Promise<FileDropResult> => {
     const form = new FormData();
     form.set("client_request_id", requestId);
     form.set("file", file);
     form.set("patient_id", patientId);
-    form.set("title", titleFromFilename(file.name));
-    form.set("document_type", "lab_report");
-    form.set("is_abnormal", "false");
+    form.set("title", details.title.trim().slice(0, 200) || titleFromFilename(file.name));
+    form.set("document_type", details.documentType);
+    form.set("is_abnormal", details.isAbnormal ? "true" : "false");
+    if (details.reportDate) form.set("report_date", details.reportDate);
+    if (details.notes.trim()) form.set("notes", details.notes.trim().slice(0, 2000));
     const res = await uploadLabDocument(form);
     if (!res.success) return { ok: false, error: res.error };
+    setDetails(EMPTY_DETAILS);
     const d = res.document;
     // The stored row is applied to the list and the tab's count (the answer, no re-read). A replay of the same file returns the same row.
     setRows((current) =>
@@ -100,6 +110,7 @@ export function DocumentsTab({ pageNumber, data, error }: { pageNumber: number; 
 
   return (
     <div className="flex flex-col gap-4" data-profile-documents="">
+      {canEdit && <UploadDetailsFields details={details} onChange={setDetails} />}
       {canEdit && (
         <FileDrop
           label="Upload document"
@@ -149,6 +160,48 @@ export function DocumentsTab({ pageNumber, data, error }: { pageNumber: number; 
         }}
       />
     </div>
+  );
+}
+
+interface UploadDetails {
+  title: string;
+  documentType: string;
+  reportDate: string | null;
+  isAbnormal: boolean;
+  notes: string;
+}
+
+const EMPTY_DETAILS: UploadDetails = { title: "", documentType: "lab_report", reportDate: null, isAbnormal: false, notes: "" };
+
+function UploadDetailsFields({ details, onChange }: { details: UploadDetails; onChange: (next: UploadDetails) => void }) {
+  const set = (patch: Partial<UploadDetails>) => onChange({ ...details, ...patch });
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3" data-upload-details="">
+      <legend className="px-1 text-body-sm font-medium text-fg">Document details</legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Title" htmlFor="upload-title" hint="Leave empty to use the file name.">
+          <Input id="upload-title" value={details.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
+        </Field>
+        <Field label="Type" htmlFor="upload-type">
+          <NativeSelect id="upload-type" value={details.documentType} onChange={(e) => set({ documentType: e.target.value })}>
+            {Object.entries(DOCUMENT_TYPE_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Report date" htmlFor="upload-report-date" hint="Leave empty for today.">
+          <DateField id="upload-report-date" value={details.reportDate} onValueChange={(ymd) => set({ reportDate: ymd })} />
+        </Field>
+        <div className="flex items-end pb-2">
+          <Checkbox id="upload-abnormal" checked={details.isAbnormal} onCheckedChange={(next) => set({ isAbnormal: next === true })} label="Abnormal result" />
+        </div>
+      </div>
+      <Field label="Notes" htmlFor="upload-notes">
+        <Textarea id="upload-notes" value={details.notes} maxLength={2000} rows={2} onChange={(e) => set({ notes: e.target.value })} />
+      </Field>
+    </fieldset>
   );
 }
 

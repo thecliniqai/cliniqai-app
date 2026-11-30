@@ -62,7 +62,10 @@ insert into auth.sessions (id, user_id, created_at, updated_at, aal) values
   ('c1130000-0000-4000-8000-00000000d001', 'c1130000-0000-4000-8000-000000000104', now(), now(), 'aal1'),
   ('c1130000-0000-4000-8000-00000000d002', 'c1130000-0000-4000-8000-000000000104', now(), now(), 'aal1'),
   ('c1130000-0000-4000-8000-00000000d003', 'c1130000-0000-4000-8000-000000000107', now(), now(), 'aal1'),
-  ('c1130000-0000-4000-8000-00000000d004', 'c1130000-0000-4000-8000-000000000105', now(), now(), 'aal1');
+  ('c1130000-0000-4000-8000-00000000d004', 'c1130000-0000-4000-8000-000000000105', now(), now(), 'aal1'),
+  -- V2-11 11-07: the owners' own live sessions (transfer_ownership is most-sensitive in the database: session_is_live).
+  ('c1130000-0000-4000-8000-00000000d101', 'c1130000-0000-4000-8000-000000000101', now(), now(), 'aal1'),
+  ('c1130000-0000-4000-8000-00000000d301', 'c1130000-0000-4000-8000-000000000301', now(), now(), 'aal1');
 
 -- Helpers -------------------------------------------------------------------------------------------------------------------
 -- As p_user (anon when null) with the x-clinicos-tenant header p_header: run p_sql (one value), KEEP its effects; 'denied:<msg>' (42501) or
@@ -73,7 +76,7 @@ declare
 begin
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims',
-    case when p_user is null then '' else jsonb_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+    case when p_user is null then '' else jsonb_build_object('sub', p_user, 'role', 'authenticated', 'session_id', (select x.id from auth.sessions x where x.user_id = p_user order by x.id limit 1), 'aal', 'aal1', 'amr', jsonb_build_array(jsonb_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
   perform set_config('request.headers',
     case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
   begin

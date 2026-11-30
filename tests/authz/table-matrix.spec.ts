@@ -397,9 +397,10 @@ const TARGET_SIU_05_02C: Record<string, [string, string, string, string]> = {
   ],
   "public.tenant_messaging_config": ["perm(clinic:view)", "perm(clinic:manage)", "perm(clinic:manage)", "rpc_only"],
   "public.audit_logs": ["perm(clinic:manage)", "rpc_only", "rpc_only", "rpc_only"],
-  "public.api_keys": ["perm(clinic:manage)", "perm(clinic:manage)", "perm(clinic:manage)", "rpc_only"],
+  // V2-11 11-07 (D-11): keys and webhooks are created only through their definer commands (recent authentication); INSERT revoked.
+  "public.api_keys": ["perm(clinic:manage)", "rpc_only", "perm(clinic:manage)", "rpc_only"],
   "public.api_key_usage_daily": ["perm(clinic:manage)", "perm(clinic:manage)", "perm(clinic:manage)", "perm(clinic:manage)"],
-  "public.webhook_subscriptions": ["perm(clinic:manage)", "perm(clinic:manage)", "perm(clinic:manage)", "perm(clinic:manage)"],
+  "public.webhook_subscriptions": ["perm(clinic:manage)", "rpc_only", "perm(clinic:manage)", "perm(clinic:manage)"],
   "public.webhook_delivery_queue": ["perm(clinic:manage)", "rpc_only", "rpc_only", "rpc_only"],
   "storage:prescriptions/rx": ["perm(prescriptions:view)", "none", "none", "none"],
   "storage:prescriptions/receipt": [

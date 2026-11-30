@@ -584,6 +584,8 @@ const REQUIRED_FILES = [
   "tests/staff/staff-lifecycle-db.spec.ts",
   "tests/auth/recent-auth.spec.ts",
   "tests/auth/recent-auth-db.spec.ts",
+  // V2-11 11-07 (review fixes: D-11 in the database, young factors, demotion, re-auth limits)
+  "tests/auth/review-fixes-11-db.spec.ts",
   "tests/live/tenant-zone-and-versions.spec.ts",
   // V2-11 11-06: the M5 palette codemod (reviewed table, unmapped hits fail).
   "tests/ci/palette-codemod.spec.ts",

@@ -5,7 +5,9 @@
  * - Screens: the consultation (and its prescription), and a patient's record (`/patients/<id>` and its tabs). Today and every
  *   other screen are exempt (no clinical notes on the front desk's board).
  * - After {@link IDLE_SIGN_OUT_MS} without input on such a screen: `hardSignOut("idle")` (this device only), landing on
- *   `/login?email=<the user's email>`.
+ *   `/login` with the email prefilled from this tab's sessionStorage (11-07, review A L-4: never in the URL). The deadline is
+ *   a wall-clock time checked by a timer AND whenever the tab becomes visible again (11-07, review I L-1: a frozen background
+ *   tab's timer may not have fired; the page stays covered until the sign-out leaves it).
  * - While the tab is hidden on such a screen, the page is hidden so the app switcher's snapshot shows no patient data.
  */
 export const IDLE_SIGN_OUT_MS = 10 * 60 * 1000;

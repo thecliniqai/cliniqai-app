@@ -8,10 +8,16 @@
  * - A user without a factor needs a password proven at most {@link RECENT_AUTH_SECONDS} ago (the `password` amr entry:
  *   its timestamp moves on every password sign-in, a re-auth included; an emailed code never counts).
  * - `most-sensitive` also needs the session to be live in `auth.sessions` (the guard asks `session_is_live`).
+ * - V2-11 11-07 (review HIGH-2): a factor enrolled less than {@link YOUNG_FACTOR_SECONDS} ago counts only when the session
+ *   also holds a `password` amr no older than {@link RECENT_AUTH_SECONDS} before the enrolment (enrolment itself needs a
+ *   fresh password): an attacker who enrols a factor on an unattended session without the password gets nothing from it.
+ * The database applies the same rule (`private.recent_auth_ok`, migration 000175) in every D-11 command.
  * Never sends email. Clock skew of a few seconds into the future is tolerated.
  */
 
 export const RECENT_AUTH_SECONDS = 600;
+/** A factor this young needs the password proven around its enrolment (= private.recent_auth_ok, 24 h). */
+export const YOUNG_FACTOR_SECONDS = 24 * 3600;
 const CLOCK_SKEW_SECONDS = 30;
 
 export type RecentAuthLevel = "sensitive" | "most-sensitive";
@@ -32,6 +38,8 @@ export interface RecentAuthFacts {
   amr: unknown;
   /** Only read for `most-sensitive`. */
   sessionLive: boolean;
+  /** The newest verified factor's enrolment time (epoch ms; `public.my_totp_factor`). Only read when `hasTotp`; absent = not checked. */
+  factorEnrolledAtMs?: number | null;
   level: RecentAuthLevel;
   nowMs: number;
 }
@@ -57,12 +65,21 @@ function withinWindow(timestamp: number | null, nowMs: number): boolean {
   return age >= -CLOCK_SKEW_SECONDS && age <= RECENT_AUTH_SECONDS;
 }
 
+function youngFactorProven(facts: RecentAuthFacts): boolean {
+  const enrolledAtMs = facts.factorEnrolledAtMs;
+  if (enrolledAtMs === undefined || enrolledAtMs === null) return true;
+  if (facts.nowMs - enrolledAtMs >= YOUNG_FACTOR_SECONDS * 1000) return true;
+  const password = newestAmr(facts.amr, ["password"]);
+  return password !== null && password >= Math.floor(enrolledAtMs / 1000) - RECENT_AUTH_SECONDS;
+}
+
 export function recentAuthVerdict(facts: RecentAuthFacts): RecentAuthVerdict {
   const method: RecentAuthMethod = facts.hasTotp ? "totp" : "password";
   if (facts.level === "most-sensitive" && !facts.sessionLive) return { ok: false, method };
   if (facts.hasTotp) {
     if (facts.aal !== "aal2") return { ok: false, method };
-    return withinWindow(newestAmr(facts.amr, ["totp", "mfa/totp"]), facts.nowMs) ? { ok: true } : { ok: false, method };
+    if (!withinWindow(newestAmr(facts.amr, ["totp", "mfa/totp"]), facts.nowMs)) return { ok: false, method };
+    return youngFactorProven(facts) ? { ok: true } : { ok: false, method };
   }
   return withinWindow(newestAmr(facts.amr, ["password"]), facts.nowMs) ? { ok: true } : { ok: false, method };
 }

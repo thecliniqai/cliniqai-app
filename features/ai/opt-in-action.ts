@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { resolveServiceContext } from "@/lib/auth/context";
-import { requireRecentAuth } from "@/lib/auth/recent-auth";
+import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
 import { mapDbError } from "@/lib/db/errors";
 import { AI_TERMS_VERSION } from "@/lib/integrations/ai/terms";
 import { errorTag, log } from "@/lib/log";
@@ -41,6 +41,7 @@ export async function setAiOptIn(input: unknown): Promise<AiOptInResult> {
     p_terms_version: AI_TERMS_VERSION,
   });
   if (error) {
+    if (error.message === "RECENT_AUTH_REQUIRED") return { ok: false, message: await recentAuthRefusalAfterDb("ai.opt_in"), code: "recent_auth_required" };
     const mapped = mapDbError(error);
     if (mapped.code === "FORBIDDEN") return { ok: false, message: OWNER_ONLY };
     log.error({ event: "ai.opt_in_failed", code: errorTag(error) });

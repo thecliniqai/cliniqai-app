@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MessageSquare, Receipt } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -69,6 +69,7 @@ function timeText(at: string, tz: string): string {
 export function VisitsRegisterView({ filters, pageNumber, data, error, canOpenConsult, canShareRx }: VisitsRegisterViewProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const timeZone = useClinicTimeZone();
   const today = useClinicToday();
   const doctors = useBootstrapDoctors();
@@ -100,13 +101,21 @@ export function VisitsRegisterView({ filters, pageNumber, data, error, canOpenCo
   if (filters.specialty) applied.push({ id: "specialty", label: "Specialty", value: VISIT_SPECIALTY_LABEL[filters.specialty] });
   const removeFilter = (id: string) => go(id === "dates" ? { preset: undefined, start: undefined, end: undefined } : { [id]: undefined });
 
+  // V2-11 11-07 (review I L-3): the preset page 1 was read in, carried by the cursor links (`from`), so Previous back to page 1 is the
+  // same preset again (it was turned into a custom range).
+  const carried = searchParams.get("from");
+  const basePreset = (VISIT_PRESETS as readonly string[]).includes(carried ?? "") && carried !== "custom" ? (carried as (typeof VISIT_PRESETS)[number]) : null;
   const hrefFor = (target: number) => {
     if (!data) return pathname;
     const cursor = target > pageNumber ? data.nextCursor : data.prevCursor;
-    if (target <= 1 || !cursor) return `${pathname}${urlWith(VISIT_FILTER_SPEC, filters)}`;
+    if (target <= 1 || !cursor) {
+      const first = basePreset && preset === "custom" ? { ...filters, preset: basePreset === "today" ? undefined : basePreset, start: undefined, end: undefined } : filters;
+      return `${pathname}${urlWith(VISIT_FILTER_SPEC, first)}`;
+    }
     // A cursor link carries the range it was read in (a "today" page's cursor must not apply to the next clinic day).
     const pinned = { ...filters, preset: "custom" as const, start: data.range.from, end: data.range.to };
-    return `${pathname}${urlWith(VISIT_FILTER_SPEC, pinned, {}, { cursor: encodeCursor(cursor), page: String(target) })}`;
+    const from = basePreset ?? (preset === "custom" ? undefined : preset);
+    return `${pathname}${urlWith(VISIT_FILTER_SPEC, pinned, {}, { cursor: encodeCursor(cursor), page: String(target), from })}`;
   };
 
   const share = async (key: string, run: () => Promise<{ success: boolean; error?: string }>, failure: string) => {

@@ -156,6 +156,13 @@ export const REMOVE_STAFF_MESSAGES: DbErrorMessages = {
   INTERNAL: "Failed to remove the staff member. Please try again.",
 };
 
+/** V2-11 11-07 (review L-2): whether the membership is an owner or an admin of the session's clinic (RLS-scoped read; false when not found). */
+export async function targetIsOwnerOrAdmin(ctx: ServiceContext, membershipId: string): Promise<boolean> {
+  const { data } = await ctx.db.from("memberships").select("role").eq("id", membershipId).eq("tenant_id", ctx.tenantId).maybeSingle();
+  const role = (data as { role?: unknown } | null)?.role;
+  return role === "owner" || role === "admin";
+}
+
 /**
  * Removes a staff member through `remove_member` on the caller's user client (AUTH-05): the RPC takes the clinic from
  * the target row and refuses anything outside the active clinic, checks staff:invite / owner-only / last owner / self,

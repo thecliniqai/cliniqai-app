@@ -17,7 +17,7 @@ import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { publicEnv } from "@/lib/env";
 import { afterSignIn, hasSessionCookie, onLoginArrival } from "@/lib/pwa/session-arrival";
-import { PARTIAL_SIGN_OUT_NOTICE } from "@/lib/auth/hard-sign-out";
+import { IDLE_LOGIN_EMAIL_KEY, PARTIAL_SIGN_OUT_NOTICE } from "@/lib/auth/hard-sign-out";
 import { PRODUCT_NAME } from "@/lib/design/brand";
 import { recordSignInAction } from "@/features/auth/security-actions";
 import { TOTP_PROMPT_FLAG } from "@/components/shell/totp-prompt";
@@ -26,8 +26,22 @@ import { TOTP_PROMPT_FLAG } from "@/components/shell/totp-prompt";
 const noSubscription = () => () => undefined;
 const partialSignOut = () => new URLSearchParams(window.location.search).get("signout") === "partial";
 const notOnServer = () => false;
-/** V2-11 11-04 (D-9): an idle sign-out lands on `/login?email=` so this device's user only types the password. */
-const prefilledEmail = () => new URLSearchParams(window.location.search).get("email") ?? "";
+/**
+ * V2-11 11-04 (D-9): after an idle sign-out this device's user only types the password. 11-07 (review A L-4): the email comes from
+ * this tab's sessionStorage (written by the sign-out after its purge), read once and removed; never from the URL.
+ */
+let idleEmail: string | null = null;
+const prefilledEmail = () => {
+  // Read once per page load (a stable snapshot for useSyncExternalStore), then removed from storage.
+  if (idleEmail !== null) return idleEmail;
+  try {
+    idleEmail = window.sessionStorage.getItem(IDLE_LOGIN_EMAIL_KEY) ?? "";
+    window.sessionStorage.removeItem(IDLE_LOGIN_EMAIL_KEY);
+  } catch {
+    idleEmail = "";
+  }
+  return idleEmail;
+};
 const noEmailOnServer = () => "";
 
 /** Where to go after sign-in: the `next` the proxy set if it is a same-origin path (03-12c, T-03-04), else `/today` (R-14). */

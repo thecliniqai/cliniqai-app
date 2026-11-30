@@ -101,7 +101,7 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     perform set_config('storage.allow_delete_query', 'true', true);
@@ -131,7 +131,7 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     if p_user is null then set local role anon; else set local role authenticated; end if;
@@ -242,6 +242,7 @@ insert into c2c_definer values
   ('public.log_auth_event', 'exempt', 'the caller''s own auth event only (p_user_id = auth.uid()); a clinic kept only for the caller''s active membership; writes ops.auth_events, returns a boolean (000174, 11-04, D-10)'),
   ('public.my_account_security', 'exempt', 'the caller''s own last sign-in and verified TOTP factor only, no tenant data (000174, 11-04)'),
   ('public.my_totp_enrolled', 'exempt', 'whether the caller has a verified TOTP factor, own row only, no tenant data (000174, 11-04, D-11)'),
+  ('public.my_totp_factor', 'exempt', 'whether the caller has a verified TOTP factor and its enrolment time, own rows only, no tenant data (000175, 11-07, D-11)'),
   -- service_role only (system paths; no session)
   ('public.claim_jobs', 'system', 'job runner'), ('public.complete_job', 'system', 'job runner'),
   ('public.defer_job', 'system', 'job runner'), ('public.fail_job', 'system', 'job runner'),
@@ -358,6 +359,8 @@ insert into c2c_definer values
   ('public.api_v1_patient_lookup', 'exempt', 'anon, API key hash + scope patients:lookup; the D-12 DTO only (000163, 12A-05)'),
   ('public.api_v1_set_enabled', 'bound', 'p_tenant_id = the active, full clinic; its owner only (000163, 12A-05, C-3)'),
   ('public.webhook_secret_rotate', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; the subscription in that clinic only (000163, 12A-05, D-16)'),
+  ('public.api_key_create', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; recent authentication; creator and principal = the caller (000175, 11-07, D-11)'),
+  ('public.webhook_subscription_create', 'bound', 'p_tenant_id = the active, full clinic with clinic:manage; recent authentication; the secret generated inside (000175, 11-07, D-11)'),
   ('private.api_principal', 'internal', 'the API key of a request: match, expiry, principal, access, switch, limits, usage, scope; no API grant (000163)'),
   ('private.patient_reply_opt_out_apply', 'internal', 'one patient''s STOP: whatsapp_opt_out + withdrawn consent (patient_reply) + audit; called by the two service-role STOP RPCs, no API grant (000164, 12A-06a)'),
   ('private.api_usage_error', 'internal', 'counts a refused API request on the key''s day; no API grant (000163)'),
@@ -400,7 +403,7 @@ select set_eq(
     'public.resolve_share_token:anon,authenticated,service_role', 'public.readiness_probe:anon',
     'public.ops_ingest_error:anon,authenticated', 'public.ops_ingest_rum:authenticated', 'public.is_platform_admin:authenticated',
     'public.remove_member:authenticated', 'public.session_is_live:authenticated',
-    'public.log_auth_event:authenticated', 'public.my_account_security:authenticated', 'public.my_totp_enrolled:authenticated',
+    'public.log_auth_event:authenticated', 'public.my_account_security:authenticated', 'public.my_totp_enrolled:authenticated', 'public.my_totp_factor:authenticated',
     'public.invite_staff:authenticated', 'public.resend_invitation:authenticated',
     'public.revoke_invitation:authenticated', 'public.peek_invitation:anon,authenticated',
     'public.ai_preflight:authenticated', 'public.ai_reserve:authenticated', 'public.ai_commit:authenticated,service_role',
@@ -453,7 +456,7 @@ select set_eq(
     'public.reminder_scan_system:service_role', 'private.produce_appointment_reminders:', 'private.appointment_reminders_follow_queue:',
     'public.api_v1_slots:anon', 'public.api_v1_appointments_list:anon', 'public.api_v1_book:anon', 'public.api_v1_reschedule:anon',
     'public.api_v1_cancel:anon', 'public.api_v1_patient_lookup:anon', 'public.api_v1_set_enabled:authenticated',
-    'public.webhook_secret_rotate:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
+    'public.webhook_secret_rotate:authenticated', 'public.api_key_create:authenticated', 'public.webhook_subscription_create:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
     'private.api_act_end:', 'private.api_v1_finish:', 'private.api_v1_claim:', 'private.api_v1_appointment_exists:',
     'private.api_v1_appointment_data:', 'private.memberships_revoke_api_keys:',
     'public.record_patient_reply_opt_out_by_number:service_role', 'private.patient_reply_opt_out_apply:',
@@ -651,7 +654,7 @@ insert into c2c_access values
   ('public.my_entitlements', 'neutral'), ('public.consume_invitation', 'neutral'), ('public.peek_invitation', 'neutral'),
   ('public.create_clinic_with_owner', 'neutral'), ('public.readiness_probe', 'neutral'), ('public.ops_ingest_error', 'neutral'), ('public.ops_ingest_rum', 'neutral'),
   ('public.is_platform_admin', 'neutral'), ('public.session_is_live', 'neutral'),
-  ('public.log_auth_event', 'neutral'), ('public.my_account_security', 'neutral'), ('public.my_totp_enrolled', 'neutral'),
+  ('public.log_auth_event', 'neutral'), ('public.my_account_security', 'neutral'), ('public.my_totp_enrolled', 'neutral'), ('public.my_totp_factor', 'neutral'),
   -- 000160 (12A-02): a limiter hit reads no tenant data; session_status_check answers my_tenant_access (the level itself).
   ('public.rate_limit_hit', 'neutral'), ('public.session_status_check', 'neutral'),
   -- 000161 (12A-03): record_consent needs the active, full clinic; a patient's STOP reply is honoured at any level (it only withdraws).
@@ -662,7 +665,7 @@ insert into c2c_access values
   -- secret rotation need the active, full clinic.
   ('public.api_v1_slots', 'refuses'), ('public.api_v1_appointments_list', 'refuses'), ('public.api_v1_book', 'refuses'),
   ('public.api_v1_reschedule', 'refuses'), ('public.api_v1_cancel', 'refuses'), ('public.api_v1_patient_lookup', 'refuses'),
-  ('public.api_v1_set_enabled', 'refuses'), ('public.webhook_secret_rotate', 'refuses'),
+  ('public.api_v1_set_enabled', 'refuses'), ('public.webhook_secret_rotate', 'refuses'), ('public.api_key_create', 'refuses'), ('public.webhook_subscription_create', 'refuses'),
   ('public.consume_reschedule_token', 'token'), ('public.get_reschedule_context', 'token'), ('public.get_reschedule_slots', 'token'), ('public.resolve_share_token', 'token'),
   ('public.share_token_object', 'token'),
   ('public.claim_jobs', 'claim'), ('public.complete_job', 'claim'), ('public.defer_job', 'claim'), ('public.fail_job', 'claim'),

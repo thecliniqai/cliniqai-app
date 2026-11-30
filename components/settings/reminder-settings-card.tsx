@@ -58,7 +58,7 @@ export function ReminderSettingsCard({ initial }: ReminderSettingsCardProps) {
       <CardHeader>
         <div className="flex items-center gap-2">
           <BellRing aria-hidden="true" className="size-5 text-accent-fg" />
-          <CardTitle className="text-h3">Appointment reminders</CardTitle>
+          <CardTitle className="text-title-3">Appointment reminders</CardTitle>
         </div>
         <CardDescription>
           WhatsApp reminders before each booked appointment, sent only to patients who agreed to them. A reminder that falls in the clinic&apos;s

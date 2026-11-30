@@ -17,7 +17,7 @@ import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
 import { markAction } from "@/lib/observability/db-timing";
 import { contextFailureToAppError } from "@/lib/commands/context-error";
 import { appError, type Result } from "@/lib/errors/app-error";
-import { requireRecentAuth } from "@/lib/auth/recent-auth";
+import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
 import { enforce } from "@/lib/rate-limit/limit";
 
 const inviteStaffSchema = z.object({
@@ -274,9 +274,18 @@ export async function removeStaff(input: { membershipId: string; reason: string 
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
+  // V2-11 11-07 (D-11, review L-2): removing an owner or an admin needs recent authentication (the target's role read under RLS
+  // in the session's clinic; `remove_member` repeats the check in the database, migration 000175).
+  if (await staffService.targetIsOwnerOrAdmin(resolved.ctx, parsed.data.membershipId)) {
+    const recent = await requireRecentAuth("staff.remove", "sensitive");
+    if (!recent.ok) return { success: false, error: recent.error };
+  }
 
   const removed = await staffService.removeStaff(resolved.ctx, parsed.data);
-  if (!removed.ok) return { success: false, error: removed.error.message };
+  if (!removed.ok) {
+    if (removed.error.reason === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("staff.remove") };
+    return { success: false, error: removed.error.message };
+  }
   // V2-09d: memberships changed: this device's session context is read again (the removed member's own device keeps
   // navigation for at most the cookie's 5 minutes; RLS refuses their data at once).
   await forgetSessionContext();
@@ -346,6 +355,9 @@ export async function transferOwnershipAction(
   const recent = await requireRecentAuth("staff.owner_transfer", "most-sensitive");
   if (!recent.ok) return { ok: false, error: appError(recent.reason === "UNAVAILABLE" ? "DEPENDENCY_FAILED" : recent.reason === "UNAUTHENTICATED" ? "UNAUTHENTICATED" : "FORBIDDEN", { message: recent.error, reason: recent.reason }) };
   const result = await staffService.transferOwnership(resolved.ctx, input ?? ({} as never), clientRequestId);
+  if (!result.ok && result.error.reason === "RECENT_AUTH_REQUIRED") {
+    return { ok: false, error: appError("FORBIDDEN", { message: await recentAuthRefusalAfterDb("staff.owner_transfer"), reason: "RECENT_AUTH_REQUIRED" }) };
+  }
   // The caller's own role may have changed (step down): this device's session context is read again.
   if (result.ok) await forgetSessionContext();
   return result;

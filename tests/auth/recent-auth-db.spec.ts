@@ -74,7 +74,7 @@ vi.mock("next/cache", async (importOriginal) => {
 import { RECENT_AUTH_ACTIONS } from "@/lib/auth/sensitive-actions";
 import { RECENT_AUTH_MESSAGES, recentAuthRefusal } from "@/lib/auth/recent-auth-rules";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
-import { transferOwnershipAction } from "@/features/staff/actions";
+import { removeStaff, transferOwnershipAction } from "@/features/staff/actions";
 import { updateStaffMember } from "@/features/settings/actions";
 import { createApiKey, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
@@ -89,7 +89,7 @@ import {
 } from "@/features/auth/security-actions";
 import { publicEnv } from "@/lib/env";
 import { psql } from "../helpers/sql";
-import { seededUserPassword, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
+import { addMemberToTenant, seededUserPassword, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { totpCode } from "../helpers/totp";
 import { timeTravelSessions } from "../helpers/session-time-travel";
 
@@ -115,7 +115,15 @@ const CASES: Record<string, Call> = {
   },
   "features/auth/security-actions.ts#requestEmailChangeAction": () => requestEmailChangeAction({ newEmail: `recent-${randomUUID().slice(0, 8)}@example.com` }),
   "features/auth/security-actions.ts#unenrolTotpAction": () => unenrolTotpAction({ factorId: randomUUID() }),
+  // V2-11 11-07 (review L-2): removing an admin of the clinic (seeded in beforeAll; the passing control removes it).
+  "features/staff/actions.ts#removeStaff": () => removeStaff({ membershipId: adminTarget.membershipId, reason: "Synthetic recent-auth removal" }),
+  // V2-11 11-07 (review HIGH-2): enrolling a factor (the passing control of start leaves an unverified factor, removed by the next start).
+  "features/auth/security-actions.ts#startTotpEnrolmentAction": () => startTotpEnrolmentAction(),
+  "features/auth/security-actions.ts#verifyTotpEnrolmentAction": () => verifyTotpEnrolmentAction({ factorId: randomUUID(), code: "123456" }),
 };
+
+/** The admin the removeStaff case removes (an owner or admin target needs recent authentication). */
+const adminTarget = { membershipId: "" };
 
 const ENTRIES = Object.entries(RECENT_AUTH_ACTIONS).flatMap(([action, spec]) => spec.entries.map((entry) => ({ action, entry, level: spec.level })));
 
@@ -175,6 +183,8 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
 
   beforeAll(async () => {
     owner = await seedTenantWithOwner(`Synthetic Recent Auth ${randomUUID().slice(0, 6)}`);
+    const admin = await addMemberToTenant(owner.tenantId, "admin");
+    adminTarget.membershipId = psql(`select id from public.memberships where tenant_id = '${owner.tenantId}' and user_id = '${admin.userId}'`)[0]!;
     stale = await signIn(owner.userEmail);
     await age(stale, 11 * 60);
     fresh = await signIn(owner.userEmail);
@@ -193,9 +203,9 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
     const answer = await outcome(CASES[entry]!);
     expect(recentAuthRefusal(answer), JSON.stringify(answer).slice(0, 300)).toBe("password");
     if (entry.startsWith("app/")) expect(answer).toMatchObject({ status: 403, reason: "RECENT_AUTH_REQUIRED" });
-    const body = state.calls.filter((c) => !["from:memberships", "rpc:session_is_live", "rpc:my_tenant_access", "rpc:my_totp_enrolled"].includes(c));
+    const body = state.calls.filter((c) => !["from:memberships", "rpc:session_is_live", "rpc:my_tenant_access", "rpc:my_totp_factor"].includes(c));
     expect(body, "nothing of the action body ran").toEqual([]);
-    expect(state.calls).toContain("rpc:my_totp_enrolled");
+    expect(state.calls).toContain("rpc:my_totp_factor");
   }, 30_000);
 
   it.each(ENTRIES)("control, password just entered: $entry gets past the gate", async ({ entry }) => {
@@ -297,6 +307,8 @@ describe("V2-11 11-04 D-11: recent authentication on every listed entry point (l
     }, 60_000);
 
     it("an aal2 session whose code is 11 minutes old is refused again", async () => {
+      // 11-07 (HIGH-2): the clock moves for the factor too (its enrolment stays after the session's password, as in real time).
+      psql(`update auth.mfa_factors set created_at = created_at - interval '11 minutes' where id = '${factorId}'`);
       await age(client, 11 * 60);
       request(client);
       expect(recentAuthRefusal(await createApiKey("Synthetic stale TOTP key", ["slots:read"]))).toBe("totp");

@@ -5,9 +5,11 @@
  * download, Call clinic). axe 0 serious/critical and no horizontal scroll in every state; responses `no-store`, no `Set-Cookie`. 0 retries.
  */
 import { expect, test } from "../fixtures";
-import { expectPublicHeaders, expectPublicPageClean, newToken, seedShareClinic, widthsFor, type ShareClinic } from "./support";
+import { asNewVisitor, expectPublicHeaders, expectPublicPageClean, newToken, PER_TEST_ADDRESS, seedShareClinic, widthsFor, type ShareClinic } from "./support";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+// V2-11 11-07: one synthetic client address per test (support.ts PER_TEST_ADDRESS); the state loops take a new one per visit.
+test.use(PER_TEST_ADDRESS);
 
 let full: ShareClinic;
 let expired: ShareClinic;
@@ -88,6 +90,7 @@ test("every state of /reports/view at 320, 360, 820 and 1280 px: the state's fie
   for (const size of widthsFor(testInfo.project.name)) {
     if (size) await page.setViewportSize(size);
     for (const s of states) {
+      await asNewVisitor(page);
       await page.goto(s.path);
       await s.check();
       await expectPublicPageClean(page, testInfo, `report-${s.label}`);

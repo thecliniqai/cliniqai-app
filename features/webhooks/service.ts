@@ -1,9 +1,9 @@
 import "server-only";
 
-import crypto from "crypto";
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
+import { recentAuthRefusalAfterDb } from "@/lib/auth/recent-auth";
 import { validateWebhookEndpoint } from "@/lib/webhooks/ssrf";
 import { enqueueWebhookEvent, EnqueueError } from "@/lib/jobs/enqueue";
 
@@ -110,8 +110,6 @@ export async function createWebhookSubscription(
 }> {
   try {
     assertPerm(ctx.role, "clinic:manage");
-    const session = ctx;
-    const supabase = ctx.db;
 
     const cleanUrl = (data.endpointUrl || "").trim();
     if (!cleanUrl) {
@@ -134,44 +132,23 @@ export async function createWebhookSubscription(
       };
     }
 
-    // Generate signing secret
-    const secret = "whsec_" + crypto.randomBytes(24).toString("hex");
+    // V2-11 11-07 (D-11, review HIGH-1): through `public.webhook_subscription_create` (definer: clinic:manage on the active clinic,
+    // recent authentication in the database too; it generates the signing secret and writes the `webhook.create` audit row, origin only).
+    const { data: created, error: insertErr } = await ctx.db.rpc("webhook_subscription_create", {
+      p_tenant_id: ctx.tenantId,
+      p_endpoint_url: cleanUrl,
+      p_event_types: data.eventTypes,
+    });
+    const row = (created ?? null) as (Record<string, unknown> & { signing_secret?: unknown }) | null;
+    const secret = typeof row?.signing_secret === "string" ? row.signing_secret : null;
 
-    const { data: created, error: insertErr } = await (
-      supabase.from("webhook_subscriptions") as any
-    )
-      .insert({
-        tenant_id: session.tenantId,
-        endpoint_url: cleanUrl,
-        event_types: data.eventTypes,
-        signing_secret: secret,
-        is_active: true,
-        created_by: session.userId,
-      })
-      .select(WEBHOOK_LIST_COLUMNS)
-      .single();
-
-    if (insertErr || !created) {
+    if (insertErr || !row || !secret) {
+      if (insertErr?.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("webhooks.create") };
       log.error({ event: "webhooks.subscription_insert.failed", code: errorTag(insertErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
       return { success: false, error: "Failed to save webhook subscription." };
     }
 
-    // Audit trail (D-08, AGENTS.md §10)
-    try {
-      await recordAudit(ctx, {
-        action: "webhook.create",
-        entityType: "webhook",
-        entityId: created.id,
-        metadata: {
-          // Origin only (03-13d; review E-7): a receiver's path or query often carries its own token.
-          reason: `Webhook subscription registered for ${new URL(cleanUrl).origin}`,
-        },
-      });
-    } catch (auditErr) {
-      log.warn({ event: "webhooks.subscription_create_audit.failed", code: errorTag(auditErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
-    }
-
-    return { success: true, subscription: toItem(created), signingSecret: secret };
+    return { success: true, subscription: toItem(row), signingSecret: secret };
   } catch (err: unknown) {
     log.error({ event: "webhooks.subscription_create.failed", code: errorTag(err), requestId: await getRequestId(), tenantId: ctx.tenantId });
     return {
@@ -198,6 +175,7 @@ export async function rotateWebhookSecret(
     }
     const { data, error } = await ctx.db.rpc("webhook_secret_rotate", { p_tenant_id: ctx.tenantId, p_subscription_id: subscriptionId });
     if (error) {
+      if (error.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("webhooks.rotate_secret") };
       const notFound = error.message === "NOT_FOUND";
       log.warn({ event: "webhooks.secret_rotate.refused", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
       return { success: false, error: notFound ? "Webhook subscription not found." : "Failed to rotate the signing secret." };
