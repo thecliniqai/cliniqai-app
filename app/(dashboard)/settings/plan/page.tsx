@@ -45,8 +45,8 @@ function formatDate(iso: string): string {
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <dt className="text-sm text-gray-500">{label}</dt>
-      <dd className="text-sm font-medium text-gray-900">{children}</dd>
+      <dt className="text-sm text-fg-muted">{label}</dt>
+      <dd className="text-sm font-medium text-fg">{children}</dd>
     </div>
   );
 }
@@ -66,10 +66,10 @@ async function BillingSettingsPage() {
     overview = await getSubscriptionOverview();
   } catch {
     return (
-      <Card className="max-w-3xl border-red-200 bg-red-50/50">
+      <Card className="max-w-3xl border-danger-border/30 bg-danger-bg/50">
         <CardContent className="p-6">
-          <h2 className="text-base font-bold text-red-700">Access Denied</h2>
-          <p className="text-xs text-red-600 mt-1">
+          <h2 className="text-base font-bold text-danger-fg">Access Denied</h2>
+          <p className="text-xs text-danger-fg mt-1">
             Billing details are restricted to Clinic Owners and Administrators.
           </p>
         </CardContent>
@@ -82,9 +82,9 @@ async function BillingSettingsPage() {
 
   return (
     <div className="space-y-6 max-w-3xl" data-testid="billing-settings">
-      <div className="pb-2 border-b border-gray-200">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">Subscription & Billing</h1>
-        <p className="text-sm text-gray-600 mt-0.5">Your clinic&apos;s plan status and access dates.</p>
+      <div className="pb-2 border-b border-border">
+        <h1 className="text-2xl font-bold tracking-tight text-fg">Subscription & Billing</h1>
+        <p className="text-sm text-fg-secondary mt-0.5">Your clinic&apos;s plan status and access dates.</p>
       </div>
 
       <Card>
@@ -101,7 +101,7 @@ async function BillingSettingsPage() {
         </CardHeader>
         <CardContent>
           {subscription ? (
-            <dl className="divide-y divide-gray-100" data-testid="subscription-overview">
+            <dl className="divide-y divide-border-subtle" data-testid="subscription-overview">
               <Row label="Status">
                 <Badge color={STATUS_LABEL[subscription.status].color} size="sm">
                   {STATUS_LABEL[subscription.status].label}
@@ -131,9 +131,9 @@ async function BillingSettingsPage() {
               {subscription.cancelAtPeriodEnd && <Row label="Renewal">Cancels at the end of the period</Row>}
             </dl>
           ) : (
-            <p className="text-xs text-gray-500 py-4 text-center">No subscription record found for this clinic.</p>
+            <p className="text-xs text-fg-muted py-4 text-center">No subscription record found for this clinic.</p>
           )}
-          <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600" role="note">
+          <p className="mt-4 rounded-lg bg-surface-soft px-3 py-2 text-xs text-fg-secondary" role="note">
             Plan management arrives with billing (V2-13b).
           </p>
         </CardContent>

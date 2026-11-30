@@ -17,10 +17,10 @@ async function DeveloperSettingsPage() {
     // 05-10b: a clinic that is not `full` goes to its locked/onboarding page, not "Access Denied".
     await redirectIfTenantLocked(err);
     return (
-      <Card className="max-w-2xl border-rose-200 bg-rose-50/50">
+      <Card className="max-w-2xl border-danger-border/30 bg-danger-bg/50">
         <CardContent className="p-6">
           <h2 className="text-base font-semibold text-danger-fg">Access Denied</h2>
-          <p className="text-xs text-rose-600 mt-1 leading-relaxed">
+          <p className="text-xs text-danger-fg mt-1 leading-relaxed">
             Developer settings are restricted to Clinic Owners and Administrators. Contact your clinic owner to request access.
           </p>
         </CardContent>

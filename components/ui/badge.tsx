@@ -27,26 +27,26 @@ export function Badge({
     "inline-flex items-center justify-center font-medium rounded-full select-none gap-1 shrink-0";
 
   const sizeStyles = {
-    sm: "px-2 py-0.5 text-[11px] leading-tight",
+    sm: "px-2 py-0.5 text-caption leading-tight",
     md: "px-2.5 py-0.5 text-xs leading-normal",
   }[size];
 
   const colorStyles = {
     light: {
       primary: "bg-accent-subtle text-accent border border-accent/20",
-      success: "bg-emerald-50 text-emerald-700 border border-emerald-200",
-      warning: "bg-amber-50 text-amber-700 border border-amber-200",
-      error: "bg-rose-50 text-rose-700 border border-rose-200",
-      info: "bg-sky-50 text-sky-700 border border-sky-200",
-      gray: "bg-gray-100 text-gray-700 border border-gray-200",
+      success: "bg-success-bg text-success-fg border border-success-border/30",
+      warning: "bg-warning-bg text-warning-fg border border-warning-border/30",
+      error: "bg-danger-bg text-danger-fg border border-danger-border/30",
+      info: "bg-info-bg text-info-fg border border-info-border/30",
+      gray: "bg-surface-muted text-fg-secondary border border-border",
     },
     solid: {
-      primary: "bg-accent text-white",
-      success: "bg-success-solid text-white",
-      warning: "bg-warning-solid text-white",
-      error: "bg-danger-solid text-white",
-      info: "bg-sky-600 text-white",
-      gray: "bg-gray-700 text-white",
+      primary: "bg-accent text-fg-on-accent",
+      success: "bg-success-solid text-fg-on-accent",
+      warning: "bg-warning-solid text-fg-on-accent",
+      error: "bg-danger-solid text-fg-on-accent",
+      info: "bg-info-solid text-fg-on-accent",
+      gray: "bg-fg-secondary text-fg-on-accent",
     },
   }[variant][color];
 

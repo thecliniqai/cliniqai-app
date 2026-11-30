@@ -1,5 +1,6 @@
 "use client";
 
+import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -192,21 +193,21 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <main className="min-h-app w-full flex flex-col lg:flex-row bg-white">
+    <main className="min-h-app w-full flex flex-col lg:flex-row bg-surface">
       <ClinicShowcasePanel />
 
-      <div className="w-full lg:w-1/2 min-h-app flex items-center justify-center p-6 sm:p-12 xl:p-16 bg-white">
+      <div className="w-full lg:w-1/2 min-h-app flex items-center justify-center p-6 sm:p-12 xl:p-16 bg-surface">
         <div className="w-full max-w-md mx-auto space-y-7">
           <AuthMobileBrand />
 
           <div>
-            <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100 text-accent flex items-center justify-center mb-4 shadow-2xs">
+            <div className="w-11 h-11 rounded-2xl bg-accent-tint border border-accent-border text-accent flex items-center justify-center mb-4 shadow-2xs">
               <KeyRound className="w-5 h-5" aria-hidden="true" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-fg">
               {step === "request" ? "Reset your password" : step === "reset" ? "Set a new password" : "Password changed"}
             </h1>
-            <p className="text-sm text-gray-500 mt-1.5">
+            <p className="text-sm text-fg-muted mt-1.5">
               {step === "request"
                 ? `Enter your clinic email and we'll send you an ${RECOVERY_CODE_LENGTH}-digit code.`
                 : step === "reset"
@@ -233,7 +234,7 @@ export default function ForgotPasswordPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@clinic.com"
                   required
-                  autoFocus
+                  ref={focusOnMount}
                   className="h-11"
                 />
               </Field>
@@ -254,8 +255,8 @@ export default function ForgotPasswordPage() {
               noValidate
               aria-describedby="reset-error reset-notice"
             >
-              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200 text-sm">
-                <span className="min-w-0 truncate text-gray-700">
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-soft border border-border text-sm">
+                <span className="min-w-0 truncate text-fg-secondary">
                   <span className="sr-only">Code sent to </span>
                   {email.trim()}
                 </span>
@@ -290,7 +291,7 @@ export default function ForgotPasswordPage() {
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, RECOVERY_CODE_LENGTH))}
                   required
-                  autoFocus
+                  ref={focusOnMount}
                   disabled={codeAccepted}
                   className="h-11 text-center text-lg tabular-nums tracking-[0.3em]"
                 />
@@ -334,7 +335,7 @@ export default function ForgotPasswordPage() {
 
               {!codeAccepted && (
                 <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="text-gray-500">Didn&apos;t get the email?</span>
+                  <span className="text-fg-muted">Didn&apos;t get the email?</span>
                   <button
                     type="button"
                     onClick={handleResend}
@@ -362,12 +363,12 @@ export default function ForgotPasswordPage() {
           )}
 
           {step !== "done" && (
-            <div className="pt-4 border-t border-gray-100">
+            <div className="pt-4 border-t border-border-subtle">
               {codeAccepted ? (
                 <button
                   type="button"
                   onClick={handleCancel}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-600 hover:text-gray-900 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-fg-secondary hover:text-fg rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   Cancel and back to sign in
@@ -375,7 +376,7 @@ export default function ForgotPasswordPage() {
               ) : (
                 <Link
                   href="/login"
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-600 hover:text-gray-900 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-fg-secondary hover:text-fg rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   Back to sign in

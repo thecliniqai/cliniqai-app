@@ -24,12 +24,15 @@
  * below (06-02a…06-04b apply them) and StatusChip's cancelled variant (06-03a). Fonts load from `app/fonts/fonts.ts`
  * (`next/font/local`, Inter + Manrope), which inserts the metric-matched "… Fallback" faces named in the stacks.
  *
- * The Tailwind default palette stays available until the palette reset (M5, V2-11); the UI policy reports its use.
+ * The Tailwind default palette is reset (`--color-*: initial`, M5, V2-11 11-06); the UI policy's raw-palette rule blocks its
+ * names.
  * lib/design/tokens.ts mirrors the few values non-CSS code needs (tests/design/tokens.spec.ts keeps them equal).
  */
 
-/* 1. RAW: the approved palette */
+/* 1. RAW: the approved palette. The palette reset (M5, V2-11 11-06) drops every Tailwind default colour first, so a
+   raw `text-gray-500` or `bg-black` compiles to nothing; only the names below and the semantic layer exist. */
 @theme {
+  --color-*: initial;
   --color-white: #ffffff;
 
   /* Slate neutrals under the approved "mineral-*" names; mineral-900 is Midnight */
@@ -422,7 +425,7 @@ input[aria-hidden="true"] {
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #D1D5DB;
+  background: var(--color-mineral-300);
   border-radius: 9999px;
 }
 

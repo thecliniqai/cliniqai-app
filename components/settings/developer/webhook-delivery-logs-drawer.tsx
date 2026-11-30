@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { X, ChevronDown, ChevronRight, FileText, CheckCircle2, AlertCircle, Clock } from "lucide-react";
 import { WebhookSubscriptionItem, WebhookDeliveryLogItem } from "@/features/webhooks/actions";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { DialogTitle } from "@/components/ui/dialog";
 
 export interface WebhookDeliveryLogsDrawerProps {
   open: boolean;
@@ -26,20 +28,6 @@ export function WebhookDeliveryLogsDrawer({
   const [filter, setFilter] = useState<FilterType>("all");
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
 
-  // Close on Escape key
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "unset";
-    };
-  }, [open, onClose]);
-
   if (!open || !subscription) return null;
 
   const filteredLogs = logs.filter((log) => {
@@ -53,20 +41,12 @@ export function WebhookDeliveryLogsDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-fg/40 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Slide-over Right Drawer (480px) */}
-      <div
-        role="dialog"
-        aria-modal="true"
+    <Sheet open onOpenChange={(next) => (next ? undefined : onClose())}>
+      <SheetContent
+        placement="right"
         aria-label="Webhook Delivery Logs Drawer"
-        className="relative z-50 flex h-full w-full max-w-full sm:max-w-[480px] flex-col bg-surface border-l border-border shadow-2xl overflow-hidden"
+        aria-describedby={undefined}
+        className="flex h-full flex-col overflow-hidden"
       >
         {/* Sticky Header (06-UI-SPEC.md §2.3) */}
         <div className="flex shrink-0 items-start justify-between border-b border-border p-6 bg-surface">
@@ -75,9 +55,7 @@ export function WebhookDeliveryLogsDrawer({
               <div className="w-7 h-7 rounded-lg bg-accent-subtle text-accent flex items-center justify-center shrink-0">
                 <FileText className="w-4 h-4" />
               </div>
-              <h2 className="text-lg font-semibold text-fg tracking-tight">
-                Webhook Delivery Logs
-              </h2>
+              <DialogTitle className="font-sans text-lg font-semibold text-fg tracking-tight">Webhook Delivery Logs</DialogTitle>
             </div>
             <p className="text-xs sm:text-sm text-fg-muted mt-1 truncate" title={subscription.endpointUrl}>
               Recent HTTP delivery attempts for {subscription.endpointUrl}
@@ -164,9 +142,11 @@ export function WebhookDeliveryLogsDrawer({
                   className="rounded-xl border border-border bg-surface overflow-hidden shadow-theme-xs hover:border-border-strong transition-colors"
                 >
                   {/* Summary Row */}
-                  <div
+                  <button
+                    type="button"
                     onClick={() => toggleExpand(log.id)}
-                    className="p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none bg-surface hover:bg-hover/50"
+                    aria-expanded={isExpanded}
+                    className="w-full text-left p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none bg-surface hover:bg-hover/50"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {isExpanded ? (
@@ -219,7 +199,7 @@ export function WebhookDeliveryLogsDrawer({
                         </span>
                       )}
                     </div>
-                  </div>
+                  </button>
 
                   {/* Expanded Detail Accordion */}
                   {isExpanded && (
@@ -260,7 +240,7 @@ export function WebhookDeliveryLogsDrawer({
             Close Delivery Logs
           </Button>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }

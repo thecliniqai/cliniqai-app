@@ -114,14 +114,14 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <div
           className={`p-4 rounded-xl flex items-center gap-2.5 text-sm font-medium border ${
             statusMessage.type === "success"
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-              : "bg-rose-50 text-rose-800 border-rose-200"
+              ? "bg-success-bg text-success-fg border-success-border/30"
+              : "bg-danger-bg text-danger-fg border-danger-border/30"
           }`}
         >
           {statusMessage.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-success-fg shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-danger-fg shrink-0" />
           )}
           <span>{statusMessage.text}</span>
         </div>
@@ -132,7 +132,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-accent border border-blue-100">
+              <div className="w-8 h-8 rounded-lg bg-accent-tint flex items-center justify-center text-accent border border-accent-border">
                 <User className="w-4 h-4" />
               </div>
               <div>
@@ -186,7 +186,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                   type="email"
                   disabled
                   value={user.email}
-                  className="ps-9 bg-gray-50 text-gray-500 cursor-not-allowed"
+                  className="ps-9 bg-surface-soft text-fg-muted cursor-not-allowed"
                 />
               </div>
             </Field>
@@ -202,7 +202,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                   type="text"
                   disabled
                   value={clinicName}
-                  className="ps-9 bg-gray-50 text-gray-500 cursor-not-allowed font-medium"
+                  className="ps-9 bg-surface-soft text-fg-muted cursor-not-allowed font-medium"
                 />
               </div>
             </Field>
@@ -215,7 +215,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100">
+              <div className="w-8 h-8 rounded-lg bg-success-bg flex items-center justify-center text-success-fg border border-success-border/30">
                 <GraduationCap className="w-4 h-4" />
               </div>
               <div>
@@ -261,7 +261,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                     id="profile_specialty"
                     value={defaultSpecialty}
                     onChange={(e) => setDefaultSpecialty(e.target.value)}
-                    className="w-full h-10 ps-9 pe-3 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-900 focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                    className="w-full h-10 ps-9 pe-3 rounded-xl border border-border-strong bg-surface text-sm font-medium text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                   >
                     <option value="general_physician">General Physician</option>
                     <option value="dental">Dental</option>
@@ -292,13 +292,13 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
 
               {/* Quick Add Chips */}
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] text-gray-500 font-medium me-1">Quick Add:</span>
+                <span className="text-caption text-fg-muted font-medium me-1">Quick Add:</span>
                 {["MBBS", "MD", "MS", "DNB", "BDS", "MDS", "DM", "MCh", "DCH", "DGO"].map((deg) => (
                   <button
                     key={deg}
                     type="button"
                     onClick={() => addDegreeChip(deg)}
-                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-blue-200 text-accent hover:bg-blue-50 transition-colors cursor-pointer"
+                    className="px-2 py-0.5 rounded-md text-caption font-semibold bg-surface border border-accent-border text-accent hover:bg-accent-subtle transition-colors cursor-pointer"
                   >
                     +{deg}
                   </button>
@@ -307,18 +307,18 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
             </div>
 
             {/* Prescription Preview Banner */}
-            <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 flex items-start gap-3 text-xs text-gray-600">
+            <div className="p-3.5 rounded-xl bg-surface-soft border border-border flex items-start gap-3 text-xs text-fg-secondary">
               <Stethoscope className="w-4 h-4 text-accent shrink-0 mt-0.5" />
               <div>
-                <span className="font-semibold text-gray-800 block">
+                <span className="font-semibold text-fg block">
                   How this appears on patient documents:
                 </span>
-                <span className="text-gray-900 font-medium">
+                <span className="text-fg font-medium">
                   {fullName ? fullName : "Dr. [Your Name]"}
                   {qualifications ? `, ${qualifications}` : ""}
                 </span>
                 {medicalCouncilRegNo && (
-                  <span className="text-gray-500 block">
+                  <span className="text-fg-muted block">
                     Reg No: {medicalCouncilRegNo}
                   </span>
                 )}
@@ -333,7 +333,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <Button
           type="submit"
           disabled={isPending}
-          className="h-11 px-6 rounded-xl bg-accent text-white hover:bg-accent-hover font-semibold text-sm shadow-theme-xs cursor-pointer flex items-center gap-2"
+          className="h-11 px-6 rounded-xl bg-accent text-fg-on-accent hover:bg-accent-hover font-semibold text-sm shadow-theme-xs cursor-pointer flex items-center gap-2"
         >
           <Save className="w-4 h-4" />
           <span>{isPending ? "Saving Profile..." : "Save Profile Settings"}</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClinic } from "@/features/clinics/actions";
@@ -34,19 +35,19 @@ export function NewClinicForm() {
   };
 
   return (
-    <main className="min-h-app bg-gray-50/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white p-8 sm:p-10 rounded-2xl border border-gray-200 shadow-theme-sm">
+    <main className="min-h-app bg-surface-soft/70 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-surface p-8 sm:p-10 rounded-2xl border border-border shadow-theme-sm">
         <div className="mb-8 text-center flex flex-col items-center">
-          <div className="w-12 h-12 rounded-2xl bg-accent text-white flex items-center justify-center mb-4 shadow-theme-xs">
+          <div className="w-12 h-12 rounded-2xl bg-accent text-fg-on-accent flex items-center justify-center mb-4 shadow-theme-xs">
             <Building2 className="w-6 h-6" />
           </div>
-          <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-accent-subtle text-accent-fg border border-accent-border mb-2">
+          <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-caption font-semibold bg-accent-subtle text-accent-fg border border-accent-border mb-2">
             Step 1 of 2
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+          <h1 className="text-2xl font-bold tracking-tight text-fg">
             Setup your clinic
           </h1>
-          <p className="text-sm text-gray-500 mt-1.5 max-w-xs">
+          <p className="text-sm text-fg-muted mt-1.5 max-w-xs">
             Name your clinic workspace to initialize your patient roster
           </p>
         </div>
@@ -66,7 +67,7 @@ export function NewClinicForm() {
               onChange={(e) => setName(e.target.value)}
               placeholder="Enter clinic name"
               required
-              autoFocus
+              ref={focusOnMount}
             />
           </Field>
 
@@ -81,7 +82,7 @@ export function NewClinicForm() {
           </Button>
         </form>
 
-        <div className="mt-8 pt-6 border-t border-gray-100 text-center">
+        <div className="mt-8 pt-6 border-t border-border-subtle text-center">
           <p className="text-xs text-fg-subtle">
             You will be assigned as the founding Clinic Owner
           </p>

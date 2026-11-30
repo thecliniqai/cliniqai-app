@@ -16,6 +16,7 @@ import { createReferral, getReferralSignedUrl } from "@/features/referrals/actio
 import { Referral, ReferralType, ReferralUrgency, LetterheadMode } from "@/lib/db/types";
 import { reportClientError } from "@/lib/log/client";
 import { isViewLinkFresh } from "@/lib/storage/view-link";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 export interface CreateReferralModalProps {
   patientId: string;
@@ -198,28 +199,18 @@ export function CreateReferralModal({
   // 1. Success confirmation screen with direct PDF print action on same screen
   if (createdResult) {
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="referral-success-title"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto"
-      >
-        <div className="bg-white rounded-2xl shadow-theme-lg border border-gray-200 max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-6">
+      <Dialog open onOpenChange={(open) => (open ? undefined : handleClose())}>
+        <DialogContent size="lg" showClose={false} aria-describedby={undefined} className="gap-0 overflow-x-hidden p-0">
           {/* Header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-accent-subtle/60">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-accent-subtle/60">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-accent text-white flex items-center justify-center flex-shrink-0 shadow-xs">
+              <div className="w-9 h-9 rounded-xl bg-accent text-fg-on-accent flex items-center justify-center flex-shrink-0 shadow-xs">
                 <CheckCircle2 className="h-5 w-5" />
               </div>
               <div>
-                <h2
-                  id="referral-success-title"
-                  className="text-base font-bold text-gray-900"
-                >
-                  Referral Issued Successfully
-                </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Patient: <span className="font-semibold text-gray-800">{patientName}</span>
+                <DialogTitle className="font-sans text-base font-bold text-fg">Referral Issued Successfully</DialogTitle>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  Patient: <span className="font-semibold text-fg">{patientName}</span>
                 </p>
               </div>
             </div>
@@ -227,7 +218,7 @@ export function CreateReferralModal({
               type="button"
               onClick={handleClose}
               aria-label="Close dialog"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-subtle hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted transition-colors cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
@@ -235,18 +226,18 @@ export function CreateReferralModal({
 
           {/* Content */}
           <div className="p-6 space-y-4">
-            <div className="p-4 rounded-xl border border-gray-200 bg-sunken space-y-2.5">
+            <div className="p-4 rounded-xl border border-border bg-sunken space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  <div className="text-xs font-semibold text-fg-muted uppercase tracking-wider">
                     Referred To
                   </div>
-                  <div className="text-sm font-bold text-gray-900">
+                  <div className="text-sm font-bold text-fg">
                     {createdResult.referral.referred_to_name.startsWith("Dr.")
                       ? createdResult.referral.referred_to_name
                       : `Dr. ${createdResult.referral.referred_to_name}`}
                   </div>
-                  <div className="text-xs text-gray-600 mt-0.5">
+                  <div className="text-xs text-fg-secondary mt-0.5">
                     {createdResult.referral.referred_to_specialty
                       ? `${createdResult.referral.referred_to_specialty} • `
                       : ""}
@@ -258,47 +249,47 @@ export function CreateReferralModal({
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning-bg text-warning-fg border border-warning-border">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-caption font-semibold bg-warning-bg text-warning-fg border border-warning-border">
                     {createdResult.referral.status}
                   </span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-danger-bg text-danger-fg">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-caption font-bold bg-danger-bg text-danger-fg">
                     {createdResult.referral.urgency.toUpperCase()}
                   </span>
                 </div>
               </div>
 
-              <div className="text-xs text-gray-700 pt-2 border-t border-gray-200/60">
-                <span className="font-semibold text-gray-900">Reason: </span>
+              <div className="text-xs text-fg-secondary pt-2 border-t border-border/60">
+                <span className="font-semibold text-fg">Reason: </span>
                 {createdResult.referral.reason_for_referral}
               </div>
             </div>
 
-            <div className="rounded-xl border border-blue-200 bg-accent-subtle p-3.5 text-xs text-blue-900 flex items-start gap-2.5">
+            <div className="rounded-xl border border-accent-border bg-accent-subtle p-3.5 text-xs text-accent-fg flex items-start gap-2.5">
               <Printer className="h-4 w-4 text-accent flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-semibold text-blue-950">
+                <p className="font-semibold text-accent-fg">
                   Referral Note & Letter Ready for Printing
                 </p>
-                <p className="text-blue-800 leading-relaxed text-[11px]">
+                <p className="text-accent-fg leading-relaxed text-caption">
                   A new window was opened automatically with the printable referral note. You can also print or re-open it at any time using the button below.
                 </p>
               </div>
             </div>
 
             {error && (
-              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-rose-600 flex-shrink-0" />
+              <div className="rounded-xl border border-danger-border/30 bg-danger-bg p-3 text-xs text-danger-fg flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 text-danger-fg flex-shrink-0" />
                 <span>{error}</span>
               </div>
             )}
           </div>
 
           {/* Footer Actions */}
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5 px-6 py-4 border-t border-gray-100 bg-sunken">
+          <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5 px-6 py-4 border-t border-border-subtle bg-sunken">
             <button
               type="button"
               onClick={handleClose}
-              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl border border-border-strong bg-surface hover:bg-surface-muted text-fg-secondary text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer"
             >
               Done / Close
             </button>
@@ -307,7 +298,7 @@ export function CreateReferralModal({
               type="button"
               onClick={handlePrintLetter}
               disabled={isOpeningPdf}
-              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-hover text-fg-on-accent text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
             >
               {isOpeningPdf ? (
                 <>
@@ -322,34 +313,24 @@ export function CreateReferralModal({
               )}
             </button>
           </div>
-        </div>
-      </div>
+        </DialogContent>
+      </Dialog>
     );
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-referral-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto"
-    >
-      <div className="bg-white rounded-2xl shadow-theme-lg border border-gray-200 max-w-2xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-6">
+    <Dialog open onOpenChange={(open) => (open || isSubmitting ? undefined : handleClose())}>
+      <DialogContent size="lg" showClose={false} aria-describedby={undefined} className="gap-0 overflow-x-hidden p-0">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-sunken">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-sunken">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-accent-subtle text-accent flex items-center justify-center flex-shrink-0">
               <Share2 className="h-5 w-5" />
             </div>
             <div>
-              <h2
-                id="create-referral-title"
-                className="text-base font-bold text-gray-900"
-              >
-                Issue Clinical Referral
-              </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Patient: <span className="font-semibold text-gray-800">{patientName}</span>
+              <DialogTitle className="font-sans text-base font-bold text-fg">Issue Clinical Referral</DialogTitle>
+              <p className="text-xs text-fg-muted mt-0.5">
+                Patient: <span className="font-semibold text-fg">{patientName}</span>
                 {patientPhone ? ` • ${patientPhone}` : ""}
               </p>
             </div>
@@ -358,34 +339,34 @@ export function CreateReferralModal({
             type="button"
             onClick={handleClose}
             aria-label="Close dialog"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-subtle hover:text-gray-700 hover:bg-gray-100 transition-colors"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-6 space-y-5">
           {error && (
-            <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-800 flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-rose-600 flex-shrink-0" />
+            <div className="rounded-xl border border-danger-border/30 bg-danger-bg p-3.5 text-xs text-danger-fg flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-danger-fg flex-shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {/* 1. Referral Type Tabs */}
           <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+            <p className="block text-xs font-semibold text-fg-secondary mb-1.5">
               Referral Destination
-            </label>
-            <div className="grid grid-cols-2 gap-2 bg-gray-100 p-1 rounded-xl">
+            </p>
+            <div className="grid grid-cols-2 gap-2 bg-surface-muted p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => setReferralType("out_of_network")}
                 className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
                   referralType === "out_of_network"
-                    ? "bg-white text-gray-900 shadow-xs"
-                    : "text-gray-600 hover:text-gray-900"
+                    ? "bg-surface text-fg shadow-xs"
+                    : "text-fg-secondary hover:text-fg"
                 }`}
               >
                 <User className="h-3.5 w-3.5 text-accent" />
@@ -396,45 +377,45 @@ export function CreateReferralModal({
                 onClick={() => setReferralType("in_network")}
                 className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
                   referralType === "in_network"
-                    ? "bg-white text-gray-900 shadow-xs"
-                    : "text-gray-600 hover:text-gray-900"
+                    ? "bg-surface text-fg shadow-xs"
+                    : "text-fg-secondary hover:text-fg"
                 }`}
               >
-                <Building2 className="h-3.5 w-3.5 text-emerald-600" />
+                <Building2 className="h-3.5 w-3.5 text-success-fg" />
                 <span>In-Network Partner Clinic</span>
               </button>
             </div>
           </div>
 
           {/* 2. Recipient Specialist Details */}
-          <div className="space-y-3 p-4 rounded-xl border border-gray-200 bg-sunken">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-600">
+          <div className="space-y-3 p-4 rounded-xl border border-border bg-sunken">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
               Recipient Specialist Information
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Doctor / Specialist Name <span className="text-rose-500">*</span>
+                <label htmlFor="referral-to-name" className="block text-xs font-semibold text-fg-secondary mb-1">
+                  Doctor / Specialist Name <span className="text-danger-fg">*</span>
                 </label>
-                <input
+                <input id="referral-to-name"
                   type="text"
                   required
                   placeholder="e.g. Dr. Rajesh Verma"
                   value={referredToName}
                   onChange={(e) => setReferredToName(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-border-strong text-xs text-fg bg-surface focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label htmlFor="referral-specialty" className="block text-xs font-semibold text-fg-secondary mb-1">
                   Specialty
                 </label>
-                <select
+                <select id="referral-specialty"
                   value={referredToSpecialty}
                   onChange={(e) => setReferredToSpecialty(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-border-strong text-xs text-fg bg-surface focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                 >
                   {COMMON_SPECIALTIES.map((spec) => (
                     <option key={spec} value={spec}>
@@ -445,47 +426,47 @@ export function CreateReferralModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label htmlFor="referral-facility" className="block text-xs font-semibold text-fg-secondary mb-1">
                   Hospital / Facility Name
                 </label>
-                <input
+                <input id="referral-facility"
                   type="text"
                   placeholder="e.g. Max Super Speciality Hospital"
                   value={referredToFacility}
                   onChange={(e) => setReferredToFacility(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-border-strong text-xs text-fg bg-surface focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label htmlFor="referral-contact" className="block text-xs font-semibold text-fg-secondary mb-1">
                   Contact Phone / Email
                 </label>
-                <input
+                <input id="referral-contact"
                   type="text"
                   placeholder="e.g. +91 98112 23344"
                   value={referredToContact}
                   onChange={(e) => setReferredToContact(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-border-strong text-xs text-fg bg-surface focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                 />
               </div>
             </div>
 
             {/* In-Network Target Clinic ID */}
             {referralType === "in_network" && (
-              <div className="pt-2 border-t border-gray-200">
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Target Clinic ID (UUID) <span className="text-rose-500">*</span>
+              <div className="pt-2 border-t border-border">
+                <label htmlFor="referral-target-clinic" className="block text-xs font-semibold text-fg-secondary mb-1">
+                  Target Clinic ID (UUID) <span className="text-danger-fg">*</span>
                 </label>
-                <input
+                <input id="referral-target-clinic"
                   type="text"
                   required
                   placeholder="Paste destination clinic UUID..."
                   value={targetTenantId}
                   onChange={(e) => setTargetTenantId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white tabular-nums focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-border-strong text-xs text-fg bg-surface tabular-nums focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                 />
-                <p className="text-[11px] text-gray-500 mt-1">
+                <p className="text-caption text-fg-muted mt-1">
                   The target partner clinic will securely receive this referral in their Inbound Referrals register.
                 </p>
               </div>
@@ -496,9 +477,9 @@ export function CreateReferralModal({
           <div className="space-y-3">
             {/* Urgency Picker */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+              <p className="block text-xs font-semibold text-fg-secondary mb-1.5">
                 Clinical Urgency Level
-              </label>
+              </p>
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { id: "routine", label: "Routine (Regular OPD)" },
@@ -518,7 +499,7 @@ export function CreateReferralModal({
                             : id === "priority"
                             ? "bg-warning-bg border-warning-border text-warning-fg shadow-xs"
                             : "bg-accent-subtle border-accent-border text-accent shadow-xs"
-                          : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                          : "bg-surface border-border text-fg-secondary hover:bg-hover"
                       }`}
                     >
                       {label}
@@ -530,78 +511,76 @@ export function CreateReferralModal({
 
             {/* Reason for Referral */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Reason for Referral <span className="text-rose-500">*</span>
+              <label htmlFor="referral-reason" className="block text-xs font-semibold text-fg-secondary mb-1">
+                Reason for Referral <span className="text-danger-fg">*</span>
               </label>
-              <textarea
+              <textarea id="referral-reason"
                 rows={2}
                 required
                 placeholder="e.g. Suspected CAD with atypical angina; advice coronary angiogram and secondary evaluation"
                 value={reasonForReferral}
                 onChange={(e) => setReasonForReferral(e.target.value)}
-                className="w-full p-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                className="w-full p-3 rounded-xl border border-border-strong text-xs text-fg bg-surface placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
               />
             </div>
 
             {/* Provisional Diagnosis */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
+              <label htmlFor="referral-diagnosis" className="block text-xs font-semibold text-fg-secondary mb-1">
                 Provisional Diagnosis
               </label>
-              <input
+              <input id="referral-diagnosis"
                 type="text"
                 placeholder="e.g. Unstable Angina / Atypical CAD"
                 value={provisionalDiagnosis}
                 onChange={(e) => setProvisionalDiagnosis(e.target.value)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                className="w-full min-h-[44px] px-3 rounded-xl border border-border-strong text-xs text-fg bg-surface focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
               />
             </div>
 
             {/* Clinical Summary & Notes */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
+              <label htmlFor="referral-summary" className="block text-xs font-semibold text-fg-secondary mb-1">
                 Clinical Summary & Presenting History
               </label>
-              <textarea
+              <textarea id="referral-summary"
                 rows={3}
                 placeholder="Brief clinical context, physical findings, ECG/vitals highlights, or specific questions for the specialist..."
                 value={clinicalSummary}
                 onChange={(e) => setClinicalSummary(e.target.value)}
-                className="w-full p-3 rounded-xl border border-gray-300 text-xs text-gray-900 bg-white placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                className="w-full p-3 rounded-xl border border-border-strong text-xs text-fg bg-surface placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
               />
             </div>
           </div>
 
           {/* 4. DPDP Consent Toggle (In-Network only) */}
           {referralType === "in_network" && (
-            <div className="p-3.5 rounded-xl border border-blue-200 bg-accent-subtle space-y-2">
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input
+            <div className="p-3.5 rounded-xl border border-accent-border bg-accent-subtle space-y-2">
+              <label htmlFor="referral-history-consent" className="flex items-start gap-2.5 cursor-pointer">
+                <input id="referral-history-consent"
                   type="checkbox"
                   checked={patientConsentsHistory}
                   onChange={(e) => setPatientConsentsHistory(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-accent focus:ring-ring"
+                  className="mt-0.5 h-4 w-4 rounded border-border-strong text-accent focus:ring-ring"
                 />
-                <div className="text-xs">
-                  <span className="font-bold text-blue-900">
-                    DPDP Consent: Share Clinical History Summary
-                  </span>
-                  <p className="text-blue-800 text-[11px] mt-0.5">
+                <span className="text-xs">
+                  <span className="block font-bold text-accent-fg">DPDP Consent: Share Clinical History Summary</span>
+                  <span className="block text-accent-fg text-caption mt-0.5">
                     Patient has provided explicit consent to securely bundle their past encounter diagnoses, vitals, and current medication snapshots for the receiving clinician.
-                  </p>
-                </div>
+                  </span>
+                </span>
               </label>
             </div>
           )}
 
           {/* 5. Letterhead Stationery Mode */}
-          <div className="pt-3 border-t border-gray-100">
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+          <div className="pt-3 border-t border-border-subtle">
+            <p className="block text-xs font-semibold text-fg-secondary mb-1.5">
               Letterhead Paper Mode
-            </label>
+            </p>
             <div className="grid grid-cols-2 gap-2">
-              <label className="flex items-center gap-2 p-3 rounded-xl border border-gray-200 bg-sunken cursor-pointer hover:bg-gray-100 transition-colors">
-                <input
+              <label htmlFor="referral-letterhead-blank" className="flex items-center gap-2 p-3 rounded-xl border border-border bg-sunken cursor-pointer hover:bg-surface-muted transition-colors">
+                <input id="referral-letterhead-blank"
                   type="radio"
                   name="letterhead_mode"
                   value="blank_paper"
@@ -609,14 +588,14 @@ export function CreateReferralModal({
                   onChange={() => setLetterheadMode("blank_paper")}
                   className="text-accent focus:ring-ring"
                 />
-                <div className="text-xs">
-                  <div className="font-semibold text-gray-900">Blank Paper</div>
-                  <div className="text-[11px] text-gray-500">Prints clinic logo & header</div>
-                </div>
+                <span className="text-xs">
+                  <span className="block font-semibold text-fg">Blank Paper</span>
+                  <span className="block text-caption text-fg-muted">Prints clinic logo & header</span>
+                </span>
               </label>
 
-              <label className="flex items-center gap-2 p-3 rounded-xl border border-gray-200 bg-sunken cursor-pointer hover:bg-gray-100 transition-colors">
-                <input
+              <label htmlFor="referral-letterhead-preprinted" className="flex items-center gap-2 p-3 rounded-xl border border-border bg-sunken cursor-pointer hover:bg-surface-muted transition-colors">
+                <input id="referral-letterhead-preprinted"
                   type="radio"
                   name="letterhead_mode"
                   value="preprinted_letterhead"
@@ -624,28 +603,28 @@ export function CreateReferralModal({
                   onChange={() => setLetterheadMode("preprinted_letterhead")}
                   className="text-accent focus:ring-ring"
                 />
-                <div className="text-xs">
-                  <div className="font-semibold text-gray-900">Pre-printed Pad</div>
-                  <div className="text-[11px] text-gray-500">Leaves top letterhead margin</div>
-                </div>
+                <span className="text-xs">
+                  <span className="block font-semibold text-fg">Pre-printed Pad</span>
+                  <span className="block text-caption text-fg-muted">Leaves top letterhead margin</span>
+                </span>
               </label>
             </div>
           </div>
 
           {/* Footer CTAs */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-border-subtle">
             <button
               type="button"
               disabled={isSubmitting}
               onClick={handleClose}
-              className="min-h-[44px] px-4 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors disabled:opacity-50"
+              className="min-h-[44px] px-4 rounded-xl border border-border-strong bg-surface hover:bg-hover text-fg-secondary text-xs font-semibold transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting || !referredToName.trim() || !reasonForReferral.trim()}
-              className="min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold flex items-center gap-2 shadow-theme-xs transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-h-[44px] px-5 rounded-xl bg-accent hover:bg-accent-hover text-fg-on-accent text-xs font-semibold flex items-center gap-2 shadow-theme-xs transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isSubmitting ? (
                 <>
@@ -661,7 +640,7 @@ export function CreateReferralModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -145,14 +145,14 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
         <div
           className={`p-4 rounded-xl flex items-center gap-2.5 text-sm font-medium border ${
             statusMessage.type === "success"
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-              : "bg-rose-50 text-rose-800 border-rose-200"
+              ? "bg-success-bg text-success-fg border-success-border/30"
+              : "bg-danger-bg text-danger-fg border-danger-border/30"
           }`}
         >
           {statusMessage.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-success-fg shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-danger-fg shrink-0" />
           )}
           <span>{statusMessage.text}</span>
         </div>
@@ -162,7 +162,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-accent border border-blue-100">
+            <div className="w-8 h-8 rounded-lg bg-accent-tint flex items-center justify-center text-accent border border-accent-border">
               <Building2 className="w-4 h-4" />
             </div>
             <div>
@@ -202,19 +202,19 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
             htmlFor="specialties"
             help="Select all medical disciplines offered at this clinic."
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2 p-3 bg-gray-50/70 rounded-xl border border-gray-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2 p-3 bg-surface-soft/70 rounded-xl border border-border">
               {ALLOWED_SPECIALTIES.map((spec) => {
                 const checked = specialties.includes(spec);
                 return (
                   <label
                     key={spec}
-                    className="flex items-center gap-2 text-sm text-gray-800 cursor-pointer select-none"
+                    className="flex items-center gap-2 text-sm text-fg cursor-pointer select-none"
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => handleSpecialtyToggle(spec)}
-                      className="w-4 h-4 rounded border-gray-300 text-accent focus:ring-ring/20 cursor-pointer"
+                      className="w-4 h-4 rounded border-border-strong text-accent focus:ring-ring/20 cursor-pointer"
                     />
                     <span>{spec}</span>
                   </label>
@@ -240,7 +240,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100">
+            <div className="w-8 h-8 rounded-lg bg-success-bg flex items-center justify-center text-success-fg border border-success-border/30">
               <Stethoscope className="w-4 h-4" />
             </div>
             <div>
@@ -253,12 +253,12 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Owner Practicing Doctor Switch */}
-          <div className="p-4 rounded-xl border border-gray-200 bg-gray-50/60 flex items-start justify-between gap-4">
+          <div className="p-4 rounded-xl border border-border bg-surface-soft/60 flex items-start justify-between gap-4">
             <div>
-              <div className="font-semibold text-sm text-gray-900">
+              <div className="font-semibold text-sm text-fg">
                 Is Clinic Owner a practicing doctor?
               </div>
-              <p className="text-xs text-gray-500 mt-1 max-w-lg leading-relaxed">
+              <p className="text-xs text-fg-muted mt-1 max-w-lg leading-relaxed">
                 When enabled (standard for single-doctor outpatient clinics), the owner
                 automatically has clinical access to Doctor&apos;s Cabin, e-prescriptions,
                 and direct consultation workflows.
@@ -272,16 +272,16 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
                 onChange={(e) => setOwnerIsPracticing(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent" />
+              <div className="w-11 h-6 bg-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-surface after:border-border-strong after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent" />
             </label>
           </div>
 
           {/* Owner Doctor Credentials Card */}
           {ownerIsPracticing && (
-            <div className="p-4 sm:p-5 rounded-2xl border border-blue-200 bg-accent-tint/80 space-y-4">
-              <div className="flex items-center gap-2 pb-2 border-b border-blue-100">
+            <div className="p-4 sm:p-5 rounded-2xl border border-accent-border bg-accent-tint/80 space-y-4">
+              <div className="flex items-center gap-2 pb-2 border-b border-accent-border">
                 <GraduationCap className="w-4 h-4 text-accent" />
-                <h4 className="text-sm font-bold text-gray-900">
+                <h4 className="text-sm font-bold text-fg">
                   Owner Doctor Credentials (Printed on Prescriptions &amp; Receipts)
                 </h4>
               </div>
@@ -338,7 +338,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
                     id="defaultSpecialty"
                     value={defaultSpecialty}
                     onChange={(e) => setDefaultSpecialty(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-900 focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
+                    className="w-full h-10 px-3 rounded-xl border border-border-strong bg-surface text-sm font-medium text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                   >
                     <option value="general_physician">General Physician</option>
                     <option value="dental">Dental</option>
@@ -367,13 +367,13 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
 
                 {/* Quick Add Chips */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[11px] text-gray-500 font-medium me-1">Quick Add:</span>
+                  <span className="text-caption text-fg-muted font-medium me-1">Quick Add:</span>
                   {["MBBS", "MD", "MS", "DNB", "BDS", "MDS", "DM", "MCh", "DCH", "DGO"].map((deg) => (
                     <button
                       key={deg}
                       type="button"
                       onClick={() => addDegreeChip(deg)}
-                      className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-blue-200 text-accent hover:bg-blue-50 transition-colors cursor-pointer"
+                      className="px-2 py-0.5 rounded-md text-caption font-semibold bg-surface border border-accent-border text-accent hover:bg-accent-subtle transition-colors cursor-pointer"
                     >
                       +{deg}
                     </button>
@@ -434,10 +434,10 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
 
           {/* Accepted Payment Methods */}
           <div>
-            <label className="block text-sm font-semibold text-gray-800 mb-1.5">
+            <p className="block text-sm font-semibold text-fg mb-1.5">
               Accepted Payment Methods
-            </label>
-            <p className="text-xs text-gray-500 mb-3">
+            </p>
+            <p className="text-xs text-fg-muted mb-3">
               Payment methods available during consultation checkout and front desk billing.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -445,14 +445,14 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
                 className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
                   paymentMethods.includes("cash")
                     ? "bg-accent-subtle border-accent-border text-accent"
-                    : "bg-white border-gray-200 text-gray-700"
+                    : "bg-surface border-border text-fg-secondary"
                 }`}
               >
                 <input
                   type="checkbox"
                   checked={paymentMethods.includes("cash")}
                   onChange={() => handlePaymentMethodToggle("cash")}
-                  className="w-4 h-4 rounded border-gray-300 text-accent focus:ring-ring/20 cursor-pointer"
+                  className="w-4 h-4 rounded border-border-strong text-accent focus:ring-ring/20 cursor-pointer"
                 />
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
                   <Banknote className="w-4 h-4" />
@@ -464,14 +464,14 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
                 className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
                   paymentMethods.includes("upi")
                     ? "bg-accent-subtle border-accent-border text-accent"
-                    : "bg-white border-gray-200 text-gray-700"
+                    : "bg-surface border-border text-fg-secondary"
                 }`}
               >
                 <input
                   type="checkbox"
                   checked={paymentMethods.includes("upi")}
                   onChange={() => handlePaymentMethodToggle("upi")}
-                  className="w-4 h-4 rounded border-gray-300 text-accent focus:ring-ring/20 cursor-pointer"
+                  className="w-4 h-4 rounded border-border-strong text-accent focus:ring-ring/20 cursor-pointer"
                 />
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
                   <QrCode className="w-4 h-4" />
@@ -483,14 +483,14 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
                 className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
                   paymentMethods.includes("card")
                     ? "bg-accent-subtle border-accent-border text-accent"
-                    : "bg-white border-gray-200 text-gray-700"
+                    : "bg-surface border-border text-fg-secondary"
                 }`}
               >
                 <input
                   type="checkbox"
                   checked={paymentMethods.includes("card")}
                   onChange={() => handlePaymentMethodToggle("card")}
-                  className="w-4 h-4 rounded border-gray-300 text-accent focus:ring-ring/20 cursor-pointer"
+                  className="w-4 h-4 rounded border-border-strong text-accent focus:ring-ring/20 cursor-pointer"
                 />
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
                   <CreditCard className="w-4 h-4" />
@@ -507,7 +507,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
         <Button
           type="submit"
           disabled={isPending}
-          className="h-11 px-6 rounded-xl bg-accent text-white hover:bg-accent-hover font-semibold text-sm shadow-theme-xs cursor-pointer flex items-center gap-2"
+          className="h-11 px-6 rounded-xl bg-accent text-fg-on-accent hover:bg-accent-hover font-semibold text-sm shadow-theme-xs cursor-pointer flex items-center gap-2"
         >
           <Save className="w-4 h-4" />
           <span>{isPending ? "Saving Settings..." : "Save Clinic Settings"}</span>

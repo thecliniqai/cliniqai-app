@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Check, Copy, AlertTriangle, ShieldCheck } from "lucide-react";
-import { Modal } from "@/components/ui/modal";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { reportClientError } from "@/lib/log/client";
 
@@ -48,13 +48,12 @@ export function SingleRevealKeyModal({
   };
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={title}
-      description={`For "${keyDetails.name}".`}
-      maxWidth="lg"
-    >
+    <Dialog open={isOpen} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent size="lg" closeLabel="Close dialog">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{`For "${keyDetails.name}".`}</DialogDescription>
+        </DialogHeader>
       <div className="space-y-6">
         {/* Amber Security Warning Banner (06-UI-SPEC.md §1.3) */}
         <div className="bg-warning-bg border border-warning-border rounded-xl p-4 flex items-start gap-3">
@@ -102,6 +101,7 @@ export function SingleRevealKeyModal({
           </Button>
         </div>
       </div>
-    </Modal>
+      </DialogContent>
+    </Dialog>
   );
 }

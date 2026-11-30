@@ -181,7 +181,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     return d.domains.some((domain) => seen[domain] > (b?.[domain] ?? 0));
   };
 
-  const confirm = () => {
+  const confirmLive = () => {
     lastConfirmed = deps.now();
     deps.onChange();
   };
@@ -264,7 +264,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
         deps.record("live_dropped", 1);
         if (canFindDeaf) suspectDrop();
       }
-      confirm();
+      confirmLive();
       deps.onAccess(snapshot.access);
       // Also when nothing moved: a query whose last re-read failed is still behind and is tried again on every confirmed beat.
       evaluate();
@@ -312,7 +312,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
       if (deaf) deaf = false;
       rejoinGap = 0;
       learn({ [domain]: version });
-      confirm();
+      confirmLive();
       evaluate();
     },
     unknownSignal() {

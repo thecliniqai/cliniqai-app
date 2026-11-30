@@ -5,7 +5,8 @@
  *      even after a reload.
  *   2. The owner adds a webhook endpoint: its signing secret is shown once; the list shows `whsec_…<last4>` only; "Rotate
  *      secret" shows a new secret once (with the 24 h note), the list then shows the new last4 and the previous secret's
- *      validity, and neither secret is on the page afterwards.
+ *      validity, and neither secret is on the page afterwards. Delete (11-06) asks in an AlertDialog; Keep changes nothing,
+ *      Delete removes the endpoint (DOM after reload and the row).
  * Each time the new UI is checked at 360, 820 and 1280 px: 0 serious/critical axe violations (WCAG 2.0/2.1/2.2 A+AA) in the
  * sections and the dialog, no horizontal scroll at 360 px; screenshots attached. Runs on desktop-chrome and pixel-7.
  * Synthetic data only; the rows are removed after each test.
@@ -143,4 +144,21 @@ test("the owner adds a webhook: its secret is shown once; the list is masked; ro
   await expect(reloaded.getByTestId("webhook-secret-last4")).toHaveText(`whsec_…${second.slice(-4)}`);
   await expectNowhere(page, [first, second]);
   await atEveryWidth(page, testInfo, "developer-webhooks", ["#webhook-subscriptions"]);
+
+  // V2-11 11-06 (M5): the delete asks in an AlertDialog (was window.confirm). "Keep endpoint" changes nothing; "Delete endpoint"
+  // removes the row, also after a reload, and from the database.
+  await reloaded.getByRole("button", { name: "Delete webhook subscription" }).click();
+  const ask = page.getByRole("alertdialog", { name: "Delete webhook endpoint?" });
+  await expect(ask).toContainText(endpoint);
+  await atEveryWidth(page, testInfo, "webhook-delete-ask", ['[role="alertdialog"]']);
+  await ask.getByRole("button", { name: "Keep endpoint" }).click();
+  await expect(ask).toBeHidden();
+  expect(psql(`select count(*) from public.webhook_subscriptions where endpoint_url = '${endpoint}'`)).toEqual(["1"]);
+  await reloaded.getByRole("button", { name: "Delete webhook subscription" }).click();
+  await page.getByRole("alertdialog", { name: "Delete webhook endpoint?" }).getByRole("button", { name: "Delete endpoint" }).click();
+  await expect(page.locator("#webhook-subscriptions").getByRole("row").filter({ hasText: endpoint })).toHaveCount(0);
+  await expect.poll(() => psql(`select count(*) from public.webhook_subscriptions where endpoint_url = '${endpoint}'`)).toEqual(["0"]);
+  await page.reload();
+  await expect(page.locator("#webhook-subscriptions")).toBeVisible();
+  await expect(page.locator("#webhook-subscriptions").getByRole("row").filter({ hasText: endpoint })).toHaveCount(0);
 });

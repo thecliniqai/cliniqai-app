@@ -21,6 +21,15 @@ import { CreateWebhookModal } from "./create-webhook-modal";
 import { WebhookDeliveryLogsDrawer } from "./webhook-delivery-logs-drawer";
 import { reportClientError } from "@/lib/log/client";
 import { useRecentAuth } from "@/components/auth/reauth-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export interface DeveloperSettingsViewProps {
   initialKeys: ApiKeyItem[];
@@ -55,6 +64,7 @@ export function DeveloperSettingsView({
   const [subscriptions, setSubscriptions] = useState<WebhookSubscriptionItem[]>(initialSubscriptions);
   const [isCreateWebhookOpen, setIsCreateWebhookOpen] = useState(false);
   const [isWebhookActionLoading, setIsWebhookActionLoading] = useState(false);
+  const [deletingSub, setDeletingSub] = useState<WebhookSubscriptionItem | null>(null);
 
   // State: Delivery Logs Drawer
   const [activeDrawerSub, setActiveDrawerSub] = useState<WebhookSubscriptionItem | null>(null);
@@ -117,11 +127,9 @@ export function DeveloperSettingsView({
     }
   };
 
+  // 11-06 (M5): the delete is confirmed in an AlertDialog (was window.confirm).
   const handleDeleteWebhook = async (sub: WebhookSubscriptionItem) => {
-    if (!window.confirm(`Are you sure you want to delete webhook endpoint "${sub.endpointUrl}"?`)) {
-      return;
-    }
-
+    setDeletingSub(null);
     try {
       const res = await guarded(() => deleteWebhookSubscription(sub.id));
       if (res.success) {
@@ -239,7 +247,7 @@ export function DeveloperSettingsView({
       <WebhookSubscriptionList
         subscriptions={subscriptions}
         onAddEndpoint={() => setIsCreateWebhookOpen(true)}
-        onDeleteSubscription={handleDeleteWebhook}
+        onDeleteSubscription={setDeletingSub}
         onViewLogs={handleOpenLogsDrawer}
         onTestPing={handleTestPing}
         onRotateSecret={handleRotateSecret}
@@ -250,6 +258,19 @@ export function DeveloperSettingsView({
           {rotateError}
         </p>
       ) : null}
+
+      <AlertDialog open={Boolean(deletingSub)} onOpenChange={(open) => (open ? undefined : setDeletingSub(null))}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete webhook endpoint?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Deliveries to <span className="font-semibold text-fg break-all">{deletingSub?.endpointUrl}</span> stop at once.
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep endpoint</AlertDialogCancel>
+            <AlertDialogAction onClick={() => deletingSub && void handleDeleteWebhook(deletingSub)}>Delete endpoint</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Modal 1: Create Key Input Dialog */}
       <CreateApiKeyModal

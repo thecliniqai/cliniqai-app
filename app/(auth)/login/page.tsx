@@ -1,5 +1,6 @@
 "use client";
 
+import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -143,19 +144,19 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-app w-full flex flex-col lg:flex-row bg-white">
+    <main className="min-h-app w-full flex flex-col lg:flex-row bg-surface">
       <ClinicShowcasePanel />
 
-      <div className="w-full lg:w-1/2 min-h-app flex items-center justify-center p-6 sm:p-12 xl:p-16 bg-white">
+      <div className="w-full lg:w-1/2 min-h-app flex items-center justify-center p-6 sm:p-12 xl:p-16 bg-surface">
         <div className="w-full max-w-md mx-auto space-y-7">
           <AuthMobileBrand />
 
           <div>
-            <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100 text-accent flex items-center justify-center mb-4 shadow-2xs">
+            <div className="w-11 h-11 rounded-2xl bg-accent-tint border border-accent-border text-accent flex items-center justify-center mb-4 shadow-2xs">
               <LogIn className="w-5 h-5" aria-hidden="true" />
             </div>
-            <h1 className="font-display text-title-1 sm:text-display text-gray-900">Sign in to {PRODUCT_NAME}</h1>
-            <p className="text-sm text-gray-500 mt-1.5">Use your clinic email and password.</p>
+            <h1 className="font-display text-title-1 sm:text-display text-fg">Sign in to {PRODUCT_NAME}</h1>
+            <p className="text-sm text-fg-muted mt-1.5">Use your clinic email and password.</p>
           </div>
 
           <FormMessage id="login-signout" tone="error" message={partial ? PARTIAL_SIGN_OUT_NOTICE : null} />
@@ -195,7 +196,7 @@ export default function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@clinic.com"
                 required
-                autoFocus={!prefill}
+                ref={prefill ? undefined : focusOnMount}
                 invalid={Boolean(error)}
                 className="h-11"
               />
@@ -230,7 +231,7 @@ export default function LoginPage() {
           </form>
           )}
 
-          <p className="pt-4 border-t border-gray-100 text-center text-sm text-gray-500">
+          <p className="pt-4 border-t border-border-subtle text-center text-sm text-fg-muted">
             Access is by invitation from your clinic.
           </p>
         </div>

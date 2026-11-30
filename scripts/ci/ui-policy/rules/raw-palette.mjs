@@ -1,7 +1,8 @@
 /**
  * DESIGN_SYSTEM §2.3, §10: components use semantic colour utilities only. Reports Tailwind default-palette colour
  * utilities everywhere, and raw `v1-*` token utilities outside components/ui/** (the primitives). The palette reset
- * (`--color-*: initial`, FRONTEND_MIGRATION_PLAN M5) is what finally removes them.
+ * (`--color-*: initial`, FRONTEND_MIGRATION_PLAN M5) is on since V2-11 11-06, and the rule is enforced there: the
+ * codemod scripts/ui/palette-codemod.mjs moved every hit onto the semantic layer.
  *
  * V2-06 06-08 (06-01b wave note): the approved CliniQ AI raw layer (`app/globals.css` first `@theme` block: `mineral-*`,
  * `primary-*`, `brass-*`, `teal-550`, `success|warning|danger|info-50/600`, `focus`, `focus-halo`) is reported
@@ -22,7 +23,7 @@ const RAW_APPROVED = new RegExp(
 
 export default {
   id: "raw-palette",
-  mode: "report",
+  mode: "enforce",
   reason: "Raw palette colour utility; use a semantic token utility (DESIGN_SYSTEM §2.3).",
   check(file, sourceFile) {
     const primitives = file.startsWith("components/ui/");

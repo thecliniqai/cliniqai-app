@@ -126,7 +126,7 @@ export function RescheduleView({ token }: { token: string }) {
     loadSlots(date);
   };
 
-  const confirm = async () => {
+  const confirmReschedule = async () => {
     if (!selectedSlot) return;
     setSubmitting(true);
     setError(null);
@@ -308,7 +308,7 @@ export function RescheduleView({ token }: { token: string }) {
         className="w-full"
         disabled={!selectedSlot}
         loading={submitting}
-        onClick={() => void confirm()}
+        onClick={() => void confirmReschedule()}
         endIcon={<ArrowRight aria-hidden="true" />}
       >
         Confirm new time

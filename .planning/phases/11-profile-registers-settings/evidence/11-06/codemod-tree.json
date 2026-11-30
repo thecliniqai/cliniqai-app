@@ -1,0 +1,274 @@
+{
+  "generatedBy": "scripts/ui/palette-codemod.mjs",
+  "files": {
+    "app/(auth)/forgot-password/page.tsx": {
+      "changes": 15,
+      "unmapped": []
+    },
+    "app/(auth)/login/page.tsx": {
+      "changes": 8,
+      "unmapped": []
+    },
+    "app/(dashboard)/settings/clinic/page.tsx": {
+      "changes": 7,
+      "unmapped": []
+    },
+    "app/(dashboard)/settings/integrations/page.tsx": {
+      "changes": 3,
+      "unmapped": []
+    },
+    "app/(dashboard)/settings/plan/page.tsx": {
+      "changes": 13,
+      "unmapped": []
+    },
+    "app/(onboarding)/clinic/new/new-clinic-form.tsx": {
+      "changes": 8,
+      "unmapped": []
+    },
+    "app/(onboarding)/clinic/new/page.tsx": {
+      "changes": 1,
+      "unmapped": []
+    },
+    "components/auth/auth-form-parts.tsx": {
+      "changes": 12,
+      "unmapped": []
+    },
+    "components/auth/clinic-showcase-panel.tsx": {
+      "changes": 56,
+      "unmapped": []
+    },
+    "components/auth/turnstile-field.tsx": {
+      "changes": 1,
+      "unmapped": []
+    },
+    "components/billing/collection-reports-view.tsx": {
+      "changes": 134,
+      "unmapped": []
+    },
+    "components/consultation/sign-and-bill-modal.tsx": {
+      "changes": 112,
+      "unmapped": []
+    },
+    "components/consultation/specialty/dental-odontogram.tsx": {
+      "changes": 108,
+      "unmapped": []
+    },
+    "components/consultation/specialty/pediatrics-tools.tsx": {
+      "changes": 114,
+      "unmapped": []
+    },
+    "components/consultation/vitals-block.tsx": {
+      "changes": 41,
+      "unmapped": []
+    },
+    "components/notifications/notification-drawer.tsx": {
+      "changes": 25,
+      "unmapped": []
+    },
+    "components/patients/age-dob-input.tsx": {
+      "changes": 2,
+      "unmapped": []
+    },
+    "components/profile/change-password-form.tsx": {
+      "changes": 2,
+      "unmapped": []
+    },
+    "components/profile/doctor-availability-card.tsx": {
+      "changes": 73,
+      "unmapped": []
+    },
+    "components/profile/user-profile-form.tsx": {
+      "changes": 33,
+      "unmapped": []
+    },
+    "components/queue/checkout-drawer.tsx": {
+      "changes": 169,
+      "unmapped": []
+    },
+    "components/referrals/close-loop-modal.tsx": {
+      "changes": 35,
+      "unmapped": []
+    },
+    "components/referrals/create-referral-modal.tsx": {
+      "changes": 126,
+      "unmapped": []
+    },
+    "components/schedule/month-view.tsx": {
+      "changes": 1,
+      "unmapped": []
+    },
+    "components/schedule/week-grid.tsx": {
+      "changes": 2,
+      "unmapped": []
+    },
+    "components/settings/clinic-profile-form.tsx": {
+      "changes": 52,
+      "unmapped": []
+    },
+    "components/settings/statutory-fields-card.tsx": {
+      "changes": 15,
+      "unmapped": []
+    },
+    "components/shell/skeletons/list-skeleton.tsx": {
+      "changes": 1,
+      "unmapped": []
+    },
+    "components/shell/skeletons/settings-skeleton.tsx": {
+      "changes": 1,
+      "unmapped": []
+    },
+    "components/ui/badge.tsx": {
+      "changes": 24,
+      "unmapped": []
+    },
+    "components/ui/card.tsx": {
+      "changes": 7,
+      "unmapped": []
+    }
+  },
+  "totals": {
+    "files": 31,
+    "changes": 1201,
+    "unmapped": 0
+  },
+  "byMapping": {
+    "bg-white -> bg-surface": 101,
+    "bg-blue-50 -> bg-accent-tint": 16,
+    "border-blue-100 -> border-accent-border": 11,
+    "text-gray-900 -> text-fg": 106,
+    "text-gray-500 -> text-fg-muted": 86,
+    "bg-gray-50 -> bg-surface-soft": 21,
+    "border-gray-200 -> border-border": 82,
+    "text-gray-700 -> text-fg-secondary": 58,
+    "border-gray-100 -> border-border-subtle": 42,
+    "text-gray-600 -> text-fg-secondary": 36,
+    "border-red-200 -> border-danger-border/30": 5,
+    "bg-red-50/50 -> bg-danger-bg/50": 2,
+    "text-red-700 -> text-danger-fg": 7,
+    "text-red-600 -> text-danger-fg": 6,
+    "border-rose-200 -> border-danger-border/30": 12,
+    "bg-rose-50/50 -> bg-danger-bg/50": 1,
+    "text-rose-600 -> text-danger-fg": 15,
+    "divide-gray-100 -> divide-border-subtle": 6,
+    "bg-gray-50/70 -> bg-surface-soft/70": 4,
+    "text-white -> text-fg-on-accent": 25,
+    "text-[11px] -> text-caption": 48,
+    "bg-red-50 -> bg-danger-bg": 4,
+    "border-gray-300 -> border-border-strong": 43,
+    "text-gray-800 -> text-fg": 12,
+    "bg-slate-50/70 -> bg-surface-soft/70": 1,
+    "bg-blue-100/40 -> bg-accent-subtle/40": 1,
+    "bg-indigo-100/30 -> bg-accent-subtle/30": 1,
+    "border-gray-200/90 -> border-border/90": 1,
+    "bg-emerald-50 -> bg-success-bg": 28,
+    "border-emerald-200 -> border-success-border/30": 21,
+    "text-emerald-700 -> text-success-fg": 22,
+    "bg-emerald-500 -> bg-success-solid": 1,
+    "bg-blue-50/70 -> bg-accent-tint/70": 1,
+    "text-[10px] -> text-caption": 20,
+    "text-amber-500 -> text-warning-fg": 2,
+    "text-emerald-500 -> text-success-fg": 1,
+    "text-blue-500 -> text-accent-fg": 1,
+    "border-gray-200/80 -> border-border/80": 1,
+    "text-slate-900 -> text-fg": 10,
+    "text-slate-500 -> text-fg-muted": 15,
+    "text-slate-700 -> text-fg-secondary": 8,
+    "border-slate-200 -> border-border": 15,
+    "bg-slate-50 -> bg-hover": 2,
+    "text-emerald-600 -> text-success-fg": 18,
+    "text-slate-600 -> text-fg-secondary": 4,
+    "text-blue-700 -> text-accent-fg": 2,
+    "border-blue-200 -> border-accent-border": 10,
+    "bg-slate-100 -> bg-surface-muted": 5,
+    "bg-slate-200 -> bg-border": 4,
+    "text-slate-400 -> text-fg-subtle": 3,
+    "ring-blue-500 -> ring-ring": 4,
+    "bg-slate-800 -> bg-fg": 1,
+    "bg-slate-700 -> bg-fg/90": 1,
+    "text-red-500 -> text-danger-fg": 2,
+    "text-blue-600 -> text-accent-fg": 2,
+    "bg-purple-50 -> bg-accent-2-bg": 5,
+    "text-purple-600 -> text-accent-2-fg": 3,
+    "bg-indigo-50 -> bg-accent-tint": 2,
+    "text-indigo-600 -> text-accent-fg": 1,
+    "bg-slate-50 -> bg-surface-soft": 4,
+    "bg-amber-50/60 -> bg-warning-bg/60": 1,
+    "border-amber-200 -> border-warning-border/30": 12,
+    "text-amber-800 -> text-warning-fg": 7,
+    "text-amber-900 -> text-warning-fg": 3,
+    "text-amber-700 -> text-warning-fg": 8,
+    "bg-amber-50 -> bg-warning-bg": 13,
+    "bg-slate-50/75 -> bg-surface-soft/75": 1,
+    "divide-slate-100 -> divide-border-subtle": 1,
+    "bg-slate-50/60 -> bg-hover/60": 1,
+    "text-purple-700 -> text-accent-2-fg": 3,
+    "border-purple-200 -> border-accent-2/30": 2,
+    "text-indigo-700 -> text-accent-fg": 1,
+    "border-indigo-200 -> border-accent-border": 1,
+    "text-blue-700 -> text-accent-hover": 1,
+    "bg-blue-50 -> bg-accent-subtle": 3,
+    "bg-emerald-50/60 -> bg-success-bg/60": 1,
+    "border-emerald-100 -> border-success-border/30": 3,
+    "bg-emerald-100 -> bg-success-bg": 5,
+    "text-amber-600 -> text-warning-fg": 2,
+    "border-emerald-600 -> border-success-border": 2,
+    "border-emerald-300 -> border-success-border/30": 2,
+    "bg-gray-50 -> bg-hover": 14,
+    "bg-rose-50 -> bg-danger-bg": 18,
+    "text-rose-800 -> text-danger-fg": 12,
+    "bg-gray-200 -> bg-border": 3,
+    "border-white -> border-surface": 3,
+    "border-red-300 -> border-danger-border/30": 1,
+    "border-blue-300 -> border-accent-border": 1,
+    "border-purple-300 -> border-accent-2/30": 1,
+    "border-amber-300 -> border-warning-border/30": 1,
+    "border-slate-300 -> border-border-strong": 1,
+    "border-rose-400 -> border-danger-border": 1,
+    "border-gray-400 -> border-border-control": 1,
+    "bg-gray-50/50 -> bg-hover/50": 4,
+    "bg-gray-100 -> bg-surface-muted": 20,
+    "bg-gray-50/50 -> bg-surface-soft/50": 2,
+    "bg-gray-300 -> bg-border-strong": 2,
+    "text-[9px] -> text-caption": 2,
+    "text-rose-700 -> text-danger-fg": 2,
+    "bg-gray-900 -> bg-fg": 2,
+    "bg-gray-800 -> bg-fg/90": 2,
+    "text-emerald-800 -> text-success-fg": 10,
+    "bg-gray-50/70 -> bg-hover/70": 1,
+    "text-blue-800 -> text-accent-fg": 5,
+    "bg-gray-50/40 -> bg-surface-soft/40": 1,
+    "text-emerald-900 -> text-success-fg": 1,
+    "text-rose-500 -> text-danger-fg": 5,
+    "text-sky-500 -> text-info-fg": 1,
+    "text-indigo-500 -> text-accent-fg": 1,
+    "bg-black/25 -> bg-scrim": 1,
+    "bg-gray-200/60 -> bg-border/60": 1,
+    "bg-green-50 -> bg-success-bg": 1,
+    "border-green-200 -> border-success-border/30": 1,
+    "text-green-800 -> text-success-fg": 1,
+    "text-green-600 -> text-success-fg": 1,
+    "bg-blue-100 -> bg-accent-subtle": 1,
+    "bg-amber-50/70 -> bg-warning-bg/70": 1,
+    "border-amber-200/80 -> border-warning-border/30": 1,
+    "text-amber-950 -> text-warning-fg": 1,
+    "bg-amber-100/60 -> bg-warning-bg/60": 1,
+    "bg-gray-900/20 -> bg-fg/20": 1,
+    "bg-gray-50/80 -> bg-surface-soft/80": 2,
+    "text-emerald-950 -> text-success-fg": 1,
+    "bg-emerald-600 -> bg-success-solid": 1,
+    "bg-emerald-700 -> bg-success-solid/90": 1,
+    "bg-black/40 -> bg-scrim": 3,
+    "border-rose-300 -> border-danger-border/30": 3,
+    "text-blue-900 -> text-accent-fg": 3,
+    "border-blue-200/60 -> border-accent-border/60": 1,
+    "border-gray-200/60 -> border-border/60": 1,
+    "text-blue-950 -> text-accent-fg": 1,
+    "outline-focus -> outline-ring": 3,
+    "bg-gray-50/60 -> bg-surface-soft/60": 1,
+    "bg-sky-50 -> bg-info-bg": 1,
+    "text-sky-700 -> text-info-fg": 1,
+    "border-sky-200 -> border-info-border/30": 1,
+    "bg-sky-600 -> bg-info-solid": 1,
+    "bg-gray-700 -> bg-fg-secondary": 1
+  }
+}

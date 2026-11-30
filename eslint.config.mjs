@@ -675,22 +675,24 @@ const REACT_COMPILER_WAIVER_CONFIGS = REACT_COMPILER_WAIVERS.filter((w) => w.exp
 }));
 
 /**
- * V2-06 06-01a (DESIGN_SYSTEM §8, §10; report mode): every rule of eslint-plugin-jsx-a11y's `recommended` set at
- * "warn", options kept. The plugin object is the one eslint-config-next already registers (read from the imported
- * config array, no second import of the package). V2-06 primitives and the screen rebuilds (V2-08…V2-11) bring the
- * count down; warnings never fail `npm run lint`.
+ * V2-06 06-01a (DESIGN_SYSTEM §8, §10) put every rule of eslint-plugin-jsx-a11y's `recommended` set at "warn" (report
+ * mode); V2-11 11-06 (M5, X-4) switches them to "error", options kept, with the violations fixed. The plugin object is
+ * the one eslint-config-next already registers (read from the imported config array, no second import of the package).
  */
-const JSX_A11Y_REPORT_RULES = (() => {
+const JSX_A11Y_RULES = (() => {
   const plugin = nextCoreWebVitals.find((c) => c.plugins?.["jsx-a11y"])?.plugins["jsx-a11y"];
   const recommended = plugin?.configs?.recommended?.rules;
   if (!recommended) throw new Error("eslint.config.mjs: eslint-config-next no longer registers jsx-a11y with a recommended config");
   return Object.fromEntries(
     Object.entries(recommended).map(([rule, level]) => [
       rule,
-      Array.isArray(level) ? (level[0] === "off" || level[0] === 0 ? level : ["warn", ...level.slice(1)]) : level === "off" || level === 0 ? level : "warn",
+      Array.isArray(level) ? (level[0] === "off" || level[0] === 0 ? level : ["error", ...level.slice(1)]) : level === "off" || level === 0 ? level : "error",
     ]),
   );
 })();
+// A card-style label (control, then a title and a caption line) holds its text one element deeper than the rule's
+// default depth of 2 looks; 3 reads it (11-06). Every other option stays the recommended one.
+JSX_A11Y_RULES["jsx-a11y/label-has-associated-control"] = ["error", { depth: 3 }];
 
 const eslintConfig = [
   {
@@ -701,7 +703,7 @@ const eslintConfig = [
       "next-env.d.ts",
       // Lint-gate fixtures violate the rules on purpose; tests/security/*-lint-gates.spec.ts lint them explicitly.
       "lint-fixtures/**",
-      // V2-02 02-01: tooling and report output, and docs (no app code; docs/temp is a vendored third-party template).
+      // V2-02 02-01: tooling and report output, and docs (no app code; the vendored docs/temp template was removed in V2-11 11-06).
       "docs/**",
       "coverage/**",
       "playwright-report/**",
@@ -734,7 +736,7 @@ const eslintConfig = [
       // them back to "error" (R-30): 13 sites fixed, the rest waived per file below until their owner phase.
       ...Object.fromEntries(REACT_COMPILER_RULE_IDS.map((id) => [id, "error"])),
       "clinicos/no-compiler-rule-directive": "error",
-      ...JSX_A11Y_REPORT_RULES,
+      ...JSX_A11Y_RULES,
     },
   },
   ...REACT_COMPILER_WAIVER_CONFIGS,

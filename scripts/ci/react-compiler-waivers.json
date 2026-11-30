@@ -9,15 +9,6 @@
       "added": "2026-11-15",
       "expires": "2027-02-13",
       "reason": "Billing load on open and the amount-to-pay follow of the draft total. V2-10 rebuilds checkout with the billing invariants (collect, cancel/void/refund) and lib/money; changing when the amount field follows the total in the v1 drawer is a billing behaviour change outside V2-06."
-    },
-    {
-      "file": "components/notifications/use-notifications.ts",
-      "rule": "set-state-in-effect",
-      "sites": 1,
-      "owner": "V2-11",
-      "added": "2026-11-15",
-      "expires": "2027-02-13",
-      "reason": "Fetch-on-mount of the in-app notification list sets its loading flag synchronously; the v1 notification hook is replaced when V2-11 deletes the v1 components (server-loaded list)."
     }
   ]
 }

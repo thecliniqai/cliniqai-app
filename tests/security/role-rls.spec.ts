@@ -14,7 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { getPatientVisitHistory } from "@/features/patients/service";
+import { readPatientHistory } from "@/features/patients/profile-service";
 import { getTodayBoard } from "@/features/today/queries";
 import { recordVisitVitals } from "@/features/visits/service";
 import { resolveTimeZone, todayInTz } from "@/lib/datetime";
@@ -225,15 +225,17 @@ describe("clinical_notes RLS through PostgREST (05-02a, acceptance 2)", () => {
 
   describe("services a receptionist reaches render clinical data as absent", () => {
     it("patient visit history: the receptionist gets the visit without its note or vitals; the doctor gets both", async () => {
-      const asReceptionist = await getPatientVisitHistory(ctxFor(receptionist), patientId);
-      const mine = asReceptionist.find((v) => v.id === visitId);
+      // V2-11 11-06 (FF-6): the record's history read (`patient_history_page`) replaced the v1 service read.
+      const asReceptionist = await readPatientHistory(ctxFor(receptionist), patientId, {});
+      if (!asReceptionist.ok || !asReceptionist.value) throw new Error("receptionist history read failed");
+      const mine = asReceptionist.value.rows.find((v) => v.id === visitId);
       expect(mine).toBeDefined();
-      expect(mine!.clinical_notes ?? null).toBeNull();
-      expect(mine!.vitals ?? null).toBeNull();
-      expect(JSON.stringify(asReceptionist)).not.toContain(NOTE);
+      expect(mine!.clinical).toBeNull();
+      expect(JSON.stringify(asReceptionist.value)).not.toContain(NOTE);
 
-      const asDoctor = await getPatientVisitHistory(ctxFor(doctor), patientId);
-      expect(asDoctor.find((v) => v.id === visitId)?.clinical_notes).toBe(NOTE);
+      const asDoctor = await readPatientHistory(ctxFor(doctor), patientId, {});
+      if (!asDoctor.ok || !asDoctor.value) throw new Error("doctor history read failed");
+      expect(asDoctor.value.rows.find((v) => v.id === visitId)?.clinical?.notes).toBe(NOTE);
     });
 
     it("queue: the receptionist sees the visit without vitals; the nurse sees the vitals", async () => {

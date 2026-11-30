@@ -15,7 +15,7 @@ export default async function NewClinicPage() {
         <div className="w-full max-w-md rounded-md border border-border bg-surface p-8 text-center shadow-popover">
           <h1 className="text-title-2 font-semibold text-fg">You already have a clinic</h1>
           <p className="mt-2 text-body-sm text-fg-muted">{CLINIC_SWITCH_MESSAGES.ALREADY_MEMBER}</p>
-          <Link href="/today" className="mt-5 inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 text-body-sm font-semibold text-white">
+          <Link href="/today" className="mt-5 inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-4 text-body-sm font-semibold text-fg-on-accent">
             Go to Today
           </Link>
         </div>

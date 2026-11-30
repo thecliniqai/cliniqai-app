@@ -68,7 +68,6 @@ import {
   CommandList,
   CommandLoading,
 } from "@/components/ui/command";
-import { Modal } from "@/components/ui/modal";
 import { MENU_ITEM, MENU_ITEM_DANGER, POPOVER_SURFACE } from "@/lib/ui/variants";
 import { cn } from "@/lib/utils";
 import { GalleryGroup, GallerySection, Specimen } from "../kit";
@@ -707,55 +706,6 @@ function CommandGroupSection() {
   );
 }
 
-function ModalAdapterGroup() {
-  const [open, setOpen] = useState(false);
-  const [answer, setAnswer] = useState("");
-  return (
-    <GalleryGroup
-      id="overlay-modal"
-      title="Modal (v1 adapter)"
-      note="The v1 isOpen/onClose API over Dialog, so the existing modals get the focus trap, Escape and focus return."
-    >
-      <Specimen label="Live" state="default">
-        <Button variant="secondary" onClick={() => setOpen(true)} data-testid="modal-open">
-          Open v1 modal
-        </Button>
-        <Modal
-          isOpen={open}
-          onClose={() => setOpen(false)}
-          title="Slot already booked"
-          description="Synthetic Patient 02 is booked at 10:30 am."
-        >
-          <div className="flex flex-col gap-4">
-            <p className="text-body-sm text-fg-secondary">Book this slot anyway? The schedule marks it as overbooked.</p>
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setAnswer("Kept");
-                  setOpen(false);
-                }}
-              >
-                Pick another slot
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setAnswer("Overbooked");
-                  setOpen(false);
-                }}
-              >
-                Book anyway
-              </Button>
-            </div>
-          </div>
-        </Modal>
-        <Outcome id="modal-outcome">{answer && `Answer: ${answer}`}</Outcome>
-      </Specimen>
-    </GalleryGroup>
-  );
-}
-
 export function OverlaysSection() {
   return (
     <GallerySection
@@ -771,7 +721,6 @@ export function OverlaysSection() {
       <TabsGroup />
       <ToastGroup />
       <CommandGroupSection />
-      <ModalAdapterGroup />
     </GallerySection>
   );
 }

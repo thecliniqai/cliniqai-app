@@ -235,7 +235,7 @@ function EmailSection({
       setSentTo(target);
     });
 
-  const confirm = () =>
+  const confirmEmailChange = () =>
     run(async () => {
       if (!sentTo) return;
       const res = await confirmEmailChangeAction({ newEmail: sentTo, currentCode: currentCode.trim(), newCode: newCode.trim() });
@@ -286,7 +286,7 @@ function EmailSection({
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void confirm();
+            void confirmEmailChange();
           }}
           data-email-confirm=""
         >

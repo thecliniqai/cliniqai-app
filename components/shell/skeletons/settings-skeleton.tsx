@@ -9,7 +9,7 @@ export function SettingsSkeleton({ title, fields = 6 }: { title: string; fields?
     <SkeletonRegion className="flex max-w-3xl flex-col gap-6" label="Loading">
       <div data-route-skeleton="settings" className="flex flex-col gap-6">
         <div className="border-b border-border pb-2">
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">{title}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-fg">{title}</h1>
           <Skeleton shape="text" className="mt-2 h-3.5 w-80 max-w-full" />
         </div>
         <div className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-4 sm:p-6">
