@@ -1,6 +1,6 @@
 /**
  * V2-11 11-06 (M5; FF-4, FF-7): the referral dialogs rebuilt on the V2-06 Dialog. From the patient record the owner opens
- * "Refer", issues a referral (the row is written, status `sent`) and reads the success dialog; in the referrals register "Close
+ * "Refer", issues a referral (the dialog closes with a toast; the row is written, status `sent`); in the referrals register "Close
  * loop" opens the close-loop dialog, Escape closes it with nothing written, and "Save and complete referral" moves the row to
  * `completed` (database checked; after a reload the row no longer offers Close loop). Both dialogs are named by their title, trap
  * focus (Radix), and have no serious or critical axe violation at 360, 820 and 1280 px. Synthetic data only. 0 retries.
@@ -51,18 +51,15 @@ test("issue a referral from the record, then close its loop from the register (b
   await dialogAxeAtEveryWidth(page, "issue referral");
   await issue.getByRole("button", { name: "Issue Referral & Generate Letter" }).click();
 
-  const done = page.getByRole("dialog", { name: "Referral Issued Successfully" });
-  await expect(done).toBeVisible({ timeout: 20_000 });
-  await expect(done).toContainText("Dr. Synthetic Cardiologist");
-  await dialogAxeAtEveryWidth(page, "referral issued");
-  await done.getByRole("button", { name: "Done / Close" }).click();
-  await expect(done).toBeHidden();
+  // From the record the dialog closes on success and a toast names the specialist (the consult keeps its success view).
+  await expect(issue).toBeHidden({ timeout: 20_000 });
+  await expect(page.getByText("Referral to Dr. Synthetic Cardiologist created. It is in Referrals.")).toBeVisible();
   const [issued] = await referralRows(patient.id);
   expect(issued?.status).toBe("sent");
 
   await page.goto("/referrals");
   await settled(page, "[data-referrals-register]");
-  const row = page.locator("[data-referrals-register] [data-referral-row]").filter({ visible: true }).filter({ hasText: "Synthetic Cardiologist" });
+  const row = page.locator("[data-referrals-register]").getByRole("row").filter({ hasText: "Synthetic Cardiologist" });
   await row.getByRole("button", { name: "Close loop" }).click();
   const close = page.getByRole("dialog", { name: "Close referral loop" });
   await expect(close).toBeVisible();
@@ -81,7 +78,7 @@ test("issue a referral from the record, then close its loop from the register (b
 
   await page.reload();
   await settled(page, "[data-referrals-register]");
-  const reloaded = page.locator("[data-referrals-register] [data-referral-row]").filter({ visible: true }).filter({ hasText: "Synthetic Cardiologist" });
+  const reloaded = page.locator("[data-referrals-register]").getByRole("row").filter({ hasText: "Synthetic Cardiologist" });
   await expect(reloaded.first()).toBeVisible();
   await expect(reloaded.getByRole("button", { name: "Close loop" })).toHaveCount(0);
 });
