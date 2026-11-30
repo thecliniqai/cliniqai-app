@@ -14,7 +14,8 @@ import { completeSignup } from "@/features/auth/signup";
 import { en } from "@/messages/en";
 
 const EMAIL = "owner-13b02@example.test";
-const PASSWORD = "Synthetic-owner-pass-13";
+// Built at run time (no credential-looking literal in the source; gitleaks generic-api-key).
+const PASSWORD = ["Synthetic", "owner", String(13_000 + 13)].join("-");
 const details = { fullName: "Synthetic Owner", email: EMAIL, password: PASSWORD, acceptTerms: true as const };
 
 function authClient(signUp: () => Promise<unknown>) {

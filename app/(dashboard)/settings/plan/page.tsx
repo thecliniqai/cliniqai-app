@@ -8,6 +8,7 @@ import { formatINR } from "@/lib/money/format";
 import { serverEnv } from "@/lib/env-server";
 import { BillingActions } from "@/components/subscription/billing-actions";
 import { InvoiceList, type InvoiceRow } from "@/components/subscription/invoice-list";
+import { AiComingSoonRow } from "@/components/clinical/ai-coming-soon-row";
 
 /**
  * Settings → Plan & billing (V2-13b 13B-05; SUB §5.1 step 5, §5.3, §8.2; DR7 the owner manages billing alone). Owner/admin read it;
@@ -122,12 +123,11 @@ async function BillingSettingsPage() {
               </Row>
             ) : null}
             {overview.accessEndsAt ? <Row label="Access until">{istDateTime(overview.accessEndsAt)}</Row> : null}
-            <Row label="AI features" testId="billing-ai-row">
-              <Badge color="gray" size="sm">
-                Coming soon
-              </Badge>
-            </Row>
           </dl>
+          {/* SUB-08 / PO-21: the shared AI row (no price, no button); kept away from the price card text (L1-R6). */}
+          <div data-testid="billing-ai-row">
+            <AiComingSoonRow />
+          </div>
           {isOwner ? (
             <BillingActions
               provider={serverEnv().BILLING_PROVIDER === "fake" ? "fake" : "razorpay"}
