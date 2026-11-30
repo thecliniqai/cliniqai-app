@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { NextConfig } from "next";
-import { assertDeployEnv, deploymentIdFrom } from "./lib/env";
+import { assertDeployEnv, deploymentIdFrom, TEST_CLOCK_TIERS } from "./lib/env";
 
 // V2-03 03-01 (P1-15): `next build`, `next start` and `next dev` all load this file, so an environment that breaks a
 // tier rule (e.g. production without real providers) stops the command here. The error names keys, never values.
@@ -19,6 +19,11 @@ const BUILD_STAMP = (process.env.VERCEL_DEPLOYMENT_ID ?? randomUUID()).replace(/
 // build (on Vercel both come from VERCEL_DEPLOYMENT_ID; the e2e lane's fixed NEXT_DEPLOYMENT_ID must not freeze it).
 const DEPLOYMENT_ID = deploymentIdFrom(process.env) ?? undefined;
 
+// V2-13b 13B-01 (D-3, T-13B-05): the billing clock override (`TEST_NOW`, lib/billing/clock.ts) is compiled out of every build
+// whose tier is not a local one: `testClockCompiledIn()` reads this inlined constant, so a staging or production bundle carries
+// `"off" !== "off"` and never reaches the override, whatever the runtime environment holds.
+const TEST_CLOCK = (TEST_CLOCK_TIERS as readonly string[]).includes(process.env.APP_ENV ?? "development") ? "on" : "off";
+
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@react-pdf/renderer"],
   // V2-10 10-05 (F-1): the receipt PDF's embedded font files are read from disk at render time (`lib/pdf/fonts.ts`); every server bundle may render a
@@ -28,7 +33,7 @@ const nextConfig: NextConfig = {
   // With a deploymentId Next uses one constant BUILD_ID for every build; null keeps Next's random id per build, which
   // the e2e lane's stale-build guard compares (`.next/BUILD_ID` vs `e2e-build-stamp.json`, RL-16).
   generateBuildId: async () => null,
-  env: { CLINICOS_BUILD_STAMP: BUILD_STAMP },
+  env: { CLINICOS_BUILD_STAMP: BUILD_STAMP, CLINICOS_TEST_CLOCK: TEST_CLOCK },
   // V2-09b 09B-05 (P1-24, R-16) and 09B-06a (ruling R-U): a report is uploaded through the `uploadLabDocument` server action. Next's default body limit
   // for server actions is 1 MB, so a phone photo of a report failed before the action ran. Production runs on Vercel, which refuses bodies over 4.5 MB,
   // so the limit is 4 MB and so is the file limit (features/labs/utils.ts). The limit applies to every action (Next has no per-action setting) and the

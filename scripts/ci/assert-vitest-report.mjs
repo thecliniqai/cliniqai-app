@@ -631,6 +631,14 @@ const REQUIRED_FILES = [
   "tests/ai/gateway-l2.spec.ts",
   "tests/ai/ai-boundary-lint.spec.ts",
   "tests/ai/eval-l3-stub.spec.ts",
+  // V2-13b 13B-01: the provider seam (tracer, webhook route, the lifecycle case table against TS and SQL, the Razorpay adapter
+  // contract with MSW, the Fake and its control route, the billing clock).
+  "tests/billing/billing-sync-tracer-db.spec.ts",
+  "tests/billing/webhook-route-db.spec.ts",
+  "tests/billing/lifecycle-next-state.spec.ts",
+  "tests/billing/lifecycle-next-state-db.spec.ts",
+  "tests/billing/razorpay-adapter.spec.ts",
+  "tests/billing/fake-provider.spec.ts",
 ];
 
 const file = process.argv[2];

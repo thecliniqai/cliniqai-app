@@ -63,6 +63,12 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   SUBSCRIPTION_STATE_INVALID: "CONFLICT",
   TRIAL_ALREADY_CONSUMED: "CONFLICT",
   PLAN_PRICE_INVALID: "VALIDATION_FAILED",
+  // V2-13b 13B-01 (migration 000190): the provider seam (service role only). A snapshot that is not the lib/billing/snapshot.ts
+  // shape; a snapshot whose subscription is not the clinic's stored mapping (or whose notes name another clinic); a webhook event
+  // record with an invalid id, type or payload.
+  SNAPSHOT_INVALID: "VALIDATION_FAILED",
+  PROVIDER_SUBSCRIPTION_MISMATCH: "CONFLICT",
+  WEBHOOK_EVENT_INVALID: "VALIDATION_FAILED",
   // V2-05 05-09b (migration 000085): the platform.* RPCs. An override for a key that is not in entitlement_keys; a
   // product made purchasable without a price active now that carries a provider plan id (acceptance 13), or a trial /
   // retired plan made purchasable. (PLATFORM_ADMIN_REQUIRED / PLATFORM_ACTOR_INVALID are 42501 → FORBIDDEN.)

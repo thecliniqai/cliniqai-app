@@ -25,6 +25,8 @@ import { log } from "@/lib/log";
 /** Each reason a system client may be acquired for, mapped to the module that owns the call site. */
 export const REASON_OWNER = {
   "webhook.messaging_inbound": "app/api/webhooks/messaging",
+  // V2-13b 13B-01 (SUB §10.1): the Razorpay webhook records a verified event (and its sync job) after the signature check.
+  "webhook.razorpay_inbound": "app/api/webhooks/razorpay",
   // V2-04 04-02: the job runner pass (`runJobs` in lib/jobs/internal/runner.ts claims and finishes jobs through it).
   "jobs.run": "app/api/jobs/run",
   "share.sign": "features/sharing/system",

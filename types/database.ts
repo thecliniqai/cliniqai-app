@@ -3025,7 +3025,10 @@ export type Database = {
           plan_price_id: string | null;
           provider: string;
           provider_customer_id: string | null;
+          provider_paid_count: number;
+          provider_status: string | null;
           provider_subscription_id: string | null;
+          provider_synced_at: string | null;
           purge_at: string | null;
           purged_at: string | null;
           status: string;
@@ -3060,7 +3063,10 @@ export type Database = {
           plan_price_id?: string | null;
           provider?: string;
           provider_customer_id?: string | null;
+          provider_paid_count?: number;
+          provider_status?: string | null;
           provider_subscription_id?: string | null;
+          provider_synced_at?: string | null;
           purge_at?: string | null;
           purged_at?: string | null;
           status?: string;
@@ -3094,7 +3100,10 @@ export type Database = {
           plan_price_id?: string | null;
           provider?: string;
           provider_customer_id?: string | null;
+          provider_paid_count?: number;
+          provider_status?: string | null;
           provider_subscription_id?: string | null;
+          provider_synced_at?: string | null;
           purge_at?: string | null;
           purged_at?: string | null;
           status?: string;
@@ -3708,6 +3717,19 @@ export type Database = {
           p_limit?: number;
           p_tenant_id: string;
           p_to: string;
+        };
+        Returns: Json;
+      };
+      billing_sync_apply_system: {
+        Args: { p_event_id: string; p_now: string; p_snapshot: Json };
+        Returns: Json;
+      };
+      billing_webhook_record_system: {
+        Args: {
+          p_event_id: string;
+          p_event_type: string;
+          p_payload: Json;
+          p_subscription_id: string;
         };
         Returns: Json;
       };

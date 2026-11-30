@@ -50,6 +50,16 @@ export type RouteGuardKind =
   | { kind: "public-token"; token: "path" | "query"; wrongType: "appointment" | "patient_document" }
   /** Inbound provider webhook (P0-03): missing/wrong `x-webhook-secret` 401, unknown provider or method 404. */
   | { kind: "webhook-secret"; acceptsPost: boolean }
+  /**
+   * V2-13b 13B-01 (T-13B-01): the Razorpay webhook, no session by design: RAZORPAY_WEBHOOK_SECRET unset 503; no or malformed
+   * `x-razorpay-event-id`, no, wrong or other-secret `x-razorpay-signature` 400; nothing written, no request-client access.
+   */
+  | { kind: "razorpay-webhook" }
+  /**
+   * V2-13b 13B-01 (D-2, T-13B-05): a dev-only control route that exists only with BILLING_PROVIDER=fake in a local tier with the
+   * test clock compiled in; otherwise a plain 404 with an empty body for every caller, signed in or not.
+   */
+  | { kind: "dev-only" }
   /** Cron trigger: CRON_SECRET unset 401, wrong or missing bearer 401 (RL-23: the compare itself is V2-04's). */
   | { kind: "cron-secret" }
   /**
@@ -564,6 +574,10 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   "app/api/reschedule/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/reschedule/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/webhooks/messaging/[provider]/route.ts#POST": { kind: "webhook-secret", acceptsPost: true },
+  // V2-13b 13B-01 (SUB §10.1): HMAC of the raw body with RAZORPAY_WEBHOOK_SECRET; only POST is exported (Next answers 405 otherwise).
+  "app/api/webhooks/razorpay/route.ts#POST": { kind: "razorpay-webhook" },
+  // V2-13b 13B-01 (D-2): the Fake billing control route; 404 outside BILLING_PROVIDER=fake in a local tier.
+  "app/api/dev/billing-fake/route.ts#POST": { kind: "dev-only" },
   "app/api/webhooks/messaging/[provider]/route.ts#GET": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#PUT": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#PATCH": WEBHOOK_OTHER_METHOD,

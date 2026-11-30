@@ -97,6 +97,16 @@ export function deploymentInfo(): { region: string | null; release: string | nul
   };
 }
 
+/**
+ * V2-13b 13B-01 (D-3, T-13B-05): whether this build may honour the billing clock override at all. `next.config.ts` inlines
+ * `CLINICOS_TEST_CLOCK` as `off` for a build of any tier outside TEST_CLOCK_TIERS (staging, production), so the override branch
+ * of `lib/billing/clock.ts` is dead code there whatever the runtime environment says. Unset (Vitest, no build) = not compiled
+ * out; the runtime tier check still applies.
+ */
+export function testClockCompiledIn(): boolean {
+  return process.env.CLINICOS_TEST_CLOCK !== "off";
+}
+
 const BUILD_STAMP_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**

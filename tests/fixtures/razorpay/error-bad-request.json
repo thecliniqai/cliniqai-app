@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "BAD_REQUEST_ERROR",
+    "description": "Synthetic description that names synthetic.owner@example.test and must never reach a log",
+    "source": "business",
+    "step": "payment_initiation",
+    "reason": "input_validation_failed",
+    "metadata": {}
+  }
+}
