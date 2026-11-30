@@ -12,7 +12,7 @@ for (const [path, words] of [
   ["/profile", "My Profile"],
   ["/referrals", "Referrals Register"],
   ["/billing/reports", "Billing & Financial Reports"],
-  ["/settings/developer", "Developer Settings"],
+  ["/settings/integrations", "Developer Settings"],
 ] as const) {
   test(`${path}: the title is "${words} · ${PRODUCT_NAME}", the brand once`, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop-chrome", "metadata is device-independent");

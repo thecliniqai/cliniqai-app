@@ -38,8 +38,8 @@ export function FormMessage({
           className={cn(
             "p-3.5 text-sm rounded-xl border leading-relaxed",
             tone === "error"
-              ? "bg-red-50 border-red-200 text-red-700"
-              : "bg-blue-50 border-blue-100 text-gray-700",
+              ? "bg-danger-bg border-danger-border/30 text-danger-fg"
+              : "bg-accent-tint border-accent-border text-fg-secondary",
           )}
         >
           {message}
@@ -71,12 +71,12 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
           autoCorrect="off"
           spellCheck={false}
           className={cn(
-            "w-full min-h-[44px] ps-3.5 pe-12 py-2.5 text-sm rounded-lg border bg-white text-gray-900 placeholder:text-fg-placeholder transition-colors shadow-theme-xs",
+            "w-full min-h-[44px] ps-3.5 pe-12 py-2.5 text-sm rounded-lg border bg-surface text-fg placeholder:text-fg-placeholder transition-colors shadow-theme-xs",
             "focus:outline-none focus:ring-3 focus:ring-offset-0",
             invalid
               ? "border-danger-solid focus:border-danger-solid focus:ring-danger-solid/15"
-              : "border-gray-300 focus:border-accent focus:ring-ring/15",
-            "disabled:opacity-50 disabled:bg-gray-50 disabled:cursor-not-allowed",
+              : "border-border-strong focus:border-accent focus:ring-ring/15",
+            "disabled:opacity-50 disabled:bg-surface-soft disabled:cursor-not-allowed",
             className,
           )}
           {...props}
@@ -87,7 +87,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
           aria-label={visible ? "Hide password" : "Show password"}
           aria-pressed={visible}
           aria-controls={id}
-          className="absolute inset-y-0 end-0 flex items-center justify-center w-11 text-gray-500 hover:text-gray-800 rounded-e-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="absolute inset-y-0 end-0 flex items-center justify-center w-11 text-fg-muted hover:text-fg rounded-e-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
         >
           {visible ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
         </button>

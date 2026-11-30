@@ -93,13 +93,6 @@ const CASES: OverlayCase[] = [
       return page.getByRole("dialog", { name: "Search" });
     },
   },
-  {
-    name: "modal-adapter",
-    open: async (page) => {
-      await page.getByTestId("modal-open").click();
-      return page.getByRole("dialog", { name: "Slot already booked" });
-    },
-  },
 ];
 
 async function blockingViolations(page: Page) {

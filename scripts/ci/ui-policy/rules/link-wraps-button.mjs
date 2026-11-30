@@ -9,7 +9,7 @@ const tagOf = (node) =>
 
 export default {
   id: "link-wraps-button",
-  mode: "report",
+  mode: "enforce",
   reason: "A link wraps a button; style the link as a button instead (DESIGN_SYSTEM §6.1).",
   check(file, sourceFile) {
     const out = [];

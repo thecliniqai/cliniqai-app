@@ -44,6 +44,7 @@ Legend: **H** = health / sensitive · **P** = direct identifier · **C** = conta
 | `in_app_notifications` | Messages containing patient names, phone (WhatsApp failure), inbound patient free text | P, C | All members | |
 | `document_share_tokens` | Bearer tokens (plaintext), resource refs | Credential | All members | SEC-22 |
 | `audit_logs` | actor_id, role, action, entity ids, filtered metadata; webhook writes recipient_phone | P | Owner/admin read; all members insert | SEC-29 |
+| `ops.auth_events` (V2-11, A-5) | user id, event, time, clinic id (the caller's active clinic only, else NULL), method, aal, coarse UA class (browser and OS, no IP), source (`app` or `auth`) | P | No API role can read or write it. Rows are written only by `public.log_auth_event`, for the caller's own user id. Erasure by user id is V2-13 work | D-10, E-54 |
 | `memberships` | Staff full_name, phone, qualifications, medical_council_reg_no, signature_url, availability | P | All tenant members | |
 | `auth.users` (Supabase) | Staff email, phone, metadata, login history | P | Supabase / service role | |
 | `waitlist_entries`, `queue_tokens` | patient links, notes | P | All members | |
@@ -136,6 +137,7 @@ DPDP s.16 currently permits cross-border transfer except to notified restricted 
 | AI prompts / outputs (if stored) | Do not store; or 30 days | Delete | Delete |
 | AI metadata (`ai_calls`, no prompt or output text; `ai_usage_monthly`) | `ai_calls` 90 days; `ai_usage_monthly` ≤ 13 months while the clinic is live | Deleted at archive, and never later than the purge at expiry + 180 days; platform aggregates are kept without identifiers | Delete (erratum 2026-11-10, AI §11.2) |
 | Audit / access logs | ≥ 1 year (DPDP Rules indicate one-year log retention ⚖); security logs ≥ 180 days in India (CERT-In) | Archive or delete | Keep (legal basis: security) |
+| Auth events (`ops.auth_events`, V2-11 A-5) | 180 days (FT-07), deleted by `ops.cleanup()`; table capped at 200,000 rows, with an overflow counter (D-10) | Delete | Keep (legal basis: security) |
 | Staff accounts | Contract + 1 year | Delete or anonymise; keep `actor_id` references | — |
 | Backups (free tier: self-run encrypted logical dumps in S3 `ap-south-1`; after the Pro upgrade also PITR 7 days) | 30 days rolling (dumps); 7 days (PITR, after upgrade) | Expire automatically (bucket lifecycle: expire current versions at 30 days and noncurrent versions 1 day after they become noncurrent, and remove expired delete markers; the FT-02 acceptance check verifies this rule) | Erasure is applied when backups age out (within 30 days); document this in the notice |
 | Tenant offboarding | 30-90 days after termination for return or export | Delete the tenant (cascade) plus storage prefix plus any logical dumps | — |

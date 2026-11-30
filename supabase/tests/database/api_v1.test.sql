@@ -11,7 +11,7 @@
 --   6. webhooks: signing_secret is not readable by a member; rotation returns a new secret once, keeps the old one 24 h; the clinic switch.
 -- Every API call runs as anon (the role the route's client has). The file rolls back. Synthetic data only.
 begin;
-select plan(80);
+select plan(81);
 
 insert into auth.users (id, email) values
   ('c1630000-0000-4000-8000-000000000101', 'c163-owner-a@example.test'),
@@ -54,7 +54,9 @@ insert into public.tenant_api_settings (tenant_id, api_enabled) values
 create function pg_temp.as_user(p_user text, p_sql text, p_active text default 'a') returns text language plpgsql as $f$
 declare v_out text;
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', ('c1630000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated')::text, true);
+  -- V2-11 11-07: a password proven now (the D-11 commands check recent authentication in the database).
+  perform set_config('request.jwt.claims', json_build_object('sub', ('c1630000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated', 'aal', 'aal1',
+    'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
   perform set_config('request.headers', json_build_object('x-clinicos-tenant', ('c1630000-0000-4000-8000-00000000000' || p_active)::uuid)::text, true);
   begin
     set local role authenticated;
@@ -117,43 +119,37 @@ select is(
   'authenticated may SELECT every webhook column but the two secrets');
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------------
--- 2. Keys: created through the table as the member (RLS + the scope guard).
+-- 2. Keys: created through public.api_key_create as the member (V2-11 11-07: the definer command, the scope guard still applies; no INSERT grant).
 select is(
-  pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Voice bot', 'clq_live_aaaaaaa', pg_temp.s('voice-a'), 'c1630000-0000-4000-8000-000000000101',
-              array['slots:read','appointments:read','appointments:write','patients:lookup'], 'aaaa') returning 'ok'$$),
-  'ok', 'the owner creates a voice-bot key');
+  pg_temp.as_user('101', $$select public.api_key_create('c1630000-0000-4000-8000-00000000000a', 'Voice bot', array['slots:read','appointments:read','appointments:write','patients:lookup'],
+      'clq_live_aaaaaaa', pg_temp.s('voice-a'), 'aaaa') ->> 'last4'$$),
+  'aaaa', 'the owner creates a voice-bot key');
 select ok(
   (select k.principal_membership_id = m.id and k.expires_at between now() + interval '364 days' and now() + interval '366 days'
      from public.api_keys k join public.memberships m on m.user_id = k.created_by and m.tenant_id = k.tenant_id
     where k.key_hash = pg_temp.s('voice-a')),
   'the principal is the creating membership and the key expires in 365 days by default');
 select is(
-  pg_temp.as_user('103', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, principal_membership_id)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Hooks', 'clq_live_bbbbbbb', pg_temp.s('hooks-a'), 'c1630000-0000-4000-8000-000000000103',
-              array['webhooks:manage'], 'bbbb', (select id from public.memberships where user_id = 'c1630000-0000-4000-8000-000000000101'))
-      returning (principal_membership_id = (select id from public.memberships where user_id = 'c1630000-0000-4000-8000-000000000103'))::text$$),
-  'true', 'an admin creates a webhooks:manage key; a caller-supplied principal is replaced by the creator''s own membership');
+  pg_temp.as_user('103', $$select public.api_key_create('c1630000-0000-4000-8000-00000000000a', 'Hooks', array['webhooks:manage'], 'clq_live_bbbbbbb', pg_temp.s('hooks-a'), 'bbbb') ->> 'last4'$$),
+  'bbbb', 'an admin creates a webhooks:manage key');
+select is(
+  (select (k.principal_membership_id = m.id)::text from public.api_keys k join public.memberships m on m.user_id = 'c1630000-0000-4000-8000-000000000103' and m.tenant_id = k.tenant_id
+    where k.key_hash = pg_temp.s('hooks-a')),
+  'true', 'the principal is the creator''s own membership');
 select matches(
-  pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Mixed', 'clq_live_ccccccc', pg_temp.s('mixed'), 'c1630000-0000-4000-8000-000000000101',
-              array['slots:read','webhooks:manage'], 'cccc') returning 'ok'$$),
+  pg_temp.as_user('101', $$select public.api_key_create('c1630000-0000-4000-8000-00000000000a', 'Mixed', array['slots:read','webhooks:manage'], 'clq_live_ccccccc', pg_temp.s('mixed'), 'cccc')::text$$),
   '^error:23514:', 'an appointments key cannot also hold webhooks:manage');
 select matches(
-  pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'Old', 'clq_live_ddddddd', pg_temp.s('old'), 'c1630000-0000-4000-8000-000000000101',
-              array['exports:create'], 'dddd') returning 'ok'$$),
+  pg_temp.as_user('101', $$select public.api_key_create('c1630000-0000-4000-8000-00000000000a', 'Old', array['exports:create'], 'clq_live_ddddddd', pg_temp.s('old'), 'dddd')::text$$),
   '^error:(42501:API_KEY_SCOPE_FORBIDDEN|23514:)', 'a scope outside the D-11 list is refused (exports:create is gone)');
 select matches(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, expires_at)
       values ('c1630000-0000-4000-8000-00000000000a', 'Long', 'clq_live_eeeeeee', pg_temp.s('long'), 'c1630000-0000-4000-8000-000000000101',
               array['slots:read'], 'eeee', now() + interval '800 days') returning 'ok'$$),
-  '^error:(22023:API_KEY_EXPIRY_INVALID|23514:)', 'a key cannot live longer than 730 days');
+  '^error:42501:', 'V2-11 11-07: a member has no INSERT on api_keys (the definer command is the only path; expiry is never caller input)');
 select is(
-  pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1630000-0000-4000-8000-00000000000a', 'None', 'clq_live_fffffff', pg_temp.s('none'), 'c1630000-0000-4000-8000-000000000101',
-              array[]::text[], 'ffff') returning 'ok'$$),
-  'error:42501:API_KEY_SCOPE_FORBIDDEN', 'a new key needs at least one scope');
+  pg_temp.as_user('101', $$select public.api_key_create('c1630000-0000-4000-8000-00000000000a', 'None', array[]::text[], 'clq_live_fffffff', pg_temp.s('none'), 'ffff')::text$$),
+  'error:P0001:INPUT_INVALID', 'a new key needs at least one scope');
 select matches(
   pg_temp.as_user('101', $$update public.api_keys set scopes = array['slots:read'] where key_hash = pg_temp.s('voice-a') returning 'ok'$$),
   '^error:42501:', 'the scopes of a key never change (no column grant, and the guard)');

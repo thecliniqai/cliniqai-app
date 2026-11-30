@@ -5,7 +5,7 @@ const PX_FONT = /^text-\[\d+(\.\d+)?(px|rem|em)\]$/;
 
 export default {
   id: "px-font",
-  mode: "report",
+  mode: "enforce",
   reason: "Arbitrary font size; use the type scale (DESIGN_SYSTEM §3.2).",
   check(file, sourceFile) {
     return classTokens(sourceFile)

@@ -116,11 +116,23 @@ export function countStateRequests(page: Page): { count: () => number; reset: ()
 }
 
 /** Holds the Realtime frames of the clinic's channel from reaching the page while the socket itself stays joined (the signal is dropped, not refused). */
-export async function dropBroadcastFrames(page: Page): Promise<{ dropped: () => number }> {
+export async function dropBroadcastFrames(page: Page): Promise<{ dropped: () => number; joins: () => number }> {
   let dropped = 0;
+  let joins = 0;
   await page.routeWebSocket(/\/realtime\//, (ws) => {
     const server = ws.connectToServer();
-    ws.onMessage((message) => server.send(message));
+    ws.onMessage((message) => {
+      // V2-11 11-00 (10-P5): count the page's joins of the clinic channel (a text frame `[join_ref, ref, topic, "phx_join", payload]`).
+      if (typeof message === "string") {
+        try {
+          const frame = JSON.parse(message) as unknown;
+          if (Array.isArray(frame) && frame[3] === "phx_join" && String(frame[2]).startsWith("realtime:today:")) joins += 1;
+        } catch {
+          // not JSON: not a join
+        }
+      }
+      server.send(message);
+    });
     server.onMessage((message) => {
       // realtime-js 2 (vsn 2.0.0) delivers a broadcast as a BINARY frame whose first byte is the kind 4 (userBroadcast); a text frame is a JSON array
       // `[join_ref, ref, topic, event, payload]`. Joins, replies and heartbeats are text frames of other events and pass through.
@@ -142,5 +154,5 @@ export async function dropBroadcastFrames(page: Page): Promise<{ dropped: () => 
       ws.send(message);
     });
   });
-  return { dropped: () => dropped };
+  return { dropped: () => dropped, joins: () => joins };
 }

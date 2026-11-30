@@ -677,3 +677,31 @@ export async function shareReferralLetterViaWhatsApp(
     };
   }
 }
+
+/**
+ * V2-11 11-01 (R-35, migration 000062): the active clinic's referral directory opt-in, through the `tenants_update` policy (clinic:manage; a clinic
+ * that is not the caller's active one affects no row and is refused). Audited as a clinic settings change.
+ */
+export async function setReferralDirectoryListing(
+  ctx: ServiceContext,
+  listed: boolean,
+): Promise<{ success: boolean; listed?: boolean; error?: string }> {
+  assertPerm(ctx.role, "clinic:manage");
+  if (typeof listed !== "boolean") return { success: false, error: "Choose whether the clinic is listed." };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (ctx.db.from("tenants") as any)
+    .update({ referral_directory_listed: listed, updated_at: new Date().toISOString() })
+    .eq("id", ctx.tenantId)
+    .select("referral_directory_listed");
+  if (error || !data || data.length !== 1) {
+    log.error({ event: "referrals.directory_listing.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return { success: false, error: "The directory setting could not be saved. Try again." };
+  }
+  await recordAudit(ctx, {
+    action: "clinic.settings.update",
+    entityType: "clinic",
+    entityId: ctx.tenantId,
+    metadata: { fields_changed: ["referral_directory_listed"] },
+  });
+  return { success: true, listed: Boolean(data[0].referral_directory_listed) };
+}

@@ -1788,6 +1788,9 @@ export type Database = {
           updated_at: string;
           uploaded_by: string;
           visit_id: string | null;
+          void_reason: string | null;
+          voided_at: string | null;
+          voided_by: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -1808,6 +1811,9 @@ export type Database = {
           updated_at?: string;
           uploaded_by: string;
           visit_id?: string | null;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
         };
         Update: {
           client_request_id?: string | null;
@@ -1827,6 +1833,9 @@ export type Database = {
           updated_at?: string;
           uploaded_by?: string;
           visit_id?: string | null;
+          void_reason?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
         };
         Relationships: [
           {
@@ -3610,6 +3619,17 @@ export type Database = {
         Args: { p_feature: string; p_timeout_s: number; p_visit_id: string };
         Returns: string;
       };
+      api_key_create: {
+        Args: {
+          p_key_hash: string;
+          p_key_prefix: string;
+          p_last4: string;
+          p_name: string;
+          p_scopes: string[];
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       api_v1_appointments_list: {
         Args: {
           p_doctor_id?: string;
@@ -4140,6 +4160,17 @@ export type Database = {
         };
         Returns: number;
       };
+      log_auth_event: {
+        Args: {
+          p_aal?: string;
+          p_event: string;
+          p_method?: string;
+          p_tenant_id?: string;
+          p_ua_class?: string;
+          p_user_id: string;
+        };
+        Returns: boolean;
+      };
       mark_no_show: {
         Args: {
           p_client_request_id: string;
@@ -4149,6 +4180,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      my_account_security: { Args: Record<PropertyKey, never>; Returns: Json };
       my_entitlements: {
         Args: { p_tenant: string };
         Returns: {
@@ -4158,6 +4190,8 @@ export type Database = {
         }[];
       };
       my_tenant_access: { Args: { p_tenant: string }; Returns: string };
+      my_totp_enrolled: { Args: Record<PropertyKey, never>; Returns: boolean };
+      my_totp_factor: { Args: Record<PropertyKey, never>; Returns: Json };
       normalize_indian_phone_e164: {
         Args: { raw_phone: string };
         Returns: string;
@@ -4179,10 +4213,47 @@ export type Database = {
         Args: { p_environment: string; p_release: string; p_samples: Json };
         Returns: undefined;
       };
+      patient_documents_page: {
+        Args: {
+          p_cursor?: Json;
+          p_limit?: number;
+          p_patient_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      patient_history_page: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_limit?: number;
+          p_patient_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      patient_profile: {
+        Args: {
+          p_patient_id: string;
+          p_record_view?: boolean;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       patient_snapshot: {
         Args: {
           p_exclude_visit_id?: string;
           p_patient_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      patients_page: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_limit?: number;
+          p_q?: string;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -4214,6 +4285,14 @@ export type Database = {
           remaining: number;
           reset_at: string;
         }[];
+      };
+      reactivate_member: {
+        Args: {
+          p_client_request_id: string;
+          p_membership_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       readiness_probe: {
         Args: { p_expected_migration?: string };
@@ -4283,6 +4362,16 @@ export type Database = {
           name: string;
           phone: string;
         }[];
+      };
+      referrals_page: {
+        Args: {
+          p_cursor?: Json;
+          p_direction?: string;
+          p_filters?: Json;
+          p_limit?: number;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       refund_payment: {
         Args: {
@@ -4547,6 +4636,15 @@ export type Database = {
         Args: { p_id: string; p_lease_token: string };
         Returns: number;
       };
+      suspend_member: {
+        Args: {
+          p_client_request_id: string;
+          p_membership_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      team_page: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_access_for_system: { Args: { p_tenant: string }; Returns: string };
       tenant_local_date: {
         Args: { p_at: string; p_tenant: string };
@@ -4557,6 +4655,15 @@ export type Database = {
           p_date?: string;
           p_doctor_id?: string;
           p_mode: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      transfer_ownership: {
+        Args: {
+          p_client_request_id: string;
+          p_membership_id: string;
+          p_step_down: boolean;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -4572,17 +4679,31 @@ export type Database = {
         };
         Returns: Json;
       };
-      view_patient_record: {
-        Args: { p_patient_id: string; p_tenant_id: string };
+      visit_slot: { Args: { p_at: string; p_mins: number }; Returns: unknown };
+      visits_page: {
+        Args: {
+          p_cursor?: Json;
+          p_filters?: Json;
+          p_limit?: number;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
-      visit_slot: { Args: { p_at: string; p_mins: number }; Returns: unknown };
       void_invoice: {
         Args: {
           p_client_request_id: string;
           p_expected_version?: number;
           p_invoice_id: string;
           p_method: string;
+          p_reason: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      void_patient_document: {
+        Args: {
+          p_client_request_id: string;
+          p_document_id: string;
           p_reason: string;
           p_tenant_id: string;
         };
@@ -4621,6 +4742,14 @@ export type Database = {
       };
       webhook_secret_rotate: {
         Args: { p_subscription_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      webhook_subscription_create: {
+        Args: {
+          p_endpoint_url: string;
+          p_event_types: string[];
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
     };

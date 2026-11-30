@@ -1,0 +1,32 @@
+{
+  "generatedBy": "scripts/ui/v1-orphans.mjs",
+  "roots": 129,
+  "reached": 745,
+  "orphans": [
+    {
+      "file": "components/front-desk/legacy-patient-row.ts",
+      "appImporters": 0,
+      "testImporters": 0
+    },
+    {
+      "file": "components/patients/age-dob-input.tsx",
+      "appImporters": 0,
+      "testImporters": 0
+    },
+    {
+      "file": "components/shell/skeletons/patient-skeleton.tsx",
+      "appImporters": 0,
+      "testImporters": 0
+    },
+    {
+      "file": "components/ui/modal.tsx",
+      "appImporters": 0,
+      "testImporters": 0
+    },
+    {
+      "file": "components/ui/select.tsx",
+      "appImporters": 0,
+      "testImporters": 0
+    }
+  ]
+}

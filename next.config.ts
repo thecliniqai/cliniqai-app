@@ -46,6 +46,11 @@ const nextConfig: NextConfig = {
       { source: "/queue", destination: "/today", permanent: true },
       { source: "/cabin", destination: "/today?mode=doctor", permanent: true },
       { source: "/calendar", destination: "/schedule", permanent: true },
+      // V2-11 11-03 (D-15): settings follow the IA (`/settings/{clinic,team,schedules,plan,integrations}`); the old addresses answer 308.
+      { source: "/staff", destination: "/settings/team", permanent: true },
+      { source: "/settings/billing", destination: "/settings/plan", permanent: true },
+      { source: "/settings/developer", destination: "/settings/integrations", permanent: true },
+      { source: "/settings", destination: "/settings/clinic", permanent: false },
     ];
   },
   // V2-06 06-05 (PWA_STRATEGY §3.7, §5; T-06-05): the service worker script is never cached by the browser or a proxy,

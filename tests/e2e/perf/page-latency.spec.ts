@@ -24,6 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
 import { filterToday, openToday, rowInLane } from "../support/today-page";
+import { seedShareClinic } from "../public/support";
 
 /** One row (warm-up and every sample) must finish inside this; a hung step fails the row instead of the whole job. */
 const TEST_TIMEOUT_MS = Number(process.env.PERF_LATENCY_TEST_TIMEOUT_MS ?? 10 * 60_000);
@@ -104,6 +105,37 @@ test.describe("page rows, full load (B-3)", () => {
       });
     });
   }
+});
+
+test.describe("public page rows, full load (B-3)", () => {
+  // V2-11 11-05: `/r/<token>` signed out (a clinic of its own with an uploaded image document and a live link); the first data is the document card.
+  test.use({ storageState: { cookies: [], origins: [] } });
+  const row = budgetRow("full.P.share-link");
+  test(`full.P.share-link${row.pr ? " @budget" : ""}: ${row.label}`, async ({ page, context }) => {
+    test.setTimeout(TEST_TIMEOUT_MS);
+    const clinic = await seedShareClinic("PerfShare");
+    const to = `/r/${clinic.tokens.ok}`;
+    const result = await runRow({
+      id: "full.P.share-link",
+      main: "data",
+      // Signed out: no session-context cookie to keep.
+      sessionContext: false,
+      page,
+      context,
+      holds: await holdBackground(page),
+      prepare: async () => {
+        await page.goto("about:blank");
+        return null;
+      },
+      act: async () => {
+        const { dataMs, responseEndMs } = await timeFullLoad(page, to, { selector: '[data-public-state="ok"]' });
+        return { data: dataMs, responseEnd: responseEndMs };
+      },
+    });
+    expect(result.samples.length).toBeGreaterThan(0);
+    expect(new URL(page.url()).pathname).toBe(new URL(to, "http://x").pathname);
+    clearSupabaseLatency();
+  });
 });
 
 test.describe("typeahead rows (B-4, B-5)", () => {

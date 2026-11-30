@@ -180,6 +180,12 @@
  *  10226 — V2-10 10-05 (000144 billing_collections): 10179 + billing_collections 47 (new file, every one required; F-6 case included) = 10226 (86 files).
  *  10258 — V2-10 10-06 (000145 review_fixes_10): 10226 + review_fixes_10 32 (new file, every one required; cancel_void_refund 69 and billing_rpc_only 23
  *           unchanged in count, updated for the per-method refund cap and the required version) = 10258 (87 files).
+ *  10267 — V2-11 11-00 (000170 today_board_balance): 10258 + today_board_balance 9 (new file, every one required) = 10267 (88 files).
+ *  10335 — V2-11 11-01 (000171 registers): 10267 + registers 68 (new file, every one required) = 10335 (89 files).
+ *  10402 — V2-11 11-02 (000172 patient_profile): 10335 + patient_profile 67 (new file, every one required) = 10402 (90 files).
+ *  10465 — V2-11 11-03 (000173 staff_lifecycle): 10402 + staff_lifecycle 63 (new file, every one required) = 10465 (91 files).
+ *  10619 — V2-11 11-04 (000174 session_policy_auth_events): 10465 + session_policy 24 + auth_events 34 (new files, every one required)
+ *           + authz_matrix 96 (the ops.auth_events matrix row: 6720 -> 6816) = 10619 (93 files).
  *  10310 — V2-12A 12A-02 (000160 rate_limits_idempotency): 10258 + rate_limits 33 + idempotency 19 (new files, every one required;
  *           definer_functions keeps its 106: its lists gained the five new definer functions) = 10310 (89 files).
  *  10398 — V2-12A 12A-03 (000161 messaging_governance_consent): 10310 + message_governance 56 + consent_v2 32 (new files, every one required;
@@ -207,6 +213,16 @@
  *           + authz_matrix 96 (6720 -> 6816: ai_calls x 4 ops x 24 principal legs, 000169's owner-or-admin read) = 10544 (93 files).
  *  10911 — V2-12B merged with V2-12A: 10765 + ai_calls 26 + scribe_provenance 24 + authz_matrix 96 (6912 -> 7008: the ai_calls row, generated)
  *           = 10911 (96 files; measured). definer_functions, access_lock_rls and authz_completeness keep their counts (lists united, regenerated).
+ *  11272 — V2-11 merged with V2-12A/12B (feature/v2 at 64878e98): 10911 + V2-11's 361 (10619 - 10258: today_board_balance 9 + registers 68
+ *           + patient_profile 67 + staff_lifecycle 63 + session_policy 24 + auth_events 34 + authz_matrix 96 (the ops.auth_events row:
+ *           7008 -> 7104, regenerated)) = 11272 (102 files; measured). V2-11's migrations renumbered 000150-000154 -> 000170-000174
+ *           (above feature/v2's 000169; 11-NOTES E-69); same counts.
+ *  11316 — V2-11 11-07 (000175 review_fixes_11): 11272 + review_fixes_11 55 (new file, required) + api_v1 1 (80 -> 81: key creation through
+ *           api_key_create splits one case in two) - review_fixes_09e 12 (54 -> 42: view_patient_record dropped, FF-17; 13 cases -> 1 hasnt_function)
+ *           = 11316 (103 files; measured). The other edited files keep their counts (claims gained a fresh password amr; lists regenerated).
+ *  11336 — V2-11 11-07b (000175 edited in place, re-check of the review Highs): 11316 + review_fixes_11 20 (55 -> 75: the 24-hour escape gone,
+ *           owner/admin invite and resend, admin suspend and reactivate, webhook re-enable) = 11336 (103 files; measured). admin_policies,
+ *           invitations_v2 (claims gained a fresh password amr) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -218,7 +234,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 10911;
+export const FLOOR = 11336;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -369,6 +385,14 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/billing_collections.test.sql",
   // V2-10 10-06 (000145)
   "supabase/tests/database/review_fixes_10.test.sql",
+  // V2-11 11-00 (000170)
+  "supabase/tests/database/today_board_balance.test.sql",
+  "supabase/tests/database/registers.test.sql",
+  // V2-11 11-02 (000172)
+  "supabase/tests/database/patient_profile.test.sql",
+  "supabase/tests/database/staff_lifecycle.test.sql",
+  "supabase/tests/database/session_policy.test.sql",
+  "supabase/tests/database/auth_events.test.sql",
   // V2-12A 12A-02 (000160)
   "supabase/tests/database/rate_limits.test.sql",
   "supabase/tests/database/idempotency.test.sql",
@@ -384,6 +408,8 @@ export const REQUIRED_FILES = [
   // V2-12B 12B-01 (000165), 12B-03 (000166)
   "supabase/tests/database/ai_calls.test.sql",
   "supabase/tests/database/scribe_provenance.test.sql",
+  // V2-11 11-07 (000175)
+  "supabase/tests/database/review_fixes_11.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

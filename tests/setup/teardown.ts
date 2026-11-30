@@ -58,6 +58,8 @@ export const NO_ACTION_USER_REFS: ReadonlyArray<readonly [table: string, column:
   // V2-10 10-04 (000143): who recorded a refund (listed in 10-05: the full Vitest run found it missing).
   ["invoice_refunds", "recorded_by"],
   ["patient_documents", "uploaded_by"],
+  // V2-11 11-02 (000172): who voided a document.
+  ["patient_documents", "voided_by"],
   ["document_share_tokens", "created_by"],
   ["referrals", "referring_doctor_id"],
   ["referrals", "closed_by"],

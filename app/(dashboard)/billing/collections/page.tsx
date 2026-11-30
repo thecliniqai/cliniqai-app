@@ -1,8 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { requireServiceContext } from "@/lib/auth/context";
-import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
+import { redirectRefusedPage, withPageAuth } from "@/lib/auth/page";
 import { hasPerm } from "@/lib/permissions";
 import { readCollections } from "@/features/billing/collections-service";
 import { COLLECTION_FILTER_SPEC } from "@/features/billing/collections-schema";
@@ -31,8 +30,7 @@ async function BillingCollectionsPage(props: CollectionsPageProps) {
   try {
     ctx = await requireServiceContext("billing:view");
   } catch (err) {
-    await redirectIfTenantLocked(err);
-    redirect("/today");
+    return redirectRefusedPage(err);
   }
   const params = await props.searchParams;
   const filters = readUrlFilters(COLLECTION_FILTER_SPEC, params);

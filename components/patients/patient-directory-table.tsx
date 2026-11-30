@@ -1,239 +1,171 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import {
-  TableContainer,
-  Table,
-  TableHeader,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-} from "@/components/ui/table";
+import { usePathname, useRouter } from "next/navigation";
+import { UserPlus } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { buttonClassName } from "@/components/ui/button";
+import { DataView } from "@/components/ui/data-view";
+import type { DataColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchField } from "@/components/ui/search-field";
+import { clinicDateText } from "@/lib/datetime";
+import { useClinicTimeZone } from "@/lib/datetime/client";
+import { encodeCursor } from "@/lib/pagination/keyset";
+import { urlWith, type UrlFilterValues } from "@/lib/pagination/url-filters";
 import { formatTenDigitsDisplay } from "@/lib/utils/phone";
-import {
-  Users,
-  Search,
-  UserPlus,
-  ArrowUpRight,
-  ShieldCheck,
-  User,
-  X,
-} from "lucide-react";
+import { PATIENT_FILTER_SPEC, REGISTER_PAGE_SIZE, type PatientRow, type PatientsPage } from "@/features/registers/schema";
 
-export interface PatientRecord {
-  id: string;
-  full_name: string;
-  phone: string;
-  abha_id: string | null;
-  age: number | null;
-  sex: string | null;
-  created_at: string;
-}
+type Filters = UrlFilterValues<typeof PATIENT_FILTER_SPEC>;
 
 export interface PatientDirectoryTableProps {
-  initialPatients: PatientRecord[];
+  filters: Filters;
+  /** 1-based page number of the keyset page shown. */
+  pageNumber: number;
+  data: PatientsPage | null;
+  error: string | null;
 }
 
-export function PatientDirectoryTable({
-  initialPatients,
-}: PatientDirectoryTableProps) {
-  const [searchQuery, setSearchQuery] = useState("");
+/**
+ * The patient directory (V2-11 11-01, D-1, D-2; DESIGN §6.6, §6.7). Server-paginated: the search (`?q=`) and the keyset cursor are in the URL; typing
+ * replaces the URL 200 ms after the last key (the page reads `public.patients_page` again), never a filter over loaded rows. The rows are a `DataView`
+ * (table from 1024 px, list below) with `Pagination` links. A patient link is never prefetched (the record writes `patient.view`, 09E R-9).
+ */
+export function PatientDirectoryTable({ filters, pageNumber, data, error }: PatientDirectoryTableProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const timeZone = useClinicTimeZone();
+  const [query, setQuery] = useState(filters.q ?? "");
 
-  // The directory holds the whole list (V2-11 paginates it), so the filter is local; typeahead elsewhere is the search route.
-  const displayedPatients = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query) {
-      return initialPatients;
-    }
+  const search = (q: string) => {
+    const next = q.trim();
+    if (next === (filters.q ?? "")) return;
+    router.replace(`${pathname}${urlWith(PATIENT_FILTER_SPEC, filters, { q: next || undefined })}`, { scroll: false });
+  };
 
-    const queryDigits = query.replace(/\D/g, "");
-    const localFiltered = initialPatients.filter((p) => {
-      const nameMatch = p.full_name.toLowerCase().includes(query);
-      const pDigits = p.phone ? p.phone.replace(/\D/g, "") : "";
-      const phoneMatch =
-        p.phone.toLowerCase().includes(query) ||
-        (queryDigits.length >= 3 && pDigits.includes(queryDigits));
-      const abhaMatch = p.abha_id ? p.abha_id.toLowerCase().includes(query) : false;
-      const idMatch = p.id.toLowerCase().includes(query);
-      return nameMatch || phoneMatch || abhaMatch || idMatch;
-    });
+  const hrefFor = (target: number) => {
+    if (!data) return pathname;
+    const cursor = target > pageNumber ? data.nextCursor : data.prevCursor;
+    if (target <= 1 || !cursor) return `${pathname}${urlWith(PATIENT_FILTER_SPEC, filters)}`;
+    return `${pathname}${urlWith(PATIENT_FILTER_SPEC, filters, {}, { cursor: encodeCursor(cursor), page: String(target) })}`;
+  };
 
-    return localFiltered;
-  }, [initialPatients, searchQuery]);
+  const columns: DataColumn<PatientRow>[] = [
+    {
+      id: "name",
+      header: "Patient",
+      list: "title",
+      cell: (p) => (
+        // 09E-06 (R-9): no prefetch; opening a record writes `patient.view`.
+        <Link href={`/patients/${p.id}`} prefetch={false} className="font-medium text-fg underline-offset-2 hover:underline" data-patient-row={p.id}>
+          {p.fullName}
+        </Link>
+      ),
+    },
+    {
+      id: "phone",
+      header: "Mobile",
+      cell: (p) => <span className="whitespace-nowrap tabular-nums">{p.phone ? formatTenDigitsDisplay(p.phone) || p.phone : "—"}</span>,
+    },
+    {
+      id: "age",
+      header: "Age / sex",
+      cell: (p) => (
+        <span className="whitespace-nowrap capitalize text-fg-muted">
+          {[p.age !== null ? `${p.age} yrs` : null, p.sex].filter(Boolean).join(" · ") || "—"}
+        </span>
+      ),
+    },
+    {
+      id: "abha",
+      header: "ABHA",
+      list: "status",
+      cell: (p) =>
+        p.abhaId ? (
+          <Badge color="success" size="sm">
+            {p.abhaId}
+          </Badge>
+        ) : (
+          <span className="text-fg-muted">Not linked</span>
+        ),
+    },
+    { id: "registered", header: "Registered", cell: (p) => <span className="whitespace-nowrap text-fg-muted">{clinicDateText(p.createdAt, timeZone)}</span> },
+  ];
 
-  const hasSearch = searchQuery.trim().length > 0;
+  const totalText = data ? (data.totalCapped ? "1,000+" : String(data.total)) : null;
 
   return (
-    <Card>
-      {/* Table Header & Search Controls */}
-      <CardHeader className="py-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Users className="w-4 h-4 text-accent" />
-            <span>Patient Records</span>
-          </CardTitle>
-          <span className="text-xs text-gray-500">
-            {hasSearch
-              ? `Showing ${displayedPatients.length} of ${initialPatients.length}`
-              : `${initialPatients.length} total`}
-          </span>
+    <div className="space-y-4" data-patients-register="">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-title-2 font-semibold text-fg">Patients</h1>
+          <p className="text-body-sm text-fg-muted">
+            {totalText !== null ? `${totalText} ${data?.searched ? "found" : "registered"}` : "The clinic's patient directory"}
+          </p>
         </div>
+        <Link href="/patients?new=1" className={buttonClassName({ variant: "primary", size: "sm" })}>
+          <UserPlus aria-hidden="true" className="size-4" />
+          <span>Register patient</span>
+        </Link>
+      </div>
 
-        {/* Search input field */}
-        <div className="relative w-full sm:w-72 md:w-80">
-          <span className="absolute inset-y-0 start-0 flex items-center ps-3 pointer-events-none text-fg-subtle">
-            <Search className="w-4 h-4" />
-          </span>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by name, phone, or ABHA..."
-            className="w-full h-9 ps-9 pe-8 text-xs rounded-lg border border-gray-200 bg-gray-50/60 text-gray-900 placeholder:text-fg-placeholder focus:outline-none focus:border-accent focus:bg-white transition-colors"
+      <SearchField
+        value={query}
+        onValueChange={setQuery}
+        onSearch={search}
+        placeholder="Search by name, mobile or ABHA"
+        aria-label="Search patients"
+        wrapperClassName="sm:max-w-sm"
+        data-patients-search=""
+      />
+
+      {error && (
+        <Alert tone="danger" live="alert">
+          {error}
+        </Alert>
+      )}
+
+      {data && (
+        <>
+          <DataView
+            label="Patients"
+            columns={columns}
+            rows={data.rows}
+            rowKey={(p) => p.id}
+            empty={
+              data.searched ? (
+                <EmptyState
+                  title="No matching patients"
+                  description="Check the spelling or the mobile number, or register the patient."
+                  headingLevel={3}
+                  action={
+                    <Link href="/patients?new=1" className={buttonClassName({ variant: "secondary", size: "sm" })}>
+                      Register patient
+                    </Link>
+                  }
+                />
+              ) : (
+                <EmptyState title="No patients registered yet" description="Register the clinic's first patient to start." headingLevel={3} />
+              )
+            }
           />
-          {hasSearch && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute inset-y-0 end-0 flex items-center pe-2.5 text-fg-subtle hover:text-gray-600 cursor-pointer"
-              aria-label="Clear search"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </CardHeader>
-
-      <CardContent className="p-0">
-        {initialPatients.length === 0 ? (
-          <div className="py-14">
-            <EmptyState
-              icon={<User className="w-6 h-6" />}
-              title="No patients registered yet"
-              description="Get started by creating your clinic's first patient intake record."
-              action={
-                <Link href="/patients?new=1">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    startIcon={<UserPlus className="w-4 h-4" />}
-                  >
-                    Register Patient
-                  </Button>
-                </Link>
-              }
+          {data.total > 0 && (
+            <Pagination
+              page={pageNumber}
+              pageSize={REGISTER_PAGE_SIZE}
+              total={data.total}
+              totalCapped={data.totalCapped}
+              hasPrevious={data.prevCursor !== null}
+              hasNext={data.nextCursor !== null}
+              hrefFor={hrefFor}
+              label="Patient pages"
             />
-          </div>
-        ) : displayedPatients.length === 0 ? (
-          <div className="py-12 text-center">
-            <div className="w-10 h-10 rounded-full bg-gray-100 text-fg-subtle flex items-center justify-center mx-auto mb-2.5">
-              <Search className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-semibold text-gray-900 mb-1">
-              No matching patients found
-            </h4>
-            <p className="text-xs text-gray-500 max-w-sm mx-auto mb-4">
-              No patient records match &quot;{searchQuery}&quot;. Check the spelling or phone number.
-            </p>
-            <div className="flex items-center justify-center gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSearchQuery("")}
-              >
-                Clear Search Filter
-              </Button>
-              <Link href="/patients?new=1">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  startIcon={<UserPlus className="w-4 h-4" />}
-                >
-                  Register as New Patient
-                </Button>
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <TableContainer className="border-0 rounded-none shadow-none">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Patient Name</TableHead>
-                  <TableHead>Phone Number</TableHead>
-                  <TableHead>Age / Sex</TableHead>
-                  <TableHead>National Health ID</TableHead>
-                  <TableHead>Registered</TableHead>
-                  <TableHead className="text-end">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {displayedPatients.map((p) => (
-                  <TableRow key={p.id}>
-                    <TableCell>
-                      {/* 09E-06 (R-9): no prefetch. The record's layout decides 404 with a read of the patient, so a prefetch made one read per row in view. */}
-                      <Link
-                        href={`/patients/${p.id}`}
-                        prefetch={false}
-                        className="font-semibold text-gray-900 hover:text-accent transition-colors flex items-center gap-2 group"
-                      >
-                        <span>{p.full_name}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 text-accent transition-opacity" />
-                      </Link>
-                      <span className="text-xs text-fg-subtle tabular-nums">
-                        ID: {p.id.slice(0, 8)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-sm font-medium text-gray-700 tabular-nums">
-                        {formatTenDigitsDisplay(p.phone) || p.phone}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-sm text-gray-600">
-                        {p.age !== null ? `${p.age} yrs` : "—"}
-                        {p.sex && ` · `}
-                        <span className="capitalize">{p.sex || ""}</span>
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {p.abha_id ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <ShieldCheck className="w-3 h-3" />
-                          <span>{p.abha_id}</span>
-                        </span>
-                      ) : (
-                        <span className="text-xs text-fg-subtle italic">Unlinked</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-xs text-gray-500 tabular-nums">
-                        {new Date(p.created_at).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-end">
-                      <Link href={`/patients/${p.id}`} prefetch={false}>
-                        <Button variant="ghost" size="sm">
-                          View Profile
-                        </Button>
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </CardContent>
-    </Card>
+          )}
+        </>
+      )}
+    </div>
   );
 }

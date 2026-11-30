@@ -3,6 +3,7 @@ import "server-only";
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
+import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
 import { isUuid } from "@/lib/utils/filter-values";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { Tenant, Membership, ScheduleBlock } from "@/lib/db/types";
@@ -416,6 +417,12 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
     if (roleChanging && !isOwner && (OWNER_ADMIN.has(data.role) || OWNER_ADMIN.has(existing.role))) {
       return { success: false, error: roleChangeErrorMessage({ message: "owner_required" }) };
     }
+    // V2-11 11-07 (D-11, review L-2): changing the role of an owner or an admin (a demotion included) needs recent authentication,
+    // before any write; the database repeats it (change_member_role, migration 000175).
+    if (roleChanging && (OWNER_ADMIN.has(data.role) || OWNER_ADMIN.has(existing.role))) {
+      const recent = await requireRecentAuth("staff.role_edit", "sensitive");
+      if (!recent.ok) return { success: false, error: recent.error };
+    }
 
     // Profile columns only: `role`, `tenant_id` and `user_id` are not writable by `authenticated` (000019).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -495,6 +502,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       )("change_member_role", { p_membership_id: data.membership_id, p_role: data.role });
 
       if (roleErr) {
+        if (roleErr.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("staff.role_edit") };
         return {
           success: false,
           error: `Profile details were saved, but the role was not changed: ${roleChangeErrorMessage(roleErr)}`,

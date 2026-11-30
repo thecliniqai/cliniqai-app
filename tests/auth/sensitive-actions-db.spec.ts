@@ -96,8 +96,9 @@ import { ACCOUNT_SENSITIVE_ACTIONS, sensitiveEntryPoints, type SensitiveAction }
 import { CONTEXT_COOKIE } from "@/lib/auth/context-cookie";
 import { GET as sessionStatus } from "@/app/api/session-status/route";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
-import { inviteStaff, removeStaff, resendInvite, revokeInvite } from "@/features/staff/actions";
+import { inviteStaff, reactivateStaffAction, removeStaff, resendInvite, revokeInvite, suspendStaffAction, transferOwnershipAction } from "@/features/staff/actions";
 import { updateClinicSettings, updateReminderSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
+import { setReferralDirectoryListing } from "@/features/referrals/actions";
 import { createApiKey, listApiKeys, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
 import { updateClinicProfile } from "@/features/clinics/profile";
@@ -118,9 +119,11 @@ import {
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateScribeDraft } from "@/features/ai/scribe-action";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
+import { requestEmailChangeAction, startTotpEnrolmentAction, unenrolTotpAction, verifyTotpEnrolmentAction } from "@/features/auth/security-actions";
 import { checkInVisit } from "@/features/queue/actions";
 import { publicEnv } from "@/lib/env";
 import { getAdminClient } from "../helpers/supabase-admin";
+import { psql } from "../helpers/sql";
 import { addMemberToTenant, seededUserPassword, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { seedBookedVisit, seedPatient } from "../helpers/front-desk-commands";
 
@@ -144,6 +147,9 @@ const CASES: Record<string, Call> = {
   "features/staff/actions.ts#resendInvite": () => resendInvite({ invitationId: randomUUID() }),
   "features/staff/actions.ts#revokeInvite": () => revokeInvite({ invitationId: randomUUID() }),
   "features/staff/actions.ts#removeStaff": () => removeStaff({ membershipId: randomUUID(), reason: "Synthetic removal" }),
+  "features/staff/actions.ts#suspendStaffAction": () => suspendStaffAction({ membershipId: randomUUID() }, randomUUID()),
+  "features/staff/actions.ts#reactivateStaffAction": () => reactivateStaffAction({ membershipId: randomUUID() }, randomUUID()),
+  "features/staff/actions.ts#transferOwnershipAction": () => transferOwnershipAction({ membershipId: randomUUID(), stepDown: false }, randomUUID()),
   "features/settings/actions.ts#updateStaffMember": () =>
     updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", role: "doctor", default_specialty: "general_physician" } as never),
   "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic sensitive key", ["slots:read"]),
@@ -160,6 +166,8 @@ const CASES: Record<string, Call> = {
   "features/settings/actions.ts#updateClinicSettings": () => updateClinicSettings({} as never),
   "features/settings/actions.ts#updateStatutorySettings": () => updateStatutorySettings({} as never),
   "features/settings/actions.ts#updateRxPrintSettings": () => updateRxPrintSettings({} as never),
+  // V2-11 11-01 (R-35): a non-boolean input is refused by the body after the guard (nothing is written).
+  "features/referrals/actions.ts#setReferralDirectoryListing": () => setReferralDirectoryListing("x" as never),
   "features/settings/actions.ts#updateReminderSettings": () => updateReminderSettings({} as never),
   "features/clinics/profile.ts#updateClinicProfile": () =>
     updateClinicProfile({ name: "Synthetic Sensitive Clinic", address: null, specialties: ["general_physician"], timezone: "Asia/Kolkata", working_hours: {} }),
@@ -179,6 +187,12 @@ const CASES: Record<string, Call> = {
   "features/billing/actions.ts#voidInvoice": () => voidInvoice({} as never),
   "features/auth/actions.ts#changePasswordAction": () => changePasswordAction({ currentPassword: seededUserPassword(), newPassword: NEW_PASSWORD }),
   "features/auth/actions.ts#setNewPasswordAction": () => setNewPasswordAction({ newPassword: NEW_PASSWORD }),
+  // V2-11 11-04 (D-11): membership guard with the three checks, then requireRecentAuth.
+  "features/auth/security-actions.ts#requestEmailChangeAction": () => requestEmailChangeAction({ newEmail: `sensitive-${randomUUID().slice(0, 8)}@example.com` }),
+  "features/auth/security-actions.ts#unenrolTotpAction": () => unenrolTotpAction({ factorId: randomUUID() }),
+  // V2-11 11-07 (review HIGH-2): TOTP enrolment (start and verify) is on the list.
+  "features/auth/security-actions.ts#startTotpEnrolmentAction": () => startTotpEnrolmentAction(),
+  "features/auth/security-actions.ts#verifyTotpEnrolmentAction": () => verifyTotpEnrolmentAction({ factorId: randomUUID(), code: "123456" }),
   // 12B: the scribe (AI is off in this lane: a live call answers "killed") and the owner's opt-in (a live call turns it off).
   "features/ai/scribe-action.ts#generateScribeDraft": () =>
     generateScribeDraft({ visitId: "00000000-0000-4000-8000-0000000000b1", shorthand: "Synthetic shorthand" }),
@@ -328,7 +342,9 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
     request(changer.client);
     const changed = await outcome(CASES["features/auth/actions.ts#changePasswordAction"]!);
     expect(changed.text, changed.text).toContain('"ok":true');
-    expect(state.calls).toEqual(["rpc:session_is_live", "auth:updateUser"]);
+    // V2-11 11-04 (D-10): then the auth.password_changed event, written with this session.
+    expect(state.calls).toEqual(["rpc:session_is_live", "auth:updateUser", "rpc:log_auth_event"]);
+    expect(psql(`select count(*) from ops.auth_events where user_id = '${changer.userId}' and event = 'auth.password_changed' and method = 'password'`)).toEqual(["1"]);
 
     // The reset completion needs an emailed-code session made minutes ago; a live password session gets past the
     // liveness check and is then refused by that freshness rule (A00-5), never as signed out, and nothing is written.

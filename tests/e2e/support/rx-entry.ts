@@ -30,6 +30,10 @@ export async function addCustomMedicine(rx: Locator, name: string, opts: AddMedi
   const field = rxField(rx);
   const rows = rx.getByRole("list", { name: "Prescribed medicines" }).getByRole("listitem");
   const before = await rows.count();
+  // The field is brought on screen first, as a doctor's eye and thumb would (CI 46279704268: the first fill on iphone-15 ran with the field at y=935 in a
+  // 659 px viewport, so the fill's focus also scrolled the page while a server answer was being committed). Not a user action (no tap is counted).
+  await field.scrollIntoViewIfNeeded();
+  await recordFieldEvents(field);
   if (ux) await ux.fill(field, name, "Medicine search");
   else await field.fill(name);
   await expectNameInField(field, name);
@@ -70,8 +74,26 @@ async function expectNameInField(field: Locator, name: string): Promise<void> {
     };
   });
   if (state.value !== name) {
-    throw new Error(`fill reported "${name}" typed, but the field holds ${JSON.stringify(state.value)} (${JSON.stringify(state)})`);
+    const events = await field.evaluate(() => (window as unknown as { __rxFieldEvents?: string[] }).__rxFieldEvents ?? []);
+    throw new Error(`fill reported "${name}" typed, but the field holds ${JSON.stringify(state.value)} (${JSON.stringify(state)}); field events: ${events.join(" ")}`);
   }
+}
+
+/**
+ * For a recurrence of the lost fill: which events the field saw during it (focus, blur, beforeinput, input, the value length after each) with a ms clock,
+ * so the next trace says whether the text was never inserted (no beforeinput) or inserted and then reset (input, then a shorter value). No typed text kept.
+ */
+async function recordFieldEvents(field: Locator): Promise<void> {
+  await field.evaluate((el: HTMLInputElement) => {
+    const w = window as unknown as { __rxFieldEvents?: string[] };
+    w.__rxFieldEvents = [];
+    const t0 = performance.now();
+    const marked = el as HTMLInputElement & { __rxFieldEventsOn?: boolean };
+    if (marked.__rxFieldEventsOn) return;
+    marked.__rxFieldEventsOn = true;
+    const note = (type: string) => w.__rxFieldEvents!.push(`${type}@${Math.round(performance.now() - t0)}ms:len${el.value.length}${el.readOnly ? ":ro" : ""}`);
+    for (const type of ["focus", "blur", "beforeinput", "input", "select"]) el.addEventListener(type, () => note(type), { capture: true });
+  });
 }
 
 async function press(field: Locator, key: string, target: string, ux?: UxCounter): Promise<void> {

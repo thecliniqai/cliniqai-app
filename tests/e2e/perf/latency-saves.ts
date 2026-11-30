@@ -23,6 +23,10 @@ import {
   type MarkSpec,
 } from "../support/latency";
 import type { E2eRole } from "../support/run-data";
+import { retireOwnMember, seedOwnMember, type OwnMember } from "../support/own-member";
+
+/** The save.O.suspend row's members, retired by the next sample's prepare (the last one stays suspended in the run's clinic, never active). */
+const suspendRowMembers: OwnMember[] = [];
 
 export type Marks = Record<string, number | null>;
 
@@ -531,6 +535,31 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       });
     },
   },
+  // V2-11 11-03 (D-6): suspend from the Team page (one confirmed command; the answer applied to the row, no RSC refresh). A member made for the row.
+  {
+    id: "save.O.suspend",
+    role: "owner",
+    prepare: async (page) => {
+      // The previous sample's member is retired here, outside the measured window (an admin write there would be counted by Kong).
+      for (const done of suspendRowMembers.splice(0)) await retireOwnMember(done);
+      const member = await seedOwnMember("receptionist", "PerfSuspend");
+      suspendRowMembers.push(member);
+      await page.goto("/settings/team");
+      const row = page.locator(`[data-member-row="${member.membershipId}"]`);
+      await expect(row).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await row.getByRole("button", { name: `Suspend ${member.name}` }).click();
+      const dialog = page.locator("[data-status-dialog]");
+      await expect(dialog).toBeVisible();
+      return { dialog, member };
+    },
+    act: async (page, state) => {
+      const { dialog, member } = state as { dialog: Locator; member: OwnMember };
+      return clickSave(page, dialog.getByRole("button", { name: "Suspend", exact: true }), {
+        confirmed: { selector: `[data-member-row="${member.membershipId}"][data-member-status="suspended"]` },
+      });
+    },
+  },
   {
     // V2-10 10-05 (P2-10): a receipt opened from a collections register row: its one read (the payload the PDF is drawn from) to the receipt on screen.
     id: "open.R.receipt",
@@ -909,6 +938,27 @@ export const TYPEAHEAD_ROWS: readonly TypeaheadRowDef[] = [
       await expect(sheet.getByRole("option", { name: new RegExp(pair.drop) })).toBeVisible({ timeout: 20_000 });
       await expect(sheet.getByRole("option", { name: new RegExp(pair.keep) })).toBeVisible();
       return { press: () => field.press(pair.key), key: pair.key, marks: { gone: { selector: '[role="option"]', text: pair.drop, absent: true }, option: { selector: '[role="option"]', text: pair.keep, after: "gone" } } };
+    },
+  },
+  {
+    // V2-11 11-01 (D-2): the patient directory's search: the last key → the URL replaced after the 200 ms debounce → the register read again on the
+    // server → the row that no longer matches gone and the one that does shown.
+    id: "search.R.patients",
+    role: "receptionist",
+    prepare: async (page) => {
+      const pair = await seedSearchPair();
+      await page.goto("/patients");
+      await page.waitForLoadState("networkidle");
+      const field = page.getByRole("searchbox", { name: "Search patients" });
+      await field.click();
+      await field.pressSequentially(pair.lead);
+      await expect(page.locator("[data-patient-row]", { hasText: pair.drop }).filter({ visible: true })).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator("[data-patient-row]", { hasText: pair.keep }).filter({ visible: true })).toBeVisible();
+      return {
+        press: () => field.press(pair.key),
+        key: pair.key,
+        marks: { gone: { selector: "[data-patient-row]", text: pair.drop, absent: true }, option: { selector: "[data-patient-row]", text: pair.keep, after: "gone" } },
+      };
     },
   },
 ];

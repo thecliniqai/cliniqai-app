@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useRecentAuth } from "@/components/auth/reauth-dialog";
 import { Button } from "@/components/ui/button";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
 import { AI_OPT_IN_BUTTON, AI_OPT_OUT_BUTTON } from "@/lib/integrations/ai/terms";
@@ -11,11 +12,12 @@ export function AiOptInControl({ enabled }: { enabled: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { guarded, dialog: reauthDialog } = useRecentAuth();
 
   const change = async (next: boolean) => {
     setBusy(true);
     setError(null);
-    const result = await setAiOptIn({ enabled: next });
+    const result = await guarded(() => setAiOptIn({ enabled: next }));
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
@@ -42,6 +44,7 @@ export function AiOptInControl({ enabled }: { enabled: boolean }) {
           {error}
         </p>
       ) : null}
+      {reauthDialog}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { resolveServiceContext } from "@/lib/auth/context";
+import { requireRecentAuth } from "@/lib/auth/recent-auth";
 import * as apiKeysService from "./service";
 import type { ApiAccess, CreateApiKeyResult, ListApiKeysResult } from "./service";
 import { markAction } from "@/lib/observability/db-timing";
@@ -14,7 +15,7 @@ export type { ApiScope } from "@/lib/api/contracts/common";
 
 function revalidate() {
   try {
-    revalidatePath("/settings/developer");
+    revalidatePath("/settings/integrations");
   } catch {
     // Outside a Next.js request (tests) revalidation is a no-op
   }
@@ -31,6 +32,9 @@ export async function createApiKey(name: string, scopes: string[]): Promise<Crea
   await markAction("api_keys.create_api_key");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "api_keys.create" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 (V2-11 11-04): recent authentication.
+  const recent = await requireRecentAuth("api_keys.create", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await apiKeysService.createApiKey(resolved.ctx, name, scopes);
   if (result.success) revalidate();
   return result;
@@ -40,6 +44,8 @@ export async function revokeApiKey(keyId: string): Promise<{ success: boolean; e
   await markAction("api_keys.revoke_api_key");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "api_keys.revoke" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  const recent = await requireRecentAuth("api_keys.revoke", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await apiKeysService.revokeApiKey(resolved.ctx, keyId);
   if (result.success) revalidate();
   return result;
@@ -56,6 +62,9 @@ export async function setApiEnabled(enabled: boolean): Promise<{ success: boolea
   await markAction("api_keys.set_api_enabled");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "api_keys.switch" });
   if (!resolved.ok) return { success: false, error: resolved.error };
+  // D-11 "API keys and webhooks" (V2-11 merge with 12A): the clinic's API switch also needs recent authentication.
+  const recent = await requireRecentAuth("api_keys.switch", "sensitive");
+  if (!recent.ok) return { success: false, error: recent.error };
   const result = await apiKeysService.setApiEnabled(resolved.ctx, enabled);
   if (result.success) revalidate();
   return result;

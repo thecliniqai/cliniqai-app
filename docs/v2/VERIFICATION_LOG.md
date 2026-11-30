@@ -969,3 +969,7 @@ Part A of V2-12 (plans 12A-01 to 12A-05 and review fixes 12A-06a; AI is part B).
 | C-3 API v1 in production | Accepted as recommended, then tightened by review fix M-1: a platform kill switch `platform_settings.api_v1_enabled` (default false, set by SQL), plus `API_V1_ENABLED`, plus the clinic owner's switch |
 | Review fixes (12A-06a, 000164) | H-1 pass-the-hash (stored key hash is a second SHA-256; keys stored before it were revoked), M-1 to M-7, Lows; each High and Medium has a fails-without recorded in `12A-NOTES.md` |
 | Doc amendments | ADR-011, TARGET §3.5 and ADR-0005 (12A-05); roadmap P1-19 and P1-37 rows, DATA_HANDLING §6 (close) |
+
+### V2-11 profile, registers, staff, settings and public pages (2026-11-30)
+
+Complete; merge pending gate. CI run `<CI run id>` and merge SHA `<merge SHA>` are placeholders for the orchestrator. Migrations 000170 to 000175 (E-69). Evidence, reviews and the acceptance proof are in `.planning/phases/11-profile-registers-settings/11-VERIFICATION.md`. Gate approval is pending: the PO, or Claude under the delegation of 2026-11-21, with the CI run recorded.

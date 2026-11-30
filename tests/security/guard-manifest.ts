@@ -219,7 +219,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   // AI opt-in (membership guard, then owner only in the body and in set_ai_opt_in, 42501 AI_OPT_IN_OWNER_ONLY).
   "features/ai/scribe-action.ts#generateScribeDraft": "consultations:edit",
   "features/ai/opt-in-action.ts#setAiOptIn":
-    { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited)." },
+    { member: "Owner only: the body refuses every other role before any write, and set_ai_opt_in refuses again (owner of the active, full clinic; audited). V2-11 merge (12B FF-1, D-11): sensitive, then requireRecentAuth (level sensitive) before the write." },
   "features/api-keys/actions.ts#createApiKey": "clinic:manage",
   "features/api-keys/actions.ts#getApiAccess": "clinic:manage",
   "features/api-keys/actions.ts#listApiKeys": "clinic:manage",
@@ -231,6 +231,23 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { self: "Changes the session user's own password (current + new); FT-05 and the A00-5 10-minute bound apply." },
   "features/auth/actions.ts#setNewPasswordAction":
     { self: "Forgot-password final step on the session user's own fresh recovery session (A00-5); FT-05 applies." },
+  // V2-11 11-04 (AUTH-08, AUTH-09; D-10, D-11): the caller's own account security (features/auth/security-actions.ts).
+  "features/auth/security-actions.ts#recordSignInAction":
+    { authenticated: "V2-11 11-04: after a browser sign-in, writes the caller's own auth.sign_in event (log_auth_event: actor auth.uid(), a clinic kept only for an active membership) and answers one boolean (owner TOTP prompt); no input; works for a user of several clinics or none." },
+  "features/auth/security-actions.ts#dismissTotpPromptAction":
+    { authenticated: "V2-11 11-04: \"Not now\" on the owner TOTP prompt: one timestamp in the caller's own Auth user metadata; no input, no tenant data." },
+  "features/auth/security-actions.ts#reauthenticateAction":
+    { member: "V2-11 11-04 (D-11): proves the caller again (own TOTP code via mfa.challengeAndVerify, or own password via signInWithPassword on the session's own email); no id in the input; writes the caller's own auth.reauthenticated event." },
+  "features/auth/security-actions.ts#startTotpEnrolmentAction":
+    { member: "V2-11 11-04: enrols a TOTP factor on the caller's own Auth account (abandoned unverified factors of the caller removed first); no input." },
+  "features/auth/security-actions.ts#verifyTotpEnrolmentAction":
+    { member: "V2-11 11-04: verifies the caller's own new factor with its first code (GoTrue refuses another user's factor id); event and notice to the caller's own address." },
+  "features/auth/security-actions.ts#unenrolTotpAction":
+    { member: "V2-11 11-04 (D-11): removes the caller's own factor after requireRecentAuth (a fresh code); sensitive (session_is_live, fresh membership); GoTrue refuses another user's factor id." },
+  "features/auth/security-actions.ts#requestEmailChangeAction":
+    { member: "V2-11 11-04 (D-11, AUTH §3.7): the owner's own sign-in email change through Supabase secure change; sensitive, most-sensitive recent auth, owner role from the fresh membership; staff are refused (re-invite)." },
+  "features/auth/security-actions.ts#confirmEmailChangeAction":
+    { member: "V2-11 11-04 (AUTH §3.7): the two emailed codes of the caller's own pending email change, verified on a throwaway client for the session's own address; owner only." },
   "features/billing/actions.ts#addInvoiceItem": "billing:collect",
   // V2-10 10-04 (migration 000143): bill corrections (cancel: the desk; refund and void: owner and admin) and the invoice sheet's read.
   "features/billing/actions.ts#cancelInvoice": "billing:collect",
@@ -291,10 +308,11 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/patients/actions.ts#registerPatient": "patients:edit",
   "features/patients/actions.ts#getPatient": "patients:view",
   "features/patients/actions.ts#getPatients": "patients:view",
-  "features/patients/actions.ts#getPatientVisitHistory": "patients:view",
   "features/patients/actions.ts#updatePatient": "patients:edit",
+  "features/patients/profile-actions.ts#reloadPatientAllergies": "patients:view",
+  "features/patients/profile-actions.ts#setPatientAiObjectionAction": "patients:edit",
+  "features/patients/profile-actions.ts#voidPatientDocumentAction": "labs:edit",
   // V2-12B 12B-02 (D-10): the consult's AI objection switch (patient-update path, RLS; tenant from the session).
-  "features/patients/actions.ts#setPatientAiObjection": "patients:edit",
   "features/patients/consent.ts#getCurrentConsent": "patients:view",
   "features/patients/consent.ts#getReminderConsent": "patients:view",
   "features/patients/consent.ts#grantConsent": "patients:edit",
@@ -319,11 +337,10 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/referrals/actions.ts#acknowledgeReferral": "consultations:edit",
   "features/referrals/actions.ts#closeReferralLoop": "consultations:edit",
   "features/referrals/actions.ts#createReferral": "consultations:edit",
-  "features/referrals/actions.ts#getInboundReferrals": "patients:view",
-  "features/referrals/actions.ts#getOutboundReferrals": "patients:view",
   "features/referrals/actions.ts#getPatientReferrals": "patients:view",
   "features/referrals/actions.ts#getReferralSignedUrl": "consultations:view",
   "features/referrals/actions.ts#shareReferralLetterViaWhatsApp": "consultations:view",
+  "features/referrals/actions.ts#setReferralDirectoryListing": "clinic:manage",
   "features/settings/actions.ts#deleteDoctorScheduleBlock": "appointments:edit",
   "features/settings/actions.ts#getDoctorScheduleBlocks":
     { member: "Schedule blocks are read by every role that books or runs the day (F4)." },
@@ -357,12 +374,17 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   // it to the active clinic; owner/admin invitations need an owner.
   "features/staff/actions.ts#resendInvite": "staff:invite",
   "features/staff/actions.ts#revokeInvite": "staff:invite",
+  // V2-11 11-03 (D-6, D-7; migration 000173): the commands bind p_tenant_id to the active full clinic and lock the membership there; transfer is
+  // owner-only in the service and the database (the static guard is staff:invite, the role check follows).
+  "features/staff/actions.ts#suspendStaffAction": "staff:invite",
+  "features/staff/actions.ts#reactivateStaffAction": "staff:invite",
+  "features/staff/actions.ts#transferOwnershipAction": "staff:invite",
+  "features/staff/actions.ts#reloadTeamPageAction": "staff:invite",
   "features/terminology/actions.ts#addConsultationDiagnosis": "consultations:edit",
   "features/terminology/actions.ts#getVisitDiagnoses": "consultations:view",
   "features/terminology/actions.ts#removeConsultationDiagnosis": "consultations:edit",
   "features/terminology/actions.ts#updateDiagnosisNote": "consultations:edit",
   "features/visits/actions.ts#getActiveClinicDoctors": "appointments:view",
-  "features/visits/actions.ts#getClinicVisitsRegister": "appointments:view",
   "features/visits/actions.ts#getVisitsForDate": "appointments:view",
   "features/visits/actions.ts#recordVisitVitals": "vitals:edit",
   "features/visits/scheduling.ts#registerAndBook": "appointments:edit",
@@ -395,6 +417,22 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/auth/security-actions.ts#verifyTotpEnrolmentAction":
+    "V2-11 11-04: a successful control needs a factor just enrolled on the caller's own Auth account and a live TOTP code from its secret; the enrol/verify path is covered by tests/auth/recent-auth-db.spec.ts and tests/e2e/auth/j-a11-owner-totp.spec.ts. The forged-id variants still run (another id: GoTrue refuses, nothing of B returned).",
+  "features/auth/security-actions.ts#reauthenticateAction":
+    "V2-11 11-04: a successful control needs the caller's own password or a live TOTP code (secrets the generic filler cannot supply); both paths and the refusals are covered by tests/auth/recent-auth-db.spec.ts. The forged-id variants still run (nothing of B returned, no B row touched).",
+  "features/auth/security-actions.ts#requestEmailChangeAction":
+    "V2-11 11-04: a successful control needs an owner with a fresh password (most-sensitive recent auth) and would start an email change on the shared world's account; covered by tests/e2e/auth/email-change.spec.ts and tests/auth/recent-auth-db.spec.ts. The forged-id variants still run.",
+  "features/auth/security-actions.ts#confirmEmailChangeAction":
+    "V2-11 11-04: a successful control needs the two emailed codes of a pending change of the caller's own address; covered by tests/e2e/auth/email-change.spec.ts. The forged-id variants still run.",
+  "features/auth/security-actions.ts#unenrolTotpAction":
+    "V2-11 11-04: a successful control needs the caller's own verified factor and an aal2 session with a fresh code (D-11); covered by tests/auth/recent-auth-db.spec.ts and J-A11. The forged-id variants still run.",
+  "features/staff/actions.ts#suspendStaffAction":
+    "V2-11 11-03: the world's tenant-A membership is the caller's own, which suspend_member refuses (SELF_SUSPENSION), and suspending another member of the shared world would change the later legs; the success path, the role matrix and the other clinic are covered by supabase/tests/database/staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run (B's membership: not found).",
+  "features/staff/actions.ts#reactivateStaffAction":
+    "V2-11 11-03: the world holds no suspended member (reactivate_member answers MEMBER_NOT_SUSPENDED for an active one); covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
+  "features/staff/actions.ts#transferOwnershipAction":
+    "V2-11 11-03: the world's membership is the caller's own (TRANSFER_TARGET_INVALID) and a transfer would change the shared world's roles; covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
   "features/ai/scribe-action.ts#generateScribeDraft":
     "V2-12B: AI is off in the Vitest lane (no provider: the deploy switch answers killed before any read), so a tenant-A draft cannot succeed here. The success path and the cross-tenant refusal (another clinic's visit: forbidden, zero provider requests) are proven against the real gateway in tests/ai/gateway-l2.spec.ts and the database gate in definer_functions.test.sql (ai_preflight on B's visit is forbidden). The forged-id variants still run.",
   "features/billing/actions.ts#cancelInvoice":

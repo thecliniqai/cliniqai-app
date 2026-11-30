@@ -275,18 +275,18 @@ export function DoctorAvailabilityCard({
   };
 
   return (
-    <Card className="rounded-2xl border-gray-200 bg-white shadow-theme-xs">
-      <CardHeader className="border-b border-gray-100 pb-4">
+    <Card className="rounded-2xl border-border bg-surface shadow-theme-xs">
+      <CardHeader className="border-b border-border-subtle pb-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-accent">
+            <div className="w-10 h-10 rounded-xl bg-accent-tint flex items-center justify-center text-accent">
               <Clock className="w-5 h-5" />
             </div>
             <div>
-              <CardTitle className="text-base font-semibold text-gray-900">
+              <CardTitle className="text-base font-semibold text-fg">
                 Doctor Shifts & Availability
               </CardTitle>
-              <CardDescription className="text-xs text-gray-500">
+              <CardDescription className="text-xs text-fg-muted">
                 Weekly working hours, split shifts (morning & evening), and appointment slot durations
               </CardDescription>
             </div>
@@ -294,15 +294,16 @@ export function DoctorAvailabilityCard({
 
           {/* Slot Duration Selector */}
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-gray-600">Slot Duration:</span>
+            <span className="text-xs font-medium text-fg-secondary">Slot Duration:</span>
             <select
+              aria-label="Slot duration"
               value={slotDuration}
               onChange={(e) => {
                 const val = Number(e.target.value);
                 setSlotDuration(val);
                 if (onSlotDurationChange) onSlotDurationChange(val);
               }}
-              className="h-9 px-3 rounded-lg border border-gray-200 bg-gray-50 text-xs font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-ring/20"
+              className="h-9 px-3 rounded-lg border border-border bg-surface-soft text-xs font-semibold text-fg focus:outline-none focus:ring-2 focus:ring-ring/20"
             >
               <option value={15}>15 mins (Default)</option>
               <option value={20}>20 mins</option>
@@ -319,27 +320,27 @@ export function DoctorAvailabilityCard({
           <div
             className={`p-3.5 rounded-xl text-xs flex items-center gap-2.5 ${
               statusMessage.type === "success"
-                ? "bg-green-50 border border-green-200 text-green-800"
-                : "bg-red-50 border border-red-200 text-red-700"
+                ? "bg-success-bg border border-success-border/30 text-success-fg"
+                : "bg-danger-bg border border-danger-border/30 text-danger-fg"
             }`}
           >
             {statusMessage.type === "success" ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-green-600" />
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-success-fg" />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-danger-fg" />
             )}
             <span className="font-medium">{statusMessage.text}</span>
           </div>
         )}
 
         {/* Quick Presets */}
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-gray-50 border border-gray-100 rounded-xl">
-          <span className="text-xs font-medium text-gray-700">Quick Shortcuts:</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-surface-soft border border-border-subtle rounded-xl">
+          <span className="text-xs font-medium text-fg-secondary">Quick Shortcuts:</span>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={copyMondayToWeekdays}
-              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 transition-colors flex items-center gap-1.5 cursor-pointer shadow-theme-xs"
+              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-border text-fg-secondary hover:bg-surface-muted transition-colors flex items-center gap-1.5 cursor-pointer shadow-theme-xs"
             >
               <Copy className="w-3.5 h-3.5 text-accent" />
               <span>Apply Monday to Mon–Fri</span>
@@ -347,16 +348,16 @@ export function DoctorAvailabilityCard({
             <button
               type="button"
               onClick={copyMondayToSaturday}
-              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 transition-colors flex items-center gap-1.5 cursor-pointer shadow-theme-xs"
+              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-border text-fg-secondary hover:bg-surface-muted transition-colors flex items-center gap-1.5 cursor-pointer shadow-theme-xs"
             >
-              <Copy className="w-3.5 h-3.5 text-gray-500" />
+              <Copy className="w-3.5 h-3.5 text-fg-muted" />
               <span>Copy to Saturday</span>
             </button>
           </div>
         </div>
 
         {/* Days Table */}
-        <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+        <div className="divide-y divide-border-subtle border border-border-subtle rounded-xl overflow-hidden">
           {DAYS_ORDER.map(({ key, label }) => {
             const dayConf = schedule[key];
             const isEnabled = dayConf.enabled;
@@ -365,7 +366,7 @@ export function DoctorAvailabilityCard({
               <div
                 key={key}
                 className={`p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors ${
-                  isEnabled ? "bg-white" : "bg-gray-50/70"
+                  isEnabled ? "bg-surface" : "bg-surface-soft/70"
                 }`}
               >
                 {/* Day Name & Toggle */}
@@ -373,15 +374,16 @@ export function DoctorAvailabilityCard({
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
+                      aria-label={`Working on ${label}`}
                       checked={isEnabled}
                       onChange={() => handleDayToggle(key)}
                       className="sr-only peer"
                     />
-                    <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-accent" />
+                    <div className="w-9 h-5 bg-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-surface after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface after:border-border-strong after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-accent" />
                   </label>
                   <span
                     className={`text-sm font-semibold ${
-                      isEnabled ? "text-gray-900" : "text-fg-subtle"
+                      isEnabled ? "text-fg" : "text-fg-subtle"
                     }`}
                   >
                     {label}
@@ -394,35 +396,37 @@ export function DoctorAvailabilityCard({
                     {dayConf.shifts.map((shift, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center gap-1.5 bg-gray-50 px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs"
+                        className="flex items-center gap-1.5 bg-surface-soft px-2.5 py-1.5 rounded-lg border border-border text-xs"
                       >
-                        <span className="font-semibold text-gray-600">
+                        <span className="font-semibold text-fg-secondary">
                           {idx === 0 ? "Shift 1" : "Shift 2"}:
                         </span>
                         <input
                           type="time"
+                          aria-label={`${label} shift ${idx + 1} start`}
                           value={shift.start}
                           step="900"
                           onChange={(e) =>
                             handleShiftChange(key, idx, "start", e.target.value)
                           }
-                          className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-ring"
+                          className="bg-surface border border-border rounded px-1.5 py-0.5 text-xs text-fg focus:outline-none focus:ring-1 focus:ring-ring"
                         />
                         <span className="text-fg-subtle">to</span>
                         <input
                           type="time"
+                          aria-label={`${label} shift ${idx + 1} end`}
                           value={shift.end}
                           step="900"
                           onChange={(e) =>
                             handleShiftChange(key, idx, "end", e.target.value)
                           }
-                          className="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-ring"
+                          className="bg-surface border border-border rounded px-1.5 py-0.5 text-xs text-fg focus:outline-none focus:ring-1 focus:ring-ring"
                         />
                         {dayConf.shifts.length > 1 && (
                           <button
                             type="button"
                             onClick={() => handleRemoveShift(key, idx)}
-                            className="p-1 text-fg-subtle hover:text-red-600 rounded transition-colors cursor-pointer"
+                            className="p-1 text-fg-subtle hover:text-danger-fg rounded transition-colors cursor-pointer"
                             title="Remove shift"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -435,7 +439,7 @@ export function DoctorAvailabilityCard({
                       <button
                         type="button"
                         onClick={() => handleAddShift(key)}
-                        className="px-2.5 py-1 text-xs font-semibold rounded-lg text-accent bg-blue-50 hover:bg-blue-100 transition-colors flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1 text-xs font-semibold rounded-lg text-accent bg-accent-tint hover:bg-accent-subtle transition-colors flex items-center gap-1 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Evening Shift</span>
@@ -453,14 +457,14 @@ export function DoctorAvailabilityCard({
         </div>
 
         {/* Blocked Times & Time-off Section */}
-        <div className="pt-2 border-t border-gray-100 space-y-3">
+        <div className="pt-2 border-t border-border-subtle space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h4 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5">
-                <Ban className="w-4 h-4 text-amber-600" />
+              <h4 className="text-sm font-semibold text-fg flex items-center gap-1.5">
+                <Ban className="w-4 h-4 text-warning-fg" />
                 <span>Time-Off & Vacation Blocks</span>
               </h4>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-fg-muted">
                 Scheduled leaves, surgeries, or personal blocks that prevent appointments
               </p>
             </div>
@@ -469,15 +473,15 @@ export function DoctorAvailabilityCard({
               variant="outline"
               size="sm"
               onClick={() => setIsBlockModalOpen(true)}
-              className="text-xs h-8 px-3 rounded-lg border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 cursor-pointer"
+              className="text-xs h-8 px-3 rounded-lg border-border text-fg-secondary hover:bg-hover flex items-center gap-1.5 cursor-pointer"
             >
-              <CalendarOff className="w-3.5 h-3.5 text-red-500" />
+              <CalendarOff className="w-3.5 h-3.5 text-danger-fg" />
               <span>Block Time / Date</span>
             </Button>
           </div>
 
           {blocks.length === 0 ? (
-            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 text-center text-xs text-gray-500">
+            <div className="p-4 rounded-xl bg-surface-soft border border-border-subtle text-center text-xs text-fg-muted">
               No active time-off blocks. Doctor is available per weekly shifts.
             </div>
           ) : (
@@ -503,27 +507,27 @@ export function DoctorAvailabilityCard({
                 return (
                   <div
                     key={b.id}
-                    className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-warning-bg/70 border border-warning-border/30 flex items-center justify-between gap-2"
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-amber-950">
+                        <span className="text-xs font-semibold text-warning-fg">
                           {b.all_day ? (sDate === eDate ? sDate : `${sDate} – ${eDate}`) : `${sDate}, ${sTime} – ${eTime}`}
                         </span>
                         {b.all_day && (
-                          <Badge color="warning" size="sm" className="text-[10px] px-1.5 py-0">
+                          <Badge color="warning" size="sm" className="text-caption px-1.5 py-0">
                             Full Day
                           </Badge>
                         )}
                       </div>
-                      <p className="text-[11px] text-amber-800 mt-0.5">
+                      <p className="text-caption text-warning-fg mt-0.5">
                         {b.reason || "Doctor unavailable"}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleDeleteBlock(b.id)}
-                      className="p-1.5 text-amber-700 hover:text-red-700 rounded-lg hover:bg-amber-100/60 transition-colors cursor-pointer"
+                      className="p-1.5 text-warning-fg hover:text-danger-fg rounded-lg hover:bg-warning-bg/60 transition-colors cursor-pointer"
                       title="Remove block"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -537,12 +541,12 @@ export function DoctorAvailabilityCard({
 
         {/* Standalone Save Button */}
         {standaloneSave && (
-          <div className="flex justify-end pt-3 border-t border-gray-100">
+          <div className="flex justify-end pt-3 border-t border-border-subtle">
             <Button
               type="button"
               onClick={handleSaveStandalone}
               disabled={isPending}
-              className="h-10 px-5 rounded-xl bg-accent text-white hover:bg-accent-hover font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
+              className="h-10 px-5 rounded-xl bg-accent text-fg-on-accent hover:bg-accent-hover font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
             >
               <Save className="w-4 h-4" />
               <span>{isPending ? "Saving..." : "Save Availability Settings"}</span>

@@ -1,9 +1,9 @@
 /**
- * Route loading state (V2-06 06-04b; layout-matching since V2-09e 09E-06, R-9, DESIGN §6.9). Safe here: this segment's redirect and not-found decisions run
- * in the dashboard layout (or this segment's own layout), which renders before this boundary, so a role redirect or a 404 keeps its status code.
+ * Tab loading state of the patient record (V2-11 11-02, DESIGN §6.9): under the record's layout (header and tabs already drawn; its not-found decision ran
+ * above this boundary, so a 404 keeps its status code), only the tab's body is a skeleton.
  */
-import { PatientSkeleton } from "@/components/shell/skeletons/patient-skeleton";
+import { ProfileTabSkeleton } from "@/components/patients/profile/tab-skeleton";
 
 export default function Loading() {
-  return <PatientSkeleton />;
+  return <ProfileTabSkeleton />;
 }

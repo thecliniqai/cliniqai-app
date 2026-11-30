@@ -16,10 +16,10 @@ async function ClinicSettingsPage() {
 
   if (!profile) {
     return (
-      <Card className="max-w-2xl border-red-200 bg-red-50/50">
+      <Card className="max-w-2xl border-danger-border/30 bg-danger-bg/50">
         <CardContent className="p-6">
-          <h2 className="text-base font-bold text-red-700">Access Denied</h2>
-          <p className="text-xs text-red-600 mt-1">
+          <h2 className="text-base font-bold text-danger-fg">Access Denied</h2>
+          <p className="text-xs text-danger-fg mt-1">
             You do not have permission to view or manage clinic profile settings.
           </p>
         </CardContent>
@@ -31,11 +31,11 @@ async function ClinicSettingsPage() {
     <div className="space-y-6 max-w-3xl">
       <ChangedElsewhere domains={["settings"]} basis={basis ?? undefined} />
       {/* Header */}
-      <div className="pb-2 border-b border-gray-200">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+      <div className="pb-2 border-b border-border">
+        <h1 className="text-2xl font-bold tracking-tight text-fg">
           Clinic Profile &amp; Settings
         </h1>
-        <p className="text-sm text-gray-500 mt-0.5">
+        <p className="text-sm text-fg-muted mt-0.5">
           Manage practice configuration, doctor credentials, and default OPD consultation fees.
         </p>
       </div>

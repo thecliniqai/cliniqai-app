@@ -12,20 +12,6 @@ export const datePresetEnum = z.enum([
 
 export type DatePreset = z.infer<typeof datePresetEnum>;
 
-export const visitsFilterSchema = z.object({
-  datePreset: datePresetEnum.default("today"),
-  startDate: z.string().optional().nullable(),
-  endDate: z.string().optional().nullable(),
-  doctorId: z.string().default("all"),
-  status: z.string().default("all"),
-  specialty: z.string().default("all"),
-  searchQuery: z.string().default(""),
-  page: z.number().int().min(1).default(1),
-  pageSize: z.number().int().min(5).max(100).default(25),
-});
-
-export type VisitsFilterInput = z.infer<typeof visitsFilterSchema>;
-
 /**
  * Computes the half-open UTC window `[startIso, endIsoExclusive)` of a date preset or custom range, in clinic days of
  * zone `timeZone` (V2-03 03-05). An invalid custom date falls back to today.
@@ -61,86 +47,6 @@ export function computeDateRange(
   const start = isYmd(customStart) ? customStart : today;
   const end = isYmd(customEnd) ? customEnd : today;
   return rangeWindowUtc(start, end, timeZone);
-}
-
-export interface ClinicVisitRegisterItem {
-  id: string; // visit_id
-  patient: {
-    id: string;
-    full_name: string;
-    phone: string;
-    age: number | null;
-    sex: string | null;
-    abha_id?: string | null;
-  };
-  doctor: {
-    id: string;
-    full_name: string;
-    qualifications?: string | null;
-    specialty?: string | null;
-  };
-  scheduled_at: string | null;
-  created_at: string;
-  status: string;
-  origin_type: string;
-  specialty?: string | null;
-  token_number?: number | null;
-  reason_for_visit?: string | null;
-  clinical_notes?: string | null;
-  chief_complaints?: {
-    complaint: string;
-    duration?: string;
-    duration_unit?: string;
-  }[];
-  diagnoses: {
-    id: string;
-    diagnosis_name: string;
-    icd11_code?: string | null;
-    snomed_concept_id?: string | null;
-    is_chronic: boolean;
-  }[];
-  prescription?: {
-    id: string;
-    version: number;
-    status: string;
-    signed_at?: string | null;
-    item_count: number;
-    items?: {
-      id: string;
-      medicine_name: string;
-      dose_form?: string | null;
-      dosage: string;
-      timing?: string | null;
-      duration: string;
-    }[];
-  } | null;
-  invoice?: {
-    id: string;
-    invoice_number: string;
-    total_amount: number;
-    status: string;
-    total_paid: number;
-    balance_due: number;
-  } | null;
-  vitals?: Record<string, unknown> | null;
-  advice?: string[] | null;
-}
-
-export interface ClinicVisitsSummaryMetrics {
-  totalVisits: number;
-  completedVisits: number;
-  inProgressVisits: number;
-  waitingVisits: number;
-  totalBilledRevenue: number;
-}
-
-export interface ClinicVisitsRegisterResult {
-  visits: ClinicVisitRegisterItem[];
-  metrics: ClinicVisitsSummaryMetrics;
-  totalCount: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
 }
 
 export interface ActiveDoctorOption {

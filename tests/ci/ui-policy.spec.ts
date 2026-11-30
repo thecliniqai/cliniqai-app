@@ -1,7 +1,7 @@
 /**
  * UI policy checker (V2-06 06-01a step 5; scripts/ci/ui-policy.mjs + scripts/ci/ui-policy/rules/*.mjs). Proves each
- * rule finds its fixture violation with file:line, report-mode findings never fail, the enforced brand-utility rule
- * does, and rules are discovered from the rules directory without a central list.
+ * rule finds its fixture violation with file:line, every rule fails the run on a finding (all enforced since V2-11 11-06, M5),
+ * and rules are discovered from the rules directory without a central list (a report-mode rule there still never fails).
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -42,14 +42,15 @@ describe("UI policy", () => {
     expect(r.findings).toContainEqual({ rule, file, line, detail });
   });
 
-  it("report-mode findings exit 0 and are counted per rule; comments, semantic classes and primitives are not findings", () => {
+  it("every rule blocks since V2-11 11-06 (M5): findings are counted per rule and fail the run; comments, semantic classes and primitives are not findings", () => {
     const r = findings("violations");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("ui-policy: PASS");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("ui-policy: FAIL");
+    expect(r.stdout).not.toContain("[report]");
     expect(r.findings.filter((f) => f.line === 1)).toEqual([]); // the comment line
     expect(r.findings.some((f) => f.detail.includes("hover:text-fg"))).toBe(false);
     expect(r.findings.some((f) => f.file === "components/ui/primitive.tsx")).toBe(false);
-    expect(r.stdout).toContain("ui-policy: raw-palette [report] 2 finding(s) in 1 file(s)");
+    expect(r.stdout).toContain("ui-policy: raw-palette [enforce] 2 finding(s) in 1 file(s)");
   });
 
   it("reports the approved raw CliniQ AI names everywhere, primitives included, and not their semantic look-alikes (06-08)", () => {
@@ -69,7 +70,7 @@ describe("UI policy", () => {
         "components/ui/primitive.tsx:3 bg-primary-600",
       ].sort(),
     );
-    expect(r.status).toBe(0);
+    expect(r.status).toBe(1); // enforced since 11-06
   });
 
   it("a brand-* class fails the enforced brand-utility rule (exit 1, file:line)", () => {
@@ -110,7 +111,7 @@ describe("UI policy", () => {
     const baseline = path.join(dir, "baseline.json");
     fs.writeFileSync(baseline, JSON.stringify({ counts: { "px-font": 3 } }));
     const r = runNodeChecker("ui-policy.mjs", ["--root", `${F}/violations`, "--baseline", baseline]);
-    expect(r.stdout).toContain("ui-policy: px-font [report] 1 finding(s) in 1 file(s) (baseline 3, delta -2)");
+    expect(r.stdout).toContain("ui-policy: px-font [enforce] 1 finding(s) in 1 file(s) (baseline 3, delta -2)");
   });
 
   it("rejects a malformed rule module (usage error, exit 2)", () => {

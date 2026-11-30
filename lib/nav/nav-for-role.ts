@@ -12,7 +12,7 @@ import { ROLE_PERMISSIONS, type Permission } from "@/lib/permissions/matrix";
  *
  * Destinations are the v1 URLs with their v1 accessible names, verbatim (R-8, CD-30: IA URLs and names arrive with each
  * workflow phase), except Today (`/today`, V2-08 08-03b: it replaced the dashboard, the Live Queue and the Doctor's Cabin;
- * R-14); the subscription page is `/settings/billing` (R-34). Which role sees which destination, and in which
+ * R-14); the subscription page is `/settings/plan` (R-34; V2-11 11-03 D-15 moved settings to the IA's `/settings/*`). Which role sees which destination, and in which
  * group, is IA §3.2 restricted to the v1 URLs: Today; Schedule (V2-08 08-04b: it replaced the Calendar);
  * Reports = Billing & Reports; Records (visits, referrals) and Settings are the secondary group (IA §3.3). A destination
  * is offered only when the role also holds its permission, so a narrower permission set can only remove items.
@@ -29,7 +29,9 @@ export type NavIconKey =
   | "staff"
   | "clinic"
   | "subscription"
-  | "developer";
+  | "developer"
+  | "collections"
+  | "schedules";
 
 export type NavGroup = "primary" | "secondary";
 
@@ -71,6 +73,11 @@ interface DestinationSpec extends Omit<NavDestination, "group" | "label"> {
   audience: Partial<Record<UserRole, NavGroup>>;
   /** Lower first when choosing the BottomBar's four. */
   bottomRank: number;
+  /**
+   * false: never on the phone BottomBar (More holds it), for a name with no whole word of at most 9 characters to caption it
+   * in a 72 px cell (M3, label in name).
+   */
+  onBottomBar?: false;
 }
 
 const ALL_PRIMARY = { owner: "primary", admin: "primary", doctor: "primary", receptionist: "primary", nurse: "primary" } as const;
@@ -118,6 +125,19 @@ const DESTINATIONS: readonly DestinationSpec[] = [
     audience: { owner: "primary", admin: "primary" },
     bottomRank: 6,
   },
+  // Collections (IA §3.2; V2-10 10-05 register, CTO 10-P4 in V2-11 11-03): every role holding billing:view (front desk, admin, owner). Primary in the
+  // sidebar and rail; never on the phone BottomBar (11-CI E-43): "Collections" is 11 characters and has no shorter whole word, so the 72 px cell would
+  // truncate it (M3). On a phone it sits in More; every role's BottomBar is unchanged from before 11-03.
+  {
+    id: "collections",
+    href: "/billing/collections",
+    label: "Collections",
+    icon: "collections",
+    permission: "billing:view",
+    audience: { owner: "primary", admin: "primary", receptionist: "primary" },
+    bottomRank: 7,
+    onBottomBar: false,
+  },
   // Records (secondary for everyone, IA §3.3).
   {
     id: "visits",
@@ -137,35 +157,13 @@ const DESTINATIONS: readonly DestinationSpec[] = [
     audience: ALL_SECONDARY,
     bottomRank: 99,
   },
-  // Settings: admin and owner only (IA §3.2; a doctor's "own profile" is the user menu's My Profile).
-  { id: "staff", href: "/staff", label: "Staff & Team", icon: "staff", permission: "staff:invite", audience: SETTINGS, bottomRank: 99 },
-  {
-    id: "clinic",
-    href: "/settings/clinic",
-    label: "Clinic Profile",
-    icon: "clinic",
-    permission: "clinic:manage",
-    audience: SETTINGS,
-    bottomRank: 99,
-  },
-  {
-    id: "subscription",
-    href: "/settings/billing",
-    label: "Subscription & Billing",
-    icon: "subscription",
-    permission: "clinic:manage",
-    audience: SETTINGS,
-    bottomRank: 99,
-  },
-  {
-    id: "developer",
-    href: "/settings/developer",
-    label: "Developer Settings",
-    icon: "developer",
-    permission: "clinic:manage",
-    audience: SETTINGS,
-    bottomRank: 99,
-  },
+  // Settings: admin and owner only (IA §2/§3.2; a doctor's "own profile" is the user menu's My Profile). V2-11 11-03 (D-15): the IA groups under
+  // /settings/*; the old addresses answer 308.
+  { id: "team", href: "/settings/team", label: "Team", icon: "staff", permission: "staff:invite", audience: SETTINGS, bottomRank: 99 },
+  { id: "clinic", href: "/settings/clinic", label: "Clinic", icon: "clinic", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
+  { id: "schedules", href: "/settings/schedules", label: "Schedules", icon: "schedules", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
+  { id: "plan", href: "/settings/plan", label: "Plan & billing", icon: "subscription", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
+  { id: "integrations", href: "/settings/integrations", label: "Integrations", icon: "developer", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
 ];
 
 /** IA §3.7 Actions with a v1 target. Each needs its permission and its target page among the role's destinations. */
@@ -173,7 +171,7 @@ const ACTIONS: ReadonlyArray<NavAction & { requires: string }> = [
   { id: "register", label: "Register patient", href: "/patients?new=1", permission: "patients:edit", requires: "patients" },
   { id: "walk-in", label: "Add walk-in", href: "/today?walkin=1", permission: "appointments:edit", requires: "today" },
   { id: "book", label: "Book appointment", href: "/schedule?book=1", permission: "appointments:edit", requires: "schedule" },
-  { id: "invite", label: "Invite staff", href: "/staff", permission: "staff:invite", requires: "staff" },
+  { id: "invite", label: "Invite staff", href: "/settings/team", permission: "staff:invite", requires: "team" },
 ];
 
 export const BOTTOM_BAR_MAX = 4;
@@ -187,7 +185,7 @@ function labelFor(spec: DestinationSpec, role: UserRole): string {
 }
 
 export function navForRole(role: UserRole, permissions: readonly Permission[] = ROLE_PERMISSIONS[role] ?? []): NavModel {
-  const offered: Array<NavDestination & { bottomRank: number }> = [];
+  const offered: Array<NavDestination & { bottomRank: number; onBottomBar: boolean }> = [];
   for (const spec of DESTINATIONS) {
     const group = spec.audience[role];
     if (!group || !holds(permissions, spec.permission)) continue;
@@ -199,9 +197,10 @@ export function navForRole(role: UserRole, permissions: readonly Permission[] = 
       group,
       permission: spec.permission,
       bottomRank: spec.bottomRank,
+      onBottomBar: spec.onBottomBar !== false,
     });
   }
-  const strip = (d: NavDestination & { bottomRank: number }): NavDestination => ({
+  const strip = (d: NavDestination & { bottomRank: number; onBottomBar: boolean }): NavDestination => ({
     id: d.id,
     href: d.href,
     label: d.label,
@@ -212,6 +211,7 @@ export function navForRole(role: UserRole, permissions: readonly Permission[] = 
   const primaryRanked = offered.filter((d) => d.group === "primary");
   const bottomIds = new Set(
     [...primaryRanked]
+      .filter((d) => d.onBottomBar)
       .sort((a, b) => a.bottomRank - b.bottomRank)
       .slice(0, BOTTOM_BAR_MAX)
       .map((d) => d.id),
@@ -261,13 +261,14 @@ const OTHER_TITLES: ReadonlyArray<[RegExp, string]> = [
   [/^\/consultation\/[^/]+/, "Consultation"],
   [/^\/profile\/?$/, "My Profile"],
   [/^\/billing(\/|$)/, "Billing & Reports"],
-  [/^\/settings\/billing(\/|$)/, "Subscription & Billing"],
-  [/^\/settings\/clinic(\/|$)/, "Clinic Profile"],
-  [/^\/settings\/developer(\/|$)/, "Developer Settings"],
-  [/^\/staff(\/|$)/, "Staff & Team"],
+  [/^\/settings\/plan(\/|$)/, "Plan & billing"],
+  [/^\/settings\/clinic(\/|$)/, "Clinic"],
+  [/^\/settings\/integrations(\/|$)/, "Integrations"],
+  [/^\/settings\/team(\/|$)/, "Team"],
+  [/^\/settings\/schedules(\/|$)/, "Schedules"],
   [/^\/visits(\/|$)/, "Visits"],
   [/^\/referrals(\/|$)/, "Referrals"],
-    [/^\/today(\/|$)/, "Today"],
+  [/^\/today(\/|$)/, "Today"],
 ];
 
 /** The top bar's screen title. */

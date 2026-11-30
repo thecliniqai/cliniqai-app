@@ -8,7 +8,9 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { computeDateRange } from "@/features/visits/schema";
-import { getClinicVisitsRegister, getActiveClinicDoctors } from "@/features/visits/service";
+import { getActiveClinicDoctors } from "@/features/visits/service";
+import { readVisitsPage } from "@/features/registers/service";
+import type { ServiceContext } from "@/lib/auth/context";
 import { randomUUID } from "node:crypto";
 import {
   addMemberToTenant,
@@ -77,9 +79,13 @@ describe("Clinic Visits Register & Filters (Plan 03.2-02 / REQ-diagnosis-visit-m
     });
   });
 
-  describe("getClinicVisitsRegister and getActiveClinicDoctors (local stack, two tenants)", () => {
+  describe("the visits register (public.visits_page, V2-11 11-01) and getActiveClinicDoctors (local stack, two tenants)", () => {
     // "last_7_days" rather than "today" so a run that crosses the clinic's midnight after seeding still sees every visit.
-    const filter = { datePreset: "last_7_days" as const };
+    const register = async (ctx: ServiceContext) => {
+      const read = await readVisitsPage(ctx, { preset: "last_7_days" });
+      if (!read.ok) throw new Error(`visits_page failed: ${read.error.message}`);
+      return read.value;
+    };
 
     let ownerA: SeededTenant;
     let doctorA1: SeededTenant;
@@ -234,26 +240,26 @@ describe("Clinic Visits Register & Filters (Plan 03.2-02 / REQ-diagnosis-visit-m
     });
 
     it("returns only the active tenant's visits, newest first, with summary metrics and joined data", async () => {
-      const result = await getClinicVisitsRegister(ctxFor(ownerA), filter);
+      const result = await register(ctxFor(ownerA));
 
-      expect(result.visits.map((v) => v.id)).toEqual([v3, v2, v1]);
-      expect(result.totalCount).toBe(3);
+      expect(result.rows.map((v) => v.id)).toEqual([v3, v2, v1]);
+      expect(result.total).toBe(3);
       expect(result.metrics).toEqual({
-        totalVisits: 3,
-        completedVisits: 1,
-        inProgressVisits: 1,
-        waitingVisits: 1,
-        totalBilledRevenue: 1000, // 600 + 400; tenant B's 999 excluded
+        total: 3,
+        completed: 1,
+        inConsultation: 1,
+        waiting: 1,
+        billedPaise: 100_000, // ₹600 + ₹400; tenant B's ₹999 excluded
       });
 
-      const first = result.visits.find((v) => v.id === v1);
-      expect(first?.patient.full_name).toBe("Synthetic Register Patient One");
-      expect(first?.doctor.full_name).toBe("Dr. Synthetic Raj");
-      expect(first?.token_number).toBe(1);
-      expect(first?.diagnoses.map((d) => d.diagnosis_name)).toEqual(["Viral Bronchitis"]);
-      expect(first?.prescription?.item_count).toBe(1);
+      const first = result.rows.find((v) => v.id === v1);
+      expect(first?.patient.fullName).toBe("Synthetic Register Patient One");
+      expect(first?.doctor.fullName).toBe("Dr. Synthetic Raj");
+      expect(first?.token).toBe(1);
+      expect(first?.diagnoses).toEqual(["Viral Bronchitis"]);
+      expect(first?.prescription?.items).toBe(1);
       expect(first?.invoice?.status).toBe("paid");
-      expect(first?.invoice?.balance_due).toBe(0);
+      expect(first?.invoice?.balancePaise).toBe(0);
     });
 
     it("scopes the register to the context's tenant even for a user whose RLS reaches both tenants", async () => {
@@ -264,16 +270,20 @@ describe("Clinic Visits Register & Filters (Plan 03.2-02 / REQ-diagnosis-visit-m
       const inA = ctxFor({ userId: dual.userId, tenantId: ownerA.tenantId, role: dual.roleInA, client: clientInA });
       const inB = ctxFor({ userId: dual.userId, tenantId: ownerB.tenantId, role: dual.roleInB, client: clientInB });
 
-      const asA = await getClinicVisitsRegister(inA, filter);
-      expect(asA.visits.map((v) => v.id)).toEqual([v3, v2, v1]);
+      const asA = await register(inA);
+      expect(asA.rows.map((v) => v.id)).toEqual([v3, v2, v1]);
       // A doctor reads only the invoices of their own visits (05-02b, PO-3 / R-7): none of these are theirs.
-      expect(asA.metrics.totalBilledRevenue).toBe(0);
-      expect(asA.visits.every((v) => v.invoice === null || v.invoice === undefined)).toBe(true);
+      expect(asA.metrics.billedPaise).toBe(0);
+      expect(asA.rows.every((v) => v.invoice === null)).toBe(true);
 
-      // The same JWT does reach B's rows when acting in B, so A's result is the service's tenant scoping.
-      const asB = await getClinicVisitsRegister(inB, filter);
-      expect(asB.visits.map((v) => v.id)).toEqual([visitB]);
-      expect(asB.metrics.totalBilledRevenue).toBe(999);
+      // The same JWT does reach B's rows when acting in B, so A's result is the database's tenant scoping.
+      const asB = await register(inB);
+      expect(asB.rows.map((v) => v.id)).toEqual([visitB]);
+      expect(asB.metrics.billedPaise).toBe(99_900);
+
+      // A context naming the other clinic than the one its client acts in is refused (the tenant comes from the session, never the caller).
+      const forged = await readVisitsPage({ ...inA, tenantId: ownerB.tenantId }, { preset: "last_7_days" });
+      expect(forged.ok).toBe(false);
     });
 
     it("lists the active tenant's doctors, owners and admins only", async () => {

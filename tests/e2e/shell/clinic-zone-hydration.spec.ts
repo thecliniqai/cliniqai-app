@@ -60,7 +60,8 @@ for (const zone of ["America/New_York", "UTC"]) {
     test("a patient's record hydrates without a mismatch", async ({ page }) => {
       const errors = pageErrors(page);
       await page.goto(`/patients/${run().tenantA.patientId}`);
-      await expect(page.getByRole("main").getByText(/^Registered: /)).toBeVisible();
+      // V2-11 11-02: the record's Overview shows the registration date (clinic zone) under "Registered".
+      await expect(page.locator("[data-profile-overview]").getByText("Registered", { exact: true })).toBeVisible();
       await page.waitForLoadState("networkidle");
       expect(errors, "page errors on the patient record (React #418 is a hydration mismatch)").toEqual([]);
     });

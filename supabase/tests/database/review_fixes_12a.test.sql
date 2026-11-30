@@ -45,13 +45,15 @@ insert into public.tenant_messaging_config (tenant_id, quiet_hours_enabled) valu
 on conflict (tenant_id) do update set quiet_hours_enabled = false;
 update public.platform_settings set api_v1_enabled = true where id;
 
-create function pg_temp.as_user(p_user text, p_sql text) returns text language plpgsql as $f$
+-- p_owner_role: run as the table owner with the member's claims (V2-11 11-07: members have no INSERT on api_keys; the BEFORE INSERT
+-- guard still applies to any writer with a session, which these M-3 cases check).
+create function pg_temp.as_user(p_user text, p_sql text, p_owner_role boolean default false) returns text language plpgsql as $f$
 declare v_out text;
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', ('c1640000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', ('c1640000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
   perform set_config('request.headers', json_build_object('x-clinicos-tenant', 'c1640000-0000-4000-8000-00000000000a')::text, true);
   begin
-    set local role authenticated;
+    if not p_owner_role then set local role authenticated; end if;
     execute p_sql into v_out;
     reset role;
   exception when others then
@@ -93,9 +95,8 @@ grant execute on function pg_temp.h(text) to anon, authenticated, service_role;
 
 -- H-1 ------------------------------------------------------------------------------------------------------------------------------------------
 select is(
-  pg_temp.as_user('101', format($$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1640000-0000-4000-8000-00000000000a', 'Voice', 'clq_live_aaaaaaa', %L, 'c1640000-0000-4000-8000-000000000101',
-              array['slots:read','appointments:read','appointments:write','patients:lookup'], 'aaaa') returning 'ok'$$, pg_temp.h(pg_temp.h('k164-voice')))),
+  pg_temp.as_user('101', format($$select 'ok' from public.api_key_create('c1640000-0000-4000-8000-00000000000a', 'Voice',
+      array['slots:read','appointments:read','appointments:write','patients:lookup'], 'clq_live_aaaaaaa', %L, 'aaaa')$$, pg_temp.h(pg_temp.h('k164-voice')))),
   'ok', 'the owner stores a key as the digest of the hash the request presents');
 select is(pg_temp.api(format('select public.api_v1_slots(%L, null, current_date + 7, current_date + 7)', pg_temp.h('k164-voice'))), 'ok',
   'H-1: the presented sha256(raw key) authenticates');
@@ -106,9 +107,8 @@ select matches(pg_temp.as_user('101', $$select key_hash from public.api_keys lim
 select is(pg_temp.as_user('101', $$select string_agg(last4, ',') from public.api_keys where tenant_id = 'c1640000-0000-4000-8000-00000000000a'$$), 'aaaa',
   'the key list still reads its other columns');
 select is(
-  pg_temp.as_user('103', format($$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4)
-      values ('c1640000-0000-4000-8000-00000000000a', 'Admin', 'clq_live_bbbbbbb', %L, 'c1640000-0000-4000-8000-000000000103',
-              array['slots:read'], 'bbbb') returning 'ok'$$, pg_temp.h(pg_temp.h('k164-admin')))),
+  pg_temp.as_user('103', format($$select 'ok' from public.api_key_create('c1640000-0000-4000-8000-00000000000a', 'Admin', array['slots:read'],
+      'clq_live_bbbbbbb', %L, 'bbbb')$$, pg_temp.h(pg_temp.h('k164-admin')))),
   'ok', 'an admin creates a key');
 update public.memberships set status = 'removed', removed_at = now() where user_id = 'c1640000-0000-4000-8000-000000000103';
 select is(pg_temp.api(format('select public.api_v1_slots(%L, null, current_date + 7, current_date + 7)', pg_temp.h(pg_temp.h('k164-admin')))), 'INVALID_KEY',
@@ -132,17 +132,17 @@ select is(pg_temp.api(format($$select public.api_v1_book(%L, 'l3-1', 'c1640000-0
 select is(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, created_at, expires_at)
       values ('c1640000-0000-4000-8000-00000000000a', 'Forged', 'clq_live_ccccccc', repeat('c', 64), 'c1640000-0000-4000-8000-000000000101',
-              array['slots:read'], 'cccc', now() + interval '500 days', now() + interval '1000 days') returning 'ok'$$),
+              array['slots:read'], 'cccc', now() + interval '500 days', now() + interval '1000 days') returning 'ok'$$, true),
   'error:22023:API_KEY_EXPIRY_INVALID', 'M-3: a forged future created_at cannot stretch a key past 730 days from now');
 select is(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, created_at)
       values ('c1640000-0000-4000-8000-00000000000a', 'Backdated', 'clq_live_ddddddd', repeat('d', 64), 'c1640000-0000-4000-8000-000000000101',
-              array['slots:read'], 'dddd', '2020-01-01') returning (created_at > now() - interval '1 minute')::text$$),
+              array['slots:read'], 'dddd', '2020-01-01') returning (created_at > now() - interval '1 minute')::text$$, true),
   'true', 'M-3: created_at is forced to now()');
 select is(
   pg_temp.as_user('101', $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4, created_at, expires_at)
       values ('c1640000-0000-4000-8000-00000000000a', 'Past', 'clq_live_eeeeeee', repeat('e', 64), 'c1640000-0000-4000-8000-000000000101',
-              array['slots:read'], 'eeee', now() - interval '10 days', now() - interval '1 day') returning 'ok'$$),
+              array['slots:read'], 'eeee', now() - interval '10 days', now() - interval '1 day') returning 'ok'$$, true),
   'error:22023:API_KEY_EXPIRY_INVALID', 'M-3: an expiry in the past is refused');
 
 -- M-4 ------------------------------------------------------------------------------------------------------------------------------------------
@@ -195,7 +195,7 @@ select is(pg_temp.enqueue('101', 'c1640000-0000-4000-8000-000000001001', 'lab_re
 insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, status, scheduled_at, is_overbooked, created_by) values
   ('c1640000-0000-4000-8000-000000002003', 'c1640000-0000-4000-8000-00000000000a', 'c1640000-0000-4000-8000-000000001003',
    'c1640000-0000-4000-8000-000000000102', 'scheduled', 'booked', now() + interval '3 days', true, 'c1640000-0000-4000-8000-000000000102');
-select set_config('request.jwt.claims', json_build_object('sub', 'c1640000-0000-4000-8000-000000000104', 'role', 'authenticated')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub', 'c1640000-0000-4000-8000-000000000104', 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
 create temp table l4 as
 select private.step_enqueue_booking_message('c1640000-0000-4000-8000-00000000000a', 'c1640000-0000-4000-8000-000000002003',
        'c1640000-0000-4000-8000-000000001003', 'c1640000-0000-4000-8000-000000000102', now() + interval '3 days', 'Asia/Kolkata') r;
@@ -246,12 +246,11 @@ select ok(not private.patient_is_restricted('c1640000-0000-4000-8000-00000000000
 select matches(pg_temp.as_user('101', $$insert into public.consent_records (tenant_id, patient_id, consent_type, status, recorded_by)
     values ('c1640000-0000-4000-8000-00000000000a', 'c1640000-0000-4000-8000-000000001001', 'treatment', 'granted', 'c1640000-0000-4000-8000-000000000101') returning 'ok'$$),
   '^error:42501:', 'L-6: a member cannot insert a consent record directly');
-select is(pg_temp.as_user('101', $$insert into public.webhook_subscriptions (tenant_id, endpoint_url, event_types, signing_secret)
+select matches(pg_temp.as_user('101', $$insert into public.webhook_subscriptions (tenant_id, endpoint_url, event_types, signing_secret)
     values ('c1640000-0000-4000-8000-00000000000a', 'https://hooks.example.test/a', array['ping'], 'my-weak-secret') returning 'ok'$$),
-  'error:P0001:INPUT_INVALID', 'L7: a member cannot choose a webhook secret of another shape');
-select is(pg_temp.as_user('101', $$insert into public.webhook_subscriptions (tenant_id, endpoint_url, event_types, signing_secret)
-    values ('c1640000-0000-4000-8000-00000000000a', 'https://hooks.example.test/b', array['ping'], 'whsec_' || repeat('0f', 24)) returning 'ok'$$),
-  'ok', 'a generator-shaped secret is accepted');
+  '^error:42501:', 'L7 (V2-11 11-07): a member cannot insert a webhook (no INSERT grant), so cannot choose its secret');
+select matches(pg_temp.as_user('101', $$select public.webhook_subscription_create('c1640000-0000-4000-8000-00000000000a', 'https://hooks.example.test/b', array['patient.created']) ->> 'signing_secret'$$),
+  '^whsec_[0-9a-f]{48}$', 'webhook_subscription_create generates the secret in the generator''s shape');
 
 -- L-5 ------------------------------------------------------------------------------------------------------------------------------------------
 insert into public.webhook_subscriptions (id, tenant_id, endpoint_url, event_types, signing_secret, previous_signing_secret, previous_secret_expires_at) values

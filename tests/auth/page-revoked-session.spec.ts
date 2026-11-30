@@ -33,12 +33,13 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => {
 
 import TodayPage from "@/app/(dashboard)/today/page";
 import PatientsPage from "@/app/(dashboard)/patients/(list)/page";
-import PatientDetailPage from "@/app/(dashboard)/patients/[id]/page";
+// V2-11 11-02: the record is a layout plus tabs; the Visits tab is the record page with a loader of its own (the Overview draws from the layout).
+import PatientDetailPage from "@/app/(dashboard)/patients/[id]/visits/page";
 import SchedulePage from "@/app/(dashboard)/schedule/page";
 import VisitsPage from "@/app/(dashboard)/visits/page";
 import ReferralsPage from "@/app/(dashboard)/referrals/page";
 import ProfilePage from "@/app/(dashboard)/profile/page";
-import StaffPage from "@/app/(dashboard)/staff/page";
+import StaffPage from "@/app/(dashboard)/settings/team/page";
 import ClinicSettingsPage from "@/app/(dashboard)/settings/clinic/page";
 import ConsultationPage from "@/app/(dashboard)/consultation/[id]/page";
 import { GET as sessionStatus } from "@/app/api/session-status/route";
@@ -56,12 +57,12 @@ type Outcome = "rendered" | "not-found";
 const PAGES: Array<[string, (p: any) => Promise<unknown>, Outcome]> = [
   ["/today", TodayPage, "rendered"],
   ["/patients", PatientsPage, "rendered"],
-  ["/patients/[id]", PatientDetailPage, "not-found"],
+  ["/patients/[id]/visits", PatientDetailPage, "not-found"],
   ["/schedule", SchedulePage, "rendered"],
   ["/visits", VisitsPage, "rendered"],
   ["/referrals", ReferralsPage, "rendered"],
   ["/profile", ProfilePage, "rendered"],
-  ["/staff", StaffPage, "rendered"],
+  ["/settings/team", StaffPage, "rendered"],
   ["/settings/clinic", ClinicSettingsPage, "rendered"],
   ["/consultation/[id]", ConsultationPage, "not-found"],
 ];

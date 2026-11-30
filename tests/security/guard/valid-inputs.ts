@@ -222,9 +222,10 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/patients/actions.ts#recordPatientAllergies": {
     args: (a) => [{ patient_id: a.patient, allergies: ["Synthetic allergy"], expected_allergies: storedAllergies(a.patient), client_request_id: randomUUID(), ...acting(a) }],
   },
+  // V2-11 11-02: the AI-objection switch takes the patient and the value (setting it: any patients:edit role) and the confirm-class request id.
+  "features/patients/profile-actions.ts#setPatientAiObjectionAction": { args: (a) => [{ patientId: a.patient, objected: true, ...acting(a) }, randomUUID()] },
   "features/patients/actions.ts#registerPatient": { args: (a) => [{ ...patientInput(), ...acting(a) }, randomUUID()] },
   "features/patients/actions.ts#updatePatient": { args: (a) => [a.patient, { ...patientInput(), ...acting(a) }] },
-  "features/patients/actions.ts#setPatientAiObjection": { args: (a) => [{ patientId: a.patient, objected: false }] },
   // V2-09c 09C-04: the printing settings; the values are the defaults (A4, blank paper, margins of 110 and 60 points) so the shared world's later legs are unchanged.
   "features/settings/actions.ts#updateRxPrintSettings": {
     args: (a) => [{ rx_paper_size: "A4", rx_letterhead_mode: "blank_paper", letterhead_top_margin_mm: 38.8, letterhead_bottom_margin_mm: 21.2, ...acting(a) }],
@@ -322,6 +323,10 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/staff/actions.ts#inviteStaffMemberAction": {
     args: (a) => [formData({ email: syntheticEmail(), role: "doctor", tenant_id: a.tenant, created_by: a.ownerUser })],
   },
+  // V2-11 11-03: the lifecycle commands (confirm class: a request id per call).
+  "features/staff/actions.ts#suspendStaffAction": { args: (a) => [{ membershipId: a.membership, ...acting(a) }, randomUUID()] },
+  "features/staff/actions.ts#reactivateStaffAction": { args: (a) => [{ membershipId: a.membership, ...acting(a) }, randomUUID()] },
+  "features/staff/actions.ts#transferOwnershipAction": { args: (a) => [{ membershipId: a.membership, stepDown: false, ...acting(a) }, randomUUID()] },
   "features/staff/actions.ts#removeStaff": {
     args: (a) => [{ membershipId: a.membership, reason: "Synthetic guard removal" }],
   },

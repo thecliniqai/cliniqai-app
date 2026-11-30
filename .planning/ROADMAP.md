@@ -359,7 +359,7 @@ See `milestones/v1.0-ROADMAP.md`.
   4. an owner can enrol TOTP and sensitive actions require aal2 once enrolled
   5. a session older than 14 days or idle for more than 7 days is signed out by the app (FT-06, time-travel test)
   6. every remaining v1 component is deleted (no soak period, PO-15).
-**Tests**: e2e for staff onboarding (J-A2), MFA (J-A7) and journey 10; axe on public pages; grep guards at error in CI.
+**Tests**: e2e for staff onboarding (J-A2), MFA (J-A11), idle sign-out (J-A7) and journey 10; axe on public pages; grep guards at error in CI.
 **Evidence**: CI links, axe reports, the deletion diff.
 **Plans**: TBD — roadmap split: 11-01 patient profile + history; 11-02 registers; 11-03 staff + invites + settings; 11-04 public token pages + labs relabel; 11-05 owner MFA, re-auth and session policy; 11-06 M5 cleanup.
 
@@ -536,7 +536,7 @@ See `milestones/v1.0-ROADMAP.md`.
 | 09B | V2-09b | G4 | Not started |
 | 09C | V2-09c | G4 | Not started |
 | 10 | V2-10 | G4 | Complete, merged (PR #24) |
-| 11 | V2-11 | G4 | Not started |
+| 11 | V2-11 | G4 | Complete; merge pending gate |
 | 12 | V2-12 | G4 (may be split at plan time into 12a messaging, dependency majors and API, plans 12-01…12-04 and 12-08; and 12b AI, plans 12-05…12-07) | Part A (12a) complete, merged 2ba38e95 (PR #26, CI 46272950777); part B (12b, AI) not started |
 | 13 | V2-13 | G4 | Not started |
 | 13B | V2-13b | G4 (adversarial security review) | Not started |

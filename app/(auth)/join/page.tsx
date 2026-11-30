@@ -8,8 +8,8 @@ import { roleLabel } from "@/lib/email/templates/invite";
 import { JoinAcceptButton, JoinSetPasswordForm } from "./join-forms";
 
 /**
- * `/join?token=…` (V2-05 05-07b; AUTH-06, AUTH_REDESIGN §3.2; minimal functional form, R-31: the styled page and
- * journey J-A2 are V2-11's).
+ * `/join?token=…` (V2-05 05-07b; AUTH-06, AUTH_REDESIGN §3.2; styled on the V2-06 tokens in V2-11 11-03, R-31: plain links and forms only, so
+ * it works in an in-app browser (WhatsApp, Gmail); after the password is set an install hint follows).
  *
  * GET has no side effect (link scanners open it): the page hashes the token and asks `peek_invitation` (anon) for the
  * status, the clinic's name, the role and a masked address; nothing is consumed or minted here. Then:
@@ -59,34 +59,34 @@ export default async function JoinClinicPage({ searchParams }: { searchParams: P
   const email = invitation.status === "pending" ? await signedInEmail() : null;
 
   return (
-    <main className="min-h-app bg-gray-50/70 flex flex-col justify-center items-center p-4">
-      <div className="w-full max-w-md bg-white border border-gray-200 rounded-2xl p-6 sm:p-10 shadow-theme-sm space-y-6">
+    <main className="min-h-app bg-canvas flex flex-col justify-center items-center px-4 py-6">
+      <div className="w-full max-w-md bg-surface border border-border rounded-xl p-5 sm:p-8 space-y-6">
         <div className="text-center flex flex-col items-center">
-          <div className="w-12 h-12 rounded-2xl bg-accent-subtle border border-accent-border text-accent-fg flex items-center justify-center mb-4 shadow-2xs">
+          <div className="w-12 h-12 rounded-xl bg-accent-subtle border border-accent-border text-accent-fg flex items-center justify-center mb-4">
             <Building2 className="w-6 h-6" aria-hidden="true" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">{M.title}</h1>
-          <p className="text-sm text-gray-600 mt-1.5 max-w-xs">{M.intro}</p>
+          <h1 className="font-display text-title-1 text-fg">{M.title}</h1>
+          <p className="text-body-sm text-fg-muted mt-1.5 max-w-xs">{M.intro}</p>
         </div>
 
         {invitation.status !== "pending" ? (
-          <p className="text-sm text-gray-700 text-center" role="status">
+          <p className="text-body text-fg text-center" role="status">
             {M[invitation.status]}
           </p>
         ) : (
           <div className="space-y-6">
-            <dl className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm space-y-2">
+            <dl className="rounded-lg border border-border bg-canvas p-4 text-body-sm space-y-2">
               <div className="flex justify-between gap-4">
-                <dt className="text-gray-600">Clinic</dt>
-                <dd className="font-semibold text-gray-900 text-right break-words">{invitation.clinicName}</dd>
+                <dt className="text-fg-muted">Clinic</dt>
+                <dd className="font-semibold text-fg text-right break-words">{invitation.clinicName}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-gray-600">Role</dt>
-                <dd className="font-semibold text-gray-900">{roleLabel(invitation.role)}</dd>
+                <dt className="text-fg-muted">Role</dt>
+                <dd className="font-semibold text-fg">{roleLabel(invitation.role)}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-gray-600">Invited address</dt>
-                <dd className="font-semibold text-gray-900 break-all">{invitation.maskedEmail}</dd>
+                <dt className="text-fg-muted">Invited address</dt>
+                <dd className="font-semibold text-fg break-all">{invitation.maskedEmail}</dd>
               </div>
             </dl>
 

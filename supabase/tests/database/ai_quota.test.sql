@@ -67,7 +67,7 @@ begin
   begin
     if p_setup is not null then execute p_setup; end if;
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers', '', true);
     if p_user is null then set local role anon; else set local role authenticated; end if;
     execute p_sql into v_out;

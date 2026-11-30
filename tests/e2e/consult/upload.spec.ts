@@ -104,13 +104,9 @@ test("@golden a PDF and a JPEG are stored with this visit, listed, still there a
   await expect(page.getByRole("list", { name: "Attachments" }).getByRole("listitem")).toHaveCount(2);
   await expect(page.getByRole("list", { name: "Attachments" })).toContainText(`e2e-scan-${tag}`);
 
-  // On the patient's record.
-  await page.goto(`/patients/${patientId}`);
-  // The tab switch is a click handler: until React has hydrated the click is ignored, so it is repeated until the list shows.
-  await expect(async () => {
-    await page.getByRole("button", { name: /Lab Reports/ }).click();
-    await expect(page.getByText(`e2e-report-${tag}`).first()).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 20_000 });
+  // On the patient's record: its Documents tab (V2-11 11-02, a sub-route).
+  await page.goto(`/patients/${patientId}/documents`);
+  await expect(page.getByText(`e2e-report-${tag}`).first()).toBeVisible({ timeout: 20_000 });
 });
 
 test("a 2 MB report is stored (above Next's default 1 MB server-action body limit)", async ({ page }) => {

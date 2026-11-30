@@ -401,10 +401,10 @@ export function ConsultWorkspace({
       if (res.success) {
         setIsWaSent(true);
       } else {
-        alert(res.error || "Failed to send consultation documents via WhatsApp");
+        notify.error(res.error || "Failed to send consultation documents via WhatsApp");
       }
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Error sending WhatsApp");
+      notify.error(err instanceof Error ? err.message : "Error sending WhatsApp");
     } finally {
       setIsSendingWa(false);
     }

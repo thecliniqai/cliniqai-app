@@ -65,7 +65,7 @@ export function RxPrintCard({ initialTenant, onSaved }: RxPrintCardProps) {
       <CardHeader>
         <div className="flex items-center gap-2">
           <Printer aria-hidden="true" className="size-5 text-accent-fg" />
-          <CardTitle className="text-h3">Prescription printing</CardTitle>
+          <CardTitle className="text-title-3">Prescription printing</CardTitle>
         </div>
         <CardDescription>
           Paper and letterhead for the prescriptions you start from now on. Prescriptions already started keep the paper they began with. The margins are for

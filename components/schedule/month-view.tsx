@@ -60,7 +60,7 @@ export function MonthView({ data }: { data: ScheduleData }) {
                       aria-label={dayLabel(day.date, day.booked, day.closed, isToday)}
                       aria-current={isToday ? "date" : undefined}
                       className={cn(
-                        "flex h-full min-h-11 flex-col items-start gap-0.5 p-1 hover:bg-surface-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus md:p-2",
+                        "flex h-full min-h-11 flex-col items-start gap-0.5 p-1 hover:bg-surface-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring md:p-2",
                         !day.inMonth && "bg-surface-soft",
                       )}
                     >

@@ -30,6 +30,19 @@ export const DEFINITIVE_AUTH_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * V2-11 11-04 (D-8): the token hook's refusal (`private.session_age_token_hook`, migrations 000030 / 000174: a session past
+ * 14 days, idle 7 days, or an emailed-code session past 600 s). GoTrue answers a hook error 403 with code `unknown` and the
+ * hook's own message, so the message, fixed in the hook, is what marks it: only GoTrue (behind the transport, on a session
+ * call) can send it, and only for a session it refused to extend. Definitive: the session ends here and on every device
+ * the proxy sees (tests/auth/recent-auth.spec.ts pins the text to the hook's).
+ */
+export const TOKEN_HOOK_REFUSAL_MESSAGE = "Session expired. Sign in again.";
+
+function isTokenHookRefusal(status: unknown, code: unknown, message: unknown): boolean {
+  return status === 403 && (code === "unknown" || code === undefined || code === null) && message === TOKEN_HOOK_REFUSAL_MESSAGE;
+}
+
+/**
  * auth-js reads `body.code` only from answers of API version 2024-01-01 or later (its `X-Supabase-Api-Version`). The
  * version is a calendar date (YYYY-MM-DD), so a valid one compares as a string.
  */
@@ -49,9 +62,10 @@ function isRefusalStatus(status: number): boolean {
  */
 export function isDefinitiveAuthRejection(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("__isAuthError" in error)) return false;
-  const { name, status, code } = error as { name?: unknown; status?: unknown; code?: unknown };
+  const { name, status, code, message } = error as { name?: unknown; status?: unknown; code?: unknown; message?: unknown };
   if (name === "AuthSessionMissingError" || name === "AuthInvalidJwtError") return true;
   if (name === "AuthRetryableFetchError") return false;
+  if (isTokenHookRefusal(status, code, message)) return true;
   return typeof status === "number" && isRefusalStatus(status) && typeof code === "string" && DEFINITIVE_AUTH_CODES.has(code);
 }
 
@@ -67,7 +81,8 @@ export type AuthAnswerOutcome = "ok" | "definitive" | "unavailable";
 export function classifyAuthAnswer(status: number, body: unknown, apiVersion: string | null = null): AuthAnswerOutcome {
   if (status >= 200 && status < 300) return "ok";
   if (!isRefusalStatus(status) || typeof body !== "object" || body === null) return "unavailable";
-  const record = body as { code?: unknown; error_code?: unknown };
+  const record = body as { code?: unknown; error_code?: unknown; message?: unknown; msg?: unknown };
+  if (isTokenHookRefusal(status, record.code ?? record.error_code, record.message ?? record.msg)) return "definitive";
   const versioned = apiVersion !== null && API_VERSION.test(apiVersion) && apiVersion >= CODE_IN_BODY_SINCE;
   const code =
     versioned && typeof record.code === "string" ? record.code : typeof record.error_code === "string" ? record.error_code : null;

@@ -1,7 +1,7 @@
 /**
  * Keyboard and focus behaviour of the overlay primitives (V2-06 06-02b, R-14: real browser on `/dev/ui`, no jsdom;
  * 06-UI-SPEC "06-02b Overlays", G3-17). Per component:
- * - Dialog, AlertDialog, Sheet, Drawer and the v1 Modal adapter: focus moves in, Tab and Shift+Tab cycle inside (trap),
+ * - Dialog, AlertDialog, Sheet and Drawer (the v1 Modal adapter is gone, V2-11 11-06): focus moves in, Tab and Shift+Tab cycle inside (trap),
  *   Escape and the on-screen Close control close, focus returns to the opener, the page behind leaves the
  *   accessibility tree while open; AlertDialog starts on the safe action and ignores outside clicks; a dirty form asks
  *   "Discard changes?" before closing.
@@ -512,30 +512,4 @@ test("Toasts: confirmations are polite status messages that leave after 4 s; err
   await page.getByTestId("toast-error").click();
   await page.getByRole("alert").filter({ hasText: "Couldn't save" }).getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Couldn't save" })).toHaveCount(0);
-});
-
-test("Modal (v1 adapter): named by its title, focus trapped, Escape and Close return focus to the opener", async ({ page }) => {
-  const opener = page.getByTestId("modal-open");
-  await opener.focus();
-  await page.keyboard.press("Enter");
-  const modal = page.getByRole("dialog", { name: "Slot already booked" });
-  await expect(modal).toBeVisible();
-  await expect(modal).toHaveAccessibleDescription("Synthetic Patient 02 is booked at 10:30 am.");
-  await expect(modal.getByRole("button", { name: "Pick another slot" })).toBeFocused();
-  await expectBackgroundHidden(page);
-  expect(await tabWalk(page, modal, 3)).toEqual(["Book anyway", "Close dialog", "Pick another slot"]);
-
-  await page.keyboard.press("Escape");
-  await expect(modal).toHaveCount(0);
-  await expect(opener).toBeFocused();
-
-  await page.keyboard.press("Enter");
-  await modal.getByRole("button", { name: "Close dialog" }).click();
-  await expect(modal).toHaveCount(0);
-  await expect(opener).toBeFocused();
-
-  await page.keyboard.press("Enter");
-  await modal.getByRole("button", { name: "Book anyway" }).click();
-  await expect(modal).toHaveCount(0);
-  await expect(page.getByTestId("modal-outcome")).toHaveText("Answer: Overbooked");
 });

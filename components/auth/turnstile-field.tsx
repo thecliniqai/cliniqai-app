@@ -131,7 +131,7 @@ export const TurnstileField = React.forwardRef<TurnstileFieldHandle, TurnstileFi
         onTimeout={() => update("expired", null)}
         onUnsupported={() => update("unavailable", null)}
       />
-      <p role="status" aria-live="polite" className={message ? "text-sm text-red-700" : "sr-only"}>
+      <p role="status" aria-live="polite" className={message ? "text-sm text-danger-fg" : "sr-only"}>
         {message ?? (status === "loading" ? en.auth.captcha.loading : "")}
       </p>
     </div>

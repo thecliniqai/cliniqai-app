@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { requireServiceContext, resolveServiceContext } from "@/lib/auth/context";
 import { contextFailureToAppError } from "@/lib/commands/context-error";
 import type { Result as CommandResult } from "@/lib/errors/app-error";
@@ -12,14 +11,6 @@ export type { ConsentType, ConsentPurpose, CurrentConsentState, RecordConsentVal
 
 // Each action authenticates and checks permission before it reads any input and derives the tenant and actor from
 // the session (ADR-0005 D1); the server-only service does the work. Failure shapes are unchanged.
-
-function revalidate(path: string) {
-  try {
-    revalidatePath(path);
-  } catch {
-    // Outside a Next.js request (tests) revalidation is a no-op
-  }
-}
 
 /**
  * V2-12A 12A-03 (D-5): the "WhatsApp appointment reminders (patient agreed)" box on the booking sheet and the patient record. One
@@ -38,7 +29,6 @@ export async function recordReminderConsent(
     { patientId, purpose: "appointment_communications", status },
     clientRequestId
   );
-  if (result.ok) revalidate(`/patients/${patientId}`);
   return result;
 }
 
@@ -65,7 +55,6 @@ export async function grantConsent(
   const resolved = await resolveServiceContext("patients:edit");
   if (!resolved.ok) return { success: false, error: resolved.error };
   const result = await consentService.grantConsent(resolved.ctx, patientId, consentType, note);
-  if (result.success) revalidate(`/patients/${patientId}`);
   return result;
 }
 
@@ -78,7 +67,6 @@ export async function withdrawConsent(
   const resolved = await resolveServiceContext("patients:edit");
   if (!resolved.ok) return { success: false, error: resolved.error };
   const result = await consentService.withdrawConsent(resolved.ctx, patientId, consentType, reason);
-  if (result.success) revalidate(`/patients/${patientId}`);
   return result;
 }
 
@@ -95,6 +83,5 @@ export async function toggleGlobalConsent(
   const resolved = await resolveServiceContext("patients:edit");
   if (!resolved.ok) return { success: false, error: resolved.error };
   const result = await consentService.toggleGlobalConsent(resolved.ctx, patientId, targetStatus, note);
-  if (result.success) revalidate(`/patients/${patientId}`);
   return result;
 }

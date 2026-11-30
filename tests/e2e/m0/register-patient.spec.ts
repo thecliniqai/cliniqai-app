@@ -19,7 +19,7 @@ import { awaitRegisterLinkHydrated, fillAgeAndSettle } from "../support/register
 async function registerPatient(page: Page, ux: UxCounter, fullName: string, phoneDigits: string): Promise<void> {
   await page.goto("/patients");
   await awaitRegisterLinkHydrated(page);
-  await ux.click(page.getByRole("link", { name: /Register Patient/ }).first(), "Register Patient");
+  await ux.click(page.getByRole("link", { name: /Register patient/i }).first(), "Register Patient");
   const sheet = page.getByRole("dialog", { name: "Register patient" });
   // 09E-14a (F5): opening the sheet re-renders the Patients page, which lists every patient (no pagination): see journeys/journey-03-register-patient.spec.ts.
   await expect(sheet).toBeVisible({ timeout: 20_000 });
@@ -56,7 +56,7 @@ test.describe("M0 flow: register patient", () => {
 
       // Visible in the patient list.
       await page.goto("/patients");
-      await page.getByPlaceholder("Search by name, phone, or ABHA...").fill(fullName);
+      await page.getByRole("searchbox", { name: "Search patients" }).fill(fullName);
       await expect(page.getByRole("link", { name: fullName })).toBeVisible();
     });
   });

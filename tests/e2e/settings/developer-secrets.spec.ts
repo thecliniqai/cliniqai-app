@@ -5,16 +5,22 @@
  *      even after a reload.
  *   2. The owner adds a webhook endpoint: its signing secret is shown once; the list shows `whsec_…<last4>` only; "Rotate
  *      secret" shows a new secret once (with the 24 h note), the list then shows the new last4 and the previous secret's
- *      validity, and neither secret is on the page afterwards.
+ *      validity, and neither secret is on the page afterwards. Delete (11-06) asks in an AlertDialog; Keep changes nothing,
+ *      Delete removes the endpoint (DOM after reload and the row).
  * Each time the new UI is checked at 360, 820 and 1280 px: 0 serious/critical axe violations (WCAG 2.0/2.1/2.2 A+AA) in the
  * sections and the dialog, no horizontal scroll at 360 px; screenshots attached. Runs on desktop-chrome and pixel-7.
+ * V2-11 11-07 (D-11): key and webhook changes are recent-auth actions. Each test works on an owner device of its own whose password proof is
+ * 11 minutes old (support/reauth.ts; the shared storage state stays untouched): the first change opens the re-auth dialog every run, the
+ * spec completes it, and the later changes of the same test run on the fresh proof.
  * Synthetic data only; the rows are removed after each test.
  */
 import { randomBytes } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Browser, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { storageStatePath } from "../support/run-data";
+import { run } from "../support/m0-data";
+import { runPassword, storageStatePath } from "../support/run-data";
+import { completePasswordReauth, staleDevice } from "../support/reauth";
 import { settleAnimations } from "../support/settle";
 import { psql } from "../../helpers/sql";
 
@@ -82,7 +88,21 @@ test.afterEach(() => {
   created.endpoint = undefined;
 });
 
-test("the owner creates a voice-bot key: shown once, then the list shows last4 and the scopes only", async ({ page }, testInfo) => {
+async function ownerDevice(browser: Browser) {
+  return staleDevice(browser, { email: run().tenantA.users.owner.email, password: runPassword() });
+}
+
+test("the owner creates a voice-bot key: shown once, then the list shows last4 and the scopes only", async ({ browser }, testInfo) => {
+  test.setTimeout(150_000);
+  const device = await ownerDevice(browser);
+  try {
+    await createKeyJourney(device.page, testInfo);
+  } finally {
+    await device.context.close();
+  }
+});
+
+async function createKeyJourney(page: Page, testInfo: TestInfo): Promise<void> {
   const name = `Synthetic voice bot ${randomBytes(3).toString("hex")}`;
   created.keyName = name;
   await page.setViewportSize(WIDTHS[2]);
@@ -95,6 +115,7 @@ test("the owner creates a voice-bot key: shown once, then the list shows last4 a
   await expect(form.getByRole("radio", { name: "Voice bot (appointments)" })).toBeChecked();
   await atEveryWidth(page, testInfo, "create-key-dialog", ['[role="dialog"]']);
   await form.getByRole("button", { name: "Create key" }).click();
+  await completePasswordReauth(page, runPassword());
 
   const key = await readOnce(page, testInfo, "key-reveal", /^clq_live_[0-9a-f]{48}$/);
   const row = page.locator("#api-keys").getByRole("row").filter({ hasText: name });
@@ -111,9 +132,19 @@ test("the owner creates a voice-bot key: shown once, then the list shows last4 a
   await expect(page.locator("#api-keys").getByRole("row").filter({ hasText: name }).getByTestId("api-key-last4")).toHaveText(`clq_live_…${key.slice(-4)}`);
   await expectNowhere(page, [key]);
   await atEveryWidth(page, testInfo, "developer-keys", ["#api-access", "#api-keys"]);
+}
+
+test("the owner adds a webhook: its secret is shown once; the list is masked; rotate shows a new one once", async ({ browser }, testInfo) => {
+  test.setTimeout(150_000);
+  const device = await ownerDevice(browser);
+  try {
+    await webhookJourney(device.page, testInfo);
+  } finally {
+    await device.context.close();
+  }
 });
 
-test("the owner adds a webhook: its secret is shown once; the list is masked; rotate shows a new one once", async ({ page }, testInfo) => {
+async function webhookJourney(page: Page, testInfo: TestInfo): Promise<void> {
   const endpoint = `https://e2e-secret-${randomBytes(4).toString("hex")}.example.test/hook`;
   created.endpoint = endpoint;
   await page.setViewportSize(WIDTHS[2]);
@@ -124,6 +155,7 @@ test("the owner adds a webhook: its secret is shown once; the list is masked; ro
   await form.getByLabel("Endpoint URL").fill(endpoint);
   await form.getByRole("checkbox", { name: /appointment\.cancelled/ }).check();
   await form.getByRole("button", { name: "Save Endpoint Subscription" }).click();
+  await completePasswordReauth(page, runPassword());
 
   const first = await readOnce(page, testInfo, "webhook-reveal", /^whsec_[0-9a-f]{48}$/);
   const row = page.locator("#webhook-subscriptions").getByRole("row").filter({ hasText: endpoint });
@@ -143,4 +175,21 @@ test("the owner adds a webhook: its secret is shown once; the list is masked; ro
   await expect(reloaded.getByTestId("webhook-secret-last4")).toHaveText(`whsec_…${second.slice(-4)}`);
   await expectNowhere(page, [first, second]);
   await atEveryWidth(page, testInfo, "developer-webhooks", ["#webhook-subscriptions"]);
-});
+
+  // V2-11 11-06 (M5): the delete asks in an AlertDialog (was window.confirm). "Keep endpoint" changes nothing; "Delete endpoint"
+  // removes the row, also after a reload, and from the database.
+  await reloaded.getByRole("button", { name: "Delete webhook subscription" }).click();
+  const ask = page.getByRole("alertdialog", { name: "Delete webhook endpoint?" });
+  await expect(ask).toContainText(endpoint);
+  await atEveryWidth(page, testInfo, "webhook-delete-ask", ['[role="alertdialog"]']);
+  await ask.getByRole("button", { name: "Keep endpoint" }).click();
+  await expect(ask).toBeHidden();
+  expect(psql(`select count(*) from public.webhook_subscriptions where endpoint_url = '${endpoint}'`)).toEqual(["1"]);
+  await reloaded.getByRole("button", { name: "Delete webhook subscription" }).click();
+  await page.getByRole("alertdialog", { name: "Delete webhook endpoint?" }).getByRole("button", { name: "Delete endpoint" }).click();
+  await expect(page.locator("#webhook-subscriptions").getByRole("row").filter({ hasText: endpoint })).toHaveCount(0);
+  await expect.poll(() => psql(`select count(*) from public.webhook_subscriptions where endpoint_url = '${endpoint}'`)).toEqual(["0"]);
+  await page.reload();
+  await expect(page.locator("#webhook-subscriptions")).toBeVisible();
+  await expect(page.locator("#webhook-subscriptions").getByRole("row").filter({ hasText: endpoint })).toHaveCount(0);
+}

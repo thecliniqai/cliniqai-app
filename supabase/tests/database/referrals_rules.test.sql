@@ -107,7 +107,7 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated')::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     if p_user is null then set local role anon; else set local role authenticated; end if;
@@ -268,20 +268,14 @@ select is(pg_temp.try($$insert into public.api_keys (tenant_id, name, key_prefix
   'an unknown scope is refused (closed set)');
 -- 12A-05: a member's new key holds scopes of the D-11 list only (exports:create is gone with the /api/v1 export), at least one.
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000101', null,
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4) values
-    ('e0600000-0000-4000-8000-00000000000a', 'Synthetic owner key', 'rr-prefix-02', repeat('b', 64),
-     'e0600000-0000-4000-8000-000000000101', array['appointments:write'], 'bbbb')$$),
+  $$select public.api_key_create('e0600000-0000-4000-8000-00000000000a', 'Synthetic owner key', array['appointments:write'], 'clq_live_bbbbbbb', repeat('b', 64), 'bbbb')$$),
   '1', 'the owner creates a scoped key');
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000102', null,
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by, scopes, last4) values
-    ('e0600000-0000-4000-8000-00000000000a', 'Synthetic admin key', 'rr-prefix-03', repeat('c', 64),
-     'e0600000-0000-4000-8000-000000000102', array['exports:create'], 'cccc')$$),
+  $$select public.api_key_create('e0600000-0000-4000-8000-00000000000a', 'Synthetic admin key', array['exports:create'], 'clq_live_ccccccc', repeat('c', 64), 'cccc')$$),
   'denied:API_KEY_SCOPE_FORBIDDEN', 'an admin cannot create a key with a scope outside the D-11 list');
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000102', null,
-  $$insert into public.api_keys (tenant_id, name, key_prefix, key_hash, created_by) values
-    ('e0600000-0000-4000-8000-00000000000a', 'Synthetic admin key', 'rr-prefix-04', repeat('d', 64),
-     'e0600000-0000-4000-8000-000000000102')$$),
-  'denied:API_KEY_SCOPE_FORBIDDEN', 'a key without a scope is refused (12A-05, D-11)');
+  $$select public.api_key_create('e0600000-0000-4000-8000-00000000000a', 'Synthetic admin key', array[]::text[], 'clq_live_ddddddd', repeat('d', 64), 'dddd')$$),
+  'error:P0001:INPUT_INVALID', 'a key without a scope is refused (12A-05, D-11; api_key_create since V2-11 11-07)');
 select is(pg_temp.as_user('e0600000-0000-4000-8000-000000000102', null,
   $$update public.api_keys set scopes = array['exports:create'] where id = 'e0600000-0000-4000-8000-000000003002'$$),
   'denied:permission denied for table api_keys', 'an admin cannot add the scope to a key (no UPDATE on scopes since 000073)');

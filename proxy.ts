@@ -5,6 +5,7 @@ import { REQUEST_ID_HEADER, newRequestId } from "@/lib/log/request-id";
 import { isNextDev, publicEnv } from "@/lib/env";
 import { isApiPath, loginNextValue, pageNeedsSession } from "@/lib/auth/public-paths";
 import { isSupabaseAuthCookie, sessionMustEnd } from "@/lib/auth/session-age";
+import { sessionPastTimeBox } from "@/lib/auth/session-policy";
 import { isDefinitiveAuthRejection } from "@/lib/auth/auth-failure";
 import { log } from "@/lib/log";
 import { routePatternOfPath } from "@/lib/observability/route-patterns";
@@ -296,6 +297,7 @@ export async function proxy(request: NextRequest) {
   let signedIn = false;
   let authUnavailable = false;
   let amr: unknown;
+  let sessIat: unknown;
   let failure = "none";
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -311,6 +313,7 @@ export async function proxy(request: NextRequest) {
     } else if (result.data?.claims?.sub) {
       signedIn = true;
       amr = result.data.claims.amr;
+      sessIat = (result.data.claims as Record<string, unknown>).sess_iat;
     } else if (result.error && !isDefinitiveAuthRejection(result.error)) {
       authUnavailable = true;
       failure = result.error.name;
@@ -346,7 +349,9 @@ export async function proxy(request: NextRequest) {
   // it could change the password straight through GoTrue `PUT /auth/v1/user`, skipping the app's checks. Here it is
   // revoked at GoTrue (`signOut({ scope: "local" })` ends this session and its refresh token) and the request goes on
   // signed out, before any page, Server Action or route handler runs.
-  if (signedIn && sessionMustEnd(amr)) {
+  // V2-11 11-04 (D-8, AUTH-09): a session past the 14-day time-box (`sess_iat`, stamped by the token hook) ends the same way,
+  // between two refreshes, from the claims alone (the hook refuses its next refresh anyway).
+  if (signedIn && (sessionMustEnd(amr) || sessionPastTimeBox(sessIat))) {
     transport.restartBudget();
     try {
       await supabase.auth.signOut({ scope: "local" });
