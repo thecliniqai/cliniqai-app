@@ -860,7 +860,7 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* concurrency tests; DB constraint tests; `lib/money` unit tests; e2e journey 7.
 - *Evidence:* CI links, PO walkthrough notes.
 
-**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4 · **Status 2026-11-30: complete; merge pending gate**
+**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4 · **Status 2026-11-30: merged (PR #27, 2e630e1c; CI 46490438140)**
 - *Objective:* complete the remaining screens on the new system and remove v1 UI.
 - *Scope:* P2-05, staff lifecycle UI (AUTH-05), invites UI (AUTH-06), **AUTH-08 clinic side** (owner TOTP, `requireRecentAuth`, email change, owner transfer), **AUTH-09** (session policy, sign out everywhere, idle local sign-out) with **FT-06** (app-side time-box and inactivity on Supabase Free) and **FT-07** (auth events kept ≥ 180 days), P1-24 (labs relabel, PO-5 ✅), P1-42 journey 10, "Install app" and "Check for updates" entries, M5 cleanup and enforcement (palette reset, grep guards at error).
 - *Dependencies:* V2-06, V2-05 (AUTH-05/06 backend), V2-08; PO-5 ✅.

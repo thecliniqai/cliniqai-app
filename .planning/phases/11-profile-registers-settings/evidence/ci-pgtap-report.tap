@@ -9942,7 +9942,7 @@ ok 27 - the bucket table has no other column
 ok 28 - no API role holds any privilege on private.rate_limit_buckets
 ok 29 - EXECUTE: public.rate_limit_hit for anon and authenticated, session_status_check for authenticated; the private helpers for no API role
 ok 30 - private.rate_limit_hit_key serves the internal API policy (api.key, 120 a minute)
-{"access": "full", "allowed": true, "reset_at": "2026-11-30T09:04:00+00:00"}
+{"access": "full", "allowed": true, "reset_at": "2026-11-30T19:04:00+00:00"}
 ok 31 - session_status_check answers the access level and counts one session.status hit of the caller
 ok 32 - session_status_check is refused without a session
 {"alerts": 0, "jobs_dead": 0, "rum_daily": 0, "heartbeats": 0, "auth_events": 0, "backup_runs": 0, "error_events": 0, "rum_overflow": 0, "jobs_finished": 0, "job_runner_runs": 0, "quota_snapshots": 0, "idempotency_keys": 0, "rate_limit_buckets": 1, "auth_events_overflow": 0, "inbound_webhook_events": 0, "webhook_previous_secrets": 0}
@@ -10554,7 +10554,7 @@ ok 20 - the owner sends the share link they minted for this patient's document
 ok 21 - M-5: a link minted by another member is refused
 ok 22 - M-5: a link to another patient's record is refused
 ok 23 - M-5: a button url must be such a link too
-{"sub" : "c1640000-0000-4000-8000-000000000104", "role" : "authenticated", "aal" : "aal1", "amr" : [{"method" : "password", "timestamp" : 1796029402}]}
+{"sub" : "c1640000-0000-4000-8000-000000000104", "role" : "authenticated", "aal" : "aal1", "amr" : [{"method" : "password", "timestamp" : 1796065432}]}
 ok 24 - L4: a name with a tab and links is sanitised; the booking message is queued, not refused
 ok 25 - L4: a name of control characters only is empty
 ok 26 - M-6: a reminder claimed 20 min before its appointment is cancelled TOO_LATE
@@ -11668,5 +11668,5 @@ ok 13 - the state machine and the check-in step have no API grant
 ok 14 - the two commands are definer functions with search_path pinned and lock_timeout 2s
 ok
 All tests successful.
-Files=103, Tests=11336, 30 wallclock secs ( 0.80 usr  0.15 sys +  0.84 cusr  0.47 csys =  2.26 CPU)
+Files=103, Tests=11336, 42 wallclock secs ( 1.17 usr  0.21 sys +  1.19 cusr  0.78 csys =  3.35 CPU)
 Result: PASS

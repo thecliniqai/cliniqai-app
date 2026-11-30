@@ -9,7 +9,7 @@
 - Public token pages pass axe at 320 px. Profile has "Install app" and "Check for updates".
 - The v1 UI is gone. Orphan count is 0, the palette reset is on, and every ui-policy rule blocks with an empty baseline.
 
-**Status:** complete; merge pending gate. Branch `v2/phase-11-profile-registers-settings`, one PR into `feature/v2`. Migrations 000170 to 000175. The PR number and merge SHA are recorded by the orchestrator. Evidence, reviews and triage: `11-VERIFICATION.md`.
+**Status:** merged 2026-11-30 (PR #27, merge `2e630e1c`, CI run 46490438140). Branch `v2/phase-11-profile-registers-settings`, one PR into `feature/v2`. Migrations 000170 to 000175. The PR number and merge SHA are recorded by the orchestrator. Evidence, reviews and triage: `11-VERIFICATION.md`.
 
 ## What shipped
 
