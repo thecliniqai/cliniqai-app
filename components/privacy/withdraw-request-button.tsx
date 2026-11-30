@@ -17,7 +17,7 @@ export function WithdrawRequestButton({ requestId, scheduled }: { requestId: str
   const [confirming, setConfirming] = useState(false);
   const what = scheduled ? "erasure" : "request";
 
-  const confirm = async () => {
+  const submitWithdrawal = async () => {
     const result = await withdraw.run((clientRequestId) => withdrawPrivacyRequest({ requestId }, clientRequestId));
     if (result.ok) {
       setConfirming(false);
@@ -38,7 +38,7 @@ export function WithdrawRequestButton({ requestId, scheduled }: { requestId: str
             variant="danger-quiet"
             loading={withdraw.pending}
             requiresNetwork
-            onClick={() => void confirm()}
+            onClick={() => void submitWithdrawal()}
             data-testid={`privacy-withdraw-confirm-${requestId}`}
           >
             Confirm withdrawal
