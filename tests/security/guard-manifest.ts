@@ -443,6 +443,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
   "features/subscriptions/commands.ts#cancelSubscriptionAction":
     "V2-13b 13B-05: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) behind recent authentication, and a success would cancel the shared world's subscription; covered by tests/e2e/billing/owner-billing.spec.ts and owner_billing.test.sql. The forged-id variants still run.",
+  "features/subscriptions/commands.ts#startReplacementAction":
+    "V2-13b 13B-05: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) behind recent authentication; a success creates a provider subscription for the shared world's clinic; covered by tests/e2e/billing/owner-billing.spec.ts and owner_billing.test.sql. The forged variants still run.",
   "features/subscriptions/commands.ts#verifyReplacementAction":
     "V2-13b 13B-05: owner only behind recent authentication; a success needs a pending replacement subscription on the caller's clinic and the Fake's checkout signature over it; covered by tests/e2e/billing/owner-billing.spec.ts. The forged-id variants still run.",
   "features/subscriptions/commands.ts#verifyCheckoutAction":

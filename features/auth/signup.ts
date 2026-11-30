@@ -10,6 +10,7 @@ import { getRequestId } from "@/lib/log/request-id";
 import { en } from "@/messages/en";
 import { AUTH_ERROR_MESSAGES, authErrorCodeOf } from "./errors";
 import { emailSchema, setNewPasswordSchema } from "./schemas";
+import { signOutOtherSessions } from "./service";
 
 /**
  * Owner signup, server side (V2-13b 13B-02; AUTH-07, AUTH_REDESIGN §3.1).
@@ -103,13 +104,7 @@ export async function completeSignup(input: unknown, deps: CompleteSignupDeps = 
     return { ok: false, code: "unknown", message: en.auth.signup.failed };
   }
 
-  let otherSessionsSignedOut = false;
-  try {
-    const { error } = await db.auth.signOut({ scope: "others" });
-    otherSessionsSignedOut = !error;
-  } catch {
-    otherSessionsSignedOut = false;
-  }
+  const otherSessionsSignedOut = await signOutOtherSessions(db);
   if (!otherSessionsSignedOut) log.warn({ event: "auth.signup.others_not_signed_out", userId, requestId: await getRequestId() });
   log.info({ event: "auth.signup.verified", userId, requestId: await getRequestId() });
   return { ok: true, otherSessionsSignedOut };

@@ -73,7 +73,8 @@ select is(
 select lives_ok('select ops.ensure_schedules()', 'ops.ensure_schedules() runs on the restored database');
 select is(
   (select array_agg(jobname::text order by jobname) from cron.job),
-  array['ai-housekeeping', 'cron-history-cleanup', 'delivery-reap', 'jobs-kick', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts',
+  array['ai-housekeeping', 'billing-housekeeping', 'billing-notify', 'billing-reconcile', 'billing-tick', 'cron-history-cleanup',
+        'delivery-reap', 'jobs-kick', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts',
         'ops-heartbeat', 'ops-quota-snapshot', 'ops-quota-weekly-summary', 'reminder-scan']::text[],
   'the restore re-creates the expected pg_cron schedule set'
 );

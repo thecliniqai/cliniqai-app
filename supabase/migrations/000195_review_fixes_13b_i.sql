@@ -897,3 +897,36 @@ BEGIN
     RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
 END;
 $$;
+
+-- 7. (CI, R-27) the lock side effects no longer cancel queued messages themselves: the claim-time refusal cancels and redacts them.
+CREATE OR REPLACE FUNCTION private.billing_lock_side_effects()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_tokens integer := 0;
+    v_queue integer := 0;
+    v_reminders integer := 0;
+BEGIN
+    IF NEW.status = 'expired' AND OLD.status IS DISTINCT FROM 'expired' THEN
+        WITH x AS (
+            UPDATE public.document_share_tokens d SET revoked_at = now()
+             WHERE d.tenant_id = NEW.tenant_id AND d.revoked_at IS NULL AND d.resource_type <> 'prescription'
+            RETURNING 1)
+        SELECT count(*) INTO v_tokens FROM x;
+        -- 13B-08a (CI): queued patient messages are left to the claim-time refusal (R-27), which also redacts their document
+        -- links; cancelling them here first skipped that redaction.
+        WITH x AS (
+            UPDATE public.appointment_reminders a SET status = 'cancelled', reason = 'CLINIC_LOCKED'
+             WHERE a.tenant_id = NEW.tenant_id AND a.status = 'queued'
+            RETURNING 1)
+        SELECT count(*) INTO v_reminders FROM x;
+        INSERT INTO public.subscription_events (tenant_id, subject, type, from_status, to_status, actor_type, payload)
+        VALUES (NEW.tenant_id, 'base', 'access.locked', OLD.status, NEW.status, 'system',
+                jsonb_build_object('share_tokens_revoked', v_tokens, 'messages_cancelled', v_queue, 'reminders_cancelled', v_reminders));
+    END IF;
+    RETURN NULL;
+END;
+$$;
