@@ -97,6 +97,7 @@ insert into public.cdci_suppliers (id, supplier_name) values ('authz-fixture', '
 insert into public.opd_diagnoses (id, name) values ('a5a00000-0000-4000-8000-000000002035', 'Synthetic OPD diagnosis');
 insert into billing_internal.billing_notices (tenant_id, notice, due_on) values ('a5a00000-0000-4000-8000-00000000000a', 'authz_fixture', '2030-01-01');
 insert into billing_internal.reconcile_findings (kind, tenant_id) values ('authz_fixture', 'a5a00000-0000-4000-8000-00000000000a');
+insert into billing_internal.subscriptions_to_cancel (provider_subscription_id, tenant_id, reason) values ('sub_AuthzFixture', 'a5a00000-0000-4000-8000-00000000000a', 'authz_fixture');
 insert into ops.jobs (id, tenant_id, kind, dedupe_key, status) values ('a5a00000-0000-4000-8000-000000002037', 'a5a00000-0000-4000-8000-00000000000a', 'authz.fixture', 'authz-fixture', 'cancelled');
 insert into ops.error_events (fingerprint, occurred_on, environment, error_name, message, tenant_id) values (repeat('d', 64), '2030-01-01', 'test', 'SyntheticError', 'synthetic', 'a5a00000-0000-4000-8000-00000000000a');
 insert into ops.auth_events (user_id, tenant_id, event, method, aal) values ('a5a00000-0000-4000-8000-000000000101', 'a5a00000-0000-4000-8000-00000000000a', 'auth.mfa_enrolled', 'totp', 'aal2');

@@ -124,6 +124,12 @@ export async function ownerCommand(
   return { ok: true, data: (data ?? {}) as Record<string, unknown> };
 }
 
+/** Marks a queued provider cancel done (13B-08a; the cancel happened at the provider). */
+export async function cancelQueueDone(subscriptionId: string): Promise<void> {
+  const { error } = await db().rpc("billing_cancel_queue_system", { p_action: "done", p_sub: subscriptionId, p_now: billingNow().toISOString() });
+  if (error) log.warn({ event: "billing.cancel_queue_done_failed", code: errorTag(error) });
+}
+
 /** The provider snapshot of a subscription id (the pending replacement), fetched now. */
 export async function fetchSnapshot(subscriptionId: string) {
   return fetchProviderSnapshot(getBillingProvider(), subscriptionId, billingNow());

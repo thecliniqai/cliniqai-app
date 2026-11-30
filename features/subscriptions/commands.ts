@@ -16,6 +16,7 @@ import {
   beginCheckout,
   checkoutPrice,
   fetchSnapshot,
+  cancelQueueDone,
   ownerCommand,
   storedSubscriptionId,
   syncCheckout,
@@ -80,9 +81,29 @@ export async function startTrialCheckoutAction(): Promise<StartCheckoutResult> {
   if (overview.status !== "incomplete") return { ok: true, state: "started" };
   if (!overview.profile) return { ok: true, state: "profile_required" };
   if (overview.checkoutPending) {
-    // SUB §5.4: never a second checkout while a created one exists; the stored one may already be authorised.
+    // SUB §5.4: never a second subscription while a created one exists; the stored one may already be authorised.
     const synced = await syncCheckout(ctx.tenantId);
     if (synced === "applied") return { ok: true, state: "started" };
+    // 13B-08a (iso #5): still `created` at the provider: the owner may reopen checkout on the SAME subscription.
+    const stored = await storedSubscriptionId(ctx.tenantId);
+    if (stored) {
+      try {
+        const sub = await getBillingProvider().fetchSubscription(stored);
+        if (sub.status === "created") {
+          const fakeProvider = serverEnv().BILLING_PROVIDER === "fake";
+          return {
+            ok: true,
+            state: "checkout",
+            provider: fakeProvider ? "fake" : "razorpay",
+            keyId: fakeProvider ? null : (serverEnv().RAZORPAY_KEY_ID ?? null),
+            subscriptionId: stored,
+            trial: overview.trialEligible,
+          };
+        }
+      } catch {
+        // fall through to "confirming"
+      }
+    }
     return { ok: true, state: "pending" };
   }
   // D-10: no code-less debit before the GSTIN exists and signup is opened (13B-06 adds the `uat` code path).
@@ -205,20 +226,29 @@ export async function cancelSubscriptionAction(input: unknown): Promise<OwnerBil
   if (!overview || !["trialing", "active"].includes(overview.status) || overview.cancelAtPeriodEnd) {
     return { ok: false, message: t().cancel_unavailable };
   }
-  const subscriptionId = await storedSubscriptionId(ctx.tenantId);
-  if (subscriptionId) {
-    try {
-      await getBillingProvider().cancelSubscription(subscriptionId, { atCycleEnd: overview.status === "active" });
-    } catch (error) {
-      log.warn({ event: "subscriptions.cancel_provider_failed", code: error instanceof BillingProviderError ? error.code : errorTag(error) });
-      return { ok: false, message: t().unavailable };
-    }
-  }
+  // 13B-08a (iso #3, adv L-1): the clinic is marked first (version required); the provider cancel is queued in that transaction and
+  // tried at once here; a failure is retried by billing.housekeeping, so no debit follows a confirmed cancel.
   const done = await ownerCommand("cancel", ctx.tenantId, ctx.userId, {
-    expected_version: Number.isInteger(expectedVersion) ? expectedVersion : null,
+    expected_version: Number.isInteger(expectedVersion) ? expectedVersion : overview.version,
   });
   if (!done.ok) return { ok: false, message: done.reason === "ROW_CHANGED" ? t().profile_changed : t().cancel_unavailable };
+  const subscriptionId = typeof done.data.provider_subscription_id === "string" ? done.data.provider_subscription_id : null;
+  if (subscriptionId) await cancelAtProvider(subscriptionId, overview.status === "active");
   return { ok: true, message: t().cancelled };
+}
+
+/** Cancels at the provider and marks the queued cancel done; a failure stays queued for billing.housekeeping. */
+async function cancelAtProvider(subscriptionId: string, atCycleEnd: boolean): Promise<void> {
+  try {
+    await getBillingProvider().cancelSubscription(subscriptionId, { atCycleEnd });
+    await cancelQueueDone(subscriptionId);
+  } catch (error) {
+    if (error instanceof BillingProviderError && error.code === "provider_not_found") {
+      await cancelQueueDone(subscriptionId);
+      return;
+    }
+    log.warn({ event: "subscriptions.provider_cancel_deferred", code: error instanceof BillingProviderError ? error.code : errorTag(error) });
+  }
 }
 
 export type ReplacementMode = "resume" | "change_method" | "repurchase";
@@ -237,6 +267,8 @@ export async function startReplacementAction(mode: ReplacementMode): Promise<Sta
   if (mode !== "resume" && mode !== "change_method" && mode !== "repurchase") return { ok: false, message: t().failed };
   const overview = await readBillingOverview(ctx.db);
   if (!overview?.price) return { ok: false, message: t().unavailable };
+  // 13B-08a (adv L-7): no new mandate (and so no debit) while the supplier GSTIN is missing (D-10).
+  if (!overview.signupOpen) return { ok: true, state: "signup_closed" };
   const env = serverEnv();
   const price = await checkoutPrice(overview.price.id);
   const fake = env.BILLING_PROVIDER === "fake";
@@ -317,16 +349,10 @@ export async function verifyReplacementAction(input: unknown): Promise<ConfirmCh
   const done = await ownerCommand("complete_replacement", ctx.tenantId, ctx.userId, { snapshot });
   if (!done.ok) return { ok: false, message: t().verify_failed };
   const oldId = done.data.old_subscription_id;
-  const mode = done.data.mode;
   if (typeof oldId === "string" && oldId !== pendingId) {
-    const before = await readBillingOverview(ctx.db);
-    try {
-      // change method in a paid period: the old mandate covers the running cycle and ends at its end (SUB §8.2).
-      await getBillingProvider().cancelSubscription(oldId, { atCycleEnd: mode === "change_method" && before?.status === "active" });
-    } catch (error) {
-      // Already cancelled (resume, re-purchase) or ended at the provider: nothing left to cancel.
-      log.info({ event: "subscriptions.replaced_old_cancel_skipped", code: errorTag(error) });
-    }
+    // 13B-08a (iso #3, adv M-4): queued in complete_replacement's transaction; tried now, retried by housekeeping on a failure.
+    // Change method in a paid period: the old mandate covers the running cycle and ends at its end (SUB §8.2).
+    await cancelAtProvider(oldId, done.data.old_at_cycle_end === true);
   }
   const after = await readBillingOverview(ctx.db);
   return { ok: true, status: after?.status ?? "unknown" };

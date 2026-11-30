@@ -111,6 +111,6 @@ export function cleanupBilling(tenantIds: string[], subscriptionIds: string[], w
   psql(`delete from ops.job_runner_runs where worker like ${q(worker)} || '%'`);
   for (const id of tenantIds) {
     if (!/^[0-9a-f-]{36}$/.test(id)) continue;
-    psql(`delete from public.tenants where id = '${id}'`);
+    psql(`delete from public.saas_invoices where tenant_id = '${id}'; delete from public.saas_payments where tenant_id = '${id}'; delete from public.tenants where id = '${id}'`);
   }
 }

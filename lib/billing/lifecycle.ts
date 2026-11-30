@@ -51,6 +51,8 @@ export interface SubscriptionState {
   purge_at: string | null;
   purged_at: string | null;
   trial_consumed: boolean;
+  /** 13B-08a (adv M-2): false for a repeat owner's clinic: no T1, the first charge starts the plan (T2). Absent = eligible. */
+  trial_eligible?: boolean;
   mandate_authenticated_at: string | null;
   mandate_revoked_at: string | null;
   provider_status: ProviderStatus | null;
@@ -290,6 +292,7 @@ function providerEvent(state: SubscriptionState, snap: ProviderSnapshot, now: nu
 
   switch (effective) {
     case "authenticated": {
+      if (s === "incomplete" && state.trial_eligible === false) return unchanged(state);
       if (s === "incomplete") return result(withProvider(startTrial(state, snap, now, cfg), snap), "T1", cfg);
       if (s === "trialing" && !state.cancel_at_period_end) {
         const startAt = ms(snap.start_at);

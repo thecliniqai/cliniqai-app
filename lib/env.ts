@@ -707,7 +707,8 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
   // V2-13b 13B-01 (D-1..D-3, SUB §10.1): billing. The Fake never runs in production; a Razorpay key id has the Razorpay shape in
   // every tier, production refuses a test-mode key and the other tiers a live one; the billing clock override never reaches a
   // deploy tier. Production with BILLING_PROVIDER=razorpay set explicitly needs the key pair and the webhook secret.
-  if (raw.BILLING_PROVIDER === "fake" && tier === "production") add("BILLING_PROVIDER", "must not be fake in production (D-2)");
+  // 13B-08a (adv L-6): the Fake (and its unauthenticated control route) only in the local tiers; staging uses Razorpay test mode.
+  if (raw.BILLING_PROVIDER === "fake" && DEPLOY_TIERS.includes(tier)) add("BILLING_PROVIDER", "must not be fake in staging or production (D-2)");
   if (present(raw.RAZORPAY_KEY_ID)) {
     if (!RAZORPAY_KEY_ID_PATTERN.test(raw.RAZORPAY_KEY_ID)) add("RAZORPAY_KEY_ID", "must be a Razorpay key id (rzp_test_... or rzp_live_...)");
     else if (tier === "production" && raw.RAZORPAY_KEY_ID.startsWith(RAZORPAY_TEST_KEY_PREFIX)) {

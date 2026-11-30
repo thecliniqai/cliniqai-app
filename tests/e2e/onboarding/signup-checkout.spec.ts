@@ -40,9 +40,8 @@ test.beforeAll(async () => {
   await admin.from("platform_settings").update({ public_signup_open: true, supplier_gstin: SYNTHETIC_SUPPLIER_GSTIN }).eq("id", true);
 });
 
-test.afterAll(async () => {
-  if (previous) await getAdminClient().from("platform_settings").update(previous).eq("id", true);
-});
+// Not restored: the billing specs run in parallel and all need code-less checkout open (the e2e lane's own stack).
+void previous;
 
 async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: string; tenantId: string; userId: string }> {
   const email = `e2e-13b02-owner-${tag}@example.test`;

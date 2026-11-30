@@ -24,6 +24,11 @@ async function axeClean(page: Page, where: string): Promise<void> {
   expect(blocking.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`), `axe ${where}`).toEqual([]);
 }
 
+test.beforeAll(() => {
+  // D-10: mandates need the supplier GSTIN and open signup (a synthetic GSTIN; the e2e lane's own stack).
+  psql("update public.platform_settings set public_signup_open = true, supplier_gstin = '29AAACC1206D1ZC'");
+});
+
 const sub = (tenantId: string) =>
   psql(
     `select status || '|' || cancel_at_period_end || '|' || coalesce(provider_subscription_id, '-') || '|' || coalesce(mandate_method, '-') ` +

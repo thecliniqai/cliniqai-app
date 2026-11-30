@@ -1439,6 +1439,18 @@ export const TARGETS: readonly Target[] = [
     rules: opsRules,
     note: "no API role holds USAGE on schema billing_internal; written only by the billing jobs (service role)",
   },
+  // V2-13b 13B-08a: provider subscriptions to cancel (superseded or replaced), worked by billing.housekeeping.
+  {
+    kind: "table",
+    schema: "billing_internal",
+    table: "subscriptions_to_cancel",
+    key: ["provider_subscription_id"],
+    fixture: { provider_subscription_id: "'sub_AuthzFixture'", tenant_id: A, reason: "'authz_fixture'" },
+    insert: { provider_subscription_id: "'sub_AuthzInsert'", tenant_id: A, reason: "'authz_insert'" },
+    update: "attempts",
+    rules: opsRules,
+    note: "no API role holds USAGE on schema billing_internal; written by the billing commands, worked by billing.housekeeping (service role)",
+  },
   {
     kind: "table",
     schema: "ops",

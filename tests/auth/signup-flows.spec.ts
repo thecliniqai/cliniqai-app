@@ -103,7 +103,7 @@ describe("completeSignup (pre-account hijack guard)", () => {
       updateUser: vi.fn(async () => ({ data: {}, error: opts.updateError ?? null })),
       signOut: vi.fn(async () => ({ error: null })),
     };
-    return { db: { auth, rpc: vi.fn() } as unknown as Pick<SupabaseClient, "auth" | "rpc">, auth };
+    return { db: { auth, rpc: vi.fn(async () => ({ data: true, error: null })) } as unknown as Pick<SupabaseClient, "auth" | "rpc">, auth };
   }
   const clear = vi.fn(async () => "clear" as const);
   beforeEach(() => clear.mockClear());

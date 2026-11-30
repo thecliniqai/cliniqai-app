@@ -3964,6 +3964,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      billing_cancel_queue_system: {
+        Args: { p_action: string; p_now: string; p_sub: string };
+        Returns: Json;
+      };
       billing_collections: {
         Args: {
           p_cursor?: Json;
@@ -4499,6 +4503,10 @@ export type Database = {
           p_visit_id: string;
         };
         Returns: Json;
+      };
+      mark_signup_completed: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
       };
       my_account_security: { Args: Record<PropertyKey, never>; Returns: Json };
       my_billing_overview: { Args: Record<PropertyKey, never>; Returns: Json };

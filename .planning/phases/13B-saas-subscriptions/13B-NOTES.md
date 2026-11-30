@@ -8,7 +8,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | # | Decision | Rationale |
 |---|---|---|
 | E-1 | Branch `v2/phase-13b-saas-subscriptions` off `origin/v2/phase-11-profile-registers-settings` at b25b5df0 (contains feature/v2 385a02f5 and the 13B plan). feature/v2 is merged in (merge, not rebase) each time V2-11 or V2-13 lands. | V2-13b needs V2-11 (owner TOTP, requireRecentAuth); orchestrator instruction. |
-| E-2 | ONE PR for 13b-i and 13b-ii (13B-01..07), one isolated (Sonnet) + one adversarial (Opus) review over the whole diff, one fix round (08a and 08b folded into one, migration 000194). | Both PRs would wait for V2-13 anyway; one review/CI cycle saves a day against 6 Dec (lean process). |
+| E-2 | (Revised by E-45.) Two PRs as the plan says: 13b-i (13B-01..05) first, then 13b-ii (13B-06..07) branched from its tip; each with one isolated (Sonnet) and one adversarial (Opus) review and one fix round. | The plan's order; 13b-i's gate does not wait for coupons. |
 | E-3 | Provisional migration numbers 000190-000197 (map in EXECUTOR-BRIEF.md), renumbered at merge time to sit just above feature/v2's max, plan order kept. | migration-immutability gate accepts only numbers above feature/v2's max; V2-13 takes the block after 000175. |
 | E-4 | CTO-1 accepted: multi-branch Recurring Payments mode deferred to v2.1. | Accepted by the PO's delegation (orchestrator brief). |
 | E-5 | Plans run one at a time by fresh executor agents on the lane stack (`clinicos13b`, offset 4000); V2-13-dependent parts (retention registry rows, tenant/auth-user deletion, webhook payload nulling) are built last, after V2-13 merges. | One stack, one executor; V2-13 not merged at start. |
@@ -51,6 +51,11 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-42 | 13B-05: the billing page stays at `/settings/plan` (nav "Plan & billing", existing specs); notices point to `/settings/plan`. | No churn in tested routes (the D-7 rule). |
 | E-43 | 13B-05: one replacement primitive serves resume, change method and re-purchase: a new provider subscription stored as pending before checkout, completed only from a provider snapshot of it (signature first), the old subscription cancelled after (change method in a paid period: at cycle end). Re-purchase applies the snapshot through provider_next_state (T8 when the first charge is in it). The Fake's checkout charges an immediate-start subscription at authorisation, as Razorpay does. | Razorpay subscriptions cannot be restarted or re-mandated (SUB §5.3, §8.2). |
 | E-44 | 13B-05: cancel and every mandate change are owner only, behind recent authentication (`billing.subscription.cancel`, `billing.mandate.change` on the sensitive and recent-auth lists; refusal `{ code: "recent_auth_required" }`); the page shows the refusal text, the re-auth dialog wiring is FF-11. Banners (trial days left, past due, cancelling) are FF-12; the billing page's status line carries the same facts. | Acceptance-critical parts first (deadline). |
+| E-45 | 13b-i (13B-01..05) is reviewed and opened as its own PR; 13b-ii (coupons, credit notes, refunds) follows on `v2/phase-13b-ii-coupons` from the 13b-i tip (plan structure; "if late, 13b-ii is merged after 13C-01..02"). Migration numbers: review fixes for 13b-i take 000195; 13b-ii renumbers from the next free number. | Keeps the 13b-i gate small and reviewable; both PRs wait for V2-11/V2-13 to merge anyway. |
+| E-46 | 13B-08a: the review fixes are one new migration `000195_review_fixes_13b_i.sql` (CREATE OR REPLACE from the 000190-000194 bodies), not edits of 000190-000194, so the fix round is reviewable on its own. | Plan 13B-08a; a separate record of what the reviews changed. |
+| E-47 | 13B-08a (adv M-3): signup-created accounts (auth.users.confirmation_sent_at set) need a server-side `signup_completions` row, written only by `public.mark_signup_completed()` on a fresh emailed-code session (amr otp <= 10 min), before `create_clinic_with_owner`; admin-created and invited accounts are unaffected. The page lets the owner retry the server step with another password without a new code. | Moves the pre-account hijack guard from "the browser finished" to the database. |
+| E-48 | 13B-08a (adv M-4, iso #3): every superseded or replaced provider subscription, and the owner's cancel, is queued in `billing_internal.subscriptions_to_cancel` in the command's transaction; the action cancels at once and marks it done, billing.housekeeping retries the rest (up to 50 attempts). | No live mandate is ever forgotten after a transient provider error. |
+| E-49 | 13B-08a: accepted Lows: iso #12 (the trial anchor follows checkout creation; a checkout opened late in the IST day and paid after midnight gives a trial one day shorter; created subscriptions expire after 60 min anyway), adv L-5 (the per-address verify limiter can be spent by others: advisory by E-24, the 8-digit code is the control), iso #13 copy ("₹1,499" literal in labels: the price is PO-fixed, PO-20). | Small, documented; no security impact. |
 
 ## Forward-fix items
 
@@ -68,6 +73,8 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | FF-10 | 13B-03 | SUB §6.3 "at transition" owner notices (trial started, payment failed, access paused, welcome back) by email. | V2-14 |
 | FF-11 | 13B-05 | Open the re-auth dialog (components/auth/reauth-dialog) on a `recent_auth_required` answer of the billing actions, then retry. | V2-14 |
 | FF-12 | 13B-05 | App-wide subscription banners (trial days left, past due "update method", cancelling, AI preview ends with the trial). | V2-14 |
+| FF-13 | 13B-08a | adv L-4: reconcile walks every invoice of a subscription (today the newest payment per sync; a charge missed across two cycles needs the next sync). | 13b-ii (13B-07 reconcile) |
+| FF-14 | 13B-08a | iso #14: e2e asserting the invoice row after a Fake charge through the webhook and the job runner, and a reconcile-only invoice spec. | 13b-ii |
 
 ## Deferred to V2-13 merge
 
@@ -232,3 +239,33 @@ built inline to avoid forced hand-backs).
 - Tests: `owner_billing.test.sql` 17 PASS; recent-auth-db 53 passed and sensitive-actions-db green with the new entries; e2e
   `tests/e2e/billing/owner-billing.spec.ts` (prices + AI coming soon + no AI buy control, cancel in trial with the provider cancelled at
   once, resume, change method to card, renew from locked → Today with T8, spec 9 heartbeat lock) desktop-chrome 11 passed (with setup).
+  Matrix (desktop-chrome, pixel-7, iphone-15, --retries=0) over tests/e2e/billing, tests/e2e/onboarding, subscriptions/locked,
+  a11y/settings-billing-screens, settings/team: `78 passed`, 4 failed on the two specs whose copy 13B-05 replaced (locked owner
+  "Renewal … soon", the interim billing note); both specs updated, re-run on desktop-chrome + iphone-15: `29 passed`.
+- Fails-without (High: open tablet keeps data): with the device's access signal paths blocked (`/api/session-status` and
+  `/api/live/state` aborted in a throw-away copy of spec 9), the open Today never left: `page.waitForURL: Timeout 1500ms exceeded`,
+  `1 failed`; the copy was deleted, the real spec passes.
+
+## 13B-08a Review fix round (13b-i)
+
+Reviews: isolated (Sonnet) 1 High, 5 Medium, 8 Low; adversarial (Opus) 0 High, 4 Medium, 7 Low (both reports in the session; summary here).
+
+| Finding | Fix | Test |
+|---|---|---|
+| iso #1 High: reconcile applied a missed charge without recording the payment or invoice | reconcile calls `billing_record_payment_system` for every candidate | reconcile path code; record_payment idempotent (saas_invoices.test.sql) |
+| adv M-1 / iso #4: an owner with an active clinic could create more clinics by RPC | `has_clinic` refused unless a platform grant | review_fixes_13b_i.test.sql 1 |
+| adv M-2: a repeat owner could still get a trial through T1 | T1 needs trial_eligible (SQL and TS twin, new case row) | review_fixes 7-9; lifecycle case table |
+| adv M-3: the hijack guard depended on the browser finishing | `mark_signup_completed` + clinic creation requires it (E-47) | review_fixes 2-6 |
+| adv M-4 / iso #3: old or superseded subscriptions could stay live | cancel queue in the command transaction, retried by housekeeping (E-48) | review_fixes 10-11 |
+| iso #2: housekeeping cancelled an authorised subscription | fetch and apply first; cancel only `created`/`expired`; only `provider_not_found` is gone | code |
+| iso #5: a closed checkout could not be reopened for 60 min | `startTrialCheckoutAction` reopens the stored `created` subscription; "Try again" button | e2e checkout-closed case |
+| iso #6 / adv L-3: the ₹5 token could be invoiced | only captured payments above 500 paise | review_fixes 12 |
+| iso #7: CGST/SGST unequal after back-calculation | the paisa goes to the taxable value | saas_invoices.test.sql (mismatch case) |
+| iso #8: payment status could move backwards | forward-only status | review_fixes 13-14 |
+| iso #9: a claimed unsent notice was lost for the day | claims unsent for 30 min are claimable again | billing_lifecycle notices |
+| iso #10: a spent code after a failed server step | retry only the server step with another password | signup-flows spec |
+| adv L-1: provider cancelled before the version check | clinic marked first (version required), then the provider | owner_billing.test.sql |
+| adv L-2: notices to an unverified billing email | owner's verified email only | notices_due |
+| adv L-6: the Fake allowed on staging | env schema refuses `fake` in staging too | env-schema spec |
+| adv L-7: re-purchase without the GSTIN gate | `startReplacementAction` applies D-10 | code |
+| iso #11, #12, #13, #14, adv L-4, L-5 | E-49 accepted / FF-13, FF-14 | - |

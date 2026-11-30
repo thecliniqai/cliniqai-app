@@ -224,6 +224,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.reference_catalogues": "rpc_only",
   "billing_internal.billing_notices": "rpc_only",
   "billing_internal.reconcile_findings": "rpc_only",
+  "billing_internal.subscriptions_to_cancel": "rpc_only",
   "ops.jobs": "rpc_only",
   "ops.error_events": "rpc_only",
   "ops.auth_events": "rpc_only",

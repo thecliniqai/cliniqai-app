@@ -44,6 +44,8 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  // 13B-08a (iso #10): the code was accepted but the server step failed (e.g. a breached password): retry only the server step.
+  const [codeAccepted, setCodeAccepted] = useState(false);
   const hydrated = useHydrated();
   const siteKey = publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const detailsTurnstile = useRef<TurnstileFieldHandle>(null);
@@ -107,19 +109,26 @@ export default function SignupPage() {
     if (loading) return;
     setError(null);
     setLoading(true);
-    const verified = await verifySignupCode(supabase(), { email, code }, { gate: signupVerifyGateAction });
-    if (!verified.ok) {
-      setLoading(false);
-      setError(verified.message);
-      return;
+    if (!codeAccepted) {
+      const verified = await verifySignupCode(supabase(), { email, code }, { gate: signupVerifyGateAction });
+      if (!verified.ok) {
+        setLoading(false);
+        setError(verified.message);
+        return;
+      }
+      setCodeAccepted(true);
     }
     const done = await completeSignupAction({ password });
     if (!done.ok) {
       setLoading(false);
+      if (done.code === "reauth_required" || done.code === "session_not_found") {
+        // The emailed-code session is gone: start again from the details step (a new code).
+        setCodeAccepted(false);
+        setStep("details");
+      }
       setError(done.message);
       return;
     }
-    // A hard navigation: the server renders clinic creation with the new session.
     router.replace("/clinic/new");
   };
 
@@ -233,6 +242,11 @@ export default function SignupPage() {
                   className="h-11 text-center text-lg tabular-nums tracking-[0.3em]"
                 />
               </Field>
+              {codeAccepted ? (
+                <Field label="Choose another password" htmlFor="retry-password" required help="At least 10 characters.">
+                  <PasswordInput id="retry-password" name="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                </Field>
+              ) : null}
               <Button type="submit" variant="primary" loading={loading} disabled={!hydrated} className="w-full h-11 text-sm font-semibold">
                 Verify and continue
               </Button>

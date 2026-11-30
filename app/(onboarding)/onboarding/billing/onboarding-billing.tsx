@@ -155,9 +155,16 @@ export function OnboardingBilling(props: {
           {phase === "closed" ? (
             <p data-testid="signup-closed">{t.signup_closed_body}</p>
           ) : phase === "confirming" ? (
-            <p role="status" data-testid="checkout-confirming">
-              {t.confirming_body}
-            </p>
+            <>
+              <p role="status" data-testid="checkout-confirming">
+                {t.confirming_body}
+              </p>
+              {props.isOwner ? (
+                <Button variant="secondary" loading={busy} onClick={onStart} className="w-full h-11" data-testid="checkout-try-again">
+                  {t.try_again}
+                </Button>
+              ) : null}
+            </>
           ) : !props.isOwner ? (
             <p>{t.owner_only}</p>
           ) : (

@@ -142,6 +142,8 @@ export const NEXT_STATE_CASES: NextStateCase[] = [
     (n) => snap({ status: "authenticated" }, n), T0, "T1",
     { status: "trialing", trial_start: iso(T0), trial_end: iso(START), access_ends_at: iso(START + DAY), trial_consumed: true,
       mandate_authenticated_at: iso(T0), provider_status: "authenticated" }),
+  row("13B-08a: a repeat owner's clinic (no trial) stays incomplete on authentication: no T1", true,
+    { ...incompleteState(), trial_eligible: false }, (n) => snap({ status: "authenticated", start_at: null }, n), T0, null, {}),
   row("T1 without start_at: the SUB §4 anchor (IST date + 14 days, 10:00 IST)", true, incompleteState(),
     (n) => snap({ status: "authenticated", start_at: null }, n), T0, "T1",
     { status: "trialing", trial_end: iso(START), access_ends_at: iso(START + DAY) }),

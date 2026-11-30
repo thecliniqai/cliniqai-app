@@ -320,6 +320,10 @@ Principals:
 | `billing_internal.reconcile_findings` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.reconcile_findings` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.reconcile_findings` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.subscriptions_to_cancel` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.subscriptions_to_cancel` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.subscriptions_to_cancel` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.subscriptions_to_cancel` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.jobs` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.jobs` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.jobs` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -426,6 +430,7 @@ Notes:
 - `public.reference_catalogues`: the version of each global reference catalogue (09E-09, R-5): SELECT for every signed-in user (no PHI, no tenant); raised only by the statement triggers on the catalogue tables (private.reference_catalogue_bump); no API role writes
 - `billing_internal.billing_notices`: no API role holds USAGE on schema billing_internal; written only by public.billing_notices_system (service role)
 - `billing_internal.reconcile_findings`: no API role holds USAGE on schema billing_internal; written only by the billing jobs (service role)
+- `billing_internal.subscriptions_to_cancel`: no API role holds USAGE on schema billing_internal; written by the billing commands, worked by billing.housekeeping (service role)
 - `ops.jobs`: no API role holds USAGE on schema ops
 - `ops.error_events`: no API role holds USAGE on schema ops
 - `ops.auth_events`: V2-11 11-04 (D-10): written only by public.log_auth_event (definer, actor auth.uid()); no API role holds USAGE on schema ops

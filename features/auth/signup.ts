@@ -90,6 +90,19 @@ export async function completeSignup(input: unknown, deps: CompleteSignupDeps = 
     return { ok: false, code: "unknown", message: en.auth.signup.failed };
   }
 
+  // 13B-08a (adv M-3): the server records the completed signup on this fresh emailed-code session; clinic creation requires it for a
+  // signup-created account, so a password an attacker set before the owner verified can never create a clinic.
+  try {
+    const { error } = await (db.rpc as unknown as (fn: string) => PromiseLike<{ error: unknown }>)("mark_signup_completed");
+    if (error) {
+      log.warn({ event: "auth.signup.mark_failed", code: errorTag(error), userId, requestId: await getRequestId() });
+      return { ok: false, code: "unknown", message: en.auth.signup.failed };
+    }
+  } catch (err) {
+    log.warn({ event: "auth.signup.mark_failed", code: errorTag(err), userId, requestId: await getRequestId() });
+    return { ok: false, code: "unknown", message: en.auth.signup.failed };
+  }
+
   let otherSessionsSignedOut = false;
   try {
     const { error } = await db.auth.signOut({ scope: "others" });

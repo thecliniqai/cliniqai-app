@@ -228,6 +228,8 @@
  *           required) + authz_matrix 480 (billing_profiles, saas_payments, saas_invoices, billing_notices, reconcile_findings rows,
  *           7104 -> 7584) = 11958
  *  11975 — V2-13b 13B-05 (000194 owner_billing_commands): 11958 + owner_billing 17 (new file, required) = 11975
+ *  12085 — V2-13b 13B-08a (000195 review fixes): 11975 + review_fixes_13b_i 14 (new file, required) + authz_matrix 96
+ *           (subscriptions_to_cancel rows, 7584 -> 7680) = 12085
  *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
  *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
@@ -241,7 +243,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 11975;
+export const FLOOR = 12085;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -423,6 +425,7 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/billing_lifecycle.test.sql",
   "supabase/tests/database/saas_invoices.test.sql",
   "supabase/tests/database/owner_billing.test.sql",
+  "supabase/tests/database/review_fixes_13b_i.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

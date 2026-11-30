@@ -13,6 +13,7 @@ import { errorTag, log } from "@/lib/log";
 import { billingNow } from "@/lib/billing/clock";
 import { getBillingProvider } from "@/lib/billing";
 import { BillingProviderError, PROVIDER_ID_PATTERN, type BillingProvider } from "@/lib/billing/provider";
+import { fetchProviderSnapshot } from "@/lib/billing/sync";
 import type { HandlerResult, JobHandler } from "../types";
 
 export const BILLING_HOUSEKEEPING_KIND = "billing.housekeeping";
@@ -44,14 +45,33 @@ export function createBillingHousekeepingHandler(options: BillingHousekeepingOpt
       let failed = 0;
       for (const row of stale.data) {
         if (ctx.signal.aborted) break;
+        // 13B-08a (iso #2): provider truth first. An owner who authorised while the webhook and the page poll were lost is applied
+        // (T1), never cancelled; only a subscription still `created` (or expired unauthorised) at the provider is cancelled.
+        let gone = false;
         try {
-          await providerOf().cancelSubscription(row.subscription_id, { atCycleEnd: false }, { signal: ctx.signal });
+          const snapshot = await fetchProviderSnapshot(providerOf(), row.subscription_id, now(), ctx.signal);
+          if (snapshot.status !== "created" && snapshot.status !== "expired") {
+            const applied = await ctx.db
+              .rpc("billing_sync_apply_system", { p_snapshot: snapshot as never, p_event_id: null as never, p_now: now().toISOString() })
+              .abortSignal(ctx.signal);
+            if (applied.error) failed += 1;
+            continue;
+          }
         } catch (err) {
-          // Already cancelled or unknown at the provider: nothing to cancel there; clear it here too.
-          const gone = err instanceof BillingProviderError && (err.code === "provider_not_found" || err.code === "provider_rejected");
-          if (!gone) {
+          if (err instanceof BillingProviderError && err.code === "provider_not_found") gone = true;
+          else {
             failed += 1;
             continue;
+          }
+        }
+        if (!gone) {
+          try {
+            await providerOf().cancelSubscription(row.subscription_id, { atCycleEnd: false }, { signal: ctx.signal });
+          } catch (err) {
+            if (!(err instanceof BillingProviderError && err.code === "provider_not_found")) {
+              failed += 1;
+              continue;
+            }
           }
         }
         const cleared = await ctx.db
@@ -64,6 +84,25 @@ export function createBillingHousekeepingHandler(options: BillingHousekeepingOpt
           .abortSignal(ctx.signal);
         if (cleared.error) failed += 1;
         else if (cleared.data === true) expired += 1;
+      }
+      // 13B-08a (adv M-4): superseded and replaced provider subscriptions queued by the commands are cancelled here with retries.
+      const queued = await ctx.db.rpc("billing_cancel_queue_system", { p_action: "list", p_sub: null as never, p_now: at }).abortSignal(ctx.signal);
+      if (queued.error) return { outcome: "retry", code: `billing_cancel_queue:${errorTag(queued.error)}`.slice(0, 64) };
+      for (const item of (queued.data ?? []) as Array<{ subscription_id: string; at_cycle_end: boolean }>) {
+        if (ctx.signal.aborted || !PROVIDER_ID_PATTERN.test(item.subscription_id)) continue;
+        let done = false;
+        try {
+          const sub = await providerOf().fetchSubscription(item.subscription_id, { signal: ctx.signal });
+          if (["cancelled", "completed", "expired"].includes(sub.status)) done = true;
+          else {
+            await providerOf().cancelSubscription(item.subscription_id, { atCycleEnd: item.at_cycle_end && sub.status === "active" }, { signal: ctx.signal });
+            done = true;
+          }
+        } catch (err) {
+          done = err instanceof BillingProviderError && err.code === "provider_not_found";
+        }
+        await ctx.db.rpc("billing_cancel_queue_system", { p_action: done ? "done" : "failed", p_sub: item.subscription_id, p_now: at });
+        if (!done) failed += 1;
       }
       log.info({ event: "jobs.billing_housekeeping.completed", count: expired });
       if (failed > 0) return { outcome: "retry", code: "billing_housekeeping_partial" };

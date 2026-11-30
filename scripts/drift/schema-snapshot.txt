@@ -32,6 +32,15 @@ column billing_internal.reconcile_findings.tenant_id uuid not_null=f default=- i
 column billing_internal.saas_invoice_sequences.fy text not_null=t default=- identity=- generated=-
 column billing_internal.saas_invoice_sequences.next_value integer not_null=t default=1 identity=- generated=-
 column billing_internal.saas_invoice_sequences.series text not_null=t default=- identity=- generated=-
+column billing_internal.signup_completions.completed_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.signup_completions.user_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.subscriptions_to_cancel.at_cycle_end boolean not_null=t default=false identity=- generated=-
+column billing_internal.subscriptions_to_cancel.attempts integer not_null=t default=0 identity=- generated=-
+column billing_internal.subscriptions_to_cancel.done_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.subscriptions_to_cancel.provider_subscription_id text not_null=t default=- identity=- generated=-
+column billing_internal.subscriptions_to_cancel.queued_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.subscriptions_to_cancel.reason text not_null=t default=- identity=- generated=-
+column billing_internal.subscriptions_to_cancel.tenant_id uuid not_null=f default=- identity=- generated=-
 column ops.ai_usage_platform_monthly.calls bigint not_null=t default=0 identity=- generated=-
 column ops.ai_usage_platform_monthly.cost_paise bigint not_null=t default=0 identity=- generated=-
 column ops.ai_usage_platform_monthly.feature text not_null=t default=- identity=- generated=-
@@ -1023,6 +1032,10 @@ constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_fy_che
 constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_next_value_check CHECK ((next_value >= 1))
 constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_pkey PRIMARY KEY (fy, series)
 constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_series_check CHECK ((series = ANY (ARRAY['INV'::text, 'CN'::text])))
+constraint billing_internal.signup_completions.signup_completions_pkey PRIMARY KEY (user_id)
+constraint billing_internal.subscriptions_to_cancel.subscriptions_to_cancel_pkey PRIMARY KEY (provider_subscription_id)
+constraint billing_internal.subscriptions_to_cancel.subscriptions_to_cancel_provider_subscription_id_check CHECK ((provider_subscription_id ~ '^[A-Za-z0-9_]{1,64}$'::text))
+constraint billing_internal.subscriptions_to_cancel.subscriptions_to_cancel_reason_check CHECK ((reason ~ '^[a-z_]{3,40}$'::text))
 constraint ops.ai_usage_platform_monthly.ai_usage_platform_monthly_calls_check CHECK ((calls >= 0))
 constraint ops.ai_usage_platform_monthly.ai_usage_platform_monthly_cost_paise_check CHECK ((cost_paise >= 0))
 constraint ops.ai_usage_platform_monthly.ai_usage_platform_monthly_feature_check CHECK ((feature ~ '^ai\.[a-z0-9_.]{1,60}$'::text))
@@ -1720,22 +1733,23 @@ function authz.role_has_permission(p_role text, p_perm text) returns boolean lan
 function authz.tenant_ids_with(p_perm text) returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=d0919a591f797246d43823d0fb648e12
 function authz.today_topic_allowed(p_topic text) returns boolean lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=48a7549e9d88c039772ce857ff631bf7
 function billing_internal.apply_provider_state(p_tenant uuid, p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=d88619aa6e48cd194e70c52778bbcbab
-function billing_internal.begin_checkout(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=2a6194b89852894d5212b3552225d347
-function billing_internal.begin_replacement(p_tenant uuid, p_sub text, p_mode text, p_now timestamp with time zone, p_expected_version integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=928cf8bd9430bfff4f0d6b28e3a5cf28
+function billing_internal.begin_checkout(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=9fc70a636cc66e28d41e2629a362b23d
+function billing_internal.begin_replacement(p_tenant uuid, p_sub text, p_mode text, p_now timestamp with time zone, p_expected_version integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=b57bd75131d14fe26639c4901a2cb849
 function billing_internal.checkout_expired(p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c1dfdf7f91314b406bc524f517dc5843
-function billing_internal.complete_replacement(p_tenant uuid, p_snapshot jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c5d3437a9ea8df4edbe70486e6974aab
+function billing_internal.complete_replacement(p_tenant uuid, p_snapshot jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=0d8c1fac1d7ef55f3ea076843741bc74
 function billing_internal.entitlement_limit(p_tenant uuid, p_key text, p_now timestamp with time zone) returns bigint lang=sql security_definer=f volatility=s config=search_path="" body_md5=4d7e98bc38ee2e0935456a7d71fce744
 function billing_internal.gst_state_code_valid(p_code text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=9416a90802d7fa7b1dd2f0d008edcccc
 function billing_internal.gstin_valid(p_gstin text) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=6d0269efdf7eee46498ee276d073ad6a
 function billing_internal.has_entitlement(p_tenant uuid, p_key text, p_now timestamp with time zone) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=950af52dbeabf38b996b4e397eb100a8
-function billing_internal.issue_invoice(p_payment uuid, p_now timestamp with time zone) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=1e8f6cc30d1d81e2f4ff242e5f49977f
+function billing_internal.issue_invoice(p_payment uuid, p_now timestamp with time zone) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=3707193b7e4629cb4a0b90fb02a0eda9
 function billing_internal.lifecycle_cfg(p_tenant uuid) returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=72d9fdfdc1c800d4bbbf1ffea0ccc097
 function billing_internal.lifecycle_tick(p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=042544e8c4dbb13cd201c4c1b42d16bd
 function billing_internal.next_invoice_number(p_series text, p_fy text) returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=a799a62a8a409dfaad9d5f5f80ab5309
-function billing_internal.notices_due(p_now timestamp with time zone) returns TABLE(tenant_id uuid, notice text, due_on date, at timestamp with time zone, amount_paise bigint, owner_email text, billing_email text, clinic_name text) lang=sql security_definer=t volatility=s config=search_path="" body_md5=4b11b3e4215c3da835887d80ea586cda
-function billing_internal.owner_cancel(p_tenant uuid, p_actor uuid, p_now timestamp with time zone, p_expected_version integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a925fda91b820c967a2fd2d5e187524e
-function billing_internal.provider_next_state(p_state jsonb, p_snapshot jsonb, p_cfg jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=12cb83712f3d957fe6ed53b29a680b84
-function billing_internal.record_payment(p_tenant uuid, p_payment jsonb, p_subscription_id text, p_method text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=b10bb1fdfe0870f8246e13de3deeda6b
+function billing_internal.notices_due(p_now timestamp with time zone) returns TABLE(tenant_id uuid, notice text, due_on date, at timestamp with time zone, amount_paise bigint, owner_email text, billing_email text, clinic_name text) lang=sql security_definer=t volatility=s config=search_path="" body_md5=b9465bffe728adb7749e83cf61568cd4
+function billing_internal.owner_cancel(p_tenant uuid, p_actor uuid, p_now timestamp with time zone, p_expected_version integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=aeb7c82ee82f0df75b3a543857ad9730
+function billing_internal.provider_next_state(p_state jsonb, p_snapshot jsonb, p_cfg jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=2fa89574573a5ea376537c7ece77d7ab
+function billing_internal.queue_cancel(p_sub text, p_tenant uuid, p_at_cycle_end boolean, p_reason text) returns void lang=sql security_definer=t volatility=v config=search_path="" body_md5=e90fe096b1522e50a6f7cf34a132dbfd
+function billing_internal.record_payment(p_tenant uuid, p_payment jsonb, p_subscription_id text, p_method text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=06e709c70bbe09aea4d627ef1b5fc815
 function billing_internal.record_webhook_event(p_event_id text, p_event_type text, p_subscription_id text, p_payload jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=92c02c32e0da9ccdc31332fc7746e705
 function billing_internal.resolve_entitlement(p_tenant uuid, p_key text, p_now timestamp with time zone, OUT enabled boolean, OUT limit_value bigint) returns record lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=ed44fb47cdda32fe78dfd8ea4e175628
 function billing_internal.snapshot_assert(p_snapshot jsonb) returns void lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=cf947b89bb94f7a760f9b659b5d722d7
@@ -1845,7 +1859,7 @@ function private.available_slots_core(p_tenant_id uuid, p_doctor_id uuid, p_date
 function private.billing_ledger_from_subscription() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9c5d71328894d7862db965a7241bb501
 function private.billing_lock_side_effects() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=5ea0323c14ce1f60e4c83653d989ea25
 function private.clinic_bump(p_tenant_ids uuid[], p_domain text) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=934dd17c93757198769d4af9f50a5a1c
-function private.clinic_creation_verdict(p_uid uuid) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=690608f83ede41d17dd5ff36bff671ae
+function private.clinic_creation_verdict(p_uid uuid) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=382338fc5b442a3d080bb656ea989f5b
 function private.clinic_versions_seed() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=11c71c16a14a789c6789c5cd2d4166f7
 function private.clinical_notes_version_bump() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=7aefc63484c949a0d8320c7ffa8f900a
 function private.command_claim(p_tenant_id uuid, p_client_request_id uuid, p_command text, p_request_hash text, p_system_actor text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=0878fa043910b81ac20b7e2993173f12
@@ -2009,12 +2023,13 @@ function public.api_v1_set_enabled(p_tenant_id uuid, p_enabled boolean) returns 
 function public.api_v1_slots(p_key_hash text, p_doctor_id uuid, p_from date, p_to date) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=7686e4897f5441031cdc8e0d9515ed8b
 function public.available_slots(p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) returns TABLE(slot_start timestamp with time zone, slot_end timestamp with time zone) lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=da1b9d21955d44090b8dd67eda53af1c
 function public.billing_begin_checkout_system(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=eb5630593fed278b7662e8847be7d0f0
+function public.billing_cancel_queue_system(p_action text, p_sub text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=41c69e2e460362bbd4460431082b81df
 function public.billing_collections(p_tenant_id uuid, p_from date, p_to date, p_filters jsonb, p_cursor jsonb, p_limit integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=plan_cache_mode=force_custom_plan,search_path="" body_md5=a1ce1c6fc9e75f4a1eae9331db8d04d6
 function public.billing_housekeeping_system(p_action text, p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=6ec147a259984f9f40cf13984067848e
-function public.billing_notices_system(p_action text, p_tenant uuid, p_notice text, p_due_on date, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=d24d35cc499f060afd5d0c9243ec9b87
+function public.billing_notices_system(p_action text, p_tenant uuid, p_notice text, p_due_on date, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=bd09c7e8514f08519d7d3026bc5a2d12
 function public.billing_owner_command_system(p_action text, p_tenant uuid, p_actor uuid, p_args jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=360fff367c66624061ea7510522821cd
 function public.billing_reconcile_system(p_action text, p_tenant uuid, p_details jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=7947af921f47bd82e094e151ec17ba15
-function public.billing_record_payment_system(p_snapshot jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=b9becca749389b26c7f51abc0f527ccb
+function public.billing_record_payment_system(p_snapshot jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=ea9a6dda97438121d2c4b81a9792334b
 function public.billing_sync_apply_system(p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=e71836e7f2c8954a095db1c8ec621b4f
 function public.billing_tick_system(p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=0b71800f1ff7773d73f4b5dfe62e0a78
 function public.billing_webhook_record_system(p_event_id text, p_event_type text, p_subscription_id text, p_payload jsonb) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=eb1e96fea38ae3715d1b9823810dc351
@@ -2044,7 +2059,7 @@ function public.consult_screen(p_tenant_id uuid, p_visit_id uuid) returns jsonb 
 function public.consume_invitation(p_token_hash text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=baa83f696258d0742c6451fea44320fb
 function public.consume_invitation_for(p_user_id uuid, p_token_hash text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=63bf8dac3bbc99f14db4278598f9a98e
 function public.consume_reschedule_token(p_token text, p_new_at timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=d964f83c0dd94fe31021225f3406ce98
-function public.create_clinic_with_owner(p_name text) returns uuid lang=plpgsql security_definer=t volatility=v config=search_path=public, pg_temp body_md5=62cc1ba263d22e99eea68f4646989655
+function public.create_clinic_with_owner(p_name text) returns uuid lang=plpgsql security_definer=t volatility=v config=search_path=public, pg_temp body_md5=a59b06b5255cffbe3a82b69d29920f78
 function public.create_invoice(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_client_request_id uuid, p_discount numeric, p_tax numeric) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6359cf2591a0b99c58150e0c1ef704cf
 function public.create_reschedule_token(p_visit_id uuid) returns text lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=e1b7a0d65ed910109d7ac2f27d5ed901
 function public.create_share_token(p_resource_type text, p_resource_id uuid) returns TABLE(token text, expires_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=943838a63727c2715e3f2383668db34f
@@ -2078,6 +2093,7 @@ function public.jobs_runner_end(p_run_id bigint, p_claimed integer, p_done integ
 function public.log_audit(p_tenant uuid, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) returns bigint lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=3fadacafab6447a1128d99ff61f3ba4b
 function public.log_auth_event(p_user_id uuid, p_event text, p_method text, p_aal text, p_ua_class text, p_tenant_id uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=235d9dafc7c232d8a454b4b7fa366c7e
 function public.mark_no_show(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=fcbbfda45bd21777e3bf3abada4d7e22
+function public.mark_signup_completed() returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=cdf75a9358e4b8abb4ef638f585c5a82
 function public.memberships_profile_update_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=51a190e31251f3d6b271c6761b80e297
 function public.my_account_security() returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=3a86bee83999d70e49f965ba3f01b5aa
 function public.my_billing_overview() returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=4b21e71b80ea3e2dfc4a4eaababe8781
@@ -2353,6 +2369,7 @@ grant function public.api_v1_set_enabled(p_tenant_id uuid, p_enabled boolean) EX
 grant function public.api_v1_slots(p_key_hash text, p_doctor_id uuid, p_from date, p_to date) EXECUTE to anon
 grant function public.available_slots(p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) EXECUTE to authenticated
 grant function public.billing_begin_checkout_system(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) EXECUTE to service_role
+grant function public.billing_cancel_queue_system(p_action text, p_sub text, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_collections(p_tenant_id uuid, p_from date, p_to date, p_filters jsonb, p_cursor jsonb, p_limit integer) EXECUTE to authenticated
 grant function public.billing_housekeeping_system(p_action text, p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_notices_system(p_action text, p_tenant uuid, p_notice text, p_due_on date, p_now timestamp with time zone) EXECUTE to service_role
@@ -2437,6 +2454,7 @@ grant function public.jobs_runner_end(p_run_id bigint, p_claimed integer, p_done
 grant function public.log_audit(p_tenant uuid, p_action text, p_entity_type text, p_entity_id uuid, p_metadata jsonb) EXECUTE to authenticated
 grant function public.log_auth_event(p_user_id uuid, p_event text, p_method text, p_aal text, p_ua_class text, p_tenant_id uuid) EXECUTE to authenticated
 grant function public.mark_no_show(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
+grant function public.mark_signup_completed() EXECUTE to authenticated
 grant function public.memberships_profile_update_guard() EXECUTE to service_role
 grant function public.my_account_security() EXECUTE to authenticated
 grant function public.my_billing_overview() EXECUTE to authenticated
@@ -2565,6 +2583,7 @@ grant table billing_internal.provider_webhook_events SELECT to service_role
 grant table billing_internal.provider_webhook_events UPDATE to service_role
 grant table billing_internal.reconcile_findings INSERT to service_role
 grant table billing_internal.reconcile_findings SELECT to service_role
+grant table billing_internal.subscriptions_to_cancel SELECT to service_role
 grant table public.ai_calls SELECT to authenticated
 grant table public.ai_calls SELECT to service_role
 grant table public.ai_quota_reservations DELETE to service_role
@@ -3117,6 +3136,8 @@ index billing_internal.idx_reconcile_findings_found CREATE INDEX idx_reconcile_f
 index billing_internal.provider_webhook_events_pkey CREATE UNIQUE INDEX provider_webhook_events_pkey ON billing_internal.provider_webhook_events USING btree (event_id)
 index billing_internal.reconcile_findings_pkey CREATE UNIQUE INDEX reconcile_findings_pkey ON billing_internal.reconcile_findings USING btree (id)
 index billing_internal.saas_invoice_sequences_pkey CREATE UNIQUE INDEX saas_invoice_sequences_pkey ON billing_internal.saas_invoice_sequences USING btree (fy, series)
+index billing_internal.signup_completions_pkey CREATE UNIQUE INDEX signup_completions_pkey ON billing_internal.signup_completions USING btree (user_id)
+index billing_internal.subscriptions_to_cancel_pkey CREATE UNIQUE INDEX subscriptions_to_cancel_pkey ON billing_internal.subscriptions_to_cancel USING btree (provider_subscription_id)
 index ops.ai_usage_platform_monthly_pkey CREATE UNIQUE INDEX ai_usage_platform_monthly_pkey ON ops.ai_usage_platform_monthly USING btree (period, feature, model)
 index ops.alert_rules_pkey CREATE UNIQUE INDEX alert_rules_pkey ON ops.alert_rules USING btree (rule)
 index ops.alerts_last_seen CREATE INDEX alerts_last_seen ON ops.alerts USING btree (last_seen)
@@ -3588,6 +3609,8 @@ relation billing_internal.provider_webhook_events kind=r rls=t force_rls=f
 relation billing_internal.reconcile_findings kind=r rls=t force_rls=f
 relation billing_internal.reconcile_findings_id_seq kind=S rls=f force_rls=f
 relation billing_internal.saas_invoice_sequences kind=r rls=t force_rls=f
+relation billing_internal.signup_completions kind=r rls=t force_rls=f
+relation billing_internal.subscriptions_to_cancel kind=r rls=t force_rls=f
 relation ops.ai_usage_platform_monthly kind=r rls=t force_rls=f
 relation ops.ai_weekly kind=v rls=f force_rls=f
 relation ops.alert_rules kind=r rls=t force_rls=f

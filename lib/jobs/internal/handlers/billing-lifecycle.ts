@@ -81,6 +81,11 @@ export function createBillingReconcileHandler(options: BillingLifecycleOptions =
             failed += 1;
             continue;
           }
+          // 13B-08a (iso #1): a charge whose webhook was lost is recorded and invoiced here too (idempotent per payment).
+          const recorded = await ctx.db
+            .rpc("billing_record_payment_system", { p_snapshot: snapshot as never, p_now: now().toISOString() })
+            .abortSignal(ctx.signal);
+          if (recorded.error) failed += 1;
           const outcome = applied.data as { outcome?: string; transition?: string; status?: string } | null;
           if (outcome?.outcome === "applied") {
             corrected += 1;
