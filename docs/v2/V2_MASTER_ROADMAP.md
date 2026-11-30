@@ -860,14 +860,14 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* concurrency tests; DB constraint tests; `lib/money` unit tests; e2e journey 7.
 - *Evidence:* CI links, PO walkthrough notes.
 
-**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4
+**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4 · **Status 2026-11-30: complete; merge pending gate**
 - *Objective:* complete the remaining screens on the new system and remove v1 UI.
 - *Scope:* P2-05, staff lifecycle UI (AUTH-05), invites UI (AUTH-06), **AUTH-08 clinic side** (owner TOTP, `requireRecentAuth`, email change, owner transfer), **AUTH-09** (session policy, sign out everywhere, idle local sign-out) with **FT-06** (app-side time-box and inactivity on Supabase Free) and **FT-07** (auth events kept ≥ 180 days), P1-24 (labs relabel, PO-5 ✅), P1-42 journey 10, "Install app" and "Check for updates" entries, M5 cleanup and enforcement (palette reset, grep guards at error).
 - *Dependencies:* V2-06, V2-05 (AUTH-05/06 backend), V2-08; PO-5 ✅.
 - *Expected changes:* patient profile and history, paginated registers with URL filters, staff and settings pages, public token pages, the labs navigation label, deletion of v1 components, grep guards switched to error.
 - *Plans:* 11-01 patient profile + history; 11-02 registers; 11-03 staff + invites + settings; 11-04 public token pages + labs relabel; 11-05 owner MFA, re-auth and session policy; 11-06 M5 cleanup.
 - *Acceptance:* registers are paginated server-side; public token pages pass axe at 320 px; an owner can invite, suspend and remove staff end to end (invite email via Mailpit, set password, sign in); an owner can enrol TOTP and sensitive actions require aal2 once enrolled; a session older than 14 days or idle for more than 7 days is signed out by the app (FT-06, time-travel test); every remaining v1 component is deleted (no soak period, PO-15).
-- *Tests:* e2e for staff onboarding (J-A2), MFA (J-A7) and journey 10; axe on public pages; grep guards at error in CI.
+- *Tests:* e2e for staff onboarding (J-A2), MFA (J-A11), idle sign-out (J-A7) and journey 10; axe on public pages; grep guards at error in CI.
 - *Evidence:* CI links, axe reports, the deletion diff.
 
 **V2-12 Integrations, AI & API** (prompt Phase 4) · XL · G4 (may be split at plan time into 12a messaging, dependency majors and API, plans 12-01…12-04 and 12-08; and 12b AI, plans 12-05…12-07) · **Status 2026-11-29: part A (12a) merged (PR #26, `2ba38e95`); part B (12b, AI gateway and Scribe Preview) merged (PR #28, `6f65dc44`, CI 46296106380), shipped switched off; switch-on waits for PO actions 12B-P1..P4 (AI-17 setup, live L3 eval)**
