@@ -21,7 +21,7 @@
 --    withdrawn|rejected; decision restrict|erase|reject|fulfil; due_at = received + 30 days, D-9) with commands
 --    privacy_request_create (privacy:request), privacy_request_decide (privacy:decide), privacy_request_withdraw (privacy:request),
 --    patient_restriction_lift (privacy:decide), retention_settings_set (privacy:decide). A restriction revokes the patient's share
---    links at once. An erase decision restricts at once and schedules private.execute_privacy_request (000174) through the
+--    links at once. An erase decision restricts at once and schedules private.execute_privacy_request (000179) through the
 --    privacy.execute job at cooloff_until (24 h when the owner is also the requester, D-2).
 -- 7. Guardian consent (D-11): consent_records gain guardian_name/guardian_relation; record_consent takes them (defaulting to the
 --    patient's guardian fields) and refuses GUARDIAN_REQUIRED when appointment_communications is granted for a minor without them.

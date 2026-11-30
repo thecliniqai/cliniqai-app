@@ -8,8 +8,8 @@ rows unchanged). Migrations: see "Migration numbers" below (renumbered above V2-
 
 The CI gate (migration-immutability --against origin/feature/v2) accepts only numbers above the highest on feature/v2. V2-11 takes
 000170-000175 and merges first, so at merge time this phase's migrations are renumbered to start above feature/v2's highest (expected
-000176+), keeping the plan's order (13-04 audit, 13-01 registry, 13-02 privacy, 13-03 purge, then review fixes). Working numbers until
-then: 000171-000174 (+ review fixes). After V2-11 merges, every function this phase CREATE OR REPLACEs is re-based on its latest
+000176+), keeping the plan's order (13-04 audit, 13-01 registry, 13-02 privacy, 13-03 purge; the 13-05a fixes are folded in). Final numbers:
+000176 audit_tamper_evidence, 000177 retention_registry, 000178 privacy_requests_restriction, 000179 purge_execution. After V2-11 merges, every function this phase CREATE OR REPLACEs is re-based on its latest
 definition on feature/v2, so nothing V2-11 added is dropped on a fresh reset.
 
 ## Local stack (third parallel lane)
@@ -117,7 +117,7 @@ Accepted / deferred (with reason):
 
 - (1) A share token minted before a restriction: closed by 13-05a A-1 (`create_share_token` refuses a restricted patient's resource,
   `resolve_share_token` answers revoked for one, the decision revokes existing links).
-- (2) `api_key_usage_daily` writable by clinic:manage: fixed in 000174 §5 (insert/update/delete policies dropped, privileges revoked;
+- (2) `api_key_usage_daily` writable by clinic:manage: fixed in 000179 §5 (insert/update/delete policies dropped, privileges revoked;
   the API RPCs write it as definer; authz matrix rule select-only).
 - (3) Pin the share-link origin at send time: deferred (FF-5): not a DPDP item and touches the messaging send path; V2-14 backlog.
 

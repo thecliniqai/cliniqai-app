@@ -1,6 +1,6 @@
 /**
  * Job kind `retention.sweep` (V2-13 13-01/13-03; P1-17). One tenant-less job per IST day, enqueued by pg_cron (`retention-sweep` →
- * `ops.enqueue_retention_sweep()`, migration 000172) at 02:00 IST with dedupe key `retention-sweep:<IST day>`.
+ * `ops.enqueue_retention_sweep()`, migration 000177) at 02:00 IST with dedupe key `retention-sweep:<IST day>`.
  *
  * Calls `retention_sweep_system(p_now, batch)` (service role) in a loop: each call is one transaction of
  * `private.retention_sweep_step`, which takes the next unfinished run of the day (one per rule, created on the first call, locked

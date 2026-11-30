@@ -1,4 +1,4 @@
--- purge_execution.test.sql — V2-13 13-03 (migration 000174; P1-17, D-2, D-3, D-8).
+-- purge_execution.test.sql — V2-13 13-03 (migration 000179; P1-17, D-2, D-3, D-8).
 --   1. approval: platform admin only; the run must be a finished dry run of the same rule, < 7 days old; the approver is never the
 --      proposer; the rule goes live and the approval is in platform_audit_log; suspend puts it back at once.
 --   2. tracer: an approved communications_12m deletes the old queue rows; a second run deletes nothing.
@@ -17,7 +17,7 @@ insert into auth.users (id, email) values
   ('f7f00000-0000-4000-8000-000000000104', 'f7f-receptionist-a@example.test'),
   ('f7f00000-0000-4000-8000-000000000901', 'f7f-platform-admin@example.test');
 insert into public.platform_admins (user_id) values ('f7f00000-0000-4000-8000-000000000901');
-insert into public.tenants (id, name, timezone) values ('f7f00000-0000-4000-8000-00000000000a', 'Synthetic 000174 Purge A', 'Asia/Kolkata');
+insert into public.tenants (id, name, timezone) values ('f7f00000-0000-4000-8000-00000000000a', 'Synthetic 000179 Purge A', 'Asia/Kolkata');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,

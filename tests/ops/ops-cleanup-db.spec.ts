@@ -138,7 +138,7 @@ describe("ops.cleanup(): retention per table", () => {
     expect(counts.backup_runs).toBe(3);
   });
 
-  // V2-13 (000172): error events, limiter buckets and idempotency keys moved to the retention registry (rules error_events_30d,
+  // V2-13 (000177): error events, limiter buckets and idempotency keys moved to the retention registry (rules error_events_30d,
   // rate_limit_buckets_1d, idempotency_keys_24h; retention_registry.test.sql). ops.cleanup no longer touches them.
   it("leaves error events to the retention registry (V2-13)", () => {
     const event = (daysAgo: number) =>
@@ -164,7 +164,7 @@ describe("ops.cleanup(): retention per table", () => {
       // 000122 (09E-02): the real-user timing tables are cleaned too (rows older than 90 days).
       rum_daily: 0,
       rum_overflow: 0,
-      // V2-13 (000172): retention runs, finished storage deletions and seal checks (limiter buckets, idempotency keys and
+      // V2-13 (000177): retention runs, finished storage deletions and seal checks (limiter buckets, idempotency keys and
       // error events moved to the retention registry).
       retention_runs: 0,
       storage_deletions: 0,

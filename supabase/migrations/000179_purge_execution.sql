@@ -3,7 +3,7 @@
 -- 1. platform.approve_retention_rule(rule, run_id, note): a platform admin approves a rule from a named dry run of that rule that
 --    finished less than 7 days ago; the approver must differ from the proposer; the rule becomes live; platform_audit_log
 --    retention.rule_approved. platform.suspend_retention_rule(rule, reason): back to dry_run at once (a running live sweep run is
---    cancelled at its next step). Live executors exist since 000172; only private.retention_execute runs them, only for a live rule.
+--    cancelled at its next step). Live executors exist since 000177; only private.retention_execute runs them, only for a live rule.
 -- 2. private.execute_privacy_request(request, now): the erasure of a scheduled request once its cool-off has passed, under the
 --    request row lock (a withdrawal and a second job serialise on it; an executed request is a no-op): deletes the patient's queue
 --    rows, reminders and in-app notifications, share tokens and stored command results naming the patient; drops the patient's AI
@@ -17,7 +17,7 @@
 --    when rows are pending.
 -- 4. Alert rules retention_run_failed (a sweep run not finished a day after it started, or failed) and storage_deletion_stuck
 --    (a row failed 5 times or pending for over a day). ops.ensure_schedules knows audit-seal, retention-sweep and storage-delete
---    (ai-housekeeping was replaced by retention rules in 000172).
+--    (ai-housekeeping was replaced by retention rules in 000177).
 
 -- 1. Approval ------------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION platform.approve_retention_rule(p_rule text, p_run_id uuid, p_note text, p_actor uuid DEFAULT NULL)
@@ -387,7 +387,7 @@ BEGIN
         RAISE EXCEPTION 'pg_cron_missing' USING ERRCODE = '55000';
     END IF;
 
-    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162, 000171, 000172 and 000174, verbatim (name-keyed:
+    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162, 000176, 000177 and 000179, verbatim (name-keyed:
     -- cron.schedule with an existing name updates that row instead of adding one).
     FOR r IN
         SELECT s.name, s.schedule, s.command
@@ -445,7 +445,7 @@ END;
 $$;
 COMMENT ON FUNCTION ops.ensure_schedules(BOOLEAN) IS
     'V2-04 04-07c (M-RESTORE), 12A-04, V2-13: idempotently (re-)creates the thirteen pg_cron schedules of the migrations (reminder-scan since 000162; '
-    'audit-seal 000171, retention-sweep 000172, storage-delete 000174; ai-housekeeping replaced by retention rules in 000172), e.g. after a '
+    'audit-seal 000176, retention-sweep 000177, storage-delete 000179; ai-housekeeping replaced by retention rules in 000177), e.g. after a '
     'restore (cron.job is not in the dump). A newly created jobs-kick stays inactive unless p_activate_kick; '
     'ensure_schedules(true) activates it after the pending-jobs review. Returns the names expected/created/updated/'
     'inactive/activated. postgres only (SQL editor, restore runbook §8).';

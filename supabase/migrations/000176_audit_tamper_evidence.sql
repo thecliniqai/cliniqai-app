@@ -1,6 +1,6 @@
 -- V2-13 13-04 (P2-11, D-6, D-7): tamper-evident audit.
 --
--- 1. private.retention_active(): true only inside private.retention_execute (000172), which writes a random token for its
+-- 1. private.retention_active(): true only inside private.retention_execute (000177), which writes a random token for its
 --    transaction into private.retention_tx (no API role can read or write it) and sets the transaction-local GUC
 --    clinicos.retention to it. A role that sets the GUC itself, or a postgres-owned definer function that is not retention_execute,
 --    has no matching row and is refused.

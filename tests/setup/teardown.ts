@@ -38,7 +38,7 @@ export const NO_ACTION_USER_REFS: ReadonlyArray<readonly [table: string, column:
   ["memberships", "removed_by"],
   // V2-05 05-10c: who accepted the AI terms for the clinic / who recorded a patient's AI objection.
   ["tenant_ai_settings", "accepted_by"],
-  // V2-13 (000172-000173): who set the retention, who recorded, decided or withdrew a privacy request.
+  // V2-13 (000177-000178): who set the retention, who recorded, decided or withdrew a privacy request.
   ["tenant_retention_settings", "updated_by"],
   ["privacy_requests", "requested_by"],
   ["privacy_requests", "decided_by"],
@@ -363,7 +363,7 @@ export async function teardownRun(
   psql(`delete from ops.inbound_webhook_events where received_at >= '${marker.startedAt}'::timestamptz`);
   // V2-05 05-09b: the platform audit trail has no tenant either (it outlives clinics by design); on the local test
   // stack the run's rows (platform_admins grants/removals, platform.* calls) are removed like the dedupe keys.
-  // V2-13 (000171): platform audit rows are immutable outside private.retention_execute; this local-stack teardown takes the same
+  // V2-13 (000176): platform audit rows are immutable outside private.retention_execute; this local-stack teardown takes the same
   // retention token path as postgres (a transaction-scoped token row plus the matching GUC), removed in the same transaction.
   psql(
     `begin; insert into private.retention_tx (xid, token) values (pg_current_xact_id(), 'teardown'); ` +

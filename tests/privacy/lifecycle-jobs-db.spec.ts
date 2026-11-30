@@ -1,5 +1,5 @@
 /**
- * V2-13 (13-01, 13-03, 13-04; migrations 000171-000174): the DPDP lifecycle jobs through their real handlers on the local stack.
+ * V2-13 (13-01, 13-03, 13-04; migrations 000176-000179): the DPDP lifecycle jobs through their real handlers on the local stack.
  *
  * - audit.seal is idempotent: two runs leave one seal set and the second seals nothing.
  * - retention.sweep: an approved housekeeping rule (communications_12m) deletes the old rows once even with two runners at the same

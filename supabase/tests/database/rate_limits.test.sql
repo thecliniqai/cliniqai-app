@@ -201,7 +201,7 @@ select is(pg_temp.status_as(null, 'c1600000-0000-4000-8000-00000000000a'), 'erro
 
 insert into private.rate_limit_buckets (bucket, key_hash, window_start, count)
 values ('public.token_ip', private.rate_limit_key_hash('public.token_ip', pg_temp.k('198.51.100.30')), now() - interval '25 hours', 3);
--- V2-13 (000172): the retention rule rate_limit_buckets_1d replaces the ops.cleanup() step; approved here for this transaction.
+-- V2-13 (000177): the retention rule rate_limit_buckets_1d replaces the ops.cleanup() step; approved here for this transaction.
 insert into ops.retention_runs (id, rule_key, mode, source, run_day, as_of, status, finished_at)
 values ('c1600000-0000-4000-8000-0000000009f1', 'rate_limit_buckets_1d', 'dry_run', 'manual', current_date, now(), 'done', now());
 update private.retention_rules set mode = 'live', approved_run_id = 'c1600000-0000-4000-8000-0000000009f1',

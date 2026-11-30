@@ -61,7 +61,7 @@ insert into public.document_share_tokens (id, tenant_id, document_id, resource_t
 insert into public.communication_queue (id, tenant_id, patient_id, appointment_id, channel, message_type, template_id, status) values ('cf000000-0000-4000-8000-000000002009', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001001', 'cf000000-0000-4000-8000-000000001003', 'in_app', 'synthetic', 'synthetic', 'cancelled');
 -- 000162 (12A-04): a reminder of a tenant-A visit.
 insert into public.appointment_reminders (id, tenant_id, visit_id, window_h, scheduled_at, due_at, status) values ('cf000000-0000-4000-8000-000000002031', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 24, now() + interval '1 day', now(), 'skipped');
--- V2-13 13-02 (000173): a privacy request names a patient of its own clinic.
+-- V2-13 13-02 (000178): a privacy request names a patient of its own clinic.
 insert into public.privacy_requests (id, tenant_id, patient_id, kind, requested_by, due_at) values ('cf000000-0000-4000-8000-000000002040', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001001', 'access', 'cf000000-0000-4000-8000-000000000101', now() + interval '30 days');
 insert into public.queue_tokens (id, tenant_id, visit_id, token_number) values ('cf000000-0000-4000-8000-00000000200a', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 1);
 insert into public.visit_revisions (id, tenant_id, visit_id, revision_number, amended_by, amendment_reason, snapshot) values ('cf000000-0000-4000-8000-00000000200b', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 1, 'cf000000-0000-4000-8000-000000000101', 'Synthetic amendment', '{}'::jsonb);
@@ -140,7 +140,7 @@ insert into cfk_case values
   ('communication_queue_tenant_appointment_fkey', 'communication_queue', $w$id = 'cf000000-0000-4000-8000-000000002009'$w$, jsonb_build_object('id', gen_random_uuid()), jsonb_build_object('appointment_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, appointment_id) REFERENCES visits(tenant_id, id) ON DELETE SET NULL (appointment_id)', true),
   -- 12A-04 (000162): a reminder names a visit of its own clinic.
   ('appointment_reminders_tenant_visit_fkey', 'appointment_reminders', $w$id = 'cf000000-0000-4000-8000-000000002031'$w$, jsonb_build_object('id', gen_random_uuid(), 'window_h', 2), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
-  -- V2-13 13-02 (000173): a privacy request names a patient of its own clinic.
+  -- V2-13 13-02 (000178): a privacy request names a patient of its own clinic.
   ('privacy_requests_tenant_id_patient_id_fkey', 'privacy_requests', $w$id = 'cf000000-0000-4000-8000-000000002040'$w$, jsonb_build_object('id', gen_random_uuid()), jsonb_build_object('patient_id', 'cf000000-0000-4000-8000-000000001002'), 'FOREIGN KEY (tenant_id, patient_id) REFERENCES patients(tenant_id, id) ON DELETE RESTRICT', true),
   ('queue_tokens_tenant_visit_fkey', 'queue_tokens', $w$id = 'cf000000-0000-4000-8000-00000000200a'$w$, jsonb_build_object('id', gen_random_uuid(), 'visit_id', 'cf000000-0000-4000-8000-000000001004', 'token_number', 2), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
   ('clinical_notes_tenant_visit_fkey', 'clinical_notes', $w$visit_id = 'cf000000-0000-4000-8000-000000001003'$w$, jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001004'), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
@@ -221,7 +221,7 @@ select is((select appointment_id from public.communication_queue where id = 'cf0
 select is((select tenant_id from public.communication_queue where id = 'cf000000-0000-4000-8000-000000002022'), 'cf000000-0000-4000-8000-00000000000a'::uuid, 'communication_queue.tenant_id is kept (SET NULL (appointment_id) column list)');
 select is((select visit_id from public.referrals where id = 'cf000000-0000-4000-8000-000000002023'), null::uuid, 'referrals.visit_id is set null when its visit is deleted');
 select is((select tenant_id from public.referrals where id = 'cf000000-0000-4000-8000-000000002023'), 'cf000000-0000-4000-8000-00000000000a'::uuid, 'referrals.tenant_id is kept (SET NULL (visit_id) column list)');
--- V2-13 13-04 (000171): the audit row's FK no longer sets the key id null (that would rewrite a hashed, immutable audit row): a key
+-- V2-13 13-04 (000176): the audit row's FK no longer sets the key id null (that would rewrite a hashed, immutable audit row): a key
 -- referenced by an audit row is not deleted (keys are revoked), and the audit row keeps its key id.
 select is(pg_temp.try($$delete from public.api_keys where id = 'cf000000-0000-4000-8000-000000001011'$$), '23503',
   'an API key referenced by an audit row cannot be deleted (V2-13: NO ACTION, the audit row is immutable)');

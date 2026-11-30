@@ -221,7 +221,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.reference_catalogues": "rpc_only",
   "ops.jobs": "rpc_only",
   "ops.error_events": "rpc_only",
-  // V2-13 (000172-000173): privacy requests and the retention setting (commands only); the seal and storage-deletion queues (ops).
+  // V2-13 (000177-000178): privacy requests and the retention setting (commands only); the seal and storage-deletion queues (ops).
   "public.privacy_requests": "rpc_only",
   "public.tenant_retention_settings": "rpc_only",
   "ops.audit_seals": "rpc_only",

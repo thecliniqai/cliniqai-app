@@ -302,7 +302,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/patients/consent.ts#toggleGlobalConsent": "patients:edit",
   "features/patients/consent.ts#withdrawConsent": "patients:edit",
   "features/patients/dedup.ts#findPotentialDuplicates": "patients:view",
-  // V2-13 13-02 (migration 000173): privacy requests. Recording and withdrawing need privacy:request (withdraw: the requester or the owner, in the
+  // V2-13 13-02 (migration 000178): privacy requests. Recording and withdrawing need privacy:request (withdraw: the requester or the owner, in the
   // command); deciding, lifting a restriction and setting the retention need privacy:decide (owner) and are sensitive actions.
   "features/privacy/actions.ts#createPrivacyRequest": "privacy:request",
   "features/privacy/actions.ts#decidePrivacyRequest": "privacy:decide",

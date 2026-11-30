@@ -1,6 +1,6 @@
 /**
  * Job kind `storage.delete` (V2-13 13-03; P1-17, D-8). One tenant-less job per 10-minute slot while objects are queued, enqueued by
- * pg_cron (`storage-delete` → `ops.enqueue_storage_delete()`, migration 000174) with dedupe key `storage-delete:<slot>`.
+ * pg_cron (`storage-delete` → `ops.enqueue_storage_delete()`, migration 000179) with dedupe key `storage-delete:<slot>`.
  *
  * Claims queued objects with `storage_deletion_claim_system(limit)` (FOR UPDATE SKIP LOCKED: two runners never take the same row),
  * deletes them through the Storage API with the runner's service-role client (ADR-0005 register: `jobs.run`), and reports the outcome

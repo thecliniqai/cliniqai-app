@@ -1318,7 +1318,7 @@ export const TARGETS: readonly Target[] = [
     rules: selectOnly(all(billing, full)),
     note: "AI call metadata (12B-01): SELECT owner or admin of the active, full clinic (000169); no tenant DML, written only by ai_record_call (definer)",
   },
-  // V2-13 13-02 (000172, 000173): privacy requests and the clinic's retention setting; read by privacy:request holders (owner, admin, doctor,
+  // V2-13 13-02 (000177, 000178): privacy requests and the clinic's retention setting; read by privacy:request holders (owner, admin, doctor,
   // receptionist; a restricted patient's rows only by the owner), written only by the privacy commands (definer).
   {
     kind: "table",
@@ -1446,7 +1446,7 @@ export const TARGETS: readonly Target[] = [
     rules: opsRules,
     note: "no API role holds USAGE on schema ops",
   },
-  // V2-13 (000171, 000172): audit seals (immutable but for the retention path) and the storage deletion queue.
+  // V2-13 (000176, 000177): audit seals (immutable but for the retention path) and the storage deletion queue.
   {
     kind: "table",
     schema: "ops",
