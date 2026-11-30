@@ -1857,7 +1857,7 @@ function private.audit_logs_api_principal() returns trigger lang=plpgsql securit
 function private.audit_metadata_keys() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=bb9f120a2cb5d2e0153494bcea959dbc
 function private.available_slots_core(p_tenant_id uuid, p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) returns TABLE(slot_start timestamp with time zone, slot_end timestamp with time zone) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=fc001d98757af3ce8f34857804fff6f5
 function private.billing_ledger_from_subscription() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9c5d71328894d7862db965a7241bb501
-function private.billing_lock_side_effects() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=5ea0323c14ce1f60e4c83653d989ea25
+function private.billing_lock_side_effects() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=eecc0f25e1464959c4e06ad111a40052
 function private.clinic_bump(p_tenant_ids uuid[], p_domain text) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=934dd17c93757198769d4af9f50a5a1c
 function private.clinic_creation_verdict(p_uid uuid) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=382338fc5b442a3d080bb656ea989f5b
 function private.clinic_versions_seed() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=11c71c16a14a789c6789c5cd2d4166f7
