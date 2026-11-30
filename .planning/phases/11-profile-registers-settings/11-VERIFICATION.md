@@ -10,8 +10,12 @@ Approver: the PO, or Claude under the delegated CTO authority. The delegation co
 
 ## Gate CI evidence
 
-<!-- CI-EVIDENCE: filled by the orchestrator from phase-evidence --ci-run -->
-CI run id, head commit, merge SHA, pgTAP gate result, Vitest report gate result, Playwright run summary and retried-test count. Not typed here. Filled by `node scripts/phase-evidence.mjs .planning/phases/11-profile-registers-settings/evidence --ci-run <id>`.
+<!-- CI-EVIDENCE: from `node scripts/phase-evidence.mjs .planning/phases/11-profile-registers-settings/evidence --ci-run 46490438140` (evidence/ci-run.json, evidence/ci-pgtap-report.tap) -->
+- CI run [46490438140](https://github.com/thecliniqai/cliniqai-app/actions/runs/46490438140): success @ `d9b403af9fe0887b69b361a88c160574b373b524`; jobs security, build, e2e, test, static: success.
+- pgTAP (CI artifact): gate PASS, files 103, tests 11336, failed 0.
+- Playwright (CI e2e job log): 1506 passed; "Retried to pass (flaky): 0".
+- PR #27 merged into `feature/v2` as `2e630e1c` (`gh pr merge 27 --merge`).
+- The security job of the previous candidate run 46386605842 was red only on gitleaks findings in other phases' branches (V2-13 branch deleted by the PO; V2-13b fingerprint approved by the PO and committed as d9b403af).
 <!-- END CI-EVIDENCE -->
 
 Earlier CI on this PR (not gate evidence): run 46326048421 failed 14 e2e tests (scribe, developer secrets, public pages, rx-type-after-diagnosis). The fixes are in 11-07 (E-83, E-84, E-88). The local PR lane after 11-07 passed those tests.

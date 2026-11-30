@@ -972,4 +972,4 @@ Part A of V2-12 (plans 12A-01 to 12A-05 and review fixes 12A-06a; AI is part B).
 
 ### V2-11 profile, registers, staff, settings and public pages (2026-11-30)
 
-Complete; merge pending gate. CI run `<CI run id>` and merge SHA `<merge SHA>` are placeholders for the orchestrator. Migrations 000170 to 000175 (E-69). Evidence, reviews and the acceptance proof are in `.planning/phases/11-profile-registers-settings/11-VERIFICATION.md`. Gate approval is pending: the PO, or Claude under the delegation of 2026-11-21, with the CI run recorded.
+Merged 2026-11-30 under the delegated CTO authority: PR #27, merge SHA `2e630e1c`, CI run `46490438140` (all five jobs green, 0 retried) at `d9b403af`. Migrations 000170 to 000175 (E-69). Evidence, reviews and the acceptance proof are in `.planning/phases/11-profile-registers-settings/11-VERIFICATION.md`. Gate approval is pending: the PO, or Claude under the delegation of 2026-11-21, with the CI run recorded.
