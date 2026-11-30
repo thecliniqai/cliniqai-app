@@ -223,10 +223,10 @@
  *  11336 — V2-11 11-07b (000175 edited in place, re-check of the review Highs): 11316 + review_fixes_11 20 (55 -> 75: the 24-hour escape gone,
  *           owner/admin invite and resend, admin suspend and reactivate, webhook re-enable) = 11336 (103 files; measured). admin_policies,
  *           invitations_v2 (claims gained a fresh password amr) and definer_functions (one classified trigger) keep their counts.
- *  TBD — V2-13 DPDP lifecycle (000176-000179, renumbered at merge): 11336 + audit_tamper 34 + retention_registry 52 + privacy_requests 40
+ *  11916 — V2-13 DPDP lifecycle (000176-000179, renumbered at merge): 11336 + audit_tamper 34 + retention_registry 52 + privacy_requests 40
  *           + patient_restriction_rls 33 + purge_execution 35 (new files, required) + authz_matrix 384 (7008 -> 7392: privacy_requests,
  *           tenant_retention_settings, ops.audit_seals, ops.storage_deletions, generated) + composite_fks 2, ai_calls 0 (rewritten),
- *           consent_v2/definer_functions/authz_helpers/platform_rpcs/access_lock_rls lists updated in place = TBD (measured after the merge).
+ *           consent_v2/definer_functions/authz_helpers/platform_rpcs/access_lock_rls lists updated in place = 11916 (108 files; measured after merging V2-11).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -238,7 +238,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 11491;
+export const FLOOR = 11916;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.

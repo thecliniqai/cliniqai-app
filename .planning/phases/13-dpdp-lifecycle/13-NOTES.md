@@ -141,3 +141,18 @@ Accepted / deferred (with reason):
 - Dry-run review (isolated reviewer, Sonnet): "APPROVE THE HOUSEKEEPING RULES: yes"; non-blocking notes applied (the
   communications_12m dry run now uses the live branch's reminder condition; the fixture comment corrected). The local approval of the
   12 D-3 rules was then recorded by `retention-report.mjs --approve` / `--approval` (13-APPROVAL.md) and the stack reset.
+
+## Merge with V2-11 (feature/v2 3566d2d5)
+
+- Merged (no rebase); migrations 000176-000179 (above V2-11's 000175). Re-based: `ops.cleanup` keeps V2-11's auth_events / overflow
+  180-day deletes; no other function this phase replaces was changed by V2-11 (checked 000170-000175). V2-11's new reads
+  (patients_page, visits_page, referrals_page, patient_profile, patient_history_page, patient_documents_page, team_page) are SECURITY
+  INVOKER, so the hidden-patient RLS covers them.
+- V2-11 split the patient record into tab routes and removed `patient-detail-view.tsx`: the privacy card and the restricted banner now live
+  on the record's Consent tab (`/patients/[id]/consent`), one RLS read there (the layout's one-call profile read is unchanged). The nav entry
+  follows V2-11's IA: "Privacy" under /settings/*.
+- Registries regenerated (authz:gen, routes, db:types, schema snapshot, expected migration 000179). pgTAP lane after a reset: 108 files,
+  11916 tests PASS; FLOOR 11916. Affected Vitest (94 files, 2301 tests): all pass but the lane-only backup/restore specs and one
+  `tests/messaging/governance-db.spec.ts` case that failed once in the mixed run and passes alone with --retry=0 (12A's spec; no V2-13 code
+  on its path); CI judges with 0 retries. Privacy e2e on the three devices: 12 passed. Dry-run report regenerated (all_match), approval
+  re-recorded (13-APPROVAL.md), stack reset after.
