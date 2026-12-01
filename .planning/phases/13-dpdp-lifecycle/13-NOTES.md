@@ -160,5 +160,5 @@ Accepted / deferred (with reason):
 ## Post-merge forward-fix (docs PR #45)
 
 - CI 46541888166 (PR #45): `journey-09-clinic-isolation` (receptionist leg) failed all three attempts because a privacy e2e patient of
-  clinic A got `+9190000<clock digits>`, colliding with the run's clinic-B phone (same 90000 range). The privacy specs now draw from
-  `+9199` + 8 random digits. Not a leak; not a retry-only pass.
+  clinic A shared the run's clinic-B phone: both came from the same `+91 90000xxxxx` range that many specs use. The run's patients now
+  get `+9196` + 8 random digits (global-setup) and the privacy specs `+9199` + 8 random digits. Not a leak; not a retry-only pass.

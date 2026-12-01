@@ -38,11 +38,14 @@ import { LATENCY_RULE_FILE } from "./support/latency";
 import { AUTH_DIR, RUN_FILE, RUN_PASSWORD_VAR, type RunData, type RunTenant } from "./support/run-data";
 
 /**
- * A random +91 90000 0xxxx number: valid-looking, NOT a reserved range (India has none), so it may be a real
+ * A random +91 96xxxxxxxx number: valid-looking, NOT a reserved range (India has none), so it may be a real
  * subscriber's. Safe only because the e2e lane's messaging is pinned offline (MESSAGING_PROVIDER=sink, 04-03a).
+ * V2-13 forward-fix (CI 46541888166): the run's two patients get a range no spec uses for its own patients (specs draw from
+ * +91 90000xxxxx, 98xxxxxxxx and 99xxxxxxxx), so journey-09's "clinic B's phone never appears in clinic A" marker cannot meet a
+ * clinic-A patient that happens to share the number.
  */
 function syntheticPhone(): string {
-  return `+9190000${String(randomInt(0, 100_000)).padStart(5, "0")}`;
+  return `+9196${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
 }
 
 async function seedPatientAndVisit(owner: SeededTenant, doctorId: string, patientName: string): Promise<RunTenant> {

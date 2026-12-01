@@ -46,10 +46,12 @@ Neither failure below passed on a retry.
 - **PR #45 (this docs PR), e2e (CI 46541888166):**
   - `journey-09-clinic-isolation` failed on all three attempts: "clinic B's phone must not appear in clinic A's pages" found
     `+919000046516` in `/consultation/<B visit>`.
-  - Root cause: V2-13's privacy e2e gave its clinic-A patients `+9190000<last 5 digits of the clock>`. That is the same 90000 range as
-    the run's clinic-B patient, so one run's numbers collided. It was not a data leak: the number belonged to clinic A's own synthetic
-    patient.
-  - Fixed in this PR: the privacy specs now use `+9199` plus 8 random digits, a range no other spec uses.
+  - Root cause: the run's clinic-B patient (global-setup) drew its phone from `+91 90000xxxxx`, a 100,000-number range that many specs
+    (V2-13's privacy e2e among them, with `+9190000<clock digits>`) also use for clinic-A patients. A clinic-A patient that shared the
+    number made the "no clinic B data in clinic A's pages" marker match; it persisted across the retries, so all three failed. Not a data
+    leak.
+  - Fixed in this PR: the run's patients now get `+9196` plus 8 random digits and the privacy specs `+9199` plus 8 random digits, ranges
+    no other spec uses.
 
 ## Not covered by CI (PO evidence, pending)
 
