@@ -213,8 +213,11 @@ jobs:
       # V2-14 14-02 (SVP §2): the migrated stack's own lints. `db lint` (plpgsql_check: function bodies that reference a
       # missing column, a type mismatch) and the security advisors (splinter: RLS off on an exposed table, a definer view,
       # an exposed auth.users, ...). Errors block; advisor warnings are printed for 14-TRIAGE.md.
-      - name: supabase db lint (errors block)
-        run: npx supabase db lint --local --level error --fail-on error
+      - name: supabase db lint (errors block, exact allowlist)
+        run: |
+          set -o pipefail
+          npx supabase db lint --local --level error --fail-on none | tee db-lint.json
+          node scripts/ci/db-lint-gate.mjs --input db-lint.json
       - name: supabase db advisors, security (errors block; warnings reported)
         run: npx supabase db advisors --local --type security --level warn --fail-on error
       # V2-04 04-05a: tests/ops/backup-roundtrip-db.spec.ts runs ops/backup/backup.sh with the pinned age release and
