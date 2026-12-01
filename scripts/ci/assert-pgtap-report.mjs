@@ -233,6 +233,10 @@
  *           + retention_registry and purge_execution (26 rules) = 12685 (115 database files; measured on the lane stack after the merge).
  *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
  *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
+ *  12993 — V2-13b PR 13b-ii (000187-000188): 12685 + coupons 81, refunds_credit_notes 35 (new files, required) + authz_matrix 192
+ *           (8064 -> 8256: billing_internal.coupon_redemptions and saas_refunds, generated); rate_limits, platform_rpcs, alerts and
+ *           billing_retention lists updated in place = 12993 (117 database files; measured on the lane stack, restore_drill_checks
+ *           excluded as before).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -244,7 +248,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 12685;
+export const FLOOR = 12993;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -434,6 +438,10 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/owner_billing.test.sql",
   "supabase/tests/database/review_fixes_13b_i.test.sql",
   "supabase/tests/database/billing_retention.test.sql",
+  // V2-13b 13B-06 (000187)
+  "supabase/tests/database/coupons.test.sql",
+  // V2-13b 13B-07 (000188)
+  "supabase/tests/database/refunds_credit_notes.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

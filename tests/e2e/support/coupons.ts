@@ -91,5 +91,5 @@ export function subRow(tenantId: string): { status: string; trialEnd: string; fu
 }
 
 export function redemptionStatus(tenantId: string): string {
-  return psql(`select coalesce(string_agg(status, ',' order by reserved_at), '') from billing_internal.coupon_redemptions where tenant_id = '${tenantId}'`)[0];
+  return psql(`select coalesce(string_agg(status, ',' order by reserved_at), '') from billing_internal.coupon_redemptions where tenant_id = '${tenantId}'`)[0] ?? "";
 }

@@ -225,6 +225,9 @@ const FINAL_DELETE: Record<string, string> = {
   "billing_internal.billing_notices": "rpc_only",
   "billing_internal.reconcile_findings": "rpc_only",
   "billing_internal.subscriptions_to_cancel": "rpc_only",
+  // V2-13b 13B-06/13B-07: coupon redemptions and SaaS refunds (billing_internal functions only).
+  "billing_internal.coupon_redemptions": "rpc_only",
+  "billing_internal.saas_refunds": "rpc_only",
   "ops.jobs": "rpc_only",
   "ops.error_events": "rpc_only",
   "ops.auth_events": "rpc_only",

@@ -110,7 +110,10 @@ export function SaasInvoiceDocument({ invoice }: { invoice: SaasInvoicePdf }) {
           <Text>Place of supply: {gstStateName(invoice.place_of_supply) ?? invoice.place_of_supply} ({invoice.place_of_supply})</Text>
         </View>
         <View style={styles.block}>
-          <Line label={`ClinicOS Standard plan, monthly (SAC ${invoice.sac})`} value={formatINRAscii(invoice.gross_paise)} />
+          <Line
+            label={`${credit ? "Refund: " : ""}ClinicOS Standard plan, monthly (SAC ${invoice.sac})`}
+            value={formatINRAscii(invoice.gross_paise)}
+          />
           {invoice.period_start && invoice.period_end ? (
             <Text>
               Period: {istDate(invoice.period_start)} to {istDate(invoice.period_end)}

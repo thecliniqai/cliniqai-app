@@ -59,6 +59,23 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-50 | Merge of feature/v2 after V2-11 (#27, 2e630e1c) and V2-13 (#42, f547b551): migrations renumbered 000190-000195 -> 000180-000185 (plan order kept; feature/v2's max was 000179); `ops.ensure_schedules` rebuilt from V2-13's 000179 body plus the four billing schedules (E-30); registries regenerated; the PO-approved `.gitleaksignore` line kept once. | Migration-immutability gate; every CREATE OR REPLACE starts from the latest body. |
 | E-51 | The V2-13-dependent items are `000186_billing_retention.sql`: six rules in the V2-13 retention registry (seeded dry_run like all rules; a platform admin approves each after a dry run): `webhook_payloads_90d` (T-13B-11), `incomplete_clinics_7d`, `unconfirmed_users_7d` (SUB §5.1, AUTH §3.1), `billing_notices_13m`, `billing_findings_13m`, `saas_billing_8y` (keep, counts only: SUB §6.6 survivors). | The 7-day purges run through the retention executor (V2-13 audit exceptions, approval) instead of an ad-hoc job. |
 | E-52 | CTO decision (coordinator, 2026-12-01): CI `test` job timeout 45 -> 60 minutes (runs took 30-45 min; one green run was cancelled at the limit). Own commit. | Prevents a green run being cancelled by the limit; no test change. |
+| E-53 | 13b-ii: the coupon tables and `saas_refunds` live in `billing_internal` (no Data API exposure, matrix rows `rpc_only`). Owners read their coupon through `my_billing_overview().coupon` (name, kind, dates, cycles, re-confirm flag; never the code or an id) and their refunds as the credit-note rows of `saas_invoices` (RLS as before), not through a `saas_refunds` view. | SUB §14.3 asks for no tenant access to campaigns/codes and an owner view without the code; one caller-bound read instead of new exposed tables (the E-6 pattern). |
+| E-54 | 13B-06: no `citext` extension: codes are stored normalised (upper case, no spaces or hyphens; CHECK `^[0-9A-Z]{4,32}$`) and UNIQUE; every lookup normalises first. | Same behaviour as §14.3's citext (`uat-ab12` = `UATAB12`), no new extension. |
+| E-55 | 13b-ii migrations: `000187_coupons.sql` (13B-06), `000188_refunds_credit_notes.sql` (13B-07); 000189 left for the 13B-08b fix round. | Coordinator numbering (plan numbers stale). |
+| E-56 | 13B-06: a free-cycles or UAT coupon stores the deferred first debit as `tenant_subscriptions.funded_until`; T1 keeps the natural trial anchor when the provider start_at is that debit; access while trialing runs to `funded_until + buffer` (the charge is scheduled there); the tick's new `FUND` transition moves trialing (or active, after a re-confirm) to an active, `funded_by = coupon` period ending at funded_until; RESCHEDULE never moves the trial to funded_until; a paid period clears `funded_by`; a missed first debit after a funded period gets the first-charge grace. Both twins (`provider_next_state`/`tick_next_state` and `lib/billing/lifecycle.ts`) and 8 new case rows. | SUB §14.4 "State and entitlements during a coupon-funded period"; D-6 one spec, two implementations. |
+| E-57 | 13B-06: a live redemption is forfeited when the clinic EXPIRES (row trigger), not at the cancel: a resume before the end clears the cancel and carries the coupon; the cancel screen states the forfeiture. | Satisfies both §14.6 rows (cancel forfeits; resume in trial carries the same redemption). |
+| E-58 | 13B-06: `coupon_redemptions.tenant_id` cascades; an invoiced redemption is kept by `saas_invoices.coupon_redemption_id` (RESTRICT) with its invoice; `saas_billing_8y` (keep, counts only) now also counts refunds and invoiced redemptions (000188), so the rule count stays 26. | §14.6 "redemptions referenced by invoices survive purge … others are deleted with the tenant"; brief: never delete them. |
+| E-59 | 13B-06: the code limiter is `coupon.user` and `coupon.ip` (5 per 15 min, `enforce`) plus an `internal` `coupon.tenant` (20 per day) spent inside `billing_internal.coupon_preview`: the tenant scope of `rate_limit_hit` needs a `full` clinic and the onboarding clinic is `incomplete`. Start trial with a code spends the same budgets; a limited call answers the uniform message. | §14.5 step 2 limits; no oracle through Start or the limiter. |
+| E-60 | 13B-06: deferral coupons (free cycles, trial extension, UAT) need a trial-eligible `incomplete` clinic at checkout (a repeat owner's immediate start has no trial to defer from); the code field is on onboarding step 2; re-purchase code entry is FF-16. | At re-purchase only percent/amount would apply (switched off until 13B-P8) and first-subscription-only codes are not eligible (§14.6). |
+| E-61 | 13B-06: an admin-applied code after the mandate is a `reserved` redemption with `reconfirm = true`; the owner's "Re-confirm AutoPay" uses the 13B-05 replacement primitive with the new mode `reconfirm` (pending_mode CHECK widened); its start and offer come from `billing_internal.replacement_terms`; the old subscription is cancelled at once in a trial and at cycle end in a paid period. Resume and method change take their start/offer from the same function (§14.6 carry rules: resume carries the offer and the deferred debit, a method change carries free time and a `forever` offer; a once/repeating discount is forfeited with a warning). | §14.5 step 6, §8.2; no coupon arithmetic in TypeScript. |
+| E-62 | 13B-06: `issue_invoice` writes the discount line of an applied percent/amount coupon (label = coupon name + "n of N", never the code) and counts the cycle only when the capture equals the discounted total; a mismatch invoices the capture (finding + `billing_invoice_mismatch`) and does not use a cycle; a free-time coupon ends at the first charge. | §14.5 step 5, §14.10 item 3; "a cycle counts as used only when charged". |
+| E-63 | 13B-06: `platform.create_coupon(p_spec jsonb, p_actor)`: one signature for the five kinds; percent/amount are created `paused` and enabled by `set_coupon_status` once both supply-type offers are registered for every live price. | Fewer positional parameters for a SQL-first runbook; §14.4 enable rule. |
+| E-64 | 13B-06: `Referrer-Policy: no-referrer` on `/onboarding/:path*` (next.config headers); the `?code=` is read after the first paint, then stripped with `history.replaceState`; request logging already records route patterns only (proxy.ts), never query strings. | §14.5 step 1 bearer-code handling. |
+| E-65 | 13B-07: refund idempotency on our side: the `billing.refund` job first fetches the payment's refunds and settles one carrying our receipt (the idempotency key) before it ever calls refund, and sends the key as the `receipt`. | A lost provider answer or a crash after the call never refunds twice, whatever the provider does with receipts. |
+| E-66 | 13B-07: a refund made outside the app is imported as reason `other`, channel `provider`, key `imp_<provider id>`, with a `refund_imported` finding (`billing_refund_attention` alert, which also fires on `refund_failed`). | §14.7 reconciliation; the §14.3 reason list unchanged. |
+| E-67 | 13B-07: GSTR-1 reporting stays manual (§14.7); `platform_settings.credit_notes_reported_through_fy` records the last declared FY and the `credit_note_reporting_due` alert warns from 30 days before 30 November after each later FY. Credit notes carry gross = taxable, discount 0. | No extra table for a once-a-year manual step. |
+| E-68 | FF-14 is proven by Vitest DB specs with the real webhook route, runner and handlers and the in-process Fake (`tests/billing/refund-webhooks-db.spec.ts`), not a browser e2e: `/api/jobs/run` claims every due job of the lane and would race `tests/e2e/jobs/run-route.spec.ts`. The browser e2e specs drive the jobs' SQL (tick, record, settle) at the billing instant. | Same code path, no cross-spec interference. |
+| E-69 | 13B-06: the D-10 UAT path with sign-up closed is proven in `coupons.test.sql` (signup_closed for other kinds, uat accepted); the browser specs keep `public_signup_open` on (the parallel billing specs rely on it). The onboarding page shows the code field in the closed state. | No shared-setting toggles in parallel e2e. |
 
 ## Forward-fix items
 
@@ -76,8 +93,11 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | FF-10 | 13B-03 | SUB §6.3 "at transition" owner notices (trial started, payment failed, access paused, welcome back) by email. | V2-14 |
 | FF-11 | 13B-05 | Open the re-auth dialog (components/auth/reauth-dialog) on a `recent_auth_required` answer of the billing actions, then retry. | V2-14 |
 | FF-12 | 13B-05 | App-wide subscription banners (trial days left, past due "update method", cancelling, AI preview ends with the trial). | V2-14 |
-| FF-13 | 13B-08a | adv L-4: reconcile walks every invoice of a subscription (today the newest payment per sync; a charge missed across two cycles needs the next sync). | 13b-ii (13B-07 reconcile) |
-| FF-14 | 13B-08a | iso #14: e2e asserting the invoice row after a Fake charge through the webhook and the job runner, and a reconcile-only invoice spec. | 13b-ii |
+| FF-13 | 13B-08a | adv L-4: reconcile walks every invoice of a subscription (today the newest payment per sync; a charge missed across two cycles needs the next sync). | done in 13b-ii (reconcile records every paid invoice, up to 24; refund-webhooks-db spec) |
+| FF-14 | 13B-08a | iso #14: e2e asserting the invoice row after a Fake charge through the webhook and the job runner, and a reconcile-only invoice spec. | done in 13b-ii as DB specs through the real route/runner (E-68) |
+| FF-16 | 13B-06 | Code entry at re-purchase (an immediate-start subscription): deferral coupons there need a funded period without a trial (T8 into a coupon-funded period); percent/amount codes need 13B-P8 first. | V2-14 |
+| FF-17 | 13B-07 | An owner-facing refund list (status, speed) beside the credit notes; the admin Refund action on payment rows (SUB-COUPON-06). | V2-13c |
+| FF-18 | 13B-06 | Revoking a percent/amount redemption does not call Razorpay's offer DELETE on the subscription (runbook: remove it in the Dashboard; the mismatch alert catches a discounted capture). Automate with the admin UI. | V2-13c |
 | FF-15 | CI 46584058891 | Two Pixel 7 retries (scribe opt-out/in: page.goto ERR_ABORTED; developer-secrets webhook: re-auth never settled), both on `staleDevice`. Root cause: sign-in ends router.replace + router.refresh, so /today was still live when the session was aged and its client raced the spec's next navigation. Fixed in tests/e2e/support/reauth.ts (settle, park on about:blank, then age); lane: 3 specs x3 repeats on Pixel 7, 53 passed, --retries=0. feature/v2 run 46579330352 also retried a scribe test (iPhone 15 @golden, toEqual): a different symptom, left with V2-12 owners. | done in PR #43 |
 
 ## Deferred to V2-13 merge (all built in 000186 after the merge, E-51)
@@ -287,3 +307,42 @@ Reviews: isolated (Sonnet) 1 High, 5 Medium, 8 Low; adversarial (Opus) 0 High, 4
   schedules).
 - Run 46455466311 (f9110a5b): static and security green; test failed only on the schema snapshot (not regenerated after the 000195
   change); regenerated in 6b98e2dd.
+
+## 13B-06 Coupons (13b-ii, migration 000187_coupons.sql)
+
+- SQL: `billing_internal.coupons`, `coupon_applicability`, `coupon_codes`, `coupon_provider_offers`, `coupon_redemptions` (E-53, E-54,
+  E-58); `platform_settings.offer_coupons_enabled`; `tenant_subscriptions.funded_until` / `funded_by` and pending mode `reconfirm`;
+  pricing (`coupon_pricing`, `add_ist_months`, `supply_type`), terms, eligibility, preview, reserve (the row locks), release, apply (T1/T2,
+  UAT grants), forfeit-on-expiry trigger; CREATE OR REPLACE from the latest bodies: `provider_next_state` and `begin_checkout`,
+  `begin_replacement`, `complete_replacement`, `issue_invoice`, `notices_due` (000185), `apply_provider_state`, `record_webhook_event`
+  (000180), `tick_next_state`, `lifecycle_tick`, `alert_rule_debit_without_gstin` (000182), `checkout_expired`,
+  `billing_housekeeping_system`, `my_billing_overview`, `rate_limit_policies` (000181), `billing_owner_command_system` (000184); six
+  `platform.*` RPCs; `public.billing_coupon_system` (service role).
+- App: `validateCouponAction`, `startTrialCheckoutAction(input?)` with a code, `startReplacementAction('reconfirm')`; `lib/billing/coupon-pricing.ts`;
+  `features/subscriptions/coupon-copy.ts`; the code field, the offer line, the re-confirm banner, the forfeiture notices; the Fake's
+  offers (`register_offer`) and the housekeeping release of stale reservations.
+- Tests: `coupons.test.sql` 81 PASS; Vitest coupon-pricing 27, coupon-copy 8, coupon-validation-db 2, coupon-race-db 1, lifecycle
+  next-state/tick parity with 8 new rows (102 passed with the existing rows); e2e coupon-free-cycles, coupon-uat, coupon-limits.
+- Fails-without (High: redemption race, T-13B-08): `billing_internal.coupon_reserve` replaced on the lane stack with the two
+  `FOR UPDATE` lines removed (and a 200 ms gap before the insert), then `vitest run tests/billing/coupon-race-db.spec.ts` →
+  `AssertionError: expected [ 'reserved', 'reserved', …(8) ] to have a length of 1 but got 10` (all ten parallel checkouts reserved the
+  single-use code of a one-slot campaign). Restored by `db reset`; re-run `1 passed`.
+
+## 13B-07 Credit notes and refunds (13b-ii, migration 000188_refunds_credit_notes.sql)
+
+- SQL: `billing_internal.saas_refunds`; `refund_request`, `platform.refund_payment`, `credit_note_split` (pure; TS twin
+  `lib/billing/credit-note.ts`), `issue_credit_note` (CN series per FY), `settle_refund` (match by provider id or receipt, else import),
+  `public.billing_refund_system`; `record_payment` (000185 body) + the automatic `cancel_race` refund (D-16); `record_webhook_event`
+  routes `refund.*` to `billing.sync_refund` and backfills unprocessed refund rows (FF-5); alerts `billing_refund_attention`,
+  `credit_note_reporting_due` (`platform_settings.credit_notes_reported_through_fy`); `ret_saas_billing_8y` counts refunds and
+  invoiced redemptions (rule count stays 26).
+- App: `lib/jobs/internal/handlers/billing-refund.ts` (`billing.refund`, `billing.sync_refund`) + registry; reconcile records every
+  paid invoice and reconciles refunds (FF-13); the Razorpay adapter reads `amount_refunded` / `speed_processed`; the Fake's
+  `dashboard_refund`; the credit-note PDF line ("Refund: …") and two new pinned goldens (discounted invoice, credit note).
+- Tests: `refunds_credit_notes.test.sql` 35 PASS; Vitest credit-note-split 21, refund-webhooks-db 5 (FF-14: charge through the webhook
+  and the runner → invoice; refund job; lost answer retried; Dashboard refund imported; reconcile alone invoices two missed charges
+  and imports a refund), invoice-pdf-golden 4; e2e refund-credit-note.
+- Fails-without (High: refund replay, T-13B-09): the `billing.refund` handler edited locally to skip the lookup by the idempotency
+  key and send a random receipt, then `vitest run tests/billing/refund-webhooks-db.spec.ts` →
+  `AssertionError: expected [ 50000, 10000, 10000 ] to deeply equal [ 50000, 10000 ]` (the retried job refunded ₹100 twice at the
+  Fake). The handler was restored from the scratch copy (grep `FAILS-WITHOUT` = 0); re-run `5 passed`.

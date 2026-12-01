@@ -2328,10 +2328,12 @@ export type Database = {
         Row: {
           ai_features: NonNullable<Json>;
           api_v1_enabled: boolean;
+          credit_notes_reported_through_fy: string | null;
           gst_retention_months: number;
           id: boolean;
           lock_window_days: number;
           log_retention_days: number;
+          offer_coupons_enabled: boolean;
           pending_charge_buffer_hours: number;
           public_signup_open: boolean;
           purge_after_days: number;
@@ -2345,10 +2347,12 @@ export type Database = {
         Insert: {
           ai_features?: NonNullable<Json>;
           api_v1_enabled?: boolean;
+          credit_notes_reported_through_fy?: string | null;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
           log_retention_days?: number;
+          offer_coupons_enabled?: boolean;
           pending_charge_buffer_hours?: number;
           public_signup_open?: boolean;
           purge_after_days?: number;
@@ -2361,10 +2365,12 @@ export type Database = {
         Update: {
           ai_features?: NonNullable<Json>;
           api_v1_enabled?: boolean;
+          credit_notes_reported_through_fy?: string | null;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
           log_retention_days?: number;
+          offer_coupons_enabled?: boolean;
           pending_charge_buffer_hours?: number;
           public_signup_open?: boolean;
           purge_after_days?: number;
@@ -3372,6 +3378,8 @@ export type Database = {
           current_period_end: string | null;
           current_period_start: string | null;
           expired_at: string | null;
+          funded_by: string | null;
+          funded_until: string | null;
           grace_until: string | null;
           halted_at: string | null;
           mandate_authenticated_at: string | null;
@@ -3415,6 +3423,8 @@ export type Database = {
           current_period_end?: string | null;
           current_period_start?: string | null;
           expired_at?: string | null;
+          funded_by?: string | null;
+          funded_until?: string | null;
           grace_until?: string | null;
           halted_at?: string | null;
           mandate_authenticated_at?: string | null;
@@ -3457,6 +3467,8 @@ export type Database = {
           current_period_end?: string | null;
           current_period_start?: string | null;
           expired_at?: string | null;
+          funded_by?: string | null;
+          funded_until?: string | null;
           grace_until?: string | null;
           halted_at?: string | null;
           mandate_authenticated_at?: string | null;
@@ -4107,6 +4119,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      billing_coupon_system: {
+        Args: {
+          p_action: string;
+          p_args: Json;
+          p_now: string;
+          p_owner: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       billing_housekeeping_system: {
         Args: {
           p_action: string;
@@ -4147,6 +4169,15 @@ export type Database = {
       };
       billing_record_payment_system: {
         Args: { p_now: string; p_snapshot: Json };
+        Returns: Json;
+      };
+      billing_refund_system: {
+        Args: {
+          p_action: string;
+          p_args: Json;
+          p_now: string;
+          p_refund: string;
+        };
         Returns: Json;
       };
       billing_sync_apply_system: {

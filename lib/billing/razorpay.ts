@@ -68,6 +68,7 @@ const paymentSchema = z
     card: z.object({ last4: z.string().nullable().optional(), network: z.string().nullable().optional() }).passthrough().nullable().optional(),
     created_at: z.number().int().nonnegative(),
     error_code: z.string().nullable().optional(),
+    amount_refunded: z.number().int().nonnegative().nullable().optional(),
   })
   .passthrough();
 
@@ -96,6 +97,7 @@ const refundSchema = z
     status: z.enum(["pending", "processed", "failed"]),
     receipt: z.string().nullable().optional(),
     created_at: z.number().int().nonnegative(),
+    speed_processed: z.string().nullable().optional(),
   })
   .passthrough();
 
@@ -297,6 +299,7 @@ export class RazorpayProvider implements BillingProvider {
       card: raw.card ? { last4: raw.card.last4 ?? null, network: raw.card.network ?? null } : null,
       created_at: raw.created_at,
       error_code: raw.error_code ?? null,
+      amount_refunded: raw.amount_refunded ?? null,
     };
   }
 

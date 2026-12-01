@@ -168,6 +168,9 @@ describe("ops.evaluate_alerts(): quiet baseline", () => {
       // V2-13b 13B-03/04: billing alerts (billing_lifecycle.test.sql, saas_invoices.test.sql).
       "billing_divergence|warn|true|ops.alert_rule_billing_divergence",
       "billing_invoice_mismatch|warn|true|ops.alert_rule_billing_invoice_mismatch",
+      // V2-13b 13B-07: refunds that failed or were made outside the app; GST credit notes due for GSTR-1 (refunds_credit_notes.test.sql).
+      "billing_refund_attention|warn|true|ops.alert_rule_billing_refund_attention",
+      "credit_note_reporting_due|warn|true|ops.alert_rule_credit_note_reporting_due",
       "dead_letter|warn|true|ops.alert_rule_dead_letter",
       "debit_without_gstin|critical|true|ops.alert_rule_debit_without_gstin",
       "error_burst|warn|true|ops.alert_rule_error_burst",

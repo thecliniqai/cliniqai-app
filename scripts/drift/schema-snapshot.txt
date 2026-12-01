@@ -14,6 +14,81 @@ column billing_internal.billing_owner_ledger.owner_user_id uuid not_null=t defau
 column billing_internal.billing_owner_ledger.phone_normalised text not_null=f default=- identity=- generated=-
 column billing_internal.billing_owner_ledger.trial_consumed_at timestamp with time zone not_null=f default=- identity=- generated=-
 column billing_internal.billing_owner_ledger.updated_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.coupon_applicability.billing_model text not_null=f default=- identity=- generated=-
+column billing_internal.coupon_applicability.coupon_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_applicability.id bigint not_null=t default=- identity=a generated=-
+column billing_internal.coupon_applicability.plan_id uuid not_null=f default=- identity=- generated=-
+column billing_internal.coupon_applicability.plan_price_id uuid not_null=f default=- identity=- generated=-
+column billing_internal.coupon_codes.assigned_email text not_null=f default=- identity=- generated=-
+column billing_internal.coupon_codes.batch_id uuid not_null=f default=- identity=- generated=-
+column billing_internal.coupon_codes.code text not_null=t default=- identity=- generated=-
+column billing_internal.coupon_codes.coupon_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_codes.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.coupon_codes.expires_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupon_codes.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column billing_internal.coupon_codes.max_redemptions integer not_null=f default=- identity=- generated=-
+column billing_internal.coupon_codes.single_use boolean not_null=t default=true identity=- generated=-
+column billing_internal.coupon_codes.status text not_null=t default='active'::text identity=- generated=-
+column billing_internal.coupon_provider_offers.coupon_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.cycles integer not_null=f default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column billing_internal.coupon_provider_offers.offer_amount_paise bigint not_null=t default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.plan_price_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.provider text not_null=t default='razorpay'::text identity=- generated=-
+column billing_internal.coupon_provider_offers.provider_offer_id text not_null=t default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.redemption_type text not_null=t default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.registered_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.coupon_provider_offers.registered_by uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.supply_type text not_null=t default=- identity=- generated=-
+column billing_internal.coupon_provider_offers.verified_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.applied_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.applied_by uuid not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.channel text not_null=t default=- identity=- generated=-
+column billing_internal.coupon_redemptions.coupon_code_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_redemptions.coupon_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_redemptions.cycles_total integer not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.cycles_used integer not_null=t default=0 identity=- generated=-
+column billing_internal.coupon_redemptions.discount_base_paise bigint not_null=t default=0 identity=- generated=-
+column billing_internal.coupon_redemptions.ends_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.free_until timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column billing_internal.coupon_redemptions.offer_id text not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.owner_user_id uuid not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.plan_price_id uuid not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.provider_subscription_id text not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.reason text not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.reconfirm boolean not_null=t default=false identity=- generated=-
+column billing_internal.coupon_redemptions.reserved_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.coupon_redemptions.reserved_until timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.start_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.start_at_shift interval not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.status text not_null=t default='reserved'::text identity=- generated=-
+column billing_internal.coupon_redemptions.supply_type text not_null=f default=- identity=- generated=-
+column billing_internal.coupon_redemptions.tenant_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.coupon_redemptions.version integer not_null=t default=1 identity=- generated=-
+column billing_internal.coupons.amount_off_paise bigint not_null=f default=- identity=- generated=-
+column billing_internal.coupons.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.coupons.created_by uuid not_null=f default=- identity=- generated=-
+column billing_internal.coupons.currency text not_null=t default='INR'::text identity=- generated=-
+column billing_internal.coupons.duration text not_null=t default=- identity=- generated=-
+column billing_internal.coupons.duration_cycles integer not_null=f default=- identity=- generated=-
+column billing_internal.coupons.first_subscription_only boolean not_null=t default=true identity=- generated=-
+column billing_internal.coupons.free_cycles integer not_null=f default=- identity=- generated=-
+column billing_internal.coupons.free_until timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.coupons.grant_entitlements jsonb not_null=t default='[]'::jsonb identity=- generated=-
+column billing_internal.coupons.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column billing_internal.coupons.kind text not_null=t default=- identity=- generated=-
+column billing_internal.coupons.max_per_owner integer not_null=t default=1 identity=- generated=-
+column billing_internal.coupons.max_per_tenant integer not_null=t default=1 identity=- generated=-
+column billing_internal.coupons.max_redemptions integer not_null=f default=- identity=- generated=-
+column billing_internal.coupons.min_base_amount_paise bigint not_null=f default=- identity=- generated=-
+column billing_internal.coupons.name text not_null=t default=- identity=- generated=-
+column billing_internal.coupons.percent_bp integer not_null=f default=- identity=- generated=-
+column billing_internal.coupons.purpose text not_null=t default=- identity=- generated=-
+column billing_internal.coupons.status text not_null=t default='active'::text identity=- generated=-
+column billing_internal.coupons.trial_extra_days integer not_null=f default=- identity=- generated=-
+column billing_internal.coupons.valid_from timestamp with time zone not_null=t default=- identity=- generated=-
+column billing_internal.coupons.valid_to timestamp with time zone not_null=t default=- identity=- generated=-
 column billing_internal.provider_webhook_events.attempts integer not_null=t default=0 identity=- generated=-
 column billing_internal.provider_webhook_events.event_id text not_null=t default=- identity=- generated=-
 column billing_internal.provider_webhook_events.event_type text not_null=t default=- identity=- generated=-
@@ -32,6 +107,24 @@ column billing_internal.reconcile_findings.tenant_id uuid not_null=f default=- i
 column billing_internal.saas_invoice_sequences.fy text not_null=t default=- identity=- generated=-
 column billing_internal.saas_invoice_sequences.next_value integer not_null=t default=1 identity=- generated=-
 column billing_internal.saas_invoice_sequences.series text not_null=t default=- identity=- generated=-
+column billing_internal.saas_refunds.amount_paise bigint not_null=t default=- identity=- generated=-
+column billing_internal.saas_refunds.attempts integer not_null=t default=0 identity=- generated=-
+column billing_internal.saas_refunds.channel text not_null=t default=- identity=- generated=-
+column billing_internal.saas_refunds.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column billing_internal.saas_refunds.credit_note_id uuid not_null=f default=- identity=- generated=-
+column billing_internal.saas_refunds.failed_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.saas_refunds.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column billing_internal.saas_refunds.idempotency_key text not_null=t default=- identity=- generated=-
+column billing_internal.saas_refunds.processed_at timestamp with time zone not_null=f default=- identity=- generated=-
+column billing_internal.saas_refunds.provider_refund_id text not_null=f default=- identity=- generated=-
+column billing_internal.saas_refunds.reason text not_null=f default=- identity=- generated=-
+column billing_internal.saas_refunds.reason_code text not_null=t default=- identity=- generated=-
+column billing_internal.saas_refunds.requested_by uuid not_null=f default=- identity=- generated=-
+column billing_internal.saas_refunds.saas_payment_id uuid not_null=t default=- identity=- generated=-
+column billing_internal.saas_refunds.speed_processed text not_null=f default=- identity=- generated=-
+column billing_internal.saas_refunds.speed_requested text not_null=t default='normal'::text identity=- generated=-
+column billing_internal.saas_refunds.status text not_null=t default='requested'::text identity=- generated=-
+column billing_internal.saas_refunds.tenant_id uuid not_null=t default=- identity=- generated=-
 column billing_internal.signup_completions.completed_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column billing_internal.signup_completions.user_id uuid not_null=t default=- identity=- generated=-
 column billing_internal.subscriptions_to_cancel.at_cycle_end boolean not_null=t default=false identity=- generated=-
@@ -765,10 +858,12 @@ column public.platform_audit_log.row_hash text not_null=t default=''::text ident
 column public.platform_audit_log.target_tenant_id uuid not_null=f default=- identity=- generated=-
 column public.platform_settings.ai_features jsonb not_null=t default='{}'::jsonb identity=- generated=-
 column public.platform_settings.api_v1_enabled boolean not_null=t default=false identity=- generated=-
+column public.platform_settings.credit_notes_reported_through_fy text not_null=f default=- identity=- generated=-
 column public.platform_settings.gst_retention_months integer not_null=t default=72 identity=- generated=-
 column public.platform_settings.id boolean not_null=t default=true identity=- generated=-
 column public.platform_settings.lock_window_days integer not_null=t default=30 identity=- generated=-
 column public.platform_settings.log_retention_days integer not_null=t default=365 identity=- generated=-
+column public.platform_settings.offer_coupons_enabled boolean not_null=t default=false identity=- generated=-
 column public.platform_settings.pending_charge_buffer_hours integer not_null=t default=24 identity=- generated=-
 column public.platform_settings.public_signup_open boolean not_null=t default=false identity=- generated=-
 column public.platform_settings.purge_after_days integer not_null=t default=180 identity=- generated=-
@@ -988,6 +1083,8 @@ column public.tenant_subscriptions.created_at timestamp with time zone not_null=
 column public.tenant_subscriptions.current_period_end timestamp with time zone not_null=f default=- identity=- generated=-
 column public.tenant_subscriptions.current_period_start timestamp with time zone not_null=f default=- identity=- generated=-
 column public.tenant_subscriptions.expired_at timestamp with time zone not_null=f default=- identity=- generated=-
+column public.tenant_subscriptions.funded_by text not_null=f default=- identity=- generated=-
+column public.tenant_subscriptions.funded_until timestamp with time zone not_null=f default=- identity=- generated=-
 column public.tenant_subscriptions.grace_until timestamp with time zone not_null=f default=- identity=- generated=-
 column public.tenant_subscriptions.halted_at timestamp with time zone not_null=f default=- identity=- generated=-
 column public.tenant_subscriptions.mandate_authenticated_at timestamp with time zone not_null=f default=- identity=- generated=-
@@ -1115,6 +1212,60 @@ constraint billing_internal.billing_notices.billing_notices_pkey PRIMARY KEY (te
 constraint billing_internal.billing_notices.billing_notices_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 constraint billing_internal.billing_owner_ledger.billing_owner_ledger_new_clinic_grant_check CHECK (((new_clinic_grant IS NULL) OR (new_clinic_grant = ANY (ARRAY['trial'::text, 'charge'::text]))))
 constraint billing_internal.billing_owner_ledger.billing_owner_ledger_pkey PRIMARY KEY (owner_user_id)
+constraint billing_internal.coupon_applicability.coupon_applicability_billing_model_check CHECK (((billing_model IS NULL) OR (billing_model = 'flat_recurring'::text)))
+constraint billing_internal.coupon_applicability.coupon_applicability_coupon_id_fkey FOREIGN KEY (coupon_id) REFERENCES billing_internal.coupons(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_applicability.coupon_applicability_one CHECK ((num_nonnulls(plan_id, plan_price_id, billing_model) = 1))
+constraint billing_internal.coupon_applicability.coupon_applicability_pkey PRIMARY KEY (id)
+constraint billing_internal.coupon_applicability.coupon_applicability_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_applicability.coupon_applicability_plan_price_id_fkey FOREIGN KEY (plan_price_id) REFERENCES plan_prices(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_codes.coupon_codes_assigned_email_check CHECK (((assigned_email IS NULL) OR ((assigned_email = lower(assigned_email)) AND (char_length(assigned_email) <= 254) AND (assigned_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text))))
+constraint billing_internal.coupon_codes.coupon_codes_code_check CHECK ((code ~ '^[0-9A-Z]{4,32}$'::text))
+constraint billing_internal.coupon_codes.coupon_codes_code_key UNIQUE (code)
+constraint billing_internal.coupon_codes.coupon_codes_coupon_id_fkey FOREIGN KEY (coupon_id) REFERENCES billing_internal.coupons(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_codes.coupon_codes_max_redemptions_check CHECK (((max_redemptions IS NULL) OR (max_redemptions >= 1)))
+constraint billing_internal.coupon_codes.coupon_codes_pkey PRIMARY KEY (id)
+constraint billing_internal.coupon_codes.coupon_codes_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text])))
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_coupon_id_fkey FOREIGN KEY (coupon_id) REFERENCES billing_internal.coupons(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_cycles_check CHECK (((cycles IS NULL) OR ((cycles >= 1) AND (cycles <= 120))))
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_offer_amount_paise_check CHECK ((offer_amount_paise >= 1))
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_one UNIQUE (coupon_id, plan_price_id, supply_type)
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_pkey PRIMARY KEY (id)
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_plan_price_id_fkey FOREIGN KEY (plan_price_id) REFERENCES plan_prices(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_provider_check CHECK ((provider = 'razorpay'::text))
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_provider_offer_id_check CHECK ((provider_offer_id ~ '^[A-Za-z0-9_]{1,64}$'::text))
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_redemption_type_check CHECK ((redemption_type = ANY (ARRAY['single_use'::text, 'limited_cycles'::text, 'forever'::text])))
+constraint billing_internal.coupon_provider_offers.coupon_provider_offers_supply_type_check CHECK ((supply_type = ANY (ARRAY['intra'::text, 'inter'::text])))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_channel_check CHECK ((channel = ANY (ARRAY['checkout'::text, 'admin'::text])))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_coupon_code_id_fkey FOREIGN KEY (coupon_code_id) REFERENCES billing_internal.coupon_codes(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_redemptions.coupon_redemptions_coupon_id_fkey FOREIGN KEY (coupon_id) REFERENCES billing_internal.coupons(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_redemptions.coupon_redemptions_cycles_total_check CHECK (((cycles_total IS NULL) OR (cycles_total >= 1)))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_cycles_used_check CHECK ((cycles_used >= 0))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_discount_base_paise_check CHECK ((discount_base_paise >= 0))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_offer_id_check CHECK (((offer_id IS NULL) OR (offer_id ~ '^[A-Za-z0-9_]{1,64}$'::text)))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_pkey PRIMARY KEY (id)
+constraint billing_internal.coupon_redemptions.coupon_redemptions_plan_price_id_fkey FOREIGN KEY (plan_price_id) REFERENCES plan_prices(id) ON DELETE RESTRICT
+constraint billing_internal.coupon_redemptions.coupon_redemptions_provider_subscription_id_check CHECK (((provider_subscription_id IS NULL) OR (provider_subscription_id ~ '^[A-Za-z0-9_]{1,64}$'::text)))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_reason_check CHECK (((reason IS NULL) OR (char_length(reason) <= 500)))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_status_check CHECK ((status = ANY (ARRAY['reserved'::text, 'applied'::text, 'ended'::text, 'released'::text, 'forfeited'::text, 'revoked'::text])))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_supply_type_check CHECK (((supply_type IS NULL) OR (supply_type = ANY (ARRAY['intra'::text, 'inter'::text]))))
+constraint billing_internal.coupon_redemptions.coupon_redemptions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint billing_internal.coupon_redemptions.coupon_redemptions_version_check CHECK ((version >= 1))
+constraint billing_internal.coupons.coupons_currency_check CHECK ((currency = 'INR'::text))
+constraint billing_internal.coupons.coupons_duration_check CHECK ((duration = ANY (ARRAY['once'::text, 'repeating'::text, 'forever'::text])))
+constraint billing_internal.coupons.coupons_duration_cycles CHECK ((((duration = 'repeating'::text) = (duration_cycles IS NOT NULL)) AND ((duration_cycles IS NULL) OR ((duration_cycles >= 1) AND (duration_cycles <= 120)))))
+constraint billing_internal.coupons.coupons_grant_entitlements_check CHECK (((jsonb_typeof(grant_entitlements) = 'array'::text) AND (jsonb_array_length(grant_entitlements) <= 10)))
+constraint billing_internal.coupons.coupons_grants_uat_only CHECK (((kind = 'uat'::text) OR (grant_entitlements = '[]'::jsonb)))
+constraint billing_internal.coupons.coupons_kind_check CHECK ((kind = ANY (ARRAY['percent'::text, 'amount'::text, 'free_cycles'::text, 'trial_extension'::text, 'uat'::text])))
+constraint billing_internal.coupons.coupons_kind_fields CHECK ((((kind = 'percent'::text) AND ((percent_bp >= 1) AND (percent_bp <= 9900)) AND (amount_off_paise IS NULL) AND (free_cycles IS NULL) AND (trial_extra_days IS NULL) AND (free_until IS NULL)) OR ((kind = 'amount'::text) AND (amount_off_paise >= 1) AND (percent_bp IS NULL) AND (free_cycles IS NULL) AND (trial_extra_days IS NULL) AND (free_until IS NULL)) OR ((kind = 'free_cycles'::text) AND ((free_cycles >= 1) AND (free_cycles <= 12)) AND (duration = 'repeating'::text) AND (duration_cycles = free_cycles) AND (percent_bp IS NULL) AND (amount_off_paise IS NULL) AND (trial_extra_days IS NULL) AND (free_until IS NULL)) OR ((kind = 'trial_extension'::text) AND ((trial_extra_days >= 1) AND (trial_extra_days <= 90)) AND (duration = 'once'::text) AND (percent_bp IS NULL) AND (amount_off_paise IS NULL) AND (free_cycles IS NULL) AND (free_until IS NULL)) OR ((kind = 'uat'::text) AND (free_until IS NOT NULL) AND (free_until <= (valid_to + '1 year'::interval)) AND (duration = 'once'::text) AND (percent_bp IS NULL) AND (amount_off_paise IS NULL) AND (free_cycles IS NULL) AND (trial_extra_days IS NULL))))
+constraint billing_internal.coupons.coupons_max_per_owner_check CHECK ((max_per_owner >= 1))
+constraint billing_internal.coupons.coupons_max_per_tenant_check CHECK ((max_per_tenant >= 1))
+constraint billing_internal.coupons.coupons_max_redemptions_check CHECK (((max_redemptions IS NULL) OR (max_redemptions >= 1)))
+constraint billing_internal.coupons.coupons_min_base_amount_paise_check CHECK (((min_base_amount_paise IS NULL) OR (min_base_amount_paise >= 0)))
+constraint billing_internal.coupons.coupons_name_check CHECK ((((char_length(name) >= 2) AND (char_length(name) <= 60)) AND (name !~ '[\r\n]'::text)))
+constraint billing_internal.coupons.coupons_pkey PRIMARY KEY (id)
+constraint billing_internal.coupons.coupons_purpose_check CHECK ((purpose = ANY (ARRAY['marketing'::text, 'uat'::text, 'goodwill'::text, 'partner'::text])))
+constraint billing_internal.coupons.coupons_status_check CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'archived'::text])))
+constraint billing_internal.coupons.coupons_window CHECK ((valid_to > valid_from))
 constraint billing_internal.provider_webhook_events.provider_webhook_events_attempts_check CHECK ((attempts >= 0))
 constraint billing_internal.provider_webhook_events.provider_webhook_events_event_id_check CHECK ((event_id ~ '^[A-Za-z0-9_-]{1,64}$'::text))
 constraint billing_internal.provider_webhook_events.provider_webhook_events_event_type_check CHECK (((event_type ~ '^[a-z][a-z_]*(\.[a-z][a-z_]*){1,3}$'::text) AND (char_length(event_type) <= 64)))
@@ -1130,6 +1281,22 @@ constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_fy_che
 constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_next_value_check CHECK ((next_value >= 1))
 constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_pkey PRIMARY KEY (fy, series)
 constraint billing_internal.saas_invoice_sequences.saas_invoice_sequences_series_check CHECK ((series = ANY (ARRAY['INV'::text, 'CN'::text])))
+constraint billing_internal.saas_refunds.saas_refunds_amount_paise_check CHECK ((amount_paise > 0))
+constraint billing_internal.saas_refunds.saas_refunds_attempts_check CHECK ((attempts >= 0))
+constraint billing_internal.saas_refunds.saas_refunds_channel_check CHECK ((channel = ANY (ARRAY['sql'::text, 'ui'::text, 'system'::text, 'provider'::text])))
+constraint billing_internal.saas_refunds.saas_refunds_credit_note_id_fkey FOREIGN KEY (credit_note_id) REFERENCES saas_invoices(id) ON DELETE RESTRICT
+constraint billing_internal.saas_refunds.saas_refunds_idempotency_key_check CHECK ((idempotency_key ~ '^[a-z]{3}_[A-Za-z0-9]{8,36}$'::text))
+constraint billing_internal.saas_refunds.saas_refunds_idempotency_key_key UNIQUE (idempotency_key)
+constraint billing_internal.saas_refunds.saas_refunds_pkey PRIMARY KEY (id)
+constraint billing_internal.saas_refunds.saas_refunds_provider_refund_id_check CHECK (((provider_refund_id IS NULL) OR (provider_refund_id ~ '^[A-Za-z0-9_]{1,64}$'::text)))
+constraint billing_internal.saas_refunds.saas_refunds_provider_refund_id_key UNIQUE (provider_refund_id)
+constraint billing_internal.saas_refunds.saas_refunds_reason_check CHECK (((reason IS NULL) OR (char_length(reason) <= 500)))
+constraint billing_internal.saas_refunds.saas_refunds_reason_code_check CHECK ((reason_code = ANY (ARRAY['uat_tester'::text, 'double_debit'::text, 'cancel_race'::text, 'goodwill'::text, 'other'::text])))
+constraint billing_internal.saas_refunds.saas_refunds_saas_payment_id_fkey FOREIGN KEY (saas_payment_id) REFERENCES saas_payments(id) ON DELETE RESTRICT
+constraint billing_internal.saas_refunds.saas_refunds_speed_processed_check CHECK (((speed_processed IS NULL) OR (speed_processed = ANY (ARRAY['normal'::text, 'instant'::text, 'optimum'::text]))))
+constraint billing_internal.saas_refunds.saas_refunds_speed_requested_check CHECK ((speed_requested = ANY (ARRAY['normal'::text, 'optimum'::text])))
+constraint billing_internal.saas_refunds.saas_refunds_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'processed'::text, 'failed'::text])))
+constraint billing_internal.saas_refunds.saas_refunds_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT
 constraint billing_internal.signup_completions.signup_completions_pkey PRIMARY KEY (user_id)
 constraint billing_internal.subscriptions_to_cancel.subscriptions_to_cancel_pkey PRIMARY KEY (provider_subscription_id)
 constraint billing_internal.subscriptions_to_cancel.subscriptions_to_cancel_provider_subscription_id_check CHECK ((provider_subscription_id ~ '^[A-Za-z0-9_]{1,64}$'::text))
@@ -1611,6 +1778,7 @@ constraint public.platform_audit_log.platform_audit_log_channel_check CHECK ((ch
 constraint public.platform_audit_log.platform_audit_log_payload_check CHECK (((jsonb_typeof(payload) = 'object'::text) AND (pg_column_size(payload) <= 8192)))
 constraint public.platform_audit_log.platform_audit_log_pkey PRIMARY KEY (id)
 constraint public.platform_settings.platform_settings_ai_features_check CHECK ((jsonb_typeof(ai_features) = 'object'::text))
+constraint public.platform_settings.platform_settings_credit_notes_reported_through_fy_check CHECK (((credit_notes_reported_through_fy IS NULL) OR (credit_notes_reported_through_fy ~ '^\d{4}-\d{2}$'::text)))
 constraint public.platform_settings.platform_settings_gst_retention_months_check CHECK (((gst_retention_months >= 0) AND (gst_retention_months <= 240)))
 constraint public.platform_settings.platform_settings_lock_window_days_check CHECK (((lock_window_days >= 0) AND (lock_window_days <= 365)))
 constraint public.platform_settings.platform_settings_log_retention_days_check CHECK (((log_retention_days >= 0) AND (log_retention_days <= 3650)))
@@ -1686,6 +1854,7 @@ constraint public.referrals.referrals_tenant_visit_fkey FOREIGN KEY (tenant_id, 
 constraint public.referrals.referrals_urgency_check CHECK ((urgency = ANY (ARRAY['routine'::text, 'priority'::text, 'urgent'::text])))
 constraint public.saas_invoices.saas_invoices_buyer_check CHECK ((jsonb_typeof(buyer) = 'object'::text))
 constraint public.saas_invoices.saas_invoices_cgst_paise_check CHECK ((cgst_paise >= 0))
+constraint public.saas_invoices.saas_invoices_coupon_redemption_fk FOREIGN KEY (coupon_redemption_id) REFERENCES billing_internal.coupon_redemptions(id) ON DELETE RESTRICT
 constraint public.saas_invoices.saas_invoices_credit_note_of CHECK (((doc_type = 'credit_note'::text) = (credit_note_of IS NOT NULL)))
 constraint public.saas_invoices.saas_invoices_credit_note_of_fkey FOREIGN KEY (credit_note_of) REFERENCES saas_invoices(id) ON DELETE RESTRICT
 constraint public.saas_invoices.saas_invoices_discount_label_check CHECK (((discount_label IS NULL) OR (char_length(discount_label) <= 80)))
@@ -1761,10 +1930,11 @@ constraint public.tenant_retention_settings.tenant_retention_settings_pkey PRIMA
 constraint public.tenant_retention_settings.tenant_retention_settings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 constraint public.tenant_retention_settings.tenant_retention_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id)
 constraint public.tenant_subscriptions.tenant_subscriptions_cancel_source_check CHECK (((cancel_source IS NULL) OR (cancel_source = ANY (ARRAY['owner'::text, 'upi_app'::text, 'admin'::text, 'provider'::text]))))
+constraint public.tenant_subscriptions.tenant_subscriptions_funded_by_check CHECK (((funded_by IS NULL) OR (funded_by = 'coupon'::text)))
 constraint public.tenant_subscriptions.tenant_subscriptions_mandate_display_check CHECK (((mandate_display IS NULL) OR (length(mandate_display) <= 64)))
 constraint public.tenant_subscriptions.tenant_subscriptions_mandate_max_paise_check CHECK (((mandate_max_paise IS NULL) OR (mandate_max_paise >= 0)))
 constraint public.tenant_subscriptions.tenant_subscriptions_mandate_method_check CHECK (((mandate_method IS NULL) OR (mandate_method = ANY (ARRAY['upi'::text, 'card'::text]))))
-constraint public.tenant_subscriptions.tenant_subscriptions_pending_mode_check CHECK (((pending_mode IS NULL) OR (pending_mode = ANY (ARRAY['resume'::text, 'change_method'::text, 'repurchase'::text]))))
+constraint public.tenant_subscriptions.tenant_subscriptions_pending_mode_check CHECK (((pending_mode IS NULL) OR (pending_mode = ANY (ARRAY['resume'::text, 'change_method'::text, 'repurchase'::text, 'reconfirm'::text]))))
 constraint public.tenant_subscriptions.tenant_subscriptions_pending_provider_subscription_id_check CHECK (((pending_provider_subscription_id IS NULL) OR (pending_provider_subscription_id ~ '^[A-Za-z0-9_]{1,64}$'::text)))
 constraint public.tenant_subscriptions.tenant_subscriptions_period_window CHECK (((current_period_end IS NULL) OR (current_period_start IS NULL) OR (current_period_end > current_period_start)))
 constraint public.tenant_subscriptions.tenant_subscriptions_pkey PRIMARY KEY (tenant_id)
@@ -1887,40 +2057,62 @@ function authz.permission_keys() returns text[] lang=sql security_definer=f vola
 function authz.role_has_permission(p_role text, p_perm text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=4b19ea8405f93db4b0a8764c37044977
 function authz.tenant_ids_with(p_perm text) returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=d0919a591f797246d43823d0fb648e12
 function authz.today_topic_allowed(p_topic text) returns boolean lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=48a7549e9d88c039772ce857ff631bf7
-function billing_internal.apply_provider_state(p_tenant uuid, p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=d88619aa6e48cd194e70c52778bbcbab
-function billing_internal.begin_checkout(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=9fc70a636cc66e28d41e2629a362b23d
-function billing_internal.begin_replacement(p_tenant uuid, p_sub text, p_mode text, p_now timestamp with time zone, p_expected_version integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=b57bd75131d14fe26639c4901a2cb849
-function billing_internal.checkout_expired(p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c1dfdf7f91314b406bc524f517dc5843
-function billing_internal.complete_replacement(p_tenant uuid, p_snapshot jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=0d8c1fac1d7ef55f3ea076843741bc74
+function billing_internal.add_ist_months(p_at timestamp with time zone, p_months integer) returns timestamp with time zone lang=sql security_definer=f volatility=s config=search_path="" body_md5=1fddc391ff74df7e5858974de80c78b1
+function billing_internal.apply_provider_state(p_tenant uuid, p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=0856fa8ba241294ba2deed1c4f6a09eb
+function billing_internal.begin_checkout(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=7713f35dc2b392905049c054d63bfd0a
+function billing_internal.begin_replacement(p_tenant uuid, p_sub text, p_mode text, p_now timestamp with time zone, p_expected_version integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c3d7e84e90b98ad8be555aa2f3544c6b
+function billing_internal.checkout_base_start(p_tenant uuid, p_price uuid, p_now timestamp with time zone) returns timestamp with time zone lang=sql security_definer=t volatility=s config=search_path="" body_md5=5ca96c1816e5677a6e5b0420c7234045
+function billing_internal.checkout_expired(p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=b383dc4e59b89c3a1f408bfc1b4764df
+function billing_internal.complete_replacement(p_tenant uuid, p_snapshot jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=aed55f7be173f6152c5a8773454e423c
+function billing_internal.coupon_apply(p_tenant uuid, p_subscription_id text, p_now timestamp with time zone) returns uuid lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9aedbfd620ff6abd1d239712753d40cc
+function billing_internal.coupon_eligibility(p_coupon uuid, p_code uuid, p_tenant uuid, p_owner uuid, p_price uuid, p_now timestamp with time zone) returns text lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=7eb8fc8806c9e30c0fdb6eb0f72d6cd4
+function billing_internal.coupon_forfeit_on_expiry() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=1bb63040e4f3c14f98b401ef6726d6e0
+function billing_internal.coupon_preview(p_tenant uuid, p_owner uuid, p_code text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=367c9e7985865ee5b413582ed7de5c12
+function billing_internal.coupon_pricing(p_kind text, p_percent_bp integer, p_amount_off bigint, p_base bigint, p_rate_bp integer, p_charge bigint) returns jsonb lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=387ca7a98d7cdd88a51b2fa5d40009a8
+function billing_internal.coupon_release(p_tenant uuid, p_redemption uuid, p_now timestamp with time zone) returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=0823c9bdcecbc3cb148fa25932738a52
+function billing_internal.coupon_reserve(p_tenant uuid, p_owner uuid, p_code text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=9ecd043afde1695cb01477dc90197dfd
+function billing_internal.coupon_terms(p_coupon uuid, p_price uuid, p_supply text, p_base timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=d3ca538774381bf6979f381de6ccb794
+function billing_internal.credit_note_split(p_inv_taxable bigint, p_inv_cgst bigint, p_inv_sgst bigint, p_inv_igst bigint, p_inv_total bigint, p_prior_taxable bigint, p_prior_cgst bigint, p_prior_sgst bigint, p_prior_igst bigint, p_prior_total bigint, p_amount bigint) returns TABLE(taxable bigint, cgst bigint, sgst bigint, igst bigint, total bigint) lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=14e03b791d135dcb75c535b61a984c3d
 function billing_internal.entitlement_limit(p_tenant uuid, p_key text, p_now timestamp with time zone) returns bigint lang=sql security_definer=f volatility=s config=search_path="" body_md5=4d7e98bc38ee2e0935456a7d71fce744
 function billing_internal.gst_state_code_valid(p_code text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=9416a90802d7fa7b1dd2f0d008edcccc
 function billing_internal.gstin_valid(p_gstin text) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=6d0269efdf7eee46498ee276d073ad6a
 function billing_internal.has_entitlement(p_tenant uuid, p_key text, p_now timestamp with time zone) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=950af52dbeabf38b996b4e397eb100a8
-function billing_internal.issue_invoice(p_payment uuid, p_now timestamp with time zone) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=3707193b7e4629cb4a0b90fb02a0eda9
+function billing_internal.issue_credit_note(p_refund uuid, p_now timestamp with time zone) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=afd466bd7af5ec159c5a95fd13351a62
+function billing_internal.issue_invoice(p_payment uuid, p_now timestamp with time zone) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=3f44fd1cdcbacf20b1a4a966ed6e865d
 function billing_internal.lifecycle_cfg(p_tenant uuid) returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=72d9fdfdc1c800d4bbbf1ffea0ccc097
-function billing_internal.lifecycle_tick(p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=042544e8c4dbb13cd201c4c1b42d16bd
+function billing_internal.lifecycle_tick(p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=49cae1f0b2a7e6cd1ea455d5721641c4
 function billing_internal.next_invoice_number(p_series text, p_fy text) returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=a799a62a8a409dfaad9d5f5f80ab5309
-function billing_internal.notices_due(p_now timestamp with time zone) returns TABLE(tenant_id uuid, notice text, due_on date, at timestamp with time zone, amount_paise bigint, owner_email text, billing_email text, clinic_name text) lang=sql security_definer=t volatility=s config=search_path="" body_md5=b9465bffe728adb7749e83cf61568cd4
+function billing_internal.normalise_code(p_code text) returns text lang=sql security_definer=f volatility=i config=search_path="" body_md5=dbf6e41130a21b479c0f5797b5da379f
+function billing_internal.notices_due(p_now timestamp with time zone) returns TABLE(tenant_id uuid, notice text, due_on date, at timestamp with time zone, amount_paise bigint, owner_email text, billing_email text, clinic_name text) lang=sql security_definer=t volatility=s config=search_path="" body_md5=840f95dd2f6b3042e011ca42047f6625
 function billing_internal.owner_cancel(p_tenant uuid, p_actor uuid, p_now timestamp with time zone, p_expected_version integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=aeb7c82ee82f0df75b3a543857ad9730
-function billing_internal.provider_next_state(p_state jsonb, p_snapshot jsonb, p_cfg jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=2fa89574573a5ea376537c7ece77d7ab
+function billing_internal.provider_next_state(p_state jsonb, p_snapshot jsonb, p_cfg jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=67a4cfcbe6bf9d9fc2b4f8a89404fbdc
 function billing_internal.queue_cancel(p_sub text, p_tenant uuid, p_at_cycle_end boolean, p_reason text) returns void lang=sql security_definer=t volatility=v config=search_path="" body_md5=e90fe096b1522e50a6f7cf34a132dbfd
-function billing_internal.record_payment(p_tenant uuid, p_payment jsonb, p_subscription_id text, p_method text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=06e709c70bbe09aea4d627ef1b5fc815
-function billing_internal.record_webhook_event(p_event_id text, p_event_type text, p_subscription_id text, p_payload jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=92c02c32e0da9ccdc31332fc7746e705
+function billing_internal.record_payment(p_tenant uuid, p_payment jsonb, p_subscription_id text, p_method text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=c50161f369d362d7c1d99a80df94d9a8
+function billing_internal.record_webhook_event(p_event_id text, p_event_type text, p_subscription_id text, p_payload jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=461e7835ae3a7f70a5f2d534768eb32b
+function billing_internal.refund_request(p_payment uuid, p_amount bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid, p_channel text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=dba623684d9e0e6c71b84f9fbff59cf3
+function billing_internal.release_stale_reservations(p_now timestamp with time zone) returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=10b3a15385102725fede5989c92884f6
+function billing_internal.replacement_terms(p_tenant uuid, p_mode text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=21bf7dafe88ccd64a0861dd7cdf2bca9
 function billing_internal.resolve_entitlement(p_tenant uuid, p_key text, p_now timestamp with time zone, OUT enabled boolean, OUT limit_value bigint) returns record lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=ed44fb47cdda32fe78dfd8ea4e175628
+function billing_internal.settle_refund(p_refund jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=1a84191ce4ee216971d33e7f87d46f38
+function billing_internal.signup_open() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=12dacc48efdb7423bc5691ac9ad2faec
 function billing_internal.snapshot_assert(p_snapshot jsonb) returns void lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=cf947b89bb94f7a760f9b659b5d722d7
 function billing_internal.stale_checkouts(p_now timestamp with time zone) returns TABLE(tenant_id uuid, provider_subscription_id text) lang=sql security_definer=t volatility=s config=search_path="" body_md5=c68289ee8b594751f3263e410664f945
+function billing_internal.standard_price(p_now timestamp with time zone) returns uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=a65049b21430ee967a9ae8d060742b56
 function billing_internal.start_trial(p_tenant uuid, p_plan_price_id uuid, p_now timestamp with time zone) returns tenant_subscriptions lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=c196dd3ab80d472c35a0d7ee79f8df8e
+function billing_internal.supply_type(p_tenant uuid) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=75001bc9adbee8de8bf2dbad200385db
 function billing_internal.sync_apply(p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=dbf4179f0b0243da9d889560b34f00f9
 function billing_internal.tax_split(p_taxable bigint, p_rate_bp integer, p_intra boolean) returns TABLE(cgst bigint, sgst bigint, igst bigint) lang=sql security_definer=f volatility=i config=search_path="" body_md5=058048eb65491b75c6423df591b8911e
 function billing_internal.tenant_access_level(p_tenant uuid, p_now timestamp with time zone) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=47bb8fd2e14d6e29d12b138e1882fad2
-function billing_internal.tick_next_state(p_state jsonb, p_cfg jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=45f3915f8ef754dd2f6cb2b4d1f3f583
+function billing_internal.tick_next_state(p_state jsonb, p_cfg jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=ad93b2bc18fd85b65b24877313c1239c
 function billing_internal.webhook_event_finish(p_event_id text, p_error text, p_now timestamp with time zone) returns void lang=sql security_definer=t volatility=v config=search_path="" body_md5=ffe45f826c6d5657238e2e06295f5e08
 function ops.alert_rule_audit_seal_mismatch(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=89a35cb9d235137bf8d3d8e96d2de616
 function ops.alert_rule_backup_stale(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=7ba4e6636b47666fae385c530de5a690
 function ops.alert_rule_billing_divergence(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=e92a6c809c22c5f4e16c33bac242ebe8
 function ops.alert_rule_billing_invoice_mismatch(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=ac87985742bd548637a73d9c442a34b6
+function ops.alert_rule_billing_refund_attention(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=c55c2067e10d20924a9bc2d58c6d3fed
+function ops.alert_rule_credit_note_reporting_due(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=17e577c7a58a081ea38cd9d16dbeef42
 function ops.alert_rule_dead_letter(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=50db0ab249a758fd0915fa3b15a654f0
-function ops.alert_rule_debit_without_gstin(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=50e3f2bf156bd75ab357e44576fcefaa
+function ops.alert_rule_debit_without_gstin(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=3de7337df2c6bad31e99032730b21b5f
 function ops.alert_rule_error_burst(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=054ab58c4297c1d39cc175cb9a760ec8
 function ops.alert_rule_error_sink_overflow(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=c30facae1e636a10365f455f4c2646e6
 function ops.alert_rule_error_sink_size(p_params jsonb) returns TABLE(firing boolean, details jsonb) lang=sql security_definer=t volatility=s config=search_path="" body_md5=ea26f3d10fb1af93ed599a2f33780703
@@ -1984,13 +2176,20 @@ function ops.utc_text(p_at timestamp with time zone) returns text lang=sql secur
 function ops.verify_audit_seals(p_from date, p_to date) returns TABLE(scope text, tenant_id uuid, day date, problem text) lang=sql security_definer=f volatility=s config=search_path="" body_md5=8a831d4daead79cc125826d176500079
 function ops.webhook_delivery_enqueue_job() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=38101db227044c6de5ea0b4884431409
 function ops.webhook_job_dead() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9adac804d193ddd2cf90f715841f6c52
+function platform.apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=7d8fa6c1aca2ef53187d4c63b84128c6
 function platform.approve_retention_rule(p_rule text, p_run_id uuid, p_note text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=9fa4fb54a0900bc1bf0ab368f0c9c187
+function platform.create_coupon(p_spec jsonb, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=ef9fed0f3943de2870c4d4878ec92521
 function platform.create_plan_price(p_plan_code text, p_billing_model text, p_base_amount_paise bigint, p_tax_rate_bp integer, p_tax_inclusive boolean, p_provider_plan_id text, p_active_from timestamp with time zone, p_actor uuid) returns plan_prices lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2314301414275bd3ecfc582ee5227980
 function platform.extend_trial(p_tenant uuid, p_by interval, p_reason text, p_actor uuid) returns tenant_subscriptions lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9f5a3280f718b5ee5a20a87a014c729e
+function platform.generate_codes(p_coupon uuid, p_count integer, p_prefix text, p_single_use boolean, p_assigned_emails text[], p_actor uuid, p_code text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=ce1a3129e0c463e730804aa931acfb7a
 function platform.grant_override(p_tenant uuid, p_key text, p_enabled boolean, p_limit bigint, p_expires_at timestamp with time zone, p_reason text, p_actor uuid) returns tenant_entitlement_overrides lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9a7d278977e52502b4904695154aff9a
 function platform.grant_owner_new_clinic(p_user uuid, p_with_trial boolean, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e3cc3597b110a5b5e7903b8caf758422
+function platform.refund_payment(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=bf5a4cb6f2c2c9d7157276f2bcddfd6e
+function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=e14b35f694d88c6ce575d35f8f387b31
 function platform.retention_dry_run_all(p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=04c8e1f933bc8cc4d2c3e77ed324b311
+function platform.revoke_redemption(p_redemption uuid, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=9f8b5febd072ab6499d99e2b1a6c7d10
 function platform.set_comp(p_tenant uuid, p_until timestamp with time zone, p_reason text, p_actor uuid) returns tenant_subscriptions lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=4912ff61a711e97c83664da2cccc8e1e
+function platform.set_coupon_status(p_coupon uuid, p_status text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=971ed4172ef343646db5d3e37ccf05a0
 function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) returns plans lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=cd03dda95db549066d39d1ed1199c005
 function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=3fd0467d3e900ff1599fdf19bb84555f
 function private.ai_cost_paise(p_model text, p_input integer, p_output integer) returns integer lang=sql security_definer=f volatility=i config=search_path="" body_md5=44bf5afa61f56947ddffe7da0c456120
@@ -2140,7 +2339,7 @@ function private.produce_appointment_reminders(p_now timestamp with time zone, p
 function private.queue_tokens_fill_date() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=8ea5b43572ff835d2a842c29c4954ef9
 function private.rate_limit_hit_key(p_policy text, p_key text) returns TABLE(allowed boolean, remaining integer, reset_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=ebd913399f02d1f5005df7016771efd8
 function private.rate_limit_key_hash(p_bucket text, p_key text) returns bytea lang=sql security_definer=f volatility=i config=search_path="" body_md5=6c8f3b30f47d818de26af5608b8c994a
-function private.rate_limit_policies() returns TABLE(bucket text, window_s integer, max_hits integer, scope text) lang=sql security_definer=f volatility=i config=search_path="" body_md5=5d108d142dd097265a16630a4b9d7ae5
+function private.rate_limit_policies() returns TABLE(bucket text, window_s integer, max_hits integer, scope text) lang=sql security_definer=f volatility=i config=search_path="" body_md5=f72913a734a6961a39a66b3949188141
 function private.recent_auth_ok(p_level text) returns boolean lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=7a28e534f4d055e132e3c9d47ef024e4
 function private.reference_catalogue_bump() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=0c0ba81388b24af5e9d3dc34a8563c01
 function private.referrals_directory_consent_guard() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=3647a19f356dc8d41fdd2ea236d17cfe
@@ -2174,7 +2373,7 @@ function private.ret_patient_identity_horizon(p_mode text, p_now timestamp with 
 function private.ret_platform_audit_1y(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=543fe8a5bcfe31c8f20df83037fd2723
 function private.ret_rate_limit_buckets_1d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=2eb565f3e2bd168e9048f1ff6b53d337
 function private.ret_removed_staff_1y(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=eb8ab1ab835c07a173b6e5fd7e0c5cae
-function private.ret_saas_billing_8y(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=5bdd5928703b67c81550bb723482e20d
+function private.ret_saas_billing_8y(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=3d7d92652a901c4ec5c1c487c6aefd1c
 function private.ret_share_tokens_30d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=4f0d00ff48a5f215278aac4035ebe197
 function private.ret_unconfirmed_users_7d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=be1d0f9ffed26706448484abe33c6a44
 function private.ret_webhook_payloads_90d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=1569fa3df7c6788daf8af54666023a78
@@ -2245,11 +2444,13 @@ function public.available_slots(p_doctor_id uuid, p_date date, p_exclude_visit_i
 function public.billing_begin_checkout_system(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=eb5630593fed278b7662e8847be7d0f0
 function public.billing_cancel_queue_system(p_action text, p_sub text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=41c69e2e460362bbd4460431082b81df
 function public.billing_collections(p_tenant_id uuid, p_from date, p_to date, p_filters jsonb, p_cursor jsonb, p_limit integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=plan_cache_mode=force_custom_plan,search_path="" body_md5=a1ce1c6fc9e75f4a1eae9331db8d04d6
-function public.billing_housekeeping_system(p_action text, p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=6ec147a259984f9f40cf13984067848e
+function public.billing_coupon_system(p_action text, p_tenant uuid, p_owner uuid, p_args jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=adf98a607de241ce0e5f51a3fb3948b5
+function public.billing_housekeeping_system(p_action text, p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=4e2bad29e104b740f2275ba88542e580
 function public.billing_notices_system(p_action text, p_tenant uuid, p_notice text, p_due_on date, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=bd09c7e8514f08519d7d3026bc5a2d12
-function public.billing_owner_command_system(p_action text, p_tenant uuid, p_actor uuid, p_args jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=360fff367c66624061ea7510522821cd
+function public.billing_owner_command_system(p_action text, p_tenant uuid, p_actor uuid, p_args jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=056e818ce2bb79e80e53f285aeec49f3
 function public.billing_reconcile_system(p_action text, p_tenant uuid, p_details jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=7947af921f47bd82e094e151ec17ba15
 function public.billing_record_payment_system(p_snapshot jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=ea9a6dda97438121d2c4b81a9792334b
+function public.billing_refund_system(p_action text, p_refund uuid, p_args jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=3c7d966729b4668c3544fdb76977969b
 function public.billing_sync_apply_system(p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=e71836e7f2c8954a095db1c8ec621b4f
 function public.billing_tick_system(p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=0b71800f1ff7773d73f4b5dfe62e0a78
 function public.billing_webhook_record_system(p_event_id text, p_event_type text, p_subscription_id text, p_payload jsonb) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=eb1e96fea38ae3715d1b9823810dc351
@@ -2316,7 +2517,7 @@ function public.mark_no_show(p_tenant_id uuid, p_visit_id uuid, p_client_request
 function public.mark_signup_completed() returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=cdf75a9358e4b8abb4ef638f585c5a82
 function public.memberships_profile_update_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=51a190e31251f3d6b271c6761b80e297
 function public.my_account_security() returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=3a86bee83999d70e49f965ba3f01b5aa
-function public.my_billing_overview() returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=4b21e71b80ea3e2dfc4a4eaababe8781
+function public.my_billing_overview() returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=97b1f65af5ef19a2f911aae38cee377a
 function public.my_clinic_creation_eligibility() returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=d6989a2d45341afae08ed698cf02c5d4
 function public.my_entitlements(p_tenant uuid) returns TABLE(key text, enabled boolean, limit_value bigint) lang=sql security_definer=t volatility=s config=search_path="" body_md5=b47c81184d11c8adf99f09f76520ff32
 function public.my_tenant_access(p_tenant uuid) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=a31ab21d762791e16d6784402fbb25a9
@@ -2531,45 +2732,78 @@ grant function authz.role_has_permission(p_role text, p_perm text) EXECUTE to au
 grant function authz.role_has_permission(p_role text, p_perm text) EXECUTE to service_role
 grant function authz.tenant_ids_with(p_perm text) EXECUTE to authenticated
 grant function authz.today_topic_allowed(p_topic text) EXECUTE to authenticated
+grant function billing_internal.add_ist_months(p_at timestamp with time zone, p_months integer) EXECUTE to service_role
 grant function billing_internal.apply_provider_state(p_tenant uuid, p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.begin_checkout(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.begin_replacement(p_tenant uuid, p_sub text, p_mode text, p_now timestamp with time zone, p_expected_version integer) EXECUTE to service_role
+grant function billing_internal.checkout_base_start(p_tenant uuid, p_price uuid, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.checkout_expired(p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.complete_replacement(p_tenant uuid, p_snapshot jsonb, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.coupon_apply(p_tenant uuid, p_subscription_id text, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.coupon_eligibility(p_coupon uuid, p_code uuid, p_tenant uuid, p_owner uuid, p_price uuid, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.coupon_preview(p_tenant uuid, p_owner uuid, p_code text, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.coupon_pricing(p_kind text, p_percent_bp integer, p_amount_off bigint, p_base bigint, p_rate_bp integer, p_charge bigint) EXECUTE to service_role
+grant function billing_internal.coupon_release(p_tenant uuid, p_redemption uuid, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.coupon_reserve(p_tenant uuid, p_owner uuid, p_code text, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.coupon_terms(p_coupon uuid, p_price uuid, p_supply text, p_base timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.credit_note_split(p_inv_taxable bigint, p_inv_cgst bigint, p_inv_sgst bigint, p_inv_igst bigint, p_inv_total bigint, p_prior_taxable bigint, p_prior_cgst bigint, p_prior_sgst bigint, p_prior_igst bigint, p_prior_total bigint, p_amount bigint) EXECUTE to service_role
 grant function billing_internal.entitlement_limit(p_tenant uuid, p_key text, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.gst_state_code_valid(p_code text) EXECUTE to service_role
 grant function billing_internal.gstin_valid(p_gstin text) EXECUTE to service_role
 grant function billing_internal.has_entitlement(p_tenant uuid, p_key text, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.issue_credit_note(p_refund uuid, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.issue_invoice(p_payment uuid, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.lifecycle_cfg(p_tenant uuid) EXECUTE to service_role
 grant function billing_internal.lifecycle_tick(p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.normalise_code(p_code text) EXECUTE to service_role
 grant function billing_internal.notices_due(p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.owner_cancel(p_tenant uuid, p_actor uuid, p_now timestamp with time zone, p_expected_version integer) EXECUTE to service_role
 grant function billing_internal.provider_next_state(p_state jsonb, p_snapshot jsonb, p_cfg jsonb, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.record_payment(p_tenant uuid, p_payment jsonb, p_subscription_id text, p_method text, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.record_webhook_event(p_event_id text, p_event_type text, p_subscription_id text, p_payload jsonb, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.refund_request(p_payment uuid, p_amount bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid, p_channel text, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.release_stale_reservations(p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.replacement_terms(p_tenant uuid, p_mode text, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.resolve_entitlement(p_tenant uuid, p_key text, p_now timestamp with time zone, OUT enabled boolean, OUT limit_value bigint) EXECUTE to service_role
+grant function billing_internal.settle_refund(p_refund jsonb, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.signup_open() EXECUTE to service_role
 grant function billing_internal.snapshot_assert(p_snapshot jsonb) EXECUTE to service_role
 grant function billing_internal.stale_checkouts(p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.standard_price(p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.start_trial(p_tenant uuid, p_plan_price_id uuid, p_now timestamp with time zone) EXECUTE to service_role
+grant function billing_internal.supply_type(p_tenant uuid) EXECUTE to service_role
 grant function billing_internal.sync_apply(p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.tax_split(p_taxable bigint, p_rate_bp integer, p_intra boolean) EXECUTE to service_role
 grant function billing_internal.tenant_access_level(p_tenant uuid, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.tick_next_state(p_state jsonb, p_cfg jsonb, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.webhook_event_finish(p_event_id text, p_error text, p_now timestamp with time zone) EXECUTE to service_role
+grant function platform.apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.approve_retention_rule(p_rule text, p_run_id uuid, p_note text, p_actor uuid) EXECUTE to authenticated
+grant function platform.create_coupon(p_spec jsonb, p_actor uuid) EXECUTE to authenticated
+grant function platform.create_coupon(p_spec jsonb, p_actor uuid) EXECUTE to service_role
 grant function platform.create_plan_price(p_plan_code text, p_billing_model text, p_base_amount_paise bigint, p_tax_rate_bp integer, p_tax_inclusive boolean, p_provider_plan_id text, p_active_from timestamp with time zone, p_actor uuid) EXECUTE to authenticated
 grant function platform.create_plan_price(p_plan_code text, p_billing_model text, p_base_amount_paise bigint, p_tax_rate_bp integer, p_tax_inclusive boolean, p_provider_plan_id text, p_active_from timestamp with time zone, p_actor uuid) EXECUTE to service_role
 grant function platform.extend_trial(p_tenant uuid, p_by interval, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.extend_trial(p_tenant uuid, p_by interval, p_reason text, p_actor uuid) EXECUTE to service_role
+grant function platform.generate_codes(p_coupon uuid, p_count integer, p_prefix text, p_single_use boolean, p_assigned_emails text[], p_actor uuid, p_code text) EXECUTE to authenticated
+grant function platform.generate_codes(p_coupon uuid, p_count integer, p_prefix text, p_single_use boolean, p_assigned_emails text[], p_actor uuid, p_code text) EXECUTE to service_role
 grant function platform.grant_override(p_tenant uuid, p_key text, p_enabled boolean, p_limit bigint, p_expires_at timestamp with time zone, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.grant_override(p_tenant uuid, p_key text, p_enabled boolean, p_limit bigint, p_expires_at timestamp with time zone, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.grant_owner_new_clinic(p_user uuid, p_with_trial boolean, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.grant_owner_new_clinic(p_user uuid, p_with_trial boolean, p_reason text, p_actor uuid) EXECUTE to service_role
+grant function platform.refund_payment(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.refund_payment(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid) EXECUTE to service_role
+grant function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) EXECUTE to authenticated
+grant function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) EXECUTE to service_role
 grant function platform.retention_dry_run_all(p_actor uuid) EXECUTE to authenticated
 grant function platform.retention_dry_run_all(p_actor uuid) EXECUTE to service_role
+grant function platform.revoke_redemption(p_redemption uuid, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.revoke_redemption(p_redemption uuid, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.set_comp(p_tenant uuid, p_until timestamp with time zone, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.set_comp(p_tenant uuid, p_until timestamp with time zone, p_reason text, p_actor uuid) EXECUTE to service_role
+grant function platform.set_coupon_status(p_coupon uuid, p_status text, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.set_coupon_status(p_coupon uuid, p_status text, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) EXECUTE to authenticated
 grant function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) EXECUTE to service_role
 grant function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) EXECUTE to authenticated
@@ -2626,11 +2860,13 @@ grant function public.available_slots(p_doctor_id uuid, p_date date, p_exclude_v
 grant function public.billing_begin_checkout_system(p_tenant uuid, p_provider_subscription_id text, p_plan_price_id uuid, p_allow_unlinked_price boolean, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_cancel_queue_system(p_action text, p_sub text, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_collections(p_tenant_id uuid, p_from date, p_to date, p_filters jsonb, p_cursor jsonb, p_limit integer) EXECUTE to authenticated
+grant function public.billing_coupon_system(p_action text, p_tenant uuid, p_owner uuid, p_args jsonb, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_housekeeping_system(p_action text, p_tenant uuid, p_provider_subscription_id text, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_notices_system(p_action text, p_tenant uuid, p_notice text, p_due_on date, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_owner_command_system(p_action text, p_tenant uuid, p_actor uuid, p_args jsonb, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_reconcile_system(p_action text, p_tenant uuid, p_details jsonb, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_record_payment_system(p_snapshot jsonb, p_now timestamp with time zone) EXECUTE to service_role
+grant function public.billing_refund_system(p_action text, p_refund uuid, p_args jsonb, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_sync_apply_system(p_snapshot jsonb, p_event_id text, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_tick_system(p_now timestamp with time zone) EXECUTE to service_role
 grant function public.billing_webhook_record_system(p_event_id text, p_event_type text, p_subscription_id text, p_payload jsonb) EXECUTE to service_role
@@ -2842,11 +3078,13 @@ grant table billing_internal.billing_notices INSERT to service_role
 grant table billing_internal.billing_notices SELECT to service_role
 grant table billing_internal.billing_notices UPDATE to service_role
 grant table billing_internal.billing_owner_ledger SELECT to service_role
+grant table billing_internal.coupon_redemptions SELECT to service_role
 grant table billing_internal.provider_webhook_events INSERT to service_role
 grant table billing_internal.provider_webhook_events SELECT to service_role
 grant table billing_internal.provider_webhook_events UPDATE to service_role
 grant table billing_internal.reconcile_findings INSERT to service_role
 grant table billing_internal.reconcile_findings SELECT to service_role
+grant table billing_internal.saas_refunds SELECT to service_role
 grant table billing_internal.subscriptions_to_cancel SELECT to service_role
 grant table public.ai_calls SELECT to authenticated
 grant table public.ai_calls SELECT to service_role
@@ -3391,15 +3629,41 @@ grant table public.webhook_subscriptions TRUNCATE to service_role
 grant table public.webhook_subscriptions UPDATE to service_role
 index billing_internal.billing_notices_pkey CREATE UNIQUE INDEX billing_notices_pkey ON billing_internal.billing_notices USING btree (tenant_id, notice, due_on)
 index billing_internal.billing_owner_ledger_pkey CREATE UNIQUE INDEX billing_owner_ledger_pkey ON billing_internal.billing_owner_ledger USING btree (owner_user_id)
+index billing_internal.coupon_applicability_pkey CREATE UNIQUE INDEX coupon_applicability_pkey ON billing_internal.coupon_applicability USING btree (id)
+index billing_internal.coupon_codes_code_key CREATE UNIQUE INDEX coupon_codes_code_key ON billing_internal.coupon_codes USING btree (code)
+index billing_internal.coupon_codes_pkey CREATE UNIQUE INDEX coupon_codes_pkey ON billing_internal.coupon_codes USING btree (id)
+index billing_internal.coupon_provider_offers_one CREATE UNIQUE INDEX coupon_provider_offers_one ON billing_internal.coupon_provider_offers USING btree (coupon_id, plan_price_id, supply_type)
+index billing_internal.coupon_provider_offers_pkey CREATE UNIQUE INDEX coupon_provider_offers_pkey ON billing_internal.coupon_provider_offers USING btree (id)
+index billing_internal.coupon_redemptions_pkey CREATE UNIQUE INDEX coupon_redemptions_pkey ON billing_internal.coupon_redemptions USING btree (id)
+index billing_internal.coupons_pkey CREATE UNIQUE INDEX coupons_pkey ON billing_internal.coupons USING btree (id)
 index billing_internal.idx_billing_owner_ledger_email CREATE INDEX idx_billing_owner_ledger_email ON billing_internal.billing_owner_ledger USING btree (email_normalised)
+index billing_internal.idx_coupon_applicability_coupon CREATE INDEX idx_coupon_applicability_coupon ON billing_internal.coupon_applicability USING btree (coupon_id)
+index billing_internal.idx_coupon_applicability_plan CREATE INDEX idx_coupon_applicability_plan ON billing_internal.coupon_applicability USING btree (plan_id)
+index billing_internal.idx_coupon_applicability_price CREATE INDEX idx_coupon_applicability_price ON billing_internal.coupon_applicability USING btree (plan_price_id)
+index billing_internal.idx_coupon_codes_coupon CREATE INDEX idx_coupon_codes_coupon ON billing_internal.coupon_codes USING btree (coupon_id)
+index billing_internal.idx_coupon_provider_offers_offer CREATE INDEX idx_coupon_provider_offers_offer ON billing_internal.coupon_provider_offers USING btree (provider_offer_id)
+index billing_internal.idx_coupon_provider_offers_price CREATE INDEX idx_coupon_provider_offers_price ON billing_internal.coupon_provider_offers USING btree (plan_price_id)
+index billing_internal.idx_coupon_redemptions_code CREATE INDEX idx_coupon_redemptions_code ON billing_internal.coupon_redemptions USING btree (coupon_code_id, status)
+index billing_internal.idx_coupon_redemptions_coupon CREATE INDEX idx_coupon_redemptions_coupon ON billing_internal.coupon_redemptions USING btree (coupon_id, status)
+index billing_internal.idx_coupon_redemptions_owner CREATE INDEX idx_coupon_redemptions_owner ON billing_internal.coupon_redemptions USING btree (owner_user_id)
+index billing_internal.idx_coupon_redemptions_price CREATE INDEX idx_coupon_redemptions_price ON billing_internal.coupon_redemptions USING btree (plan_price_id)
+index billing_internal.idx_coupon_redemptions_tenant CREATE INDEX idx_coupon_redemptions_tenant ON billing_internal.coupon_redemptions USING btree (tenant_id, status)
 index billing_internal.idx_provider_webhook_events_received CREATE INDEX idx_provider_webhook_events_received ON billing_internal.provider_webhook_events USING btree (received_at)
 index billing_internal.idx_provider_webhook_events_subscription CREATE INDEX idx_provider_webhook_events_subscription ON billing_internal.provider_webhook_events USING btree (provider_subscription_id, received_at)
 index billing_internal.idx_reconcile_findings_found CREATE INDEX idx_reconcile_findings_found ON billing_internal.reconcile_findings USING btree (found_at)
+index billing_internal.idx_saas_refunds_credit_note CREATE INDEX idx_saas_refunds_credit_note ON billing_internal.saas_refunds USING btree (credit_note_id)
+index billing_internal.idx_saas_refunds_payment CREATE INDEX idx_saas_refunds_payment ON billing_internal.saas_refunds USING btree (saas_payment_id, status)
+index billing_internal.idx_saas_refunds_tenant CREATE INDEX idx_saas_refunds_tenant ON billing_internal.saas_refunds USING btree (tenant_id, created_at)
 index billing_internal.provider_webhook_events_pkey CREATE UNIQUE INDEX provider_webhook_events_pkey ON billing_internal.provider_webhook_events USING btree (event_id)
 index billing_internal.reconcile_findings_pkey CREATE UNIQUE INDEX reconcile_findings_pkey ON billing_internal.reconcile_findings USING btree (id)
 index billing_internal.saas_invoice_sequences_pkey CREATE UNIQUE INDEX saas_invoice_sequences_pkey ON billing_internal.saas_invoice_sequences USING btree (fy, series)
+index billing_internal.saas_refunds_idempotency_key_key CREATE UNIQUE INDEX saas_refunds_idempotency_key_key ON billing_internal.saas_refunds USING btree (idempotency_key)
+index billing_internal.saas_refunds_pkey CREATE UNIQUE INDEX saas_refunds_pkey ON billing_internal.saas_refunds USING btree (id)
+index billing_internal.saas_refunds_provider_refund_id_key CREATE UNIQUE INDEX saas_refunds_provider_refund_id_key ON billing_internal.saas_refunds USING btree (provider_refund_id)
 index billing_internal.signup_completions_pkey CREATE UNIQUE INDEX signup_completions_pkey ON billing_internal.signup_completions USING btree (user_id)
 index billing_internal.subscriptions_to_cancel_pkey CREATE UNIQUE INDEX subscriptions_to_cancel_pkey ON billing_internal.subscriptions_to_cancel USING btree (provider_subscription_id)
+index billing_internal.uq_coupon_redemptions_live CREATE UNIQUE INDEX uq_coupon_redemptions_live ON billing_internal.coupon_redemptions USING btree (tenant_id) WHERE (status = ANY (ARRAY['reserved'::text, 'applied'::text]))
+index billing_internal.uq_saas_refunds_cancel_race CREATE UNIQUE INDEX uq_saas_refunds_cancel_race ON billing_internal.saas_refunds USING btree (saas_payment_id) WHERE (reason_code = 'cancel_race'::text)
 index ops.ai_usage_platform_monthly_pkey CREATE UNIQUE INDEX ai_usage_platform_monthly_pkey ON ops.ai_usage_platform_monthly USING btree (period, feature, model)
 index ops.alert_rules_pkey CREATE UNIQUE INDEX alert_rules_pkey ON ops.alert_rules USING btree (rule)
 index ops.alerts_last_seen CREATE INDEX alerts_last_seen ON ops.alerts USING btree (last_seen)
@@ -3643,6 +3907,7 @@ index public.idx_referrals_tenant_sent_id CREATE INDEX idx_referrals_tenant_sent
 index public.idx_referrals_tenant_status_sent CREATE INDEX idx_referrals_tenant_status_sent ON public.referrals USING btree (tenant_id, status, sent_at DESC)
 index public.idx_referrals_tenant_visit CREATE INDEX idx_referrals_tenant_visit ON public.referrals USING btree (tenant_id, visit_id)
 index public.idx_referrals_visit CREATE INDEX idx_referrals_visit ON public.referrals USING btree (visit_id)
+index public.idx_saas_invoices_coupon_redemption CREATE INDEX idx_saas_invoices_coupon_redemption ON public.saas_invoices USING btree (coupon_redemption_id)
 index public.idx_saas_invoices_credit_note_of CREATE INDEX idx_saas_invoices_credit_note_of ON public.saas_invoices USING btree (credit_note_of)
 index public.idx_saas_invoices_payment CREATE INDEX idx_saas_invoices_payment ON public.saas_invoices USING btree (payment_id)
 index public.idx_saas_invoices_tenant CREATE INDEX idx_saas_invoices_tenant ON public.saas_invoices USING btree (tenant_id, issued_at)
@@ -3895,10 +4160,17 @@ policy storage.objects.prescriptions_rx_insert cmd=a permissive=t roles=authenti
 policy storage.objects.prescriptions_rx_select cmd=r permissive=t roles=authenticated using=((bucket_id = 'prescriptions'::text) AND (name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/rx_v[0-9]{1,9}\.pdf$'::text) AND (split_part(name, '/'::text, 1) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('prescriptions:view'::text) t(t))) AND (split_part(name, '/'::text, 2) <> ALL (ARRAY( SELECT (h.h)::text AS h    FROM authz.hidden_visit_ids() h(h))))) check=-
 relation billing_internal.billing_notices kind=r rls=t force_rls=f
 relation billing_internal.billing_owner_ledger kind=r rls=t force_rls=f
+relation billing_internal.coupon_applicability kind=r rls=t force_rls=f
+relation billing_internal.coupon_applicability_id_seq kind=S rls=f force_rls=f
+relation billing_internal.coupon_codes kind=r rls=t force_rls=f
+relation billing_internal.coupon_provider_offers kind=r rls=t force_rls=f
+relation billing_internal.coupon_redemptions kind=r rls=t force_rls=f
+relation billing_internal.coupons kind=r rls=t force_rls=f
 relation billing_internal.provider_webhook_events kind=r rls=t force_rls=f
 relation billing_internal.reconcile_findings kind=r rls=t force_rls=f
 relation billing_internal.reconcile_findings_id_seq kind=S rls=f force_rls=f
 relation billing_internal.saas_invoice_sequences kind=r rls=t force_rls=f
+relation billing_internal.saas_refunds kind=r rls=t force_rls=f
 relation billing_internal.signup_completions kind=r rls=t force_rls=f
 relation billing_internal.subscriptions_to_cancel kind=r rls=t force_rls=f
 relation ops.ai_usage_platform_monthly kind=r rls=t force_rls=f
@@ -4124,6 +4396,7 @@ trigger public.schedule_blocks.schedule_blocks_clinic_version_delete CREATE TRIG
 trigger public.schedule_blocks.schedule_blocks_clinic_version_insert CREATE TRIGGER schedule_blocks_clinic_version_insert AFTER INSERT ON public.schedule_blocks REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_schedule_blocks()
 trigger public.schedule_blocks.schedule_blocks_clinic_version_update CREATE TRIGGER schedule_blocks_clinic_version_update AFTER UPDATE ON public.schedule_blocks REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_schedule_blocks()
 trigger public.tenant_subscriptions.tenant_subscriptions_clinic_version_update CREATE TRIGGER tenant_subscriptions_clinic_version_update AFTER UPDATE ON public.tenant_subscriptions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_tenant_subscriptions_update()
+trigger public.tenant_subscriptions.tenant_subscriptions_coupon_forfeit CREATE TRIGGER tenant_subscriptions_coupon_forfeit AFTER UPDATE OF status ON public.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION billing_internal.coupon_forfeit_on_expiry()
 trigger public.tenant_subscriptions.tenant_subscriptions_lock_side_effects CREATE TRIGGER tenant_subscriptions_lock_side_effects AFTER UPDATE OF status ON public.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION private.billing_lock_side_effects()
 trigger public.tenant_subscriptions.tenant_subscriptions_owner_ledger CREATE TRIGGER tenant_subscriptions_owner_ledger AFTER UPDATE OF status ON public.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION private.billing_ledger_from_subscription()
 trigger public.tenants.tenants_clinic_version_update CREATE TRIGGER tenants_clinic_version_update AFTER UPDATE ON public.tenants REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_tenants_update()

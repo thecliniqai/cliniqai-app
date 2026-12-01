@@ -650,6 +650,16 @@ const REQUIRED_FILES = [
   "tests/billing/invoice-pdf-golden.spec.ts",
   "tests/billing/invoice-numbering-db.spec.ts",
   "tests/billing/fake-provider.spec.ts",
+  // V2-13b 13B-06: coupon pricing (TS = SQL), the owner copy and onboarding headers, the validation action (uniform refusal,
+  // limiter), the redemption race.
+  "tests/billing/coupon-pricing.spec.ts",
+  "tests/billing/coupon-copy.spec.ts",
+  "tests/billing/coupon-validation-db.spec.ts",
+  "tests/billing/coupon-race-db.spec.ts",
+  // V2-13b 13B-07: the credit-note split (TS = SQL); refunds, refund webhooks and reconcile through the real route, runner and handlers
+  // (FF-13, FF-14).
+  "tests/billing/credit-note-split.spec.ts",
+  "tests/billing/refund-webhooks-db.spec.ts",
 ];
 
 const file = process.argv[2];

@@ -38,18 +38,27 @@ interface FakeSub extends ProviderSubscription {
   chargePaise: number;
 }
 
+/** A Razorpay flat offer as registered in the Dashboard (13B-06): the amount off each discounted charge, for N cycles or forever. */
+export interface FakeOffer {
+  amountPaise: number;
+  cycles: number | null;
+}
+
 interface FakeStore {
   subs: Map<string, FakeSub>;
   payments: Map<string, ProviderPayment>;
   invoices: Map<string, ProviderInvoice>;
   refunds: Map<string, ProviderRefund>;
+  offers: Map<string, FakeOffer>;
 }
 
 const STORE = Symbol.for("clinicos.billing.fakeStore");
 
 function store(): FakeStore {
   const holder = globalThis as { [STORE]?: FakeStore };
-  holder[STORE] ??= { subs: new Map(), payments: new Map(), invoices: new Map(), refunds: new Map() };
+  holder[STORE] ??= { subs: new Map(), payments: new Map(), invoices: new Map(), refunds: new Map(), offers: new Map() };
+  // A store created before 13B-06 (a long-lived dev process) gains the offers map.
+  holder[STORE].offers ??= new Map();
   return holder[STORE];
 }
 
@@ -99,6 +108,21 @@ function event(type: string, sub: FakeSub, payment: ProviderPayment | null, now:
   };
 }
 
+/** A refund.* webhook event as Razorpay sends it (13B-07). */
+export function refundEvent(type: "refund.processed" | "refund.failed" | "refund.created", refund: ProviderRefund, now: Date): FakeWebhookEvent {
+  return {
+    eventId: newId("evt"),
+    body: JSON.stringify({
+      entity: "event",
+      account_id: "acc_FakeAccount0001",
+      event: type,
+      contains: ["refund"],
+      payload: { refund: { entity: refund } },
+      created_at: unixOf(now),
+    }),
+  };
+}
+
 export interface FakeBillingOptions {
   now: () => Date;
   webhookSecret?: string;
@@ -123,6 +147,8 @@ export class FakeBillingProvider implements BillingProvider {
   // -- BillingProvider ----------------------------------------------------------------------------------------------------
   async createSubscription(input: CreateSubscriptionInput): Promise<ProviderSubscription> {
     const now = this.now();
+    // Razorpay: "the offer must be valid and unexpired" at creation (SUB §14.1).
+    if (input.offerId && !store().offers.has(input.offerId)) throw new BillingProviderError("provider_rejected", false, 400, "BAD_REQUEST_ERROR");
     const sub: FakeSub = {
       id: newId("sub"),
       entity: "subscription",
@@ -180,7 +206,8 @@ export class FakeBillingProvider implements BillingProvider {
   async fetchPayment(paymentId: string): Promise<ProviderPayment> {
     const payment = store().payments.get(paymentId);
     if (!payment) throw new BillingProviderError("provider_not_found", false, 404, "BAD_REQUEST_ERROR");
-    return { ...payment };
+    const refunded = [...store().refunds.values()].filter((r) => r.payment_id === paymentId && r.status === "processed").reduce((n, r) => n + r.amount, 0);
+    return { ...payment, amount_refunded: refunded };
   }
 
   async refund(paymentId: string, input: RefundInput): Promise<ProviderRefund> {
@@ -199,6 +226,7 @@ export class FakeBillingProvider implements BillingProvider {
       status: "processed",
       receipt: input.receipt,
       created_at: unixOf(this.now()),
+      speed_processed: input.speed === "optimum" ? "instant" : "normal",
     };
     store().refunds.set(refund.id, refund);
     return { ...refund };
@@ -297,10 +325,13 @@ export class FakeBillingProvider implements BillingProvider {
     sub.current_start = sub.paid_count === 0 ? Math.min(start, unixOf(now)) : start;
     sub.current_end = addMonthUnix(sub.current_start);
     sub.charge_at = sub.current_end;
+    // 13B-06: a linked flat offer discounts its cycles (counted from the first charged cycle).
+    const offer = sub.offer_id ? store().offers.get(sub.offer_id) : undefined;
+    const discounted = offer && (offer.cycles === null || sub.paid_count < offer.cycles) ? offer.amountPaise : 0;
     sub.paid_count += 1;
     sub.failures = 0;
     sub.status = "active";
-    const paid = this.payment(sub, sub.chargePaise, "captured", method, now);
+    const paid = this.payment(sub, sub.chargePaise - discounted, "captured", method, now);
     return event("subscription.charged", sub, paid, now);
   }
 
@@ -311,6 +342,35 @@ export class FakeBillingProvider implements BillingProvider {
     sub.status = "cancelled";
     sub.ended_at = unixOf(now);
     return event("subscription.cancelled", sub, null, now);
+  }
+
+  /** Registers a Dashboard offer (13B-06; Razorpay has no create-offer API). */
+  registerOffer(offerId: string, offer: FakeOffer): void {
+    store().offers.set(offerId, { ...offer });
+  }
+
+  /**
+   * A refund made by hand in the Razorpay Dashboard (13B-07: reconcile imports it): no receipt of ours. Returns the refund.processed
+   * webhook event Razorpay would send.
+   */
+  dashboardRefund(paymentId: string, amountPaise: number): FakeWebhookEvent {
+    const payment = store().payments.get(paymentId);
+    const refunded = [...store().refunds.values()].filter((r) => r.payment_id === paymentId).reduce((n, r) => n + r.amount, 0);
+    if (!payment || payment.status !== "captured" || amountPaise <= 0 || refunded + amountPaise > payment.amount) {
+      throw new BillingProviderError("provider_rejected", false, 400, "BAD_REQUEST_ERROR");
+    }
+    const now = this.now();
+    const refund: ProviderRefund = {
+      id: newId("rfnd"),
+      entity: "refund",
+      payment_id: paymentId,
+      amount: amountPaise,
+      status: "processed",
+      receipt: null,
+      created_at: unixOf(now),
+    };
+    store().refunds.set(refund.id, refund);
+    return refundEvent("refund.processed", refund, now);
   }
 
   /** Sets the per-charge amount (the plan price's charge, or a discounted offer amount). */
@@ -325,5 +385,6 @@ export class FakeBillingProvider implements BillingProvider {
     s.payments.clear();
     s.invoices.clear();
     s.refunds.clear();
+    s.offers.clear();
   }
 }

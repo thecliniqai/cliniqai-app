@@ -170,8 +170,14 @@ select set_eq(
         'retention_dry_run_all:true:true:authenticated,service_role', 'approve_retention_rule:true:true:authenticated',
         'suspend_retention_rule:true:true:authenticated,service_role',
         -- V2-13b 13B-02: the owner new-clinic grant.
-        'grant_owner_new_clinic:true:true:authenticated,service_role']::text[],
-  'platform has exactly the nine RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
+        'grant_owner_new_clinic:true:true:authenticated,service_role',
+        -- V2-13b 13B-06: the coupon RPCs (SUB §14.3).
+        'create_coupon:true:true:authenticated,service_role', 'generate_codes:true:true:authenticated,service_role',
+        'register_provider_offer:true:true:authenticated,service_role', 'set_coupon_status:true:true:authenticated,service_role',
+        'apply_coupon_to_tenant:true:true:authenticated,service_role', 'revoke_redemption:true:true:authenticated,service_role',
+        -- V2-13b 13B-07: the refund RPC (SUB §14.7).
+        'refund_payment:true:true:authenticated,service_role']::text[],
+  'platform has exactly the sixteen RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||
           coalesce((select string_agg(a.grantee::regrole::text, ',' order by 1)

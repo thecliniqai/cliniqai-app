@@ -18,6 +18,8 @@ import { timedRoute } from "@/lib/observability/server-timing";
  *   {action: "charge", subscriptionId, success}            → a debit (success / failure, the fourth failure halts)
  *   {action: "revoke", subscriptionId}                     → mandate revoked from the UPI app
  *   {action: "set_now", at: ISO | null}                    → the billing clock (TEST_NOW)
+ *   {action: "register_offer", offerId, amountPaise, cycles} → a Dashboard flat offer (13B-06; Razorpay has no create-offer API)
+ *   {action: "dashboard_refund", paymentId, amountPaise}   → a refund made by hand in the Dashboard (13B-07; reconcile imports it)
  *   {action: "reset"}                                      → empty Fake
  * Events come back unsigned (`{eventId, body}`): the caller signs them with its own webhook secret and posts them to
  * /api/webhooks/razorpay, so the webhook path the e2e exercises is the real one.
@@ -43,6 +45,17 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("charge"), subscriptionId, success: z.boolean() }).strict(),
   z.object({ action: z.literal("revoke"), subscriptionId }).strict(),
   z.object({ action: z.literal("set_now"), at: z.string().datetime({ offset: true }).nullable() }).strict(),
+  z
+    .object({
+      action: z.literal("register_offer"),
+      offerId: z.string().regex(PROVIDER_ID_PATTERN),
+      amountPaise: z.number().int().positive(),
+      cycles: z.number().int().positive().nullable(),
+    })
+    .strict(),
+  z
+    .object({ action: z.literal("dashboard_refund"), paymentId: z.string().regex(PROVIDER_ID_PATTERN), amountPaise: z.number().int().positive() })
+    .strict(),
   z.object({ action: z.literal("reset") }).strict(),
 ]);
 
@@ -108,6 +121,11 @@ async function handlePost(request: NextRequest): Promise<NextResponse> {
       case "set_now":
         setTestNow(body.at === null ? null : new Date(body.at));
         return NextResponse.json({ ok: true }, { headers: NO_STORE });
+      case "register_offer":
+        fake.registerOffer(body.offerId, { amountPaise: body.amountPaise, cycles: body.cycles });
+        return NextResponse.json({ ok: true }, { headers: NO_STORE });
+      case "dashboard_refund":
+        return NextResponse.json(fake.dashboardRefund(body.paymentId, body.amountPaise), { headers: NO_STORE });
       case "reset":
         FakeBillingProvider.reset();
         return NextResponse.json({ ok: true }, { headers: NO_STORE });

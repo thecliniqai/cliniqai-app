@@ -16,7 +16,7 @@ select set_eq(
       where n.nspname in ('ops', 'billing_internal', 'platform') and c.relkind in ('r', 'p')
         and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
         and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped) $$,
-  array['billing_internal.billing_notices', 'billing_internal.reconcile_findings', 'billing_internal.subscriptions_to_cancel', 'ops.audit_seals', 'ops.auth_events', 'ops.error_events', 'ops.jobs', 'ops.storage_deletions']::text[],
+  array['billing_internal.billing_notices', 'billing_internal.coupon_redemptions', 'billing_internal.reconcile_findings', 'billing_internal.saas_refunds', 'billing_internal.subscriptions_to_cancel', 'ops.audit_seals', 'ops.auth_events', 'ops.error_events', 'ops.jobs', 'ops.storage_deletions']::text[],
   'every ops / billing_internal / platform table with a tenant_id has a row in the matrix, and nothing else'
 );
 
