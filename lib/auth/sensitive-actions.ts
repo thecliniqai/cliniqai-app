@@ -24,6 +24,13 @@
 export const SENSITIVE_ACTIONS = {
   // Staff management: invite, remove, role or permission edit.
   "staff.invite": ["features/staff/actions.ts#inviteStaff"],
+  // V2-13b 13B-05 (AUTH §4.6, D-11 "subscription and mandate"): the owner's cancel, and every new mandate (resume, change method,
+  // re-purchase) with its confirmation.
+  "billing.subscription.cancel": ["features/subscriptions/commands.ts#cancelSubscriptionAction"],
+  "billing.mandate.change": [
+    "features/subscriptions/commands.ts#startReplacementAction",
+    "features/subscriptions/commands.ts#verifyReplacementAction",
+  ],
   "staff.invite.resend": ["features/staff/actions.ts#resendInvite"],
   "staff.invite.revoke": ["features/staff/actions.ts#revokeInvite"],
   "staff.remove": ["features/staff/actions.ts#removeStaff"],
@@ -126,6 +133,12 @@ export const RECENT_AUTH_ACTIONS = {
   "staff.suspend": { level: "sensitive", entries: ["features/staff/actions.ts#suspendStaffAction"], when: "owner or admin target" },
   "staff.reactivate": { level: "sensitive", entries: ["features/staff/actions.ts#reactivateStaffAction"], when: "owner or admin target" },
   "staff.owner_transfer": { level: "most-sensitive", entries: ["features/staff/actions.ts#transferOwnershipAction"] },
+  // V2-13b 13B-05: subscription and mandate (the D-11 list's first row now has its in-app writes).
+  "billing.subscription.cancel": { level: "sensitive", entries: ["features/subscriptions/commands.ts#cancelSubscriptionAction"] },
+  "billing.mandate.change": {
+    level: "sensitive",
+    entries: ["features/subscriptions/commands.ts#startReplacementAction", "features/subscriptions/commands.ts#verifyReplacementAction"],
+  },
   "api_keys.create": { level: "sensitive", entries: ["features/api-keys/actions.ts#createApiKey"] },
   "api_keys.revoke": { level: "sensitive", entries: ["features/api-keys/actions.ts#revokeApiKey"] },
   "api_keys.switch": { level: "sensitive", entries: ["features/api-keys/actions.ts#setApiEnabled"] },

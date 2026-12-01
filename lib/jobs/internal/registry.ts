@@ -6,6 +6,9 @@
 import { serverEnv } from "@/lib/env-server";
 import { ALERT_NOTIFY_HANDLERS } from "./handlers/alert-notify";
 import { AUDIT_SEAL_HANDLERS } from "./handlers/audit-seal";
+import { BILLING_HOUSEKEEPING_HANDLERS } from "./handlers/billing-housekeeping";
+import { BILLING_LIFECYCLE_HANDLERS } from "./handlers/billing-lifecycle";
+import { BILLING_SYNC_HANDLERS } from "./handlers/billing-sync";
 import { DRILL_HANDLERS } from "./handlers/drill";
 import { EMAIL_INVITE_HANDLERS } from "./handlers/email-invite";
 import { MESSAGE_REPLY_UNMATCHED_HANDLERS } from "./handlers/message-reply-unmatched";
@@ -20,11 +23,15 @@ import type { HandlerMap } from "./types";
 /**
  * The production handlers. 04-03a: `message.send`; 04-03b: `webhook.deliver`; 04-03c: `message.reply_unmatched`;
  * 04-04: `alert.notify`; V2-05 05-07b: `email.invite`; V2-12A 12A-04: `reminder.scan`; V2-13: `audit.seal`, `retention.sweep`,
- * `privacy.execute`, `storage.delete`.
+ * `privacy.execute`, `storage.delete`; V2-13b: `billing.sync_subscription`, `billing.housekeeping`, `billing.tick`, `billing.reconcile`,
+ * `billing.notify`.
  */
 const PRODUCTION_HANDLERS: HandlerMap = {
   ...ALERT_NOTIFY_HANDLERS,
   ...AUDIT_SEAL_HANDLERS,
+  ...BILLING_HOUSEKEEPING_HANDLERS,
+  ...BILLING_LIFECYCLE_HANDLERS,
+  ...BILLING_SYNC_HANDLERS,
   ...EMAIL_INVITE_HANDLERS,
   ...MESSAGE_SEND_HANDLERS,
   ...MESSAGE_REPLY_UNMATCHED_HANDLERS,

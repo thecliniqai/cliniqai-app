@@ -26,6 +26,7 @@ import {
   LOCAL_RATE_LIMIT_KEY_SECRET,
   LOCAL_JOBS_RUNNER_SECRET,
   LOCAL_MSG91_WEBHOOK_SECRET,
+  LOCAL_RAZORPAY_WEBHOOK_SECRET,
   LOCAL_MAILPIT_API_URL,
   LOCAL_SUPABASE_API_URL,
   lanePortOffset,
@@ -112,6 +113,10 @@ export function buildAppServerEnv(options: AppServerEnvOptions = {}): EnvMap {
     MSG91_AUTH_KEY: "x",
     // V2-11 11-05 (journey 10, D-14): the delivery-report webhook verifies the synthetic secret; the provider stays `sink` (no network).
     MSG91_WEBHOOK_SECRET: E2E_MSG91_WEBHOOK_SECRET,
+    // V2-13b 13B-02 (D-19, 13B-01 FF-6): the in-process Fake provider; its checkout and webhooks sign with this synthetic secret
+    // (no Razorpay key, no network).
+    BILLING_PROVIDER: "fake",
+    RAZORPAY_WEBHOOK_SECRET: LOCAL_RAZORPAY_WEBHOOK_SECRET,
     // V2-12B 12B-03 (D-5): the AI gateway runs against the loopback Vertex stub global setup starts (no key, the synthetic project); the
     // platform kill switch, the clinic's opt-in and the entitlement still decide per call, as in production.
     AI_ENABLED: "true",

@@ -77,7 +77,8 @@ select set_eq(
   array['api.key:60:120:internal', 'api.tenant:60:600:internal', 'ai.user:60:10:user', 'ai.tenant:60:60:tenant',
         'search.patients:60:120:user', 'search.medicines:60:120:user', 'search.terminology:60:120:user',
         'public.token_ip:60:30:ip', 'invite.tenant:3600:20:tenant', 'session.status:60:60:user', 'palette.user:60:60:user',
-        'auth.reauth.user:600:20:user', 'auth.reauth.session:600:10:session', 'auth.event.user:60:10:internal'],
+        'auth.reauth.user:600:20:user', 'auth.reauth.session:600:10:session', 'auth.event.user:60:10:internal',
+        'signup.verify:900:5:ip'],
   'the closed policy list is exactly the D-14 policies'
 );
 select is(pg_temp.hit(null, 'search.anything', pg_temp.k('198.51.100.1')), 'error:P0001:INPUT_INVALID', 'an unknown policy is refused (no bucket can be invented)');

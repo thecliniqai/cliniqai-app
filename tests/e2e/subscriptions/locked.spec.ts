@@ -126,7 +126,9 @@ for (const user of ["locked-owner", "locked-receptionist", "onboarding-owner"] a
       if (user === "locked-owner") {
         await expect(page.getByText("Expired", { exact: true })).toBeVisible();
         await expect(page.getByText("Your clinic's data is safe. Nothing has been deleted.")).toBeVisible();
-        await expect(page.getByText("Renewal and data export will open on this page soon.")).toBeVisible();
+        // V2-13b 13B-05: the owner renews here (re-purchase, T8) and downloads invoices; export arrives with 13C-03.
+        await expect(page.getByTestId("billing-repurchase")).toHaveText("Renew: ₹1,499 + GST per month");
+        await expect(page.getByTestId("invoice-list")).toBeVisible();
       }
       if (user === "locked-receptionist") {
         await expect(page.getByText("Your clinic's subscription is inactive; contact the owner.")).toBeVisible();

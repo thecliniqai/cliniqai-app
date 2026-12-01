@@ -255,6 +255,7 @@ describe("P0-13: every server action is in the guard manifest and guarded", () =
       it("the change-password and reset actions are self actions (the leg is not vacuous)", () => {
         expect(selfCases.map((c) => c.key).sort()).toEqual([
           "features/auth/actions.ts#changePasswordAction",
+          "features/auth/actions.ts#completeSignupAction",
           "features/auth/actions.ts#setNewPasswordAction",
         ]);
       });

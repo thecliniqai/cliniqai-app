@@ -19,7 +19,7 @@
  * Row counts are compared per batch by the specs (`countRows`), not per case.
  */
 import path from "node:path";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Webhook } from "standardwebhooks";
 import { createClient } from "@supabase/supabase-js";
@@ -833,6 +833,64 @@ export async function webhookSignatureRouteLegs(
   await leg("stale timestamp (10 minutes old)", signedWebhookHeaders(secrets.secret, body, new Date(Date.now() - 600_000)));
   await leg("signature over a different body", signedWebhookHeaders(secrets.secret, `${body} `));
   if (sent() !== before) out.push(routeV(c, "sends", `${sent() - before} message(s) sent by refused calls`));
+  return out;
+}
+
+/**
+ * V2-13b 13B-01 (T-13B-01): the Razorpay webhook. With the secret unset → 503; with it set, no event id, a malformed event id, no
+ * signature, a wrong signature and a signature made with another secret → 400; every leg with no ids in the body and no
+ * request-client data access (the spec's "wrote nothing" block proves no row was written). The control leg (a valid signature) is
+ * tests/billing/webhook-route-db.spec.ts.
+ */
+export async function razorpayWebhookRouteLegs(
+  slot: RequestSlot,
+  c: RouteCase,
+  secrets: { secret: string; other: string },
+  setSecret: (value: string | undefined) => void,
+): Promise<Violation[]> {
+  const payload = { entity: "event", event: "subscription.charged", payload: { subscription: { entity: { id: "sub_GuardLeg0001" } } } };
+  const body = JSON.stringify(payload);
+  const sign = (secret: string) => createHmac("sha256", secret).update(body).digest("hex");
+  const out: Violation[] = [];
+  const leg = async (name: string, headers: Record<string, string>, allowed: number[]) => {
+    const r = await callRoute(slot, anonClient(), c, { headers, body: payload });
+    out.push(...expectStatus(c, name, r, allowed), ...expectNoIds(c, name, r), ...expectNoAccess(c, name, r));
+  };
+  setSecret(undefined);
+  await leg("secret unset, validly signed", { "x-razorpay-event-id": "evtGuardLeg1", "x-razorpay-signature": sign(secrets.secret) }, [503]);
+  setSecret(secrets.secret);
+  await leg("no event id", { "x-razorpay-signature": sign(secrets.secret) }, [400]);
+  await leg("a malformed event id", { "x-razorpay-event-id": "evt guard", "x-razorpay-signature": sign(secrets.secret) }, [400]);
+  await leg("no signature", { "x-razorpay-event-id": "evtGuardLeg2" }, [400]);
+  await leg("a wrong signature", { "x-razorpay-event-id": "evtGuardLeg3", "x-razorpay-signature": "0".repeat(64) }, [400]);
+  await leg("signed with another secret", { "x-razorpay-event-id": "evtGuardLeg4", "x-razorpay-signature": sign(secrets.other) }, [400]);
+  return out;
+}
+
+/**
+ * V2-13b 13B-01 (D-2, T-13B-05): a dev-only route (the Fake billing control). With the provider not the Fake, or with the test
+ * clock compiled out of the build, a signed-out and a signed-in caller both get a plain 404 with an empty body and no data access.
+ */
+export async function devOnlyRouteLegs(
+  slot: RequestSlot,
+  c: RouteCase,
+  signedIn: object,
+  setEnv: (name: string, value: string | undefined) => void,
+): Promise<Violation[]> {
+  const out: Violation[] = [];
+  const leg = async (name: string, client: object) => {
+    const r = await callRoute(slot, client, c, { body: { action: "reset" } });
+    out.push(...expectStatus(c, name, r, [404]), ...expectNoAccess(c, name, r));
+    if (r.body !== "") out.push(routeV(c, name, `404 with a body: ${brief(r.body)}`));
+  };
+  setEnv("BILLING_PROVIDER", "razorpay");
+  await leg("BILLING_PROVIDER=razorpay, signed out", anonClient());
+  await leg("BILLING_PROVIDER=razorpay, signed in", signedIn);
+  setEnv("BILLING_PROVIDER", "fake");
+  setEnv("CLINICOS_TEST_CLOCK", "off");
+  await leg("the test clock compiled out, signed out", anonClient());
+  setEnv("CLINICOS_TEST_CLOCK", undefined);
+  setEnv("BILLING_PROVIDER", undefined);
   return out;
 }
 

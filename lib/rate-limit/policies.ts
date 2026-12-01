@@ -39,6 +39,8 @@ export const RATE_LIMIT_POLICIES = {
   "auth.reauth.session": { windowSeconds: 600, limit: 10, scope: "session", onError: "closed" },
   // V2-11 11-07 (review MEDIUM-3): auth events per user, applied inside public.log_auth_event.
   "auth.event.user": { windowSeconds: 60, limit: 10, scope: "internal", onError: "closed" },
+  // V2-13b 13B-02 (AUTH §3.1): signup code checks per address (the key is an HMAC of the normalised address, like the ip scope).
+  "signup.verify": { windowSeconds: 900, limit: 5, scope: "ip", onError: "closed" },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;

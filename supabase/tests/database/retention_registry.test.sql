@@ -12,7 +12,7 @@
 --   7. the clinic setting: retention_settings_set is the owner's (3..10); the table has no tenant write; members read it.
 -- The file rolls back. Synthetic data only.
 begin;
-select plan(52);
+select plan(58);
 
 -- Fixtures ------------------------------------------------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -126,8 +126,8 @@ create function pg_temp.dry(p_rule text) returns bigint language sql as $f$
 $f$;
 
 -- 1. Registry ---------------------------------------------------------------------------------------------------------------------------------
-select is((select count(*)::int from private.retention_rules), 20, 'twenty rules');
-select is((select count(*)::int from private.retention_rules where mode = 'dry_run' and approved_run_id is null), 20, 'all seeded in dry_run, unapproved');
+select is((select count(*)::int from private.retention_rules), 26, 'twenty-six rules (V2-13b adds six, 000186)');
+select is((select count(*)::int from private.retention_rules where mode = 'dry_run' and approved_run_id is null), 26, 'all seeded in dry_run, unapproved');
 select is((select count(*)::int from private.retention_rules where proposed_by = 'migration:000177_retention_registry'), 20, 'proposed by the migration');
 select set_eq($$select distinct category from private.retention_rules$$,
   array['clinical', 'billing', 'identity', 'communications', 'consent', 'share_tokens', 'ai_metadata', 'command_replay', 'rate_limits',
@@ -188,8 +188,8 @@ begin
   return v;
 end;
 $f$;
-select is(pg_temp.sweep_until_done(), 20, 'the day''s sweep runs one dry-run step per rule');
-select is((select count(*)::int from ops.retention_runs where source = 'sweep' and run_day = private.ist_day(now()) and status = 'done' and mode = 'dry_run'), 20,
+select is(pg_temp.sweep_until_done(), 26, 'the day''s sweep runs one dry-run step per rule');
+select is((select count(*)::int from ops.retention_runs where source = 'sweep' and run_day = private.ist_day(now()) and status = 'done' and mode = 'dry_run'), 26,
   'one finished dry run per rule for the IST day');
 select is(pg_temp.sweep_until_done(), 0, 'a rerun of the day does nothing');
 select is((select row_count from ops.retention_runs where source = 'sweep' and run_day = private.ist_day(now()) and rule_key = 'command_results_30d'), 3::bigint,

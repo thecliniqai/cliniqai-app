@@ -229,6 +229,21 @@ bootstrap SQL); the others can start now.
   - Print the exact settings with `node scripts/ci/check-auth-config.mjs --print staging` (read-only).
   - Staging and production are served directly on Vercel, with no proxy or trusted proxy in front. The public-token limiter trusts the first `x-forwarded-for` entry, which Vercel overwrites. A proxy in front that does not overwrite the header would let a client choose its rate-limit bucket.
 - [ ] **11-P4 Decision (one line): require aal2 on every screen once an owner enrols TOTP?** Today aal2 is needed only for sensitive actions, as AUTH §4.6 is written (adversarial review MEDIUM-2). Answer yes or no. Nothing changes until you answer.
+- [ ] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.
+
+## 12. V2-13b: SaaS subscriptions (PR #43, after its merge)
+
+- **13B-P1** Razorpay test-mode keys and a test webhook secret in staging Vercel: `BILLING_PROVIDER=razorpay`, `RAZORPAY_KEY_ID`
+  (`rzp_test_…`), `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (16+ characters); create the Standard plan for 176882 paise
+  in the Razorpay Dashboard and send Claude the plan id (Claude prints the `platform.create_plan_price` snippet).
+- **13B-P2** Razorpay test-mode checklist on staging (mandate, first charge, failure → pending/halted, cancel, real webhook delivery,
+  `customer_notify=false`); record ids only. Re-check the synthetic webhook fixtures against real test-mode payloads.
+- **13B-P3** Installed-PWA mandate check on an Android phone and an iPhone (UPI Intent, card, QR; interrupted and recovered).
+- **13B-P4** MSG91 `account_billing` template approval (only to turn WhatsApp billing notices on; email is live).
+- **13B-P5** Staging migration of the 13b migrations (not delegated).
+- **13B-P6** Hosted Auth: "Allow new users to sign up" ON (staging, then production) with this merge. Code-less trial checkout
+  stays closed until `platform_settings.public_signup_open = true` and `supplier_gstin` (+ `supplier_state`,
+  `supplier_legal_name`) are set: no debit without a GSTIN.
 - [x] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** Done 2026-11-30: the PO deleted the old V2-13 branch and approved the V2-13b fingerprint (d9b403af). The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.
 
 ## 11. V2-13: DPDP lifecycle (after the V2-13 merge)

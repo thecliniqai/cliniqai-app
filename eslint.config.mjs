@@ -466,6 +466,12 @@ const A4_AUTH_ONLY = {
   regex: String.raw`^@\/features\/(?!auth\/${SYSTEM_TAIL})[^/]+\/${SYSTEM_TAIL}`,
   message: `${P134} invite acceptance (proposed ADR-0005 A4) may import features/auth/system only.`,
 };
+// Proposed ADR-0005 A5 (V2-13b 13B-02, plan D-4): the owner billing server actions store the created provider subscription and
+// apply provider truth through features/subscriptions/system after their session, role and clinic checks; that module only.
+const A5_SUBSCRIPTIONS_ONLY = {
+  regex: String.raw`^(@\/features\/(?!subscriptions\/${SYSTEM_TAIL})[^/]+\/${SYSTEM_TAIL}|\.\/(?!system$).*system$)`,
+  message: `${P134} the owner billing actions (proposed ADR-0005 A5) may import features/subscriptions/system only.`,
+};
 const appImports = (allow = [], extraPatterns = [], extraPaths = []) => [
   "error",
   {
@@ -544,6 +550,13 @@ const BOUNDARY_IMPORT_ZONES = [
     files: ["features/auth/invite-flows.ts"],
     allow: ["featureSystem"],
     extraPatterns: [A4_AUTH_ONLY],
+  },
+  // Proposed ADR-0005 A5 (V2-13b 13B-02, D-4): the owner billing actions (features/subscriptions/commands.ts) reach provider truth
+  // through features/subscriptions/system after their session, role and clinic checks; that module only.
+  {
+    files: ["features/subscriptions/commands.ts"],
+    allow: ["featureSystem"],
+    extraPatterns: [A5_SUBSCRIPTIONS_ONLY],
   },
   // ADR-0005 A1: the five public share routes (minimatch escapes the brackets of the dynamic segment).
   {

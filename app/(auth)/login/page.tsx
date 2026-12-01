@@ -3,6 +3,7 @@
 import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { en } from "@/messages/en";
 import { useRouter } from "next/navigation";
 import { LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -246,7 +247,14 @@ export default function LoginPage() {
           )}
 
           <p className="pt-4 border-t border-border-subtle text-center text-sm text-fg-muted">
-            Access is by invitation from your clinic.
+            Staff join by invitation from their clinic.{" "}
+            <Link
+              href="/signup"
+              data-testid="login-signup-link"
+              className="font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              {en.auth.signup.new_clinic}
+            </Link>
           </p>
         </div>
       </div>

@@ -97,9 +97,11 @@ describe("AUTH-00 re-check kit on the local stack", () => {
     });
   });
 
-  it("5: signup for an existing address is refused with signup_disabled (A00-1, A00-3)", () => {
-    expect(obs(5).signup_publishable).toEqual({ status: 422, code: "signup_disabled" });
-    expect(obs(5).signup_secret_key).toEqual({ status: 422, code: "signup_disabled" });
+  // V2-13b 13B-02 (AUTH-07): signups are on; the CLI GoTrue answers an existing address with user_already_exists (the owner
+  // signup page shows the same code step for it, tests/auth/signup-flows.spec.ts) and leaves the account unchanged.
+  it("5: signup for an existing address is refused with user_already_exists and changes nothing (AUTH-07, A00-3)", () => {
+    expect(obs(5).signup_publishable).toEqual({ status: 422, code: "user_already_exists" });
+    expect(obs(5).signup_secret_key).toEqual({ status: 422, code: "user_already_exists" });
     expect(obs(5).existing_user_unchanged).toBe(true);
   });
 

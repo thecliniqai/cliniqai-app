@@ -59,10 +59,11 @@ test.describe("Subscription & Billing (owner)", () => {
     const overview = page.getByTestId("subscription-overview");
     await expect(overview).toBeVisible();
     await expect(overview.getByText("Free trial", { exact: true })).toBeVisible();
-    await expect(overview.getByText("Full access", { exact: true })).toBeVisible();
-    await expect(overview.getByText("Trial ends", { exact: true })).toBeVisible();
     await expect(overview.getByText("Access until", { exact: true })).toBeVisible();
-    await expect(page.getByText(NOTE)).toBeVisible();
+    // V2-13b 13B-05: the status line with the price, and AI "Coming soon" (no price, no buy control); the interim note is gone.
+    await expect(page.getByTestId("billing-status-line")).toContainText("₹1,499 + GST");
+    await expect(page.getByTestId("billing-ai-row")).toContainText("Coming soon");
+    await expect(page.getByText(NOTE)).toHaveCount(0);
     // Nothing of the v1 page is left (plan tier, monthly amount, payment history).
     await expect(page.getByText("Payment History")).toHaveCount(0);
 

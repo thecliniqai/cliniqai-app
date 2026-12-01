@@ -50,6 +50,16 @@ export type RouteGuardKind =
   | { kind: "public-token"; token: "path" | "query"; wrongType: "appointment" | "patient_document" }
   /** Inbound provider webhook (P0-03): missing/wrong `x-webhook-secret` 401, unknown provider or method 404. */
   | { kind: "webhook-secret"; acceptsPost: boolean }
+  /**
+   * V2-13b 13B-01 (T-13B-01): the Razorpay webhook, no session by design: RAZORPAY_WEBHOOK_SECRET unset 503; no or malformed
+   * `x-razorpay-event-id`, no, wrong or other-secret `x-razorpay-signature` 400; nothing written, no request-client access.
+   */
+  | { kind: "razorpay-webhook" }
+  /**
+   * V2-13b 13B-01 (D-2, T-13B-05): a dev-only control route that exists only with BILLING_PROVIDER=fake in a local tier with the
+   * test clock compiled in; otherwise a plain 404 with an empty body for every caller, signed in or not.
+   */
+  | { kind: "dev-only" }
   /** Cron trigger: CRON_SECRET unset 401, wrong or missing bearer 401 (RL-23: the compare itself is V2-04's). */
   | { kind: "cron-secret" }
   /**
@@ -227,6 +237,10 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/api-keys/actions.ts#setApiEnabled": "clinic:manage",
   "features/auth/actions.ts#acceptInviteWithPasswordAction":
     { publicToken: "V2-05 05-07b (AUTH-06): a new invitee sets a password from the /join link; no session exists. The invitation token (64 hex, stored as SHA-256) is the authorisation, after server-side Turnstile, the password policy and FT-05; the account is created only for the invited address." },
+  "features/auth/actions.ts#completeSignupAction":
+    { self: "V2-13b 13B-02 (AUTH §3.1): the owner signup's last step on the caller's own fresh emailed-code session: sets the entered password again (pre-account hijack guard), signs out the other sessions; password field only." },
+  "features/auth/actions.ts#signupVerifyGateAction":
+    { publicToken: "V2-13b 13B-02 (AUTH §3.1): before each signup code check (no session yet) the address spends one hit of its own signup.verify budget (5 per 15 min, key = HMAC of the address); anything but an email is refused before any data access; answers allowed or not, nothing else." },
   "features/auth/actions.ts#changePasswordAction":
     { self: "Changes the session user's own password (current + new); FT-05 and the A00-5 10-minute bound apply." },
   "features/auth/actions.ts#setNewPasswordAction":
@@ -272,6 +286,16 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/billing/actions.ts#voidInvoice": "billing:refund",
   "features/billing/reports-actions.ts#getDailyCollectionReport": "billing:view",
   "features/billing/subscription.ts#getSubscriptionOverview": "clinic:manage",
+  // V2-13b 13B-02 (SUB §5.1, §5.4; D-4): billing profile and the owner's trial checkout, while the clinic is incomplete (billing access).
+  "features/subscriptions/commands.ts#saveBillingProfileAction": "clinic:manage",
+  "features/subscriptions/commands.ts#refreshCheckoutAction": "clinic:manage",
+  // clinic:manage (owner/admin) in the guard, then owner only in the action (DR7: the owner manages billing alone).
+  "features/subscriptions/commands.ts#startTrialCheckoutAction": "clinic:manage",
+  "features/subscriptions/commands.ts#verifyCheckoutAction": "clinic:manage",
+  // 13B-05: owner only in the action, recent authentication (AUTH §4.6) before any provider call.
+  "features/subscriptions/commands.ts#cancelSubscriptionAction": "clinic:manage",
+  "features/subscriptions/commands.ts#startReplacementAction": "clinic:manage",
+  "features/subscriptions/commands.ts#verifyReplacementAction": "clinic:manage",
   "features/clinics/actions.ts#createClinic":
     { authenticated: "Onboarding: a signed-in user without a clinic creates one; create_clinic_with_owner binds the owner membership to auth.uid()." },
   "features/clinics/actions.ts#switchClinic":
@@ -424,6 +448,18 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/subscriptions/commands.ts#cancelSubscriptionAction":
+    "V2-13b 13B-05: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) behind recent authentication, and a success would cancel the shared world's subscription; covered by tests/e2e/billing/owner-billing.spec.ts and owner_billing.test.sql. The forged-id variants still run.",
+  "features/subscriptions/commands.ts#startReplacementAction":
+    "V2-13b 13B-05: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) behind recent authentication; a success creates a provider subscription for the shared world's clinic; covered by tests/e2e/billing/owner-billing.spec.ts and owner_billing.test.sql. The forged variants still run.",
+  "features/subscriptions/commands.ts#verifyReplacementAction":
+    "V2-13b 13B-05: owner only behind recent authentication; a success needs a pending replacement subscription on the caller's clinic and the Fake's checkout signature over it; covered by tests/e2e/billing/owner-billing.spec.ts. The forged-id variants still run.",
+  "features/subscriptions/commands.ts#verifyCheckoutAction":
+    "V2-13b 13B-02: owner only, and a successful control needs a provider subscription stored on the caller's clinic plus a checkout signature over it (the Fake's secret); covered by tests/e2e/onboarding/signup-checkout.spec.ts. The forged-id variants still run (another clinic's subscription: refused, nothing of B returned).",
+  "features/subscriptions/commands.ts#saveBillingProfileAction":
+    "V2-13b 13B-02: the input is a whole billing profile (no id): the generic filler cannot build one; the success path, the version check, the role and the other clinic are covered by owner_onboarding.test.sql and tests/e2e/onboarding/signup-checkout.spec.ts. The forged-id variants still run (B's id as a value: refused, nothing of B written).",
+  "features/auth/actions.ts#signupVerifyGateAction":
+    "V2-13b 13B-02: public, no session: its only input is an email address (the filler passes ids, refused before any data access); the allowed path spends a limiter hit only and is covered by tests/auth/signup-flows.spec.ts and the J-A1 e2e. The forged variants still run.",
   "features/auth/security-actions.ts#verifyTotpEnrolmentAction":
     "V2-11 11-04: a successful control needs a factor just enrolled on the caller's own Auth account and a live TOTP code from its secret; the enrol/verify path is covered by tests/auth/recent-auth-db.spec.ts and tests/e2e/auth/j-a11-owner-totp.spec.ts. The forged-id variants still run (another id: GoTrue refuses, nothing of B returned).",
   "features/auth/security-actions.ts#reauthenticateAction":
@@ -528,6 +564,8 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     access: ["rpc:readiness_probe"],
   },
   "app/api/invoices/[id]/receipt-pdf/route.ts#GET": SESSION_RECEIPT,
+  // V2-13b 13B-04 (SUB-05, D-13): the clinic's SaaS invoice PDF (owner/admin, billing scope; RLS read, another clinic's id 404).
+  "app/api/billing/invoices/[id]/pdf/route.ts#GET": { kind: "session", permission: "clinic:manage", resource: "invoice" },
   // V2-10 10-05: the collections register's CSV of the current filter (billing:view; the rows of public.billing_collections, page by page).
   "app/api/billing/collections/csv/route.ts#GET": { kind: "session-csv", permission: "billing:view" },
   "app/api/patients/[id]/export/route.ts#GET": { kind: "session", permission: "exports:create", resource: "patient" },
@@ -577,6 +615,10 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   "app/api/reschedule/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/reschedule/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/webhooks/messaging/[provider]/route.ts#POST": { kind: "webhook-secret", acceptsPost: true },
+  // V2-13b 13B-01 (SUB §10.1): HMAC of the raw body with RAZORPAY_WEBHOOK_SECRET; only POST is exported (Next answers 405 otherwise).
+  "app/api/webhooks/razorpay/route.ts#POST": { kind: "razorpay-webhook" },
+  // V2-13b 13B-01 (D-2): the Fake billing control route; 404 outside BILLING_PROVIDER=fake in a local tier.
+  "app/api/dev/billing-fake/route.ts#POST": { kind: "dev-only" },
   "app/api/webhooks/messaging/[provider]/route.ts#GET": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#PUT": WEBHOOK_OTHER_METHOD,
   "app/api/webhooks/messaging/[provider]/route.ts#PATCH": WEBHOOK_OTHER_METHOD,

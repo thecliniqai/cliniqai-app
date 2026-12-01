@@ -73,6 +73,23 @@ export const en = {
       accepted: "Your account is ready. Sign in with your new password.",
       accept_failed: "We couldn't accept this invitation. Try again.",
     },
+    // V2-13b 13B-02 (AUTH-07, AUTH §3.1): owner signup. One code-step text whatever the address's state (enumeration).
+    signup: {
+      title: "Create your clinic account",
+      intro: "For clinic owners. Staff join through an invitation from their clinic.",
+      code_sent: "If this address can be used, we've emailed an 8-digit code to it. It can take a minute to arrive.",
+      code_title: "Check your email",
+      code_invalid: "That code is not right or has expired. Check the email or send a new code.",
+      verify_limited: "Too many code attempts for this address. Wait 15 minutes, then try again.",
+      check_form: "Check the form and try again",
+      failed: "We couldn't finish creating your account. Try again.",
+      session_lost: "Your sign-up session ended. Enter the code again or start over.",
+      terms_required: "Accept the Terms of Service to continue",
+      privacy_notice:
+        "Your name, email and phone are used to run your ClinicOS account and to send you service and billing notices. See the Privacy notice for how long we keep them and your rights.",
+      have_account: "Already have an account?",
+      new_clinic: "New clinic? Create an account",
+    },
   },
   // V2-05 05-10b (SUB-02, SUB §7.2 item 3): the functional locked and onboarding pages (styled in V2-13b, SUB-08).
   // Fixed texts only. Times are shown in IST (SUB §10.3).
@@ -106,6 +123,37 @@ export const en = {
       clinic: "Clinic",
       owner_body: "Your clinic has been created. Billing setup will open on this page soon; your clinic's pages open once it is done.",
       staff_body: "Your clinic is still being set up. Contact the owner.",
+    },
+    // V2-13b 13B-02 (SUB §5.1, §5.4): billing profile and the trial checkout. Prices always as "₹1,499 + GST".
+    checkout: {
+      profile_title: "Billing details",
+      profile_intro: "Used on your GST invoices. You can change them later in Settings.",
+      profile_invalid: "Check the billing details and try again.",
+      profile_changed: "These details were changed elsewhere. The page has the latest version; check and save again.",
+      branches_question: "Do you have, or plan to open, other branches?",
+      trial_title: "Start your free trial",
+      trial_body:
+        "₹5 is verified and refunded. Nothing is charged before {date}. Then ₹1,499 + GST ({charge}) per month via UPI AutoPay or card. Cancel anytime.",
+      no_trial_body: "Your plan starts today: ₹1,499 + GST ({charge}) per month via UPI AutoPay or card. Cancel anytime.",
+      start_trial: "Start free trial",
+      start_plan: "Set up AutoPay",
+      confirming: "Confirming your AutoPay…",
+      confirming_body: "We're confirming your AutoPay with the bank; this page updates automatically.",
+      try_again: "Try again",
+      signup_closed_title: "Sign-ups open soon",
+      signup_closed_body: "Your clinic is saved. We'll email you when new clinics can start their trial.",
+      owner_only: "Only the clinic owner can set up billing.",
+      verify_failed: "We couldn't confirm this payment. If money was debited, this page confirms it within a few minutes.",
+      unavailable: "Billing is not available right now. Try again in a few minutes.",
+      failed: "Something went wrong. Try again.",
+      // 13B-05
+      cancel_unavailable: "This subscription can't be cancelled now. Reload the page and try again.",
+      cancelled: "Cancelled. You will not be charged again; access continues until the date shown.",
+      mode_unavailable: "This change is not available for the current plan state. Reload the page and try again.",
+    },
+    not_member: {
+      title: "You're not a member of any clinic",
+      body: "Ask your clinic for an invite, or contact support.",
     },
     sign_out: "Sign out",
   },

@@ -1,0 +1,46 @@
+{
+  "entity": "event",
+  "account_id": "acc_SyntheticAcc01",
+  "event": "subscription.charged",
+  "contains": ["subscription", "payment"],
+  "payload": {
+    "subscription": {
+      "entity": {
+        "id": "sub_SyntheticA0001",
+        "entity": "subscription",
+        "plan_id": "plan_SyntheticStd01",
+        "customer_id": "cust_SyntheticC0001",
+        "status": "active",
+        "current_start": 1795494600,
+        "current_end": 1798086600,
+        "ended_at": null,
+        "quantity": 1,
+        "notes": { "tenant_id": "0b5e0000-0000-4000-8000-000000000001", "subject": "base" },
+        "charge_at": 1798086600,
+        "start_at": 1795494600,
+        "end_at": 1827030600,
+        "auth_attempts": 0,
+        "total_count": 120,
+        "paid_count": 1,
+        "customer_notify": false,
+        "created_at": 1794284400
+      }
+    },
+    "payment": {
+      "entity": {
+        "id": "pay_SyntheticChg01",
+        "entity": "payment",
+        "amount": 176882,
+        "currency": "INR",
+        "status": "captured",
+        "invoice_id": "inv_SyntheticI0002",
+        "method": "upi",
+        "vpa": "synthetic.owner@okfake",
+        "email": "synthetic.owner@example.test",
+        "contact": "+910000000000",
+        "created_at": 1795494660
+      }
+    }
+  },
+  "created_at": 1795494661
+}

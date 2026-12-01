@@ -79,6 +79,7 @@ import { updateStaffMember } from "@/features/settings/actions";
 import { createApiKey, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
+import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction } from "@/features/subscriptions/commands";
 import {
   reauthenticateAction,
   recordSignInAction,
@@ -109,6 +110,12 @@ const CASES: Record<string, Call> = {
   "features/webhooks/actions.ts#rotateWebhookSecret": () => rotateWebhookSecret(randomUUID()),
   // V2-11 merge (12B FF-1): the owner's AI opt-out (a passing control turns AI off for the synthetic clinic: no other case reads it).
   "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
+  // V2-13b 13B-05: the owner's cancel and mandate changes (a passing control cancels the synthetic clinic's trial, or opens a Fake
+  // replacement checkout; verify refuses the forged signature after the gate).
+  "features/subscriptions/commands.ts#cancelSubscriptionAction": () => cancelSubscriptionAction({}),
+  "features/subscriptions/commands.ts#startReplacementAction": () => startReplacementAction("change_method"),
+  "features/subscriptions/commands.ts#verifyReplacementAction": () =>
+    verifyReplacementAction({ paymentId: "pay_Synthetic13b05", subscriptionId: "sub_Synthetic13b05", signature: "0".repeat(64) }),
   "app/api/patients/[id]/export/route.ts#GET": () => {
     const id = randomUUID();
     return dpdpExport(new NextRequest(`http://127.0.0.1:3000/api/patients/${id}/export`), { params: Promise.resolve({ id }) });

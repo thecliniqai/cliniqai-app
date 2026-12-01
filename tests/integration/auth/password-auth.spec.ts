@@ -174,18 +174,34 @@ describe("AUTH-04a password sign-in (local stack)", () => {
     expect(await mailCount(receptionist.userEmail)).toBe(before);
   });
 
-  it("self-service signup is disabled: no user is created and no email is sent", async () => {
+  it("owner signup (AUTH-07): a new address gets an unconfirmed account, no session and one code email", async () => {
     const address = syntheticAddress("signup");
     const { client } = browserLikeClient();
 
     const { data, error } = await client.auth.signUp({ email: address, password: newPassword() });
 
-    expect(error?.code).toBe("signup_disabled");
-    expect(data.user).toBeNull();
+    expect(error).toBeNull();
+    expect(data.session).toBeNull();
     const { data: users } = await getAdminClient().auth.admin.listUsers({ perPage: 1000 });
-    expect(users.users.some((u) => u.email === address)).toBe(false);
+    const created = users.users.find((u) => u.email === address);
+    expect(created?.email_confirmed_at ?? null).toBeNull();
     await sleep(INGEST_WAIT_MS);
-    expect(await mailCount(address)).toBe(0);
+    expect(await mailCount(address)).toBe(1);
+  });
+
+  it("owner signup with a confirmed member's address answers the same (no error, no session) and sends nothing (A00-3)", async () => {
+    const before = await mailCount(receptionist.userEmail);
+    const { client } = browserLikeClient();
+
+    const { data, error } = await client.auth.signUp({ email: receptionist.userEmail, password: newPassword() });
+
+    // Hosted GoTrue answers an obfuscated user; the CLI GoTrue answers user_already_exists. features/auth/signup-flows.ts shows the
+    // same code step for both (tests/auth/signup-flows.spec.ts); here: no session, no email, the password unchanged.
+    expect([null, "user_already_exists"]).toContain(error?.code ?? null);
+    expect(data.session).toBeNull();
+    await sleep(INGEST_WAIT_MS);
+    expect(await mailCount(receptionist.userEmail)).toBe(before);
+    expect(await canSignIn(receptionist.userEmail, seededUserPassword())).toEqual({ ok: true });
   });
 });
 

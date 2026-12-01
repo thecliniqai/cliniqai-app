@@ -31,7 +31,8 @@ export function NewClinicForm() {
       return;
     }
 
-    router.push("/today");
+    // V2-13b 13B-02: a new clinic starts incomplete; billing setup is the next step.
+    router.push("/onboarding/billing");
   };
 
   return (

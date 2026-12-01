@@ -168,8 +168,10 @@ select set_eq(
         'set_product_availability:true:true:authenticated,service_role',
         -- V2-13 (000177, 000179): the retention dry run, approval and suspension.
         'retention_dry_run_all:true:true:authenticated,service_role', 'approve_retention_rule:true:true:authenticated',
-        'suspend_retention_rule:true:true:authenticated,service_role']::text[],
-  'platform has exactly the eight RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
+        'suspend_retention_rule:true:true:authenticated,service_role',
+        -- V2-13b 13B-02: the owner new-clinic grant.
+        'grant_owner_new_clinic:true:true:authenticated,service_role']::text[],
+  'platform has exactly the nine RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||
           coalesce((select string_agg(a.grantee::regrole::text, ',' order by 1)
