@@ -76,6 +76,11 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-67 | 13B-07: GSTR-1 reporting stays manual (§14.7); `platform_settings.credit_notes_reported_through_fy` records the last declared FY and the `credit_note_reporting_due` alert warns from 30 days before 30 November after each later FY. Credit notes carry gross = taxable, discount 0. | No extra table for a once-a-year manual step. |
 | E-68 | FF-14 is proven by Vitest DB specs with the real webhook route, runner and handlers and the in-process Fake (`tests/billing/refund-webhooks-db.spec.ts`), not a browser e2e: `/api/jobs/run` claims every due job of the lane and would race `tests/e2e/jobs/run-route.spec.ts`. The browser e2e specs drive the jobs' SQL (tick, record, settle) at the billing instant. | Same code path, no cross-spec interference. |
 | E-69 | 13B-06: the D-10 UAT path with sign-up closed is proven in `coupons.test.sql` (signup_closed for other kinds, uat accepted); the browser specs keep `public_signup_open` on (the parallel billing specs rely on it). The onboarding page shows the code field in the closed state. | No shared-setting toggles in parallel e2e. |
+| E-70 | 13B-08b: the review fixes are one migration `000189_review_fixes_13b_ii.sql` (CREATE OR REPLACE from the 000187/000188/000181 bodies). `begin_checkout` gains a 6-argument form taking the reservation id; the 5-argument form stays (links none) so existing callers keep resolving; `billing_begin_checkout_system` likewise. | Plan 13B-08b; no signature removed from a released migration. |
+| E-71 | 13B-08b: the refund entry's writes (`attempt`, `fail`, `verify_payment`) run in new definer functions: the service role only reads `saas_refunds`, so 000188's `attempt` update was refused and ignored by the job (found while adding `fail`). | Found during the fix round; same pattern as every other billing write. |
+| E-72 | 13B-08b (ADV-4): no Razorpay refund idempotency header is sent: I could not confirm one in the documented Refunds API without network access; our receipt lookup before every refund (E-65) is the control, and 13B-P10 checks the receipt behaviour in test mode. | Brief: only a documented header. |
+| E-73 | 13B-08b: a reservation still linked to an expired-but-not-yet-housekept checkout blocks a different code at Start (`invalid`) until billing.housekeeping releases it (hourly); the same code re-uses it. | Only checkout_expired may release a linked reservation (ADV-1). |
+| E-74 | 13B-08b record-only: ISO-12 (the per-user and per-address code budget is shared by preview and Start): accepted as E-59. ADV-12 (`already_used` tells the owner the coupon exists): accepted, SUB §14.5 step 2 requires that message to that owner only. | Spec-mandated behaviour. |
 
 ## Forward-fix items
 
@@ -98,6 +103,8 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | FF-16 | 13B-06 | Code entry at re-purchase (an immediate-start subscription): deferral coupons there need a funded period without a trial (T8 into a coupon-funded period); percent/amount codes need 13B-P8 first. | V2-14 |
 | FF-17 | 13B-07 | An owner-facing refund list (status, speed) beside the credit notes; the admin Refund action on payment rows (SUB-COUPON-06). | V2-13c |
 | FF-18 | 13B-06 | Revoking a percent/amount redemption does not call Razorpay's offer DELETE on the subscription (runbook: remove it in the Dashboard; the mismatch alert catches a discounted capture). Automate with the admin UI. | V2-13c |
+| FF-19 | 13B-08b ISO-9 | An invoice issued by reconcile for an older missed charge takes the clinic's CURRENT period, not that charge's billing period (provider invoice billing_start/end are not in the snapshot). | V2-14 |
+| FF-20 | 13B-08b ADV-6 | A capped vanity code can be held by abandoned checkout reservations for up to 60 minutes each (reservations count against the cap); consider a shorter hold or a per-owner reservation limit with the admin coupon screens. | V2-13c |
 | FF-15 | CI 46584058891 | Two Pixel 7 retries (scribe opt-out/in: page.goto ERR_ABORTED; developer-secrets webhook: re-auth never settled), both on `staleDevice`. Root cause: sign-in ends router.replace + router.refresh, so /today was still live when the session was aged and its client raced the spec's next navigation. Fixed in tests/e2e/support/reauth.ts (settle, park on about:blank, then age); lane: 3 specs x3 repeats on Pixel 7, 53 passed, --retries=0. feature/v2 run 46579330352 also retried a scribe test (iPhone 15 @golden, toEqual): a different symptom, left with V2-12 owners. | done in PR #43 |
 
 ## Deferred to V2-13 merge (all built in 000186 after the merge, E-51)
@@ -346,3 +353,35 @@ Reviews: isolated (Sonnet) 1 High, 5 Medium, 8 Low; adversarial (Opus) 0 High, 4
   key and send a random receipt, then `vitest run tests/billing/refund-webhooks-db.spec.ts` →
   `AssertionError: expected [ 50000, 10000, 10000 ] to deeply equal [ 50000, 10000 ]` (the retried job refunded ₹100 twice at the
   Fake). The handler was restored from the scratch copy (grep `FAILS-WITHOUT` = 0); re-run `5 passed`.
+
+## 13B-08b Review fix round (13b-ii, migration 000189_review_fixes_13b_ii.sql)
+
+Reviews: isolated (Sonnet, ISO) and adversarial (Opus, ADV) of PR #48. One round; each fix has a test in
+`supabase/tests/database/review_fixes_13b_ii.test.sql` (43 PASS) unless noted.
+
+| Item | Fix | Test |
+|---|---|---|
+| ADV-1 High, ISO-5 | coupon_reserve: `in_progress` while a checkout is open; code resolved before any release; linked reservations never released (coupon_release too); begin_checkout links only the given reservation (COUPON_RESERVATION_INVALID); Start on `in_progress` releases nothing; T1/T2 with a deferred debit and no live redemption → `coupon_unbacked` finding + alert | reserve/reserve and reserve+begin/reserve interleavings, coupon_release refused, coupon_unbacked (review_fixes 1-9) |
+| ADV-2 | release_stale_reservations keeps the current subscription's reservation | review_fixes "never released as stale" |
+| ADV-3, ISO-4 | resume carries an offer only for `forever` or before the first discounted cycle; else forfeited; billing page warns before resume | review_fixes carry rows (resume/change method) |
+| ADV-4 | settle_refund: a second refund under one receipt is imported (`refund_duplicate`); verify_payment → `refund_mismatch`; Razorpay fetchRefunds paginates (count 100); no idempotency header (E-72); Fake `duplicateRefund` | review_fixes refund rows; refund-webhooks-db "ADV-4" on the Fake |
+| ADV-8 | receipt matched only on the locked payment; another payment's receipt → import + `refund_receipt_mismatch` | review_fixes |
+| ISO-2, ADV-9 | refused refund → `fail` (row failed, refund_failed, refund.failed, headroom freed); definer writes (E-71) | review_fixes; refund-webhooks-db "ISO-2" (provider_not_found → dead, row failed) |
+| ISO-8, ADV-7 | cancel_race refund refusal → `cancel_race_manual` finding, payment and invoice kept | review_fixes |
+| ISO-1 | Start sends the typed code (server re-validates; a refusal stops the checkout); the code field is a form (Enter checks) | e2e coupon-limits "ISO-1" |
+| ISO-3 | §14.6 carry rules in pgTAP: resume in trial (same redemption, same deferred debit), change method (free time, forever offer; repeating forfeited), re-purchase after expiry (forfeit not revived) | review_fixes |
+| ADV-5, ISO-10 | sign-up closed: a uat code must defer the first debit (preview, reserve, admin apply); admin apply applies D-10 to other kinds (COUPON_SIGNUP_CLOSED); CHECK free_until >= valid_to on uat coupons | review_fixes |
+| ADV-10 | `code` stripped from the login `next`; Referrer-Policy no-referrer on /login | public-paths.spec, coupon-copy.spec |
+| ADV-11, ISO-7 | UAT grants never shorten/replace a stronger override; forfeit deletes only the coupon's own grants | review_fixes |
+| ISO-6 | credit_note_reporting_due anchors on the original invoice's FY | review_fixes |
+| ISO-11 | code field: aria-invalid on error, one live region (no role=alert) | e2e axe on the onboarding steps |
+| ADV-6 (part) | coupon_reserve spends coupon.tenant | review_fixes "spends the clinic's coupon.tenant budget" |
+| ISO-9, ISO-12, ADV-6 (rest), ADV-12 | recorded only: FF-19, E-74, FF-20, E-74 | - |
+
+- Fails-without (ADV-1): `coupon_reserve` restored to its 000187 body on the lane stack, then `npx supabase test db
+  supabase/tests/database/review_fixes_13b_ii.test.sql` → `have: reserved / want: in_progress`, `have: released,reserved / want:
+  reserved`, `have: released,released / want: reserved`, `have: reserved / want: invalid`; restored by `db reset`, re-run `Tests=43 PASS`.
+- Counts: full pgTAP `Files=119, Tests=13037` (restore_drill_checks.sql the only failure, pre-existing); FLOOR 13036 (118 database files).
+- Vitest (billing, jobs, authz, rate-limit, guard actions/routes, public-paths, recent-auth, subscriptions, config, observability;
+  `--retry=0`): `Test Files 93 passed (93)`, `Tests 2847 passed (2847)`. E2E (coupon-free-cycles, coupon-uat, coupon-limits,
+  refund-credit-note, owner-billing, signup-checkout; desktop-chrome, Pixel 7, iPhone 15; `--retries=0`): `34 passed (3.4m)`.

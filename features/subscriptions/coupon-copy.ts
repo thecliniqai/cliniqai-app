@@ -27,7 +27,13 @@ export function describeCoupon(f: PreviewFacts): string {
   const date = istDay(f.startAt);
   const amount = formatINR(f.firstAmountPaise);
   const fill = (s: string, n: number | null | undefined) =>
-    s.replace("{n}", String(n ?? "")).replace("{amount}", amount).replace("{date}", date).replace("{taxable}", formatINR(f.taxablePaise ?? 0));
+    s
+      .replace("{n}", String(n ?? ""))
+      .replace("{amount}", amount)
+      .replace("{date}", date)
+      .replace("{taxable}", formatINR(f.taxablePaise ?? 0))
+      // One month / one day reads in the singular.
+      .replace(/^1 (free month|more free trial day|month)s(?= )/, "1 $1");
   switch (f.kind) {
     case "free_cycles":
       return fill(t().free_cycles, f.freeCycles);

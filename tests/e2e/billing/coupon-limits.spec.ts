@@ -40,3 +40,34 @@ test("five wrong codes, then a valid one: the limiter answers the same uniform m
   await expect(page.getByTestId("coupon-preview")).toHaveCount(0);
   expect(redemptionStatus(owner.tenantId)).toBe("");
 });
+
+test("13B-08b ISO-1: Start sends the typed code without 'Check code'; a refused code stops the checkout", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": uniqueSyntheticIp() });
+  const couponId = seedCoupon({
+    name: "E2E Synthetic typed code",
+    purpose: "marketing",
+    kind: "free_cycles",
+    extra: "free_cycles, duration, duration_cycles",
+    values: "1, 'repeating', 1",
+  });
+  const valid = runCode("TYPE");
+  seedCode(couponId, valid);
+  const owner = await onboardingOwner(page, "Typed");
+  const field = page.getByLabel(/^Offer code/);
+
+  await field.fill(runCode("NOPE"));
+  await page.getByTestId("start-trial").click();
+  await expect(page.locator("#onboarding-billing-error")).toContainText("This code can't be used");
+  await expect(page.getByTestId("checkout-modal")).toHaveCount(0);
+  expect(redemptionStatus(owner.tenantId)).toBe("");
+
+  await field.fill(valid);
+  await field.press("Enter");
+  await expect(page.getByTestId("coupon-preview")).toContainText("1 free month after your trial");
+  await field.fill(valid.toLowerCase());
+  await page.getByTestId("start-trial").click();
+  await expect(page.getByTestId("checkout-modal")).toBeVisible();
+  await page.getByTestId("checkout-approve").click();
+  await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
+  expect(redemptionStatus(owner.tenantId)).toBe("applied");
+});

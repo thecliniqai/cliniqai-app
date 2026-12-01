@@ -152,6 +152,12 @@ async function BillingSettingsPage() {
                 (overview.coupon.kind === "percent" || overview.coupon.kind === "amount") &&
                 overview.coupon.duration !== "forever"
               }
+              discountEndsOnResume={
+                overview.coupon?.status === "applied" &&
+                (overview.coupon.kind === "percent" || overview.coupon.kind === "amount") &&
+                overview.coupon.duration !== "forever" &&
+                overview.coupon.cyclesUsed > 0
+              }
             />
           ) : (
             <p className="mt-4 text-xs text-fg-muted">Only the clinic owner can change the subscription.</p>

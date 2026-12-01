@@ -75,6 +75,11 @@ const nextConfig: NextConfig = {
         source: "/onboarding/:path*",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
+      // 13B-08b (ADV-10): the login page is where a signed-out invite link lands first.
+      {
+        source: "/login",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };

@@ -174,6 +174,7 @@ export const en = {
       reconfirm_button: "Re-confirm AutoPay",
       cancel_forfeit: "Free months or discounts not used yet end with your access, unless you resume before then.",
       change_method_forfeit: "Changing the payment method ends the remaining discounted months of your offer.",
+      resume_forfeit: "Resuming starts a new AutoPay: the remaining discounted months of your offer end.",
     },
     not_member: {
       title: "You're not a member of any clinic",

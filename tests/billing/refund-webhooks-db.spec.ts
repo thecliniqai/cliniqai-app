@@ -171,6 +171,45 @@ describe("refunds", () => {
   }, 60_000);
 });
 
+describe("13B-08b: refund review fixes", () => {
+  it("ADV-4: a provider that ignored our receipt made a second refund: sync_refund imports it with refund_duplicate", async () => {
+    const [key] = psql(
+      `select r.idempotency_key from billing_internal.saas_refunds r join public.saas_payments p on p.id = r.saas_payment_id ` +
+        `where p.provider_payment_id = '${firstPayment}' and r.reason_code = 'double_debit'`,
+    );
+    fake.duplicateRefund(firstPayment, key!, 10000);
+    const result = await createBillingSyncRefundHandler({ provider: () => fake, now }).run(
+      job(BILLING_SYNC_REFUND_KIND, { payment_id: firstPayment }),
+      { payment_id: firstPayment },
+      ctx(),
+    );
+    expect(result).toEqual({ outcome: "done" });
+    expect(sql1(`select count(*) from billing_internal.reconcile_findings where tenant_id = '${clinic}' and kind = 'refund_duplicate'`)).toBe("1");
+    expect(paymentRow(firstPayment)).toBe("captured|90000");
+    expect(sql1(`select count(*) from billing_internal.reconcile_findings where tenant_id = '${clinic}' and kind = 'refund_mismatch'`)).toBe("0");
+  }, 60_000);
+
+  it("ISO-2: a refund the provider refuses fails (row failed, finding, headroom free), the job dead-letters", async () => {
+    // A payment the provider does not know (provider_not_found).
+    psql(
+      `select billing_internal.record_payment('${clinic}', jsonb_build_object('id', 'pay_T08bLost${clinic.slice(0, 6)}', 'status', 'captured', ` +
+        `'amount_paise', 176882, 'at', now()), '${subscriptionId}', 'upi', now())`,
+    );
+    const [refundId] = psql(
+      `select billing_internal.refund_request(p.id, 1000, 'normal', 'goodwill', 'synthetic', null, 'sql', now()) ->> 'refund_id' ` +
+        `from public.saas_payments p where p.provider_payment_id = 'pay_T08bLost${clinic.slice(0, 6)}'`,
+    );
+    const result = await createBillingRefundHandler({ provider: () => fake, now }).run(
+      job(BILLING_REFUND_KIND, { refund_id: refundId }),
+      { refund_id: refundId! },
+      ctx(),
+    );
+    expect(result).toMatchObject({ outcome: "dead", code: "provider_not_found" });
+    expect(sql1(`select status from billing_internal.saas_refunds where id = '${refundId}'`)).toBe("failed");
+    expect(sql1(`select count(*) from billing_internal.reconcile_findings where tenant_id = '${clinic}' and kind = 'refund_failed'`)).toBe("1");
+  }, 60_000);
+});
+
 describe("FF-13 / FF-14: reconcile alone", () => {
   it("two charges whose webhooks were lost are both recorded and invoiced; a Dashboard refund without its webhook is imported", async () => {
     clock = new Date(START_AT * 1000 + 31 * DAY + 5 * 60_000);
@@ -183,10 +222,11 @@ describe("FF-13 / FF-14: reconcile alone", () => {
     const result = await createBillingReconcileHandler({ provider: () => fake, now }).run(job("billing.reconcile", {}), {} as never, ctx());
     expect(result).toEqual({ outcome: "done" });
     expect(ids.map((id) => paymentRow(id))).toEqual(["captured|30000", "captured|0"]);
-    expect(psql(`select count(*) from public.saas_invoices where tenant_id = '${clinic}' and doc_type = 'invoice'`)[0]).toBe("3");
+    // The first charge, 13B-08b's unknown-to-the-provider payment, and the two missed charges.
+    expect(psql(`select count(*) from public.saas_invoices where tenant_id = '${clinic}' and doc_type = 'invoice'`)[0]).toBe("4");
     expect(sql1(`select count(*) from billing_internal.reconcile_findings where tenant_id = '${clinic}' and kind = 'refund_imported'`)).toBe("2");
     // A second reconcile changes nothing (idempotent per payment and refund).
     await createBillingReconcileHandler({ provider: () => fake, now }).run(job("billing.reconcile", {}), {} as never, ctx());
-    expect(psql(`select count(*) from public.saas_invoices where tenant_id = '${clinic}'`)[0]).toBe("7");
+    expect(psql(`select count(*) from public.saas_invoices where tenant_id = '${clinic}'`)[0]).toBe("9");
   }, 120_000);
 });

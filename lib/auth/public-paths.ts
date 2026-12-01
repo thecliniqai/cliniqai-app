@@ -74,6 +74,8 @@ export function pageNeedsSession(pathname: string): boolean {
 export function loginNextValue(url: URL): string | null {
   const params = new URLSearchParams(url.search);
   params.delete("_rsc");
+  // 13B-08b (ADV-10): an offer code (bearer secret, `/onboarding/billing?code=`) never travels on through the login redirect.
+  params.delete("code");
   const search = params.toString();
   const value = `${url.pathname}${search ? `?${search}` : ""}`;
   return /^\/(?![/\\])/.test(value) && !value.includes("\\") ? value : null;

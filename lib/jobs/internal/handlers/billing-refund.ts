@@ -107,7 +107,17 @@ export function createBillingRefundHandler(options: BillingRefundOptions = {}): 
             { signal: ctx.signal },
           ));
       } catch (error) {
-        return providerFailure(error);
+        const result = providerFailure(error);
+        if (result.outcome === "dead") {
+          // 13B-08b (ISO-2, ADV-9): the provider refused it for good: the row fails (alerted), its headroom is free again.
+          await ctx.db.rpc("billing_refund_system", {
+            p_action: "fail",
+            p_refund: payload.refund_id,
+            p_args: { code: result.code } as never,
+            p_now: now().toISOString(),
+          });
+        }
+        return result;
       }
       const failed = await settle(ctx, refund, now().toISOString());
       if (failed) return { outcome: "retry", code: failed };
@@ -125,8 +135,10 @@ export function createBillingSyncRefundHandler(options: BillingRefundOptions = {
     maxDurationMs: BILLING_REFUND_MAX_MS,
     async run(_job, payload, ctx): Promise<HandlerResult> {
       let refunds: ProviderRefund[];
+      let amountRefunded: number;
       try {
         refunds = await providerOf().fetchRefunds(payload.payment_id, { signal: ctx.signal });
+        amountRefunded = (await providerOf().fetchPayment(payload.payment_id, { signal: ctx.signal })).amount_refunded ?? 0;
       } catch (error) {
         return providerFailure(error);
       }
@@ -134,6 +146,13 @@ export function createBillingSyncRefundHandler(options: BillingRefundOptions = {
         const failed = await settle(ctx, refund, now().toISOString());
         if (failed) return { outcome: "retry", code: failed };
       }
+      // 13B-08b (ADV-4): after settling, the provider's refunded sum must equal ours (else a refund_mismatch finding, alerted).
+      await ctx.db.rpc("billing_refund_system", {
+        p_action: "verify_payment",
+        p_refund: null as never,
+        p_args: { payment_id: payload.payment_id, amount_refunded: amountRefunded } as never,
+        p_now: now().toISOString(),
+      });
       if (payload.event_id) {
         await ctx.db.rpc("billing_refund_system", {
           p_action: "finish_event",

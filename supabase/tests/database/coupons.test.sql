@@ -49,8 +49,8 @@ create function pg_temp.t(p text) returns uuid language sql as $$ select ('13b06
 create function pg_temp.o(p text) returns uuid language sql as $$ select ('13b06000-0000-4000-8000-0000000001' || p)::uuid $$;
 create function pg_temp.actor() returns uuid language sql as $$ select '13b06000-0000-4000-8000-000000000001'::uuid $$;
 create function pg_temp.coupon(p_spec jsonb) returns uuid language sql as $$
-  select (platform.create_coupon(p_spec || '{"valid_from": "2026-01-01T00:00:00+05:30", "valid_to": "2027-06-01T00:00:00+05:30"}'::jsonb - '_' ||
-          coalesce(p_spec -> '_', '{}'::jsonb), pg_temp.actor()) ->> 'coupon_id')::uuid $$;
+  select (platform.create_coupon('{"valid_from": "2026-01-01T00:00:00+05:30", "valid_to": "2027-06-01T00:00:00+05:30"}'::jsonb || p_spec,
+          pg_temp.actor()) ->> 'coupon_id')::uuid $$;
 create function pg_temp.code(p_coupon uuid, p_code text) returns uuid language sql as $$
   insert into billing_internal.coupon_codes (coupon_id, code) values (p_coupon, billing_internal.normalise_code(p_code)) returning id $$;
 create function pg_temp.snap(p_sub text, p_status text, p_paid int, p_start timestamptz, p_cur_start timestamptz, p_cur_end timestamptz,
@@ -65,7 +65,7 @@ declare v jsonb;
 begin
   v := billing_internal.coupon_reserve(p_tenant, p_owner, p_code, p_now);
   if v ->> 'status' <> 'reserved' then return v; end if;
-  perform billing_internal.begin_checkout(p_tenant, p_sub, pg_temp.price(), true, p_now);
+  perform billing_internal.begin_checkout(p_tenant, p_sub, pg_temp.price(), true, p_now, (v ->> 'redemption_id')::uuid);
   perform billing_internal.apply_provider_state(p_tenant, pg_temp.snap(p_sub, 'authenticated', 0, (v ->> 'start_at')::timestamptz, null, null,
                                                 p_now + interval '1 minute', null, p_now), null, p_now + interval '1 minute');
   return v;
@@ -200,6 +200,7 @@ update public.platform_settings set public_signup_open = false;
 select is(billing_internal.coupon_reserve(pg_temp.t('1d'), pg_temp.o('09'), 'DECEMBER01', '2026-12-01 10:00+05:30') ->> 'status', 'signup_closed',
   'D-10: a non-UAT code cannot start a checkout while signup is closed');
 select set_config('t.uat', pg_temp.coupon('{"name": "Synthetic pilot", "purpose": "uat", "kind": "uat", "free_until": "2027-03-01T10:00:00+05:30",
+                                           "valid_to": "2027-02-15T00:00:00+05:30",
                                            "grant_entitlements": [{"key": "ai.scribe", "enabled": true}, {"key": "ai.scribe.monthly_drafts", "enabled": true, "limit_value": 1500}]}')::text, true);
 insert into billing_internal.coupon_codes (coupon_id, code, assigned_email) values
   (current_setting('t.uat')::uuid, 'PILOTC0001', '13b06-owner-c@example.test'),
@@ -277,7 +278,7 @@ select is(billing_internal.owner_cancel(pg_temp.t('1a'), pg_temp.o('07'), '2026-
 select is(billing_internal.tenant_access_level(pg_temp.t('1a'), '2027-01-24 10:00+05:30'), 'locked', 'locked at start_at exactly');
 
 -- Late UAT admission: free_until before the trial anchor → start_at = trial_end, no free period.
-update billing_internal.coupons set free_until = '2026-11-20 10:00+05:30' where id = current_setting('t.uat')::uuid;
+update billing_internal.coupons set free_until = '2026-11-20 10:00+05:30', valid_to = '2026-11-15 00:00+05:30' where id = current_setting('t.uat')::uuid;
 select is(billing_internal.coupon_preview(pg_temp.t('0f'), pg_temp.o('06'), 'PILOTH0001', '2026-11-10 15:20+05:30') ->> 'funded_until', null,
   'late UAT admission: no free period after the trial');
 select is((billing_internal.coupon_preview(pg_temp.t('0f'), pg_temp.o('06'), 'PILOTH0001', '2026-11-10 15:20+05:30') ->> 'start_at')::timestamptz,

@@ -373,6 +373,25 @@ export class FakeBillingProvider implements BillingProvider {
     return refundEvent("refund.processed", refund, now);
   }
 
+  /**
+   * 13B-08b (ADV-4), specs only: a second refund under an existing receipt, as a provider that did not honour the receipt would
+   * make it (the Fake's own `refund` dedupes by receipt).
+   */
+  duplicateRefund(paymentId: string, receipt: string, amountPaise: number): ProviderRefund {
+    const refund: ProviderRefund = {
+      id: newId("rfnd"),
+      entity: "refund",
+      payment_id: paymentId,
+      amount: amountPaise,
+      status: "processed",
+      receipt,
+      created_at: unixOf(this.now()),
+      speed_processed: "normal",
+    };
+    store().refunds.set(refund.id, refund);
+    return { ...refund };
+  }
+
   /** Sets the per-charge amount (the plan price's charge, or a discounted offer amount). */
   setChargeAmount(id: string, paise: number): void {
     this.sub(id).chargePaise = paise;

@@ -12,6 +12,9 @@ describe("describeCoupon", () => {
       "2 free months after your trial. First debit ₹1,768.82 on 24 Jan 2027, then ₹1,499 + GST per month. Cancel anytime.",
     );
   });
+  it("one free month reads in the singular", () => {
+    expect(describeCoupon({ kind: "free_cycles", startAt: "2027-01-24T04:30:00Z", firstAmountPaise: 176_882, freeCycles: 1 })).toMatch(/^1 free month after/);
+  });
   it("a repeating discount: the taxable price + GST (SUB §14.5 step 2)", () => {
     expect(
       describeCoupon({ kind: "percent", duration: "repeating", cyclesTotal: 3, startAt: "2026-11-24T04:30:00Z", firstAmountPaise: 141_506, taxablePaise: 119_920 }),
@@ -47,9 +50,10 @@ describe("code input shape", () => {
 });
 
 describe("onboarding headers", () => {
-  it("/onboarding/* answers Referrer-Policy: no-referrer", async () => {
+  it("/onboarding/* and /login answer Referrer-Policy: no-referrer (13B-08b ADV-10)", async () => {
     const rules = (await nextConfig.headers?.()) ?? [];
-    const onboarding = rules.find((r) => r.source === "/onboarding/:path*");
-    expect(onboarding?.headers).toContainEqual({ key: "Referrer-Policy", value: "no-referrer" });
+    for (const source of ["/onboarding/:path*", "/login"]) {
+      expect(rules.find((r) => r.source === source)?.headers, source).toContainEqual({ key: "Referrer-Policy", value: "no-referrer" });
+    }
   });
 });

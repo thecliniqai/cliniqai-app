@@ -226,6 +226,16 @@ async function reconcilePayments(
         .abortSignal(ctx.signal);
       if (settled.error) failed += 1;
     }
+    // 13B-08b (ADV-4): the provider's refunded sum must now equal ours.
+    const verified = await ctx.db
+      .rpc("billing_refund_system", {
+        p_action: "verify_payment",
+        p_refund: null as never,
+        p_args: { payment_id: payment.id, amount_refunded: payment.amount_refunded ?? 0 } as never,
+        p_now: now().toISOString(),
+      })
+      .abortSignal(ctx.signal);
+    if (verified.error) failed += 1;
   }
   return failed;
 }

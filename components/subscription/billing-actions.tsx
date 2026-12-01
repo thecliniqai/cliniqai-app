@@ -27,6 +27,8 @@ export function BillingActions(props: {
   reconfirm?: boolean;
   /** 13B-06: a once/repeating discount does not carry to a new mandate: the method change warns first. */
   discountEndsOnChange?: boolean;
+  /** 13B-08b (ADV-3, ISO-4): a once/repeating discount already in use does not carry to the resumed mandate either. */
+  discountEndsOnResume?: boolean;
 }) {
   const tc = en.subscription.coupon;
   const router = useRouter();
@@ -91,6 +93,11 @@ export function BillingActions(props: {
             {tc.reconfirm_button}
           </Button>
         </section>
+      ) : null}
+      {canResume && props.discountEndsOnResume ? (
+        <p className="text-xs text-fg-muted" data-testid="billing-resume-forfeit">
+          {tc.resume_forfeit}
+        </p>
       ) : null}
       {canChange && props.discountEndsOnChange ? (
         <p className="text-xs text-fg-muted" data-testid="billing-change-method-forfeit">

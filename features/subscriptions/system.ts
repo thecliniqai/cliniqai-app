@@ -46,13 +46,15 @@ export async function storedSubscriptionId(tenantId: string): Promise<string | n
   return data.provider_subscription_id;
 }
 
-export type BeginCheckoutOutcome = { ok: true } | { ok: false; reason: "in_progress" | "not_incomplete" | "price" | "failed" };
+export type BeginCheckoutOutcome = { ok: true } | { ok: false; reason: "in_progress" | "not_incomplete" | "price" | "coupon" | "failed" };
 
 export async function beginCheckout(
   tenantId: string,
   providerSubscriptionId: string,
   priceId: string,
   allowUnlinkedPrice: boolean,
+  /** 13B-08b (ADV-1): the reservation this Start took (only that one is linked), or null. */
+  redemptionId: string | null = null,
 ): Promise<BeginCheckoutOutcome> {
   const { error } = await db().rpc("billing_begin_checkout_system", {
     p_tenant: tenantId,
@@ -60,12 +62,14 @@ export async function beginCheckout(
     p_plan_price_id: priceId,
     p_allow_unlinked_price: allowUnlinkedPrice,
     p_now: billingNow().toISOString(),
+    p_redemption: (redemptionId ?? null) as never,
   });
   if (!error) return { ok: true };
   const message = error.message ?? "";
   if (message.includes("CHECKOUT_IN_PROGRESS")) return { ok: false, reason: "in_progress" };
   if (message.includes("NOT_INCOMPLETE")) return { ok: false, reason: "not_incomplete" };
   if (message.includes("PRICE_NOT_PURCHASABLE")) return { ok: false, reason: "price" };
+  if (message.includes("COUPON_RESERVATION_INVALID")) return { ok: false, reason: "coupon" };
   log.warn({ event: "billing.checkout.begin_failed", code: errorTag(error) });
   return { ok: false, reason: "failed" };
 }
@@ -139,7 +143,7 @@ export async function fetchSnapshot(subscriptionId: string) {
 
 /** What the database decided for a code: the status and, when usable, the terms (no code, no coupon or code id). */
 export interface CouponTerms {
-  status: "ok" | "reserved" | "none" | "invalid" | "already_used" | "signup_closed" | "limited";
+  status: "ok" | "reserved" | "none" | "invalid" | "already_used" | "signup_closed" | "limited" | "in_progress";
   redemptionId?: string;
   name?: string;
   kind?: "percent" | "amount" | "free_cycles" | "trial_extension" | "uat";
@@ -156,7 +160,7 @@ export interface CouponTerms {
   freeUntil?: string | null;
 }
 
-const COUPON_STATUSES = ["ok", "reserved", "none", "invalid", "already_used", "signup_closed", "limited"] as const;
+const COUPON_STATUSES = ["ok", "reserved", "none", "invalid", "already_used", "signup_closed", "limited", "in_progress"] as const;
 
 export function parseCouponTerms(raw: unknown): CouponTerms {
   const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;

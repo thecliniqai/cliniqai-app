@@ -4094,16 +4094,28 @@ export type Database = {
           slot_start: string;
         }[];
       };
-      billing_begin_checkout_system: {
-        Args: {
-          p_allow_unlinked_price: boolean;
-          p_now: string;
-          p_plan_price_id: string;
-          p_provider_subscription_id: string;
-          p_tenant: string;
-        };
-        Returns: Json;
-      };
+      billing_begin_checkout_system:
+        | {
+            Args: {
+              p_allow_unlinked_price: boolean;
+              p_now: string;
+              p_plan_price_id: string;
+              p_provider_subscription_id: string;
+              p_tenant: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_allow_unlinked_price: boolean;
+              p_now: string;
+              p_plan_price_id: string;
+              p_provider_subscription_id: string;
+              p_redemption: string;
+              p_tenant: string;
+            };
+            Returns: Json;
+          };
       billing_cancel_queue_system: {
         Args: { p_action: string; p_now: string; p_sub: string };
         Returns: Json;

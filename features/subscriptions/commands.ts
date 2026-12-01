@@ -166,6 +166,8 @@ export async function startTrialCheckoutAction(input?: unknown): Promise<StartCh
   const terms: CouponTerms | null = await couponReserve(ctx.tenantId, ctx.userId, code);
   if (terms === null) return { ok: false, message: t().failed };
   if (terms.status === "already_used") return { ok: false, message: c().already_used };
+  // 13B-08b (ADV-1): another Start of this clinic has a checkout open: confirm that one, reserve nothing.
+  if (terms.status === "in_progress") return { ok: true, state: "pending" };
   // D-10: no code-less debit before the GSTIN exists and signup is opened; a valid `uat` code passes (it debits nothing before
   // free_until; the database refuses any other code with signup_closed).
   if (terms.status === "signup_closed" || (!overview.signupOpen && terms.status !== "reserved")) return { ok: true, state: "signup_closed" };
@@ -211,7 +213,7 @@ export async function startTrialCheckoutAction(input?: unknown): Promise<StartCh
     return { ok: false, message: t().unavailable };
   }
 
-  const begun = await beginCheckout(ctx.tenantId, subscriptionId, price.id, fake && !price.providerPlanId);
+  const begun = await beginCheckout(ctx.tenantId, subscriptionId, price.id, fake && !price.providerPlanId, reserved?.redemptionId ?? null);
   if (!begun.ok) {
     // Never leave an orphan subscription at the provider: cancel the one just created (best effort; housekeeping retries).
     try {
@@ -219,9 +221,12 @@ export async function startTrialCheckoutAction(input?: unknown): Promise<StartCh
     } catch (error) {
       log.warn({ event: "subscriptions.checkout_orphan_cancel_failed", code: errorTag(error) });
     }
-    await release();
+    // 13B-08b (ADV-1): only this Start's own unlinked reservation is released (the database refuses a linked one); never on
+    // in_progress, where the other request's checkout owns the clinic's coupon.
+    if (begun.reason !== "in_progress") await release();
     if (begun.reason === "in_progress") return { ok: true, state: "pending" };
     if (begun.reason === "not_incomplete") return { ok: true, state: "started" };
+    if (begun.reason === "coupon") return { ok: false, message: c().invalid };
     return { ok: false, message: t().unavailable };
   }
 
