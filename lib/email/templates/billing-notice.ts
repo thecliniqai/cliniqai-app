@@ -127,3 +127,27 @@ export function renderInvoiceIssued(input: { number: string; totalPaise: number 
     text: [subject, "", ...body].join("\n") + "\n",
   };
 }
+
+/**
+ * V2-13c 13C-04 (SUB §6.3 T11 "at"): "Data permanently deleted" with the deletion certificate's id and its counts summary. The owner
+ * account still exists (only the clinic was purged); no link to clinic data (there is none left).
+ */
+export function renderDataPurged(input: { clinicName: string; certificateId: string; rows: number; objects: number; purgedAt: string }): {
+  subject: string;
+  html: string;
+  text: string;
+  tag: EmailTag;
+} {
+  const subject = `The data of ${input.clinicName} has been permanently deleted`;
+  const body = [
+    `As announced, the archived ClinicOS data of ${input.clinicName} was permanently deleted on ${istDate(input.purgedAt)}: ${input.rows} records and ${input.objects} stored files.`,
+    `Deletion certificate: ${input.certificateId}. Copies may persist in encrypted backups for up to 30 days.`,
+    "Our own billing records about the clinic (GST invoices and payments) are kept as the law requires.",
+  ];
+  return {
+    subject,
+    tag: "billing-notice",
+    html: [`<h2>${escapeHtml(subject)}</h2>`, ...body.map((l) => `<p>${escapeHtml(l)}</p>`)].join("\n") + "\n",
+    text: [subject, "", ...body].join("\n") + "\n",
+  };
+}

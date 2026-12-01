@@ -64,7 +64,7 @@ describe("Subscription & Billing RLS Boundary (REQ-multi-tenancy, REQ-nfr-securi
 
       const { data: events, error: evErr } = await member.client
         .from("subscription_events")
-        .select("*")
+        .select("id, tenant_id, type") // V2-13c D-15: every column but actor_id
         .eq("tenant_id", tenantA.tenantId);
 
       expect(evErr).toBeNull();
@@ -85,7 +85,7 @@ describe("Subscription & Billing RLS Boundary (REQ-multi-tenancy, REQ-nfr-securi
 
     const { data: events } = await tenantB.client
       .from("subscription_events")
-      .select("*")
+      .select("id, tenant_id, type") // V2-13c D-15: every column but actor_id
       .eq("tenant_id", tenantA.tenantId);
 
     expect(events?.length).toBe(0);

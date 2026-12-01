@@ -19,7 +19,7 @@ export const STORAGE_DELETE_BUDGET_MS = 15_000;
 
 const EMPTY = z.object({}).strict();
 const CLAIMED = z.array(
-  z.object({ id: z.string().guid(), bucket: z.enum(["prescriptions", "clinic-records"]), path: z.string().min(1) })
+  z.object({ id: z.string().guid(), bucket: z.enum(["prescriptions", "clinic-records", "tenant-exports"]), path: z.string().min(1) })
 );
 
 export interface StorageDeleteOptions {

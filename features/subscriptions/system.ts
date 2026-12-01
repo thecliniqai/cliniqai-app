@@ -134,3 +134,22 @@ export async function cancelQueueDone(subscriptionId: string): Promise<void> {
 export async function fetchSnapshot(subscriptionId: string) {
   return fetchProviderSnapshot(getBillingProvider(), subscriptionId, billingNow());
 }
+
+/**
+ * V2-13c 13C-03 (SUB §6.5, D-7): a 15-minute signed URL for one export part. Called only by app/api/billing/export/[id] AFTER the
+ * session, recent authentication and `tenant_export_download` (owner of the export's clinic, ready, unexpired, a listed part,
+ * audited) answered the object path; the bucket has no client policy, so only the service role can sign. The URL is returned to
+ * the route for its 302 and never stored or logged. Null when Storage could not sign.
+ */
+export const EXPORT_URL_SECONDS = 15 * 60;
+
+export async function signExportPart(objectPath: string): Promise<string | null> {
+  const { data, error } = await getSystemDb("billing.export_sign")
+    .storage.from("tenant-exports")
+    .createSignedUrl(objectPath, EXPORT_URL_SECONDS, { download: true });
+  if (error || !data?.signedUrl) {
+    log.warn({ event: "billing.export_sign.failed", code: errorTag(error) });
+    return null;
+  }
+  return data.signedUrl;
+}

@@ -305,7 +305,9 @@ export async function seedTenantRows(admin: TestDb, seed: RowSeed): Promise<Tena
     doctor_id: u,
     origin_type: "scheduled",
     status: "booked",
-    scheduled_at: daysAhead(-20, offset).toISOString(),
+    // V2-13c forward-fix (CI 46611092888): always in the past. `offset` grows 20 minutes per seeded row set; with the 13c actions the
+    // guard spec seeds over 1,300 row sets, so `-20 days + offset` crossed into the future and mark_no_show answered NO_SHOW_TOO_EARLY.
+    scheduled_at: daysAhead(-20, -offset).toISOString(),
     // Overbooked: outside visits_no_double_booking, so no seed of any length ever collides with it.
     is_overbooked: true,
     created_by: u,

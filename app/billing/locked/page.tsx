@@ -7,6 +7,7 @@ import { en } from "@/messages/en";
 import { serverEnv } from "@/lib/env-server";
 import { BillingActions } from "@/components/subscription/billing-actions";
 import { InvoiceList, type InvoiceRow } from "@/components/subscription/invoice-list";
+import { DeleteClinicSection, ExportSection } from "@/components/subscription/export-section";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -77,6 +78,12 @@ export default async function LockedOwnerPage() {
         <p>{t.renewal}</p>
       )}
       <InvoiceList invoices={(invoices ?? []) as InvoiceRow[]} />
+      {membership.role === "owner" && subscription && (subscription.status === "expired" || subscription.status === "archived") ? (
+        <>
+          <ExportSection />
+          <DeleteClinicSection tenantId={membership.tenantId} />
+        </>
+      ) : null}
     </AccessPageShell>
   );
 }

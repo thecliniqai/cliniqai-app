@@ -17,6 +17,8 @@ import { PRIVACY_EXECUTE_HANDLERS } from "./handlers/privacy-execute";
 import { REMINDER_SCAN_HANDLERS } from "./handlers/reminder-scan";
 import { RETENTION_SWEEP_HANDLERS } from "./handlers/retention-sweep";
 import { STORAGE_DELETE_HANDLERS } from "./handlers/storage-delete";
+import { TENANT_EXPORT_HANDLERS } from "./handlers/tenant-export";
+import { TENANT_LIFECYCLE_HANDLERS } from "./handlers/tenant-lifecycle";
 import { WEBHOOK_DELIVER_HANDLERS } from "./handlers/webhook-deliver";
 import type { HandlerMap } from "./types";
 
@@ -24,7 +26,7 @@ import type { HandlerMap } from "./types";
  * The production handlers. 04-03a: `message.send`; 04-03b: `webhook.deliver`; 04-03c: `message.reply_unmatched`;
  * 04-04: `alert.notify`; V2-05 05-07b: `email.invite`; V2-12A 12A-04: `reminder.scan`; V2-13: `audit.seal`, `retention.sweep`,
  * `privacy.execute`, `storage.delete`; V2-13b: `billing.sync_subscription`, `billing.housekeeping`, `billing.tick`, `billing.reconcile`,
- * `billing.notify`.
+ * `billing.notify`; V2-13c: `tenant.export`, `tenant.lifecycle`.
  */
 const PRODUCTION_HANDLERS: HandlerMap = {
   ...ALERT_NOTIFY_HANDLERS,
@@ -39,6 +41,8 @@ const PRODUCTION_HANDLERS: HandlerMap = {
   ...REMINDER_SCAN_HANDLERS,
   ...RETENTION_SWEEP_HANDLERS,
   ...STORAGE_DELETE_HANDLERS,
+  ...TENANT_EXPORT_HANDLERS,
+  ...TENANT_LIFECYCLE_HANDLERS,
   ...WEBHOOK_DELIVER_HANDLERS,
 };
 

@@ -390,6 +390,15 @@ insert into c2c_definer values
   ('public.audit_seal_system', 'system', 'audit.seal job: seals closed IST days and verifies; service role + no session (000176, 13-04)'),
   ('public.retention_sweep_system', 'system', 'retention.sweep job: one sweep step at the runner''s clock; service role + no session (000177, 13-01)'),
   ('public.privacy_execute_system', 'system', 'privacy.execute job: one scheduled erasure past its cool-off; service role + no session (000179, 13-03)'),
+  -- V2-13c 13C-03/13C-04: the owner's export and deletion request (owner of the active clinic), and the job / backup-task entries.
+  ('public.request_tenant_export', 'bound', 'the active clinic of its active owner (authz.active_tenant_id); one live export; D-8 size guard (000189, 13C-03)'),
+  ('public.tenant_export_download', 'bound', 'an export of the active clinic of its active owner, ready and unexpired; audited (000189, 13C-03)'),
+  ('public.request_clinic_deletion', 'bound', 'the active clinic of its active owner; most-sensitive recent auth; typed clinic name (000190, 13C-04)'),
+  ('public.cancel_clinic_deletion', 'bound', 'the active clinic of its active owner, during the cooling-off and outside a purge batch (000191, 13C-06a)'),
+  ('private.clear_deletion_request_on_restore', 'internal', 'row trigger: a subscription back to trialing/active drops its deletion request (000191, 13C-06a)'),
+  ('public.tenant_export_system', 'system', 'tenant.export job steps; service role + no session (000189, 13C-03)'),
+  ('public.tenant_lifecycle_system', 'system', 'tenant.lifecycle job: archive and purge only through private.retention_execute; service role + no session (000190, 13C-04)'),
+  ('public.backup_request_report_system', 'system', 'the backup task reports a requested on-demand dump; service role + no session (000190, 13C-04, D-5)'),
   ('public.storage_deletion_claim_system', 'system', 'storage.delete job: claims queued objects FOR UPDATE SKIP LOCKED; service role + no session (000179)'),
   ('public.storage_deletion_finish_system', 'system', 'storage.delete job: marks claimed objects; service role + no session (000179)'),
   ('private.retention_execute', 'internal', 'the single retention entry point: an executor once, live only for an approved rule, sets the retention flag; no API grant (000177)'),
@@ -489,6 +498,9 @@ select set_eq(
     'public.privacy_request_create:authenticated', 'public.privacy_request_decide:authenticated', 'public.privacy_request_withdraw:authenticated',
     'public.patient_restriction_lift:authenticated', 'public.retention_settings_set:authenticated',
     'public.audit_seal_system:service_role', 'public.retention_sweep_system:service_role', 'public.privacy_execute_system:service_role',
+    'public.request_tenant_export:authenticated', 'public.tenant_export_download:authenticated', 'public.request_clinic_deletion:authenticated',
+    'public.cancel_clinic_deletion:authenticated', 'private.clear_deletion_request_on_restore:',
+    'public.tenant_export_system:service_role', 'public.tenant_lifecycle_system:service_role', 'public.backup_request_report_system:service_role',
     'public.storage_deletion_claim_system:service_role', 'public.storage_deletion_finish_system:service_role',
     'private.retention_execute:', 'private.execute_privacy_request:', 'private.restricted_lookup:anon,authenticated,service_role',
     'private.retention_active:anon,authenticated,service_role'
@@ -718,6 +730,10 @@ insert into c2c_access values
   ('public.privacy_request_create', 'refuses'), ('public.privacy_request_decide', 'refuses'), ('public.privacy_request_withdraw', 'refuses'),
   ('public.patient_restriction_lift', 'refuses'), ('public.retention_settings_set', 'refuses'),
   ('public.audit_seal_system', 'claim'), ('public.retention_sweep_system', 'claim'), ('public.privacy_execute_system', 'claim'),
+  -- V2-13c: export and deletion work for the owner of a locked clinic (SUB §6.5, T12); the job entries are system paths.
+  ('public.request_tenant_export', 'neutral'), ('public.tenant_export_download', 'neutral'), ('public.request_clinic_deletion', 'neutral'),
+  ('public.cancel_clinic_deletion', 'neutral'),
+  ('public.tenant_export_system', 'claim'), ('public.tenant_lifecycle_system', 'claim'), ('public.backup_request_report_system', 'claim'),
   ('public.storage_deletion_claim_system', 'claim'), ('public.storage_deletion_finish_system', 'claim'),
   ('private.restricted_lookup', 'neutral'), ('private.retention_active', 'neutral');
 select set_eq(

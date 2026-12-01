@@ -1248,6 +1248,52 @@ export const TARGETS: readonly Target[] = [
     rules: selectOnly(billing),
     note: "gapless GST invoices and credit notes (D-13, D-14); SELECT: owner/admin of the active clinic at any level; issued only by billing_internal.issue_invoice; no API role writes",
   },
+  // V2-13c 13C-03 (SUB-06): whole-clinic exports; owner/admin read, written only by request_tenant_export / tenant_export_system.
+  {
+    kind: "table",
+    schema: "public",
+    table: "tenant_exports",
+    key: ["id"],
+    fixture: { id: q(FX.row(301)), tenant_id: A, status: "'failed'" },
+    insert: { id: q(FX.row(302)), tenant_id: A },
+    update: "status",
+    rules: selectOnly(billing),
+    note: "SELECT: owner/admin of the active clinic at any level (authz.billing_tenant_ids); no API role writes; parts in the private tenant-exports bucket",
+  },
+  // V2-13c 13C-04 (SUB-07): the owner's deletion request (T12), the purge batches and the deletion certificates.
+  {
+    kind: "table",
+    schema: "public",
+    table: "tenant_deletion_requests",
+    key: ["tenant_id"],
+    fixture: { tenant_id: A, requested_by: q(FX.users.ownerA), purge_after: "now() + interval '7 days'" },
+    insert: { tenant_id: q(FX.tenantB), requested_by: q(FX.users.ownerA), purge_after: "now()" },
+    update: "purge_after",
+    rules: selectOnly(billing),
+    note: "SELECT: owner/admin of the active clinic; written only by public.request_clinic_deletion (owner, recent auth)",
+  },
+  {
+    kind: "table",
+    schema: "public",
+    table: "purge_batches",
+    key: ["id"],
+    fixture: { id: q(FX.row(303)), tenants: `array[${A}]::uuid[]`, dry_run: "'{}'", created_by: q(FX.users.ownerA) },
+    insert: { id: q(FX.row(304)), tenants: `array[${A}]::uuid[]`, dry_run: "'{}'", created_by: q(FX.users.ownerA) },
+    update: "approval_reason",
+    rules: opsRules,
+    note: "platform only: read and written through the platform.* lifecycle RPCs (actor rule, aal2); no tenant access",
+  },
+  {
+    kind: "table",
+    schema: "public",
+    table: "deletion_certificates",
+    key: ["id"],
+    fixture: { id: q(FX.row(305)), tenant_id: A, clinic_name: "'Synthetic Authz Clinic'", counts: "'{}'", backup_retention_note: "'synthetic'" },
+    insert: { id: q(FX.row(306)), tenant_id: q(FX.tenantB), clinic_name: "'Synthetic Authz Insert'", counts: "'{}'", backup_retention_note: "'synthetic'" },
+    update: "clinic_name",
+    rules: opsRules,
+    note: "platform only: written by the tenant_purge executor, read by platform.lifecycle_queue; no tenant access",
+  },
   // V2-13b 13B-02 (SUB §5.1 step 3): the clinic's GST billing profile.
   {
     kind: "table",
@@ -1563,6 +1609,18 @@ export const TARGETS: readonly Target[] = [
     rules: opsRules,
     note: "no API role holds USAGE on schema ops",
   },
+  // V2-13c 13C-04 (D-5): on-demand backup requests before an archive or a purge batch.
+  {
+    kind: "table",
+    schema: "ops",
+    table: "backup_requests",
+    key: ["id"],
+    fixture: { id: q(FX.row(307)), reason: "'archive'", tenant_id: A },
+    insert: { id: q(FX.row(308)), reason: "'archive'", tenant_id: A },
+    update: "status",
+    rules: opsRules,
+    note: "no API role holds USAGE on schema ops; reported through public.backup_request_report_system (service role)",
+  },
   {
     kind: "table",
     schema: "ops",
@@ -1615,6 +1673,16 @@ export const TARGETS: readonly Target[] = [
     insertObject: "not-a-uuid/y.pdf",
     rules: denied,
     note: "no class matches: denied without an error (before 05-02c: 22P02 from the key cast, BACKEND C9)",
+  },
+  // V2-13c 13C-03 (D-7): the private export bucket: no policy for anyone (the job writes and the download route signs with the service role).
+  {
+    kind: "storage",
+    bucket: "tenant-exports",
+    pathClass: "export_part",
+    object: `${FX.tenantA}/${FX.row(309)}/data.zip`,
+    insertObject: `${FX.tenantA}/${FX.row(310)}/data.zip`,
+    rules: denied,
+    note: "`<tenant>/<export>/<part>.zip` (lib/jobs/internal/handlers/tenant-export.ts): no client policy at all; 15-minute signed URLs only after the owner's re-auth",
   },
   {
     kind: "storage",
