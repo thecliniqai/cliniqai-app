@@ -190,7 +190,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.tenant_messaging_config": "rpc_only",
   "public.audit_logs": "rpc_only",
   "public.api_keys": "rpc_only", // 05-11b M-APIKEY: keys are revoked, never deleted
-  "public.api_key_usage_daily": "perm(clinic:manage)",
+  "public.api_key_usage_daily": "rpc_only",
   "public.webhook_subscriptions": "perm(clinic:manage)",
   "public.webhook_delivery_queue": "rpc_only",
   "public.plans": "rpc_only",
@@ -222,6 +222,11 @@ const FINAL_DELETE: Record<string, string> = {
   "ops.jobs": "rpc_only",
   "ops.error_events": "rpc_only",
   "ops.auth_events": "rpc_only",
+  // V2-13 (000177-000178): privacy requests and the retention setting (commands only); the seal and storage-deletion queues (ops).
+  "public.privacy_requests": "rpc_only",
+  "public.tenant_retention_settings": "rpc_only",
+  "ops.audit_seals": "rpc_only",
+  "ops.storage_deletions": "rpc_only",
 };
 
 describe("the DELETE column (final since 05-04)", () => {
@@ -399,7 +404,8 @@ const TARGET_SIU_05_02C: Record<string, [string, string, string, string]> = {
   "public.audit_logs": ["perm(clinic:manage)", "rpc_only", "rpc_only", "rpc_only"],
   // V2-11 11-07 (D-11): keys and webhooks are created only through their definer commands (recent authentication); INSERT revoked.
   "public.api_keys": ["perm(clinic:manage)", "rpc_only", "perm(clinic:manage)", "rpc_only"],
-  "public.api_key_usage_daily": ["perm(clinic:manage)", "perm(clinic:manage)", "perm(clinic:manage)", "perm(clinic:manage)"],
+  // V2-13 (12A forward-fix): usage counters are written only by the API RPCs.
+  "public.api_key_usage_daily": ["perm(clinic:manage)", "rpc_only", "rpc_only", "rpc_only"],
   "public.webhook_subscriptions": ["perm(clinic:manage)", "rpc_only", "perm(clinic:manage)", "perm(clinic:manage)"],
   "public.webhook_delivery_queue": ["perm(clinic:manage)", "rpc_only", "rpc_only", "rpc_only"],
   "storage:prescriptions/rx": ["perm(prescriptions:view)", "none", "none", "none"],

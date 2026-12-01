@@ -14,8 +14,8 @@
  *
  * Everything else keeps the fast path (claims + cookie); RLS and the definer commands re-check membership, role and
  * access in the database on every read and write. Out of scope here (not a session): the `/api/v1` voice-bot routes,
- * whose control is the key itself (checked inside each RPC, 12A-05). The DPDP erasure has no entry point since 12A-05
- * removed `DELETE /api/v1/patients/[id]` (V2-13 brings the staff workflow). The database-side liveness check inside the
+ * whose control is the key itself (checked inside each RPC, 12A-05). The DPDP erasure is decided by the owner in the staff
+ * workflow (V2-13 `privacy.decide`); 12A-05 removed `DELETE /api/v1/patients/[id]`. The database-side liveness check inside the
  * RPCs and insert rules is V2-14 backlog.
  *
  * Values: the entry points (`<file>#<export>` for a Server Action, `<file>#<METHOD>` for a route handler), as the
@@ -79,6 +79,10 @@ export const SENSITIVE_ACTIONS = {
   "ai.scribe.generate": ["features/ai/scribe-action.ts#generateScribeDraft"],
   // V2-12B 12B-02: the owner's AI opt-in and opt-out (consent to the AI terms).
   "ai.opt_in": ["features/ai/opt-in-action.ts#setAiOptIn"],
+  // V2-13 13-02: the owner's privacy decisions (decide a request, lift a restriction, set the clinical retention).
+  "privacy.decide": ["features/privacy/actions.ts#decidePrivacyRequest"],
+  "privacy.restriction_lift": ["features/privacy/actions.ts#liftPatientRestriction"],
+  "privacy.retention": ["features/privacy/actions.ts#setClinicRetention"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type SensitiveAction = keyof typeof SENSITIVE_ACTIONS;

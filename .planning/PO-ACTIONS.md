@@ -229,4 +229,20 @@ bootstrap SQL); the others can start now.
   - Print the exact settings with `node scripts/ci/check-auth-config.mjs --print staging` (read-only).
   - Staging and production are served directly on Vercel, with no proxy or trusted proxy in front. The public-token limiter trusts the first `x-forwarded-for` entry, which Vercel overwrites. A proxy in front that does not overwrite the header would let a client choose its rate-limit bucket.
 - [ ] **11-P4 Decision (one line): require aal2 on every screen once an owner enrols TOTP?** Today aal2 is needed only for sensitive actions, as AUTH §4.6 is written (adversarial review MEDIUM-2). Answer yes or no. Nothing changes until you answer.
-- [ ] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.
+- [x] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** Done 2026-11-30: the PO deleted the old V2-13 branch and approved the V2-13b fingerprint (d9b403af). The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.
+
+## 11. V2-13: DPDP lifecycle (after the V2-13 merge)
+
+- **P-1 (right after the production deploy):** run `select platform.retention_dry_run_all('<your platform admin uuid>');` in the SQL editor,
+  read the counts, then approve the 12 housekeeping rules (communications, notifications, share tokens, AI metadata, command results,
+  rate limits, idempotency keys, API usage, error events) with `select platform.approve_retention_rule('<rule>', '<run id>', '<note>',
+  '<your uuid>');` per rule. Until then these tables are not purged. Clinical, identity, billing, consent, audit and staff rules stay in dry
+  run until the first horizon approaches (years away).
+- **P-2:** confirm or change the adopted retention schedule (DATA_HANDLING §5, V2-13 update; clinical 7 years after the last visit, 3-10
+  per clinic). The delegated default applies until you say otherwise.
+- **P-3:** confirm D-13: an erasure before the horizon deletes messages, reminders, share links and AI links, and keeps the patient's
+  files and clinical record under the legal hold until the horizon.
+- **P-4:** accept the residual that a service-role tenant delete removes that clinic's audit trail with it, until V2-13c's purge RPC owns
+  tenant deletion (FF-3).
+- **P-5 (optional):** the new Settings nav entry "Privacy" for owner and admin.
+

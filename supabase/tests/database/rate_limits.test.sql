@@ -202,13 +202,18 @@ select is(pg_temp.status_as(null, 'c1600000-0000-4000-8000-00000000000a'), 'erro
 
 insert into private.rate_limit_buckets (bucket, key_hash, window_start, count)
 values ('public.token_ip', private.rate_limit_key_hash('public.token_ip', pg_temp.k('198.51.100.30')), now() - interval '25 hours', 3);
-select set_config('c160.cleanup', ops.cleanup()::text, true);
+-- V2-13 (000177): the retention rule rate_limit_buckets_1d replaces the ops.cleanup() step; approved here for this transaction.
+insert into ops.retention_runs (id, rule_key, mode, source, run_day, as_of, status, finished_at)
+values ('c1600000-0000-4000-8000-0000000009f1', 'rate_limit_buckets_1d', 'dry_run', 'manual', current_date, now(), 'done', now());
+update private.retention_rules set mode = 'live', approved_run_id = 'c1600000-0000-4000-8000-0000000009f1',
+       approved_by = gen_random_uuid(), approved_at = now() where key = 'rate_limit_buckets_1d';
+select set_config('c160.cleanup', jsonb_build_object('rate_limit_buckets', (private.retention_execute('rate_limit_buckets_1d', 'live', now(), 1000) ->> 'rows')::int)::text, true);
 select ok(
   (current_setting('c160.cleanup')::jsonb ->> 'rate_limit_buckets')::int >= 1
     and not exists (select 1 from private.rate_limit_buckets where window_start < now() - interval '1 day')
     and exists (select 1 from private.rate_limit_buckets
                  where key_hash = private.rate_limit_key_hash('public.token_ip', pg_temp.k('198.51.100.7'))),
-  'ops.cleanup() purges buckets older than 1 day and keeps the current ones'
+  'the rate_limit_buckets_1d retention rule purges buckets older than 1 day and keeps the current ones'
 );
 
 select * from finish();
