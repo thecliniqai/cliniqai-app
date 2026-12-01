@@ -880,7 +880,7 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* governance unit and DB tests; MSW contracts for MSG91 and AI; API contract tests; rate-limit tests across two instances; the full CI suite after each major upgrade.
 - *Evidence:* CI links, the audit report, the OpenAPI diff; AI-17 configuration evidence (Vertex context caching and request-response logging off, the ZDR request outcome, the GCP budget alert and Vertex quota set).
 
-**V2-13 DPDP lifecycle** (prompt Phase 4/5) · L · G4
+**V2-13 DPDP lifecycle** (prompt Phase 4/5) · L · G4 · **Status 2026-12-01: merged (PR #42, `f547b551`; CI 46528562511); housekeeping rules await the PO's production approval (P-1)**
 - *Objective:* retention and erasure are lawful, reviewed and reversible until approved.
 - *Scope:* P1-17, consent v2, P2-11 (tamper-evident audit).
 - *Dependencies:* PO approval of the retention schedule (PO-12: no counsel); V2-04 (jobs); V2-05 (RLS); P0-16a.

@@ -156,3 +156,11 @@ Accepted / deferred (with reason):
   `tests/messaging/governance-db.spec.ts` case that failed once in the mixed run and passes alone with --retry=0 (12A's spec; no V2-13 code
   on its path); CI judges with 0 retries. Privacy e2e on the three devices: 12 passed. Dry-run report regenerated (all_match), approval
   re-recorded (13-APPROVAL.md), stack reset after.
+
+## Post-merge forward-fix (docs PR #45)
+
+- CI 46541888166 (PR #45): `journey-09-clinic-isolation` (receptionist leg) failed all three attempts because a privacy e2e patient of
+  clinic A shared the run's clinic-B phone: both came from the same `+91 90000xxxxx` range that many specs use. The run's patients now
+  get `+9196` + 8 random digits (global-setup) and the privacy specs `+9199` + 8 random digits. Not a leak; not a retry-only pass.
+- CI 46553468506 (PR #45): V2-11's re-auth limit spec (MEDIUM-1) depends on the time of day; it straddled a fixed 10-minute limiter window.
+  The spec now waits until it is at least 90 s inside a window before the attempts (forward-fix of a V2-11 test; no product change).
