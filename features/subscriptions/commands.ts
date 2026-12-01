@@ -2,9 +2,12 @@
 
 import { resolveServiceContext } from "@/lib/auth/context";
 import { requireRecentAuth } from "@/lib/auth/recent-auth";
+import { headers } from "next/headers";
+import { clientIp, enforce } from "@/lib/rate-limit/limit";
 import { getBillingProvider } from "@/lib/billing";
 import { billingNow } from "@/lib/billing/clock";
 import { trialFirstChargeAt } from "@/lib/billing/anchor";
+import { COUPON_CODE_INPUT, describeCoupon } from "./coupon-copy";
 import { BillingProviderError, PROVIDER_ID_PATTERN } from "@/lib/billing/provider";
 import { serverEnv } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
@@ -17,7 +20,12 @@ import {
   checkoutPrice,
   fetchSnapshot,
   cancelQueueDone,
+  couponPreview,
+  couponRelease,
+  couponReserve,
   ownerCommand,
+  replacementTerms,
+  type CouponTerms,
   storedSubscriptionId,
   syncCheckout,
 } from "@/features/subscriptions/system";
@@ -69,12 +77,57 @@ export type StartCheckoutResult =
   | { ok: true; state: "pending" | "started" | "signup_closed" | "profile_required" }
   | Msg;
 
-export async function startTrialCheckoutAction(): Promise<StartCheckoutResult> {
+const c = () => en.subscription.coupon;
+
+/** The typed code, or null when none was given; `false` when it is not code-shaped (refused before any data access). */
+function codeOf(input: unknown): string | null | false {
+  const raw = (input as { code?: unknown } | null)?.code;
+  if (raw === undefined || raw === null || raw === "") return null;
+  return typeof raw === "string" && COUPON_CODE_INPUT.test(raw.trim()) ? raw.trim() : false;
+}
+
+/** SUB §14.5 step 2: 5 code checks per 15 minutes per user and per address (the clinic's 20 per day is spent in the database). */
+async function couponBudget(db: Parameters<typeof enforce>[0]): Promise<boolean> {
+  const user = await enforce(db, "coupon.user");
+  if (!user.ok) return false;
+  const ip = await enforce(db, "coupon.ip", clientIp(await headers()));
+  return ip.ok;
+}
+
+export type ValidateCouponResult = { ok: true; description: string; firstDebitAt: string; firstAmountPaise: number } | Msg;
+
+/**
+ * The code-entry preview (SUB §14.5 step 2): owner of the onboarding clinic, rate-limited, server-side only. Every refusal is the
+ * same "This code can't be used" except "You have already used this offer", shown only to the owner who used it. Nothing is reserved.
+ */
+export async function validateCouponAction(input: unknown): Promise<ValidateCouponResult> {
+  await markAction("subscriptions.validate_coupon");
+  const resolved = await resolveServiceContext("clinic:manage", "billing");
+  if (!resolved.ok) return { ok: false, message: resolved.error };
+  const { ctx } = resolved;
+  if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
+  const code = codeOf(input);
+  if (!code) return { ok: false, message: c().invalid };
+  if (!(await couponBudget(ctx.db))) return { ok: false, message: c().invalid };
+  const terms = await couponPreview(ctx.tenantId, ctx.userId, code);
+  if (terms.status === "already_used") return { ok: false, message: c().already_used };
+  if (terms.status !== "ok" || !terms.kind || !terms.startAt || terms.firstAmountPaise === undefined) return { ok: false, message: c().invalid };
+  return {
+    ok: true,
+    description: describeCoupon({ ...terms, kind: terms.kind, startAt: terms.startAt, firstAmountPaise: terms.firstAmountPaise }),
+    firstDebitAt: terms.startAt,
+    firstAmountPaise: terms.firstAmountPaise,
+  };
+}
+
+export async function startTrialCheckoutAction(input?: unknown): Promise<StartCheckoutResult> {
   await markAction("subscriptions.start_trial_checkout");
   const resolved = await resolveServiceContext("clinic:manage", "billing");
   if (!resolved.ok) return { ok: false, message: resolved.error };
   const { ctx } = resolved;
   if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
+  const code = codeOf(input);
+  if (code === false) return { ok: false, message: c().invalid };
 
   const overview = await readBillingOverview(ctx.db);
   if (!overview) return { ok: false, message: t().failed };
@@ -106,19 +159,40 @@ export async function startTrialCheckoutAction(): Promise<StartCheckoutResult> {
     }
     return { ok: true, state: "pending" };
   }
-  // D-10: no code-less debit before the GSTIN exists and signup is opened (13B-06 adds the `uat` code path).
-  if (!overview.signupOpen) return { ok: true, state: "signup_closed" };
   if (!overview.price) return { ok: false, message: t().unavailable };
+  // 13B-06 (SUB §14.5 step 3): the typed code (rate-limited like the preview) or an admin-attached one is reserved under the coupon
+  // and code row locks before the provider subscription exists; its terms (shifted start, offer) come from the database.
+  if (code && !(await couponBudget(ctx.db))) return { ok: false, message: c().invalid };
+  const terms: CouponTerms | null = await couponReserve(ctx.tenantId, ctx.userId, code);
+  if (terms === null) return { ok: false, message: t().failed };
+  if (terms.status === "already_used") return { ok: false, message: c().already_used };
+  // D-10: no code-less debit before the GSTIN exists and signup is opened; a valid `uat` code passes (it debits nothing before
+  // free_until; the database refuses any other code with signup_closed).
+  if (terms.status === "signup_closed" || (!overview.signupOpen && terms.status !== "reserved")) return { ok: true, state: "signup_closed" };
+  if (terms.status !== "reserved" && terms.status !== "none") return { ok: false, message: c().invalid };
+  const reserved = terms.status === "reserved" ? terms : null;
+  const release = async () => {
+    if (reserved?.redemptionId) await couponRelease(ctx.tenantId, ctx.userId, reserved.redemptionId);
+  };
 
   const env = serverEnv();
   const price = await checkoutPrice(overview.price.id);
   const fake = env.BILLING_PROVIDER === "fake";
   // D-18: a plan is never bought without its provider plan (the Fake accepts a placeholder in the local tiers only).
   const planId = price?.providerPlanId ?? (fake ? "plan_fake_standard" : null);
-  if (!price || !planId || !PROVIDER_ID_PATTERN.test(planId)) return { ok: false, message: t().unavailable };
+  if (!price || !planId || !PROVIDER_ID_PATTERN.test(planId)) {
+    await release();
+    return { ok: false, message: t().unavailable };
+  }
 
   const now = billingNow();
-  const startAt = overview.trialEligible ? trialFirstChargeAt(now, overview.price.trialDays) : undefined;
+  const couponStart = reserved?.startAt ? new Date(reserved.startAt) : null;
+  const startAt =
+    couponStart && couponStart.getTime() > now.getTime() + 60_000
+      ? couponStart
+      : overview.trialEligible
+        ? trialFirstChargeAt(now, overview.price.trialDays)
+        : undefined;
   let subscriptionId: string;
   try {
     const provider = getBillingProvider();
@@ -127,11 +201,13 @@ export async function startTrialCheckoutAction(): Promise<StartCheckoutResult> {
       ...(startAt ? { startAt: Math.floor(startAt.getTime() / 1000) } : {}),
       totalCount: 120,
       customerNotify: false,
-      notes: { tenant_id: ctx.tenantId, subject: "base" },
+      notes: { tenant_id: ctx.tenantId, subject: "base", ...(reserved?.redemptionId ? { redemption_id: reserved.redemptionId } : {}) },
+      ...(reserved?.offerId ? { offerId: reserved.offerId } : {}),
     });
     subscriptionId = created.id;
   } catch (error) {
     log.warn({ event: "subscriptions.checkout_create_failed", code: error instanceof BillingProviderError ? error.code : errorTag(error) });
+    await release();
     return { ok: false, message: t().unavailable };
   }
 
@@ -143,6 +219,7 @@ export async function startTrialCheckoutAction(): Promise<StartCheckoutResult> {
     } catch (error) {
       log.warn({ event: "subscriptions.checkout_orphan_cancel_failed", code: errorTag(error) });
     }
+    await release();
     if (begun.reason === "in_progress") return { ok: true, state: "pending" };
     if (begun.reason === "not_incomplete") return { ok: true, state: "started" };
     return { ok: false, message: t().unavailable };
@@ -251,7 +328,7 @@ async function cancelAtProvider(subscriptionId: string, atCycleEnd: boolean): Pr
   }
 }
 
-export type ReplacementMode = "resume" | "change_method" | "repurchase";
+export type ReplacementMode = "resume" | "change_method" | "repurchase" | "reconfirm";
 
 /**
  * Resume, change the payment method, or re-purchase (SUB §5.3, §8.2, T8): a NEW provider subscription (Razorpay subscriptions cannot
@@ -264,7 +341,7 @@ export async function startReplacementAction(mode: ReplacementMode): Promise<Sta
   const guard = await ownerOnly("billing.mandate.change");
   if (!guard.ok) return guard;
   const { ctx } = guard;
-  if (mode !== "resume" && mode !== "change_method" && mode !== "repurchase") return { ok: false, message: t().failed };
+  if (mode !== "resume" && mode !== "change_method" && mode !== "repurchase" && mode !== "reconfirm") return { ok: false, message: t().failed };
   const overview = await readBillingOverview(ctx.db);
   if (!overview?.price) return { ok: false, message: t().unavailable };
   // 13B-08a (adv L-7): no new mandate (and so no debit) while the supplier GSTIN is missing (D-10).
@@ -276,12 +353,11 @@ export async function startReplacementAction(mode: ReplacementMode): Promise<Sta
   if (!price || !planId || !PROVIDER_ID_PATTERN.test(planId)) return { ok: false, message: t().unavailable };
 
   const now = billingNow().getTime();
-  const anchor =
-    mode === "repurchase" || overview.status === "past_due"
-      ? null
-      : overview.status === "trialing"
-        ? overview.trialEnd
-        : overview.currentPeriodEnd;
+  // 13B-06 (SUB §14.6): the first charge and the offer come from the database: resume carries the coupon (same deferred debit,
+  // same offer), a method change carries free time and a `forever` offer, re-confirm applies the coupon the admin attached.
+  const terms = await replacementTerms(ctx.tenantId, ctx.userId, mode);
+  if (!terms.allowed) return { ok: false, message: t().mode_unavailable };
+  const anchor = terms.startAt;
   const startAt = anchor && Date.parse(anchor) > now ? Math.floor(Date.parse(anchor) / 1000) : undefined;
 
   let subscriptionId: string;
@@ -292,6 +368,7 @@ export async function startReplacementAction(mode: ReplacementMode): Promise<Sta
       totalCount: 120,
       customerNotify: false,
       notes: { tenant_id: ctx.tenantId, subject: "base" },
+      ...(terms.offerId ? { offerId: terms.offerId } : {}),
     });
     subscriptionId = created.id;
   } catch (error) {

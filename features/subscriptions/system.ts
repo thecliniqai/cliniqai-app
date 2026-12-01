@@ -104,7 +104,7 @@ export type OwnerCommandResult = { ok: true; data: Record<string, unknown> } | {
  * caller's resolved session context, never from input). Refusals come back by their fixed P0001 reason.
  */
 export async function ownerCommand(
-  action: "cancel" | "begin_replacement" | "complete_replacement" | "pending",
+  action: "cancel" | "begin_replacement" | "complete_replacement" | "pending" | "replacement_terms",
   tenantId: string,
   actorId: string,
   args: Record<string, unknown> = {},
@@ -133,4 +133,100 @@ export async function cancelQueueDone(subscriptionId: string): Promise<void> {
 /** The provider snapshot of a subscription id (the pending replacement), fetched now. */
 export async function fetchSnapshot(subscriptionId: string) {
   return fetchProviderSnapshot(getBillingProvider(), subscriptionId, billingNow());
+}
+
+// --- 13B-06: coupons (SUB §14.5) ---------------------------------------------------------------------------------------------------
+
+/** What the database decided for a code: the status and, when usable, the terms (no code, no coupon or code id). */
+export interface CouponTerms {
+  status: "ok" | "reserved" | "none" | "invalid" | "already_used" | "signup_closed" | "limited";
+  redemptionId?: string;
+  name?: string;
+  kind?: "percent" | "amount" | "free_cycles" | "trial_extension" | "uat";
+  duration?: "once" | "repeating" | "forever";
+  startAt?: string;
+  fundedUntil?: string | null;
+  offerId?: string | null;
+  firstAmountPaise?: number;
+  chargePaise?: number;
+  taxablePaise?: number;
+  cyclesTotal?: number | null;
+  freeCycles?: number | null;
+  trialExtraDays?: number | null;
+  freeUntil?: string | null;
+}
+
+const COUPON_STATUSES = ["ok", "reserved", "none", "invalid", "already_used", "signup_closed", "limited"] as const;
+
+export function parseCouponTerms(raw: unknown): CouponTerms {
+  const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const status = (COUPON_STATUSES as readonly string[]).includes(String(r.status)) ? (r.status as CouponTerms["status"]) : "invalid";
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : null);
+  const out: CouponTerms = {
+    status,
+    fundedUntil: str(r.funded_until),
+    offerId: str(r.offer_id),
+    cyclesTotal: num(r.cycles_total),
+    freeCycles: num(r.free_cycles),
+    trialExtraDays: num(r.trial_extra_days),
+    freeUntil: str(r.free_until),
+  };
+  if (str(r.redemption_id)) out.redemptionId = str(r.redemption_id)!;
+  if (str(r.name)) out.name = str(r.name)!;
+  if (str(r.kind)) out.kind = r.kind as CouponTerms["kind"];
+  if (str(r.duration)) out.duration = r.duration as CouponTerms["duration"];
+  if (str(r.start_at)) out.startAt = str(r.start_at)!;
+  if (num(r.first_amount) !== null) out.firstAmountPaise = num(r.first_amount)!;
+  if (num(r.charge_paise) !== null) out.chargePaise = num(r.charge_paise)!;
+  if (num(r.taxable) !== null) out.taxablePaise = num(r.taxable)!;
+  return out;
+}
+
+async function couponCall(action: "preview" | "reserve" | "release", tenantId: string, ownerId: string, args: Record<string, unknown>) {
+  const { data, error } = await db().rpc("billing_coupon_system", {
+    p_action: action,
+    p_tenant: tenantId,
+    p_owner: ownerId,
+    p_args: args as never,
+    p_now: billingNow().toISOString(),
+  });
+  if (error) {
+    log.warn({ event: "billing.coupon_call_failed", reason: logWord(action), code: errorTag(error) });
+    return null;
+  }
+  return data as unknown;
+}
+
+/** The preview of a code for the session's onboarding clinic (no reservation; spends the clinic's daily budget). */
+export async function couponPreview(tenantId: string, ownerId: string, code: string): Promise<CouponTerms> {
+  const data = await couponCall("preview", tenantId, ownerId, { code });
+  return data === null ? { status: "invalid" } : parseCouponTerms(data);
+}
+
+/** Reserves `code` (or returns the admin-attached reservation when `code` is null) for the clinic's checkout. */
+export async function couponReserve(tenantId: string, ownerId: string, code: string | null): Promise<CouponTerms | null> {
+  const data = await couponCall("reserve", tenantId, ownerId, code === null ? {} : { code });
+  return data === null ? null : parseCouponTerms(data);
+}
+
+/** Releases a reservation whose checkout did not start. */
+export async function couponRelease(tenantId: string, ownerId: string, redemptionId: string): Promise<void> {
+  await couponCall("release", tenantId, ownerId, { redemption_id: redemptionId });
+}
+
+/** The first-charge instant and offer of a replacement subscription (resume / change method carry the coupon; re-confirm applies it). */
+export async function replacementTerms(
+  tenantId: string,
+  actorId: string,
+  mode: "resume" | "change_method" | "repurchase" | "reconfirm",
+): Promise<{ allowed: boolean; startAt: string | null; offerId: string | null }> {
+  const res = await ownerCommand("replacement_terms", tenantId, actorId, { mode });
+  if (!res.ok) return { allowed: false, startAt: null, offerId: null };
+  const d = res.data;
+  return {
+    allowed: d.allowed !== false,
+    startAt: typeof d.start_at === "string" ? d.start_at : null,
+    offerId: typeof d.offer_id === "string" ? d.offer_id : null,
+  };
 }

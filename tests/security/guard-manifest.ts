@@ -292,6 +292,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   // clinic:manage (owner/admin) in the guard, then owner only in the action (DR7: the owner manages billing alone).
   "features/subscriptions/commands.ts#startTrialCheckoutAction": "clinic:manage",
   "features/subscriptions/commands.ts#verifyCheckoutAction": "clinic:manage",
+  // 13B-06 (SUB §14.5 step 2): the code preview, owner only in the action, rate-limited (coupon.user / coupon.ip / coupon.tenant).
+  "features/subscriptions/commands.ts#validateCouponAction": "clinic:manage",
   // 13B-05: owner only in the action, recent authentication (AUTH §4.6) before any provider call.
   "features/subscriptions/commands.ts#cancelSubscriptionAction": "clinic:manage",
   "features/subscriptions/commands.ts#startReplacementAction": "clinic:manage",
@@ -454,6 +456,10 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-13b 13B-05: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) behind recent authentication; a success creates a provider subscription for the shared world's clinic; covered by tests/e2e/billing/owner-billing.spec.ts and owner_billing.test.sql. The forged variants still run.",
   "features/subscriptions/commands.ts#verifyReplacementAction":
     "V2-13b 13B-05: owner only behind recent authentication; a success needs a pending replacement subscription on the caller's clinic and the Fake's checkout signature over it; covered by tests/e2e/billing/owner-billing.spec.ts. The forged-id variants still run.",
+  "features/subscriptions/commands.ts#startTrialCheckoutAction":
+    "V2-13b 13B-06: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) and the optional input is an offer code, not an id; a success creates a provider subscription for an incomplete clinic; covered by tests/e2e/onboarding/signup-checkout.spec.ts, tests/e2e/billing/coupon-*.spec.ts and coupons.test.sql. The forged variants still run.",
+  "features/subscriptions/commands.ts#validateCouponAction":
+    "V2-13b 13B-06: owner only (an admin is refused) and the input is an offer code, never an id: the clinic is the session's; uniform refusal and limits covered by tests/billing/coupon-validation-db.spec.ts and tests/e2e/billing/coupon-limits.spec.ts. The forged variants still run.",
   "features/subscriptions/commands.ts#verifyCheckoutAction":
     "V2-13b 13B-02: owner only, and a successful control needs a provider subscription stored on the caller's clinic plus a checkout signature over it (the Fake's secret); covered by tests/e2e/onboarding/signup-checkout.spec.ts. The forged-id variants still run (another clinic's subscription: refused, nothing of B returned).",
   "features/subscriptions/commands.ts#saveBillingProfileAction":

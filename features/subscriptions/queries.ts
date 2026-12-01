@@ -18,6 +18,19 @@ export interface BillingProfileView {
   version: number;
 }
 
+/** 13B-06: the clinic's live coupon as the owner may see it (no code, no id). */
+export interface CouponView {
+  name: string;
+  kind: "percent" | "amount" | "free_cycles" | "trial_extension" | "uat";
+  duration: "once" | "repeating" | "forever";
+  status: string;
+  freeUntil: string | null;
+  startAt: string | null;
+  cyclesTotal: number | null;
+  cyclesUsed: number;
+  reconfirm: boolean;
+}
+
 export type SubscriptionStatus = "incomplete" | "trialing" | "active" | "past_due" | "expired" | "archived" | "purged";
 
 export interface BillingOverview {
@@ -41,6 +54,10 @@ export interface BillingOverview {
   profile: BillingProfileView | null;
   price: { id: string; basePaise: number; chargePaise: number; trialDays: number } | null;
   signupOpen: boolean;
+  /** 13B-06: the coupon-deferred first debit and whether the current period is coupon-funded. */
+  fundedUntil: string | null;
+  fundedBy: "coupon" | null;
+  coupon: CouponView | null;
 }
 
 type Rpc = Pick<SupabaseClient, "rpc">;
@@ -55,6 +72,7 @@ export function parseBillingOverview(raw: unknown): BillingOverview | null {
   if (typeof r.tenant_id !== "string" || typeof r.status !== "string") return null;
   const p = (typeof r.profile === "object" ? r.profile : null) as Record<string, unknown> | null;
   const pr = (typeof r.price === "object" ? r.price : null) as Record<string, unknown> | null;
+  const cp = (typeof r.coupon === "object" ? r.coupon : null) as Record<string, unknown> | null;
   return {
     tenantId: r.tenant_id,
     status: r.status as SubscriptionStatus,
@@ -89,6 +107,21 @@ export function parseBillingOverview(raw: unknown): BillingOverview | null {
       ? { id: String(pr.id), basePaise: Number(pr.base_paise), chargePaise: Number(pr.charge_paise), trialDays: Number(pr.trial_days ?? 14) }
       : null,
     signupOpen: r.signup_open === true,
+    fundedUntil: str(r.funded_until),
+    fundedBy: r.funded_by === "coupon" ? "coupon" : null,
+    coupon: cp
+      ? {
+          name: String(cp.name ?? ""),
+          kind: String(cp.kind) as CouponView["kind"],
+          duration: String(cp.duration) as CouponView["duration"],
+          status: String(cp.status ?? ""),
+          freeUntil: str(cp.free_until),
+          startAt: str(cp.start_at),
+          cyclesTotal: typeof cp.cycles_total === "number" ? cp.cycles_total : null,
+          cyclesUsed: Number(cp.cycles_used ?? 0),
+          reconfirm: cp.reconfirm === true,
+        }
+      : null,
   };
 }
 

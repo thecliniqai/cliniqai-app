@@ -104,6 +104,11 @@ export function createBillingHousekeepingHandler(options: BillingHousekeepingOpt
         await ctx.db.rpc("billing_cancel_queue_system", { p_action: done ? "done" : "failed", p_sub: item.subscription_id, p_now: at });
         if (!done) failed += 1;
       }
+      // 13B-06 (SUB §14.5 step 4): checkout coupon reservations past their 60 minutes free their slot.
+      const released = await ctx.db
+        .rpc("billing_housekeeping_system", { p_action: "release_reservations", p_tenant: null as never, p_provider_subscription_id: null as never, p_now: at })
+        .abortSignal(ctx.signal);
+      if (released.error) failed += 1;
       log.info({ event: "jobs.billing_housekeeping.completed", count: expired });
       if (failed > 0) return { outcome: "retry", code: "billing_housekeeping_partial" };
       return { outcome: "done" };

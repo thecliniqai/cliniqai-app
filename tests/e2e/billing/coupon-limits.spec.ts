@@ -1,0 +1,42 @@
+/**
+ * V2-13b 13B-06 (SUB §14.5 step 2, §14.6 abuse prevention; T-13B-08): code enumeration from the onboarding page. Five wrong codes
+ * each answer "This code can't be used"; the sixth check within 15 minutes is refused by the limiter with the SAME message, even
+ * for a valid code (no oracle); nothing is reserved. The client never computes a price: the preview text comes from the server.
+ * Synthetic data only. 0 retries.
+ */
+import { expect, test } from "../fixtures";
+import { uniqueSyntheticIp, awaitWindowRoom } from "../../helpers/rate-limit";
+import { axeClean, onboardingOwner, openSignup, redemptionStatus, runCode, seedCode, seedCoupon } from "../support/coupons";
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+test.beforeAll(() => openSignup());
+
+test("five wrong codes, then a valid one: the limiter answers the same uniform message", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": uniqueSyntheticIp() });
+  const couponId = seedCoupon({
+    name: "E2E Synthetic limits",
+    purpose: "marketing",
+    kind: "trial_extension",
+    extra: "trial_extra_days, duration",
+    values: "10, 'once'",
+  });
+  const valid = runCode("TEN");
+  seedCode(couponId, valid);
+  const owner = await onboardingOwner(page, "Limits");
+  // The six checks stay inside one 15-minute window of the user's and the address's budgets.
+  await awaitWindowRoom(900, 120);
+
+  const field = page.getByLabel(/^Offer code/);
+  for (let i = 0; i < 5; i += 1) {
+    await field.fill(runCode("BAD"));
+    await page.getByTestId("coupon-check").click();
+    await expect(page.getByTestId("coupon-error")).toHaveText("This code can't be used");
+  }
+  await axeClean(page, "refused code");
+  await field.fill(valid);
+  await page.getByTestId("coupon-check").click();
+  await expect(page.getByTestId("coupon-error")).toHaveText("This code can't be used");
+  await expect(page.getByTestId("coupon-preview")).toHaveCount(0);
+  expect(redemptionStatus(owner.tenantId)).toBe("");
+});

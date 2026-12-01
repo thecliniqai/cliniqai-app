@@ -15,6 +15,7 @@ import { FormMessage } from "@/components/auth/auth-form-parts";
 import { formatINR } from "@/lib/money/format";
 import { en } from "@/messages/en";
 import { CheckoutModal, type CheckoutResult } from "@/components/subscription/checkout-modal";
+import { CodeField } from "./code-field";
 
 /**
  * V2-13b 13B-02: the onboarding billing steps (SUB §5.1 steps 3-4, §5.4). Step 1: billing profile. Step 2: "Start free trial" (or
@@ -61,6 +62,8 @@ export function OnboardingBilling(props: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [checkout, setCheckout] = useState<{ subscriptionId: string; keyId: string | null } | null>(null);
+  // 13B-06: a code the server accepted in the preview; sent with Start (and reserved there, under the coupon locks).
+  const [code, setCode] = useState<string | null>(null);
   const pollUntil = useRef<number>(0);
 
   // A hard navigation (V2-06 D-8): the clinic's pages load with the new access level and a fresh client state.
@@ -91,7 +94,7 @@ export function OnboardingBilling(props: {
     if (busy) return;
     setBusy(true);
     setError(null);
-    const result = await startTrialCheckoutAction();
+    const result = await startTrialCheckoutAction(code ? { code } : undefined);
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
@@ -153,7 +156,16 @@ export function OnboardingBilling(props: {
             {phase === "closed" ? t.signup_closed_title : phase === "confirming" ? t.confirming : t.trial_title}
           </h2>
           {phase === "closed" ? (
-            <p data-testid="signup-closed">{t.signup_closed_body}</p>
+            <>
+              <p data-testid="signup-closed">{t.signup_closed_body}</p>
+              {/* D-10: a UAT tester's code opens the checkout while sign-ups are closed (the server decides). */}
+              {props.isOwner ? <CodeField onChange={setCode} disabled={busy} /> : null}
+              {props.isOwner && code ? (
+                <Button variant="primary" loading={busy} onClick={onStart} className="w-full h-11" data-testid="start-trial">
+                  {t.start_trial}
+                </Button>
+              ) : null}
+            </>
           ) : phase === "confirming" ? (
             <>
               <p role="status" data-testid="checkout-confirming">
@@ -174,6 +186,7 @@ export function OnboardingBilling(props: {
                   ? t.trial_body.replace("{date}", istDate(props.firstChargeIso)).replace("{charge}", charge)
                   : t.no_trial_body.replace("{charge}", charge)}
               </p>
+              <CodeField onChange={setCode} disabled={busy} />
               <Button variant="primary" loading={busy} onClick={onStart} className="w-full h-11" data-testid="start-trial">
                 {props.trialEligible ? t.start_trial : t.start_plan}
               </Button>

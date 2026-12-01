@@ -69,6 +69,12 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
         ],
       },
+      // V2-13b 13B-06 (SUB §14.5 step 1): a UAT invite link carries its code as `?code=`; the onboarding pages never send their
+      // address (and so the code) to another origin. Request logging records route patterns only (proxy.ts), never query strings.
+      {
+        source: "/onboarding/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };
