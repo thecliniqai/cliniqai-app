@@ -246,6 +246,21 @@ bootstrap SQL); the others can start now.
   `supplier_legal_name`) are set: no debit without a GSTIN.
 - [x] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** Done 2026-11-30: the PO deleted the old V2-13 branch and approved the V2-13b fingerprint (d9b403af). The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.
 
+## 13. V2-13c: platform admin portal and tenant data lifecycle (PR #46, after its merge)
+
+- **13C-P1** Staging migration of 000187-000191 (not delegated).
+- **13C-P2** A dedicated platform-admin identity on staging (separate email), the `platform_admins` row by the runbook snippet
+  (`docs/runbooks/platform-admin-bootstrap.md`), two TOTP factors on two devices, open `/platform` (5 minutes). Repeat on production at
+  V2-15 (15-02), including one dashboard break-glass drill (`docs/runbooks/platform-admin-break-glass.md`).
+- **13C-P3** The AWS backup task honours `ops.backup_requests` (list pending, take an on-demand FT-02 dump, report with
+  `public.backup_request_report_system`). Until then archive and purge never run on staging/production (they wait for a reported backup).
+  Claude ships the task change in `ops/` on request; the PO redeploys the scheduled task.
+- **13C-P4** After deploy, approve the two lifecycle rules once from a dry run (`platform.retention_dry_run_all`, then
+  `platform.approve_retention_rule('tenant_archive' | 'tenant_purge', …)`; `docs/runbooks/tenant-lifecycle.md`). Each purge batch still
+  needs your typed approval on `/platform/lifecycle`.
+- **13C-P5** Storage quota: `platform_settings.storage_quota_bytes` is 1 GB (Supabase Free); raise it with the Pro upgrade (exports are
+  refused above 70 % usage).
+
 ## 11. V2-13: DPDP lifecycle (after the V2-13 merge)
 
 - **P-1 (right after the production deploy):** run `select platform.retention_dry_run_all('<your platform admin uuid>');` in the SQL editor,

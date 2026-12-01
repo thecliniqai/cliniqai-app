@@ -135,6 +135,9 @@ DPDP s.16 currently permits cross-border transfer except to notified restricted 
 > | Error events | 30 days | Delete | n/a |
 > | Removed staff | Removal + 1 year | Profile cleared; actor ids kept | n/a |
 > | Backups | 30 days rolling (outside the database) | Bucket lifecycle | Reaches backups within 30 days (notice) |
+> | Clinic data exports (`tenant_exports`, bucket `tenant-exports`; V2-13c) | 30 days after creation, or at purge | Retire + delete objects | n/a (clinic-level) |
+> | Purge batches (`purge_batches`; V2-13c) | Kept with the platform records (counts and clinic names; the owner address is removed when the batch ends) | Keep | n/a |
+> | Deletion certificates (`deletion_certificates`; V2-13c) | With the tombstone (72 months, SUB §6.6); the owner address only until the notice is sent | Keep | n/a |
 >
 > Every rule runs in dry run until a platform admin approves it from a dry run no older than 7 days (the approver is never the
 > proposer); jobs are idempotent and claim rows with `FOR UPDATE SKIP LOCKED`. A restricted or erased patient is visible only to the

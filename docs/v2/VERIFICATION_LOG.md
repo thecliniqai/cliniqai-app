@@ -973,3 +973,12 @@ Part A of V2-12 (plans 12A-01 to 12A-05 and review fixes 12A-06a; AI is part B).
 ### V2-11 profile, registers, staff, settings and public pages (2026-11-30)
 
 Merged 2026-11-30 under the delegated CTO authority: PR #27, merge SHA `2e630e1c`, CI run `46490438140` (all five jobs green, 0 retried) at `d9b403af`. Migrations 000170 to 000175 (E-69). Evidence, reviews and the acceptance proof are in `.planning/phases/11-profile-registers-settings/11-VERIFICATION.md`. Gate approval is pending: the PO, or Claude under the delegation of 2026-11-21, with the CI run recorded.
+
+## V2-13c PR 1 (2026-12-01): platform admin portal and tenant data lifecycle
+
+- Merged PR #46 (`8c0546c0`; CI 46631101592: five jobs green, 0 retried; pgTAP 119 files / 13396 tests; Vitest 478 files / 9635 tests).
+- Verified: platform RPC actor rule and aal2 (pgTAP loop over every `platform.*`), two-factor portal and server-side idle, export bucket with no
+  client policy and the re-auth download, archive/purge only through approved retention rules with a reported backup, survivors and tombstone.
+  Fails-without proofs: aal1 admin access, export without re-auth, purge without approval (`.planning/phases/13C-platform-admin-lifecycle/evidence/`).
+- Amendment for the gate: DATA_HANDLING §5 rows for `tenant_exports`, `purge_batches`, `deletion_certificates`.
+- Open: SUB-COUPON-06 (after 13b-ii); forward-fix items FF-1..FF-6 in 13C-NOTES.
