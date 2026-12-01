@@ -1,7 +1,7 @@
 /**
  * GSTIN format and check character (V2-13b 13B-02; SUB §4: "validated by format and checksum only; no GSTN API in v2.0"), and the GST
  * state codes (place of supply). The SQL twins are `billing_internal.gstin_valid` and `billing_internal.gst_state_code_valid`
- * (000191); tests/billing/gstin.spec.ts runs one case table against both.
+ * (000181); tests/billing/gstin.spec.ts runs one case table against both.
  */
 
 const CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";

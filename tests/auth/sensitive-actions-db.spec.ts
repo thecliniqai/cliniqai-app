@@ -121,6 +121,7 @@ import { generateScribeDraft } from "@/features/ai/scribe-action";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
 import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction } from "@/features/subscriptions/commands";
 import { requestEmailChangeAction, startTotpEnrolmentAction, unenrolTotpAction, verifyTotpEnrolmentAction } from "@/features/auth/security-actions";
+import { decidePrivacyRequest, liftPatientRestriction, setClinicRetention } from "@/features/privacy/actions";
 import { checkInVisit } from "@/features/queue/actions";
 import { publicEnv } from "@/lib/env";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -204,6 +205,12 @@ const CASES: Record<string, Call> = {
   "features/subscriptions/commands.ts#startReplacementAction": () => startReplacementAction("change_method"),
   "features/subscriptions/commands.ts#verifyReplacementAction": () =>
     verifyReplacementAction({ paymentId: "pay_Synthetic13b05", subscriptionId: "sub_Synthetic13b05", signature: "0".repeat(64) }),
+  // V2-13 13-02: the owner's privacy decisions (a live call on a random id answers not found; nothing is written).
+  "features/privacy/actions.ts#decidePrivacyRequest": () =>
+    decidePrivacyRequest({ requestId: randomUUID(), decision: "reject", reason: "Synthetic reason" }, randomUUID()),
+  "features/privacy/actions.ts#liftPatientRestriction": () =>
+    liftPatientRestriction({ patientId: randomUUID(), reason: "Synthetic reason" }, randomUUID()),
+  "features/privacy/actions.ts#setClinicRetention": () => setClinicRetention({ clinicalYears: 7 }, randomUUID()),
 };
 
 const ENTRIES = sensitiveEntryPoints();

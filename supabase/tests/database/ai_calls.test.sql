@@ -6,8 +6,9 @@
 --   AI_RESERVATION_VISIT_MISMATCH; another user's: not found); ok commits exactly one unit and writes one row, provider/region fixed
 --   (vertex, asia-south1); a failure status releases with no unit; an expired reservation raises AI_RESERVATION_EXPIRED and writes nothing;
 --   a nurse is refused (AI_FORBIDDEN); anon cannot execute it;
---   housekeeping: ops.ai_housekeeping deletes reservations expired over a minute ago and rolls rows older than 90 days into
---   ops.ai_usage_platform_monthly (no tenant or user column), deleting them; a second pass changes nothing.
+--   housekeeping (V2-13: the retention rules ai_reservations_expired and ai_calls_90d replace ops.ai_housekeeping): reservations
+--   expired over a minute ago are deleted and rows older than 90 days rolled into ops.ai_usage_platform_monthly (no tenant or user
+--   column) and deleted, only through private.retention_execute of an approved rule; a second pass changes nothing.
 -- Synthetic data only; every probe and the file roll back.
 begin;
 select plan(26);
@@ -197,14 +198,24 @@ insert into public.ai_calls (tenant_id, user_id, visit_id, feature, provider, mo
    'scribe-v1', 'ok', 100, 20, 3, timestamptz '2025-06-10 06:00+00'),
   ('ac100000-0000-4000-8000-00000000000b', 'ac100000-0000-4000-8000-000000000202', null, 'ai.scribe', 'vertex', 'synthetic-old-model', 'asia-south1',
    'scribe-v1', 'invalid_output', 50, 0, 1, timestamptz '2025-06-11 06:00+00');
-select is((ops.ai_housekeeping())::text, '{"calls_rolled_up": 2, "reservations_expired": 1}',
+-- Approve both rules for this transaction (postgres; the approval RPC is proven in purge_execution.test.sql).
+insert into ops.retention_runs (id, rule_key, mode, source, run_day, as_of, status, finished_at)
+values ('ac100000-0000-4000-8000-0000000009a1', 'ai_calls_90d', 'dry_run', 'manual', current_date, now(), 'done', now()),
+       ('ac100000-0000-4000-8000-0000000009a2', 'ai_reservations_expired', 'dry_run', 'manual', current_date, now(), 'done', now());
+update private.retention_rules r set mode = 'live', approved_by = 'ac100000-0000-4000-8000-000000000101', approved_at = now(),
+       approved_run_id = case r.key when 'ai_calls_90d' then 'ac100000-0000-4000-8000-0000000009a1'::uuid
+                                    else 'ac100000-0000-4000-8000-0000000009a2'::uuid end
+ where r.key in ('ai_calls_90d', 'ai_reservations_expired');
+select is((private.retention_execute('ai_reservations_expired', 'live', now(), 100) ->> 'rows')::int
+          + 100 * (private.retention_execute('ai_calls_90d', 'live', now(), 100) ->> 'rows')::int, 201,
   'one pass: the reservation expired over a minute ago is deleted (the live one stays), the two 90+ day rows are rolled up');
 select is((select calls::text || '/' || tokens::text || '/' || cost_paise::text from ops.ai_usage_platform_monthly
             where period = '2025-06' and model = 'synthetic-old-model'), '2/170/4', 'the aggregate holds the calls, tokens and cost of both clinics');
 select is((select count(*)::int from public.ai_calls where model = 'synthetic-old-model'), 0, 'the rolled-up detail rows are gone');
-select is((ops.ai_housekeeping())::text, '{"calls_rolled_up": 0, "reservations_expired": 0}', 'a second pass changes nothing (idempotent)');
-select is((select count(*)::int from cron.job where jobname = 'ai-housekeeping' and schedule = '*/10 * * * *'), 1,
-  'pg_cron runs ai-housekeeping every 10 minutes');
+select is((private.retention_execute('ai_reservations_expired', 'live', now(), 100) ->> 'rows')::int
+          + (private.retention_execute('ai_calls_90d', 'live', now(), 100) ->> 'rows')::int, 0, 'a second pass changes nothing (idempotent)');
+select is((select count(*)::int from cron.job where jobname = 'ai-housekeeping'), 0,
+  'the ai-housekeeping schedule is gone (the retention sweep runs both rules)');
 
 select * from finish();
 rollback;

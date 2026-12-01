@@ -29,7 +29,7 @@ update public.tenant_subscriptions s
        plan_price_id = (select pp.id from public.plan_prices pp join public.plans p on p.id = pp.plan_id
                          where p.code = 'standard' order by pp.active_from limit 1)
  where s.tenant_id in ('c1230000-0000-4000-8000-00000000000a', 'c1230000-0000-4000-8000-00000000000b') and s.status = 'incomplete';
--- 000190 (13B-01): the subscription seed above raised billing/settings (an access change); the fixture starts every clinic at 0.
+-- 000180 (13B-01): the subscription seed above raised billing/settings (an access change); the fixture starts every clinic at 0.
 update public.clinic_versions set version = 0, last_xact = null
  where tenant_id in ('c1230000-0000-4000-8000-00000000000a', 'c1230000-0000-4000-8000-00000000000b');
 insert into public.memberships (user_id, tenant_id, role) values

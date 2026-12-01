@@ -245,6 +245,11 @@ describe("V2-11 11-07: D-11 in the database, young factors, demotion, re-auth li
   it("MEDIUM-1: 10 re-auth attempts per session, then rate_limited without asking GoTrue; another session has its own budget", async () => {
     const member = await seedTenantWithOwner(`Synthetic Reauth Limit ${randomUUID().slice(0, 6)}`);
     const first = await signIn(member.userEmail);
+    // The limiter's windows are fixed 10-minute buckets aligned to the epoch (000160): eleven attempts that straddle a boundary land in two
+    // buckets and the eleventh is not limited (CI 46553468506, V2-13 forward-fix). Start the attempts well inside one window.
+    const windowMs = 600_000;
+    const left = windowMs - (Date.now() % windowMs);
+    if (left < 90_000) await new Promise((resolve) => setTimeout(resolve, left + 1_000));
     for (let i = 0; i < 10; i += 1) {
       request(first);
       expect(await reauthenticateAction({ method: "password", password: "not-the-password-1" })).toMatchObject({ ok: false, code: "invalid_credentials" });
@@ -260,5 +265,5 @@ describe("V2-11 11-07: D-11 in the database, young factors, demotion, re-auth li
     const second = await signIn(member.userEmail);
     request(second);
     expect(await reauthenticateAction({ method: "password", password: seededUserPassword() })).toEqual({ ok: true });
-  }, 90_000);
+  }, 180_000);
 });

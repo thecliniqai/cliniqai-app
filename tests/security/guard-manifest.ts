@@ -344,6 +344,13 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/patients/consent.ts#toggleGlobalConsent": "patients:edit",
   "features/patients/consent.ts#withdrawConsent": "patients:edit",
   "features/patients/dedup.ts#findPotentialDuplicates": "patients:view",
+  // V2-13 13-02 (migration 000178): privacy requests. Recording and withdrawing need privacy:request (withdraw: the requester or the owner, in the
+  // command); deciding, lifting a restriction and setting the retention need privacy:decide (owner) and are sensitive actions.
+  "features/privacy/actions.ts#createPrivacyRequest": "privacy:request",
+  "features/privacy/actions.ts#decidePrivacyRequest": "privacy:decide",
+  "features/privacy/actions.ts#withdrawPrivacyRequest": "privacy:request",
+  "features/privacy/actions.ts#liftPatientRestriction": "privacy:decide",
+  "features/privacy/actions.ts#setClinicRetention": "privacy:decide",
   "features/prescriptions/actions.ts#changePrescriptionAction": "prescriptions:edit",
   "features/prescriptions/actions.ts#repeatVisitPlanAction": "prescriptions:edit",
   "features/prescriptions/actions.ts#getRxAllergyContextAction": "consultations:view",
@@ -469,6 +476,12 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-11 11-03: the world holds no suspended member (reactivate_member answers MEMBER_NOT_SUSPENDED for an active one); covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
   "features/staff/actions.ts#transferOwnershipAction":
     "V2-11 11-03: the world's membership is the caller's own (TRANSFER_TARGET_INVALID) and a transfer would change the shared world's roles; covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
+  "features/privacy/actions.ts#decidePrivacyRequest":
+    "V2-13 13-02: a successful control needs a received request of the shared world, and restricting or erasing its patient would hide that patient from every later leg. The success paths and the refusals (another clinic, a non-owner, a decided request) are covered by supabase/tests/database/privacy_requests.test.sql. The forged-id variants still run (B's ids: not found).",
+  "features/privacy/actions.ts#withdrawPrivacyRequest":
+    "V2-13 13-02: the shared world holds no open request to withdraw; covered by privacy_requests.test.sql. The forged-id variants still run (B's ids: not found).",
+  "features/privacy/actions.ts#liftPatientRestriction":
+    "V2-13 13-02: the shared world's patient is not restricted (restricting it would hide it from every later leg); covered by privacy_requests.test.sql. The forged-id variants still run (B's ids: not found).",
   "features/ai/scribe-action.ts#generateScribeDraft":
     "V2-12B: AI is off in the Vitest lane (no provider: the deploy switch answers killed before any read), so a tenant-A draft cannot succeed here. The success path and the cross-tenant refusal (another clinic's visit: forbidden, zero provider requests) are proven against the real gateway in tests/ai/gateway-l2.spec.ts and the database gate in definer_functions.test.sql (ai_preflight on B's visit is forbidden). The forged-id variants still run.",
   "features/billing/actions.ts#cancelInvoice":

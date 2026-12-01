@@ -223,13 +223,14 @@
  *  11336 — V2-11 11-07b (000175 edited in place, re-check of the review Highs): 11316 + review_fixes_11 20 (55 -> 75: the 24-hour escape gone,
  *           owner/admin invite and resend, admin suspend and reactivate, webhook re-enable) = 11336 (103 files; measured). admin_policies,
  *           invitations_v2 (claims gained a fresh password amr) and definer_functions (one classified trigger) keep their counts.
- *  11377 — V2-13b 13B-01 (000190 billing_provider, provisional number): 11336 + billing_provider 41 (new file, required) = 11377
- *  11958 — V2-13b 13B-02..04 (000191-000193): 11377 + owner_onboarding 40 + billing_lifecycle 37 + saas_invoices 24 (new files,
- *           required) + authz_matrix 480 (billing_profiles, saas_payments, saas_invoices, billing_notices, reconcile_findings rows,
- *           7104 -> 7584) = 11958
- *  11975 — V2-13b 13B-05 (000194 owner_billing_commands): 11958 + owner_billing 17 (new file, required) = 11975
- *  12085 — V2-13b 13B-08a (000195 review fixes): 11975 + review_fixes_13b_i 14 (new file, required) + authz_matrix 96
- *           (subscriptions_to_cancel rows, 7584 -> 7680) = 12085
+ *  11916 — V2-13 DPDP lifecycle (000176-000179, renumbered at merge): 11336 + audit_tamper 34 + retention_registry 52 + privacy_requests 40
+ *           + patient_restriction_rls 33 + purge_execution 35 (new files, required) + authz_matrix 384 (7008 -> 7392: privacy_requests,
+ *           tenant_retention_settings, ops.audit_seals, ops.storage_deletions, generated) + composite_fks 2, ai_calls 0 (rewritten),
+ *           consent_v2/definer_functions/authz_helpers/platform_rpcs/access_lock_rls lists updated in place = 11916 (108 files; measured after merging V2-11).
+ *  12685 — V2-13b PR 13b-i merged onto V2-13 (000180-000186): 11916 + billing_provider 41, owner_onboarding 40,
+ *           billing_lifecycle 37, saas_invoices 24, owner_billing 17, review_fixes_13b_i 14, billing_retention 14 (new files,
+ *           required) + authz_matrix (billing_profiles, saas_payments, saas_invoices and the billing_internal tables, generated)
+ *           + retention_registry and purge_execution (26 rules) = 12685 (115 database files; measured on the lane stack after the merge).
  *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
  *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
@@ -243,7 +244,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 12085;
+export const FLOOR = 12685;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -419,13 +420,20 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/scribe_provenance.test.sql",
   // V2-11 11-07 (000175)
   "supabase/tests/database/review_fixes_11.test.sql",
-  // V2-13b 13B-01 (000190, provisional)
+  // V2-13 (000176-000179)
+  "supabase/tests/database/audit_tamper.test.sql",
+  "supabase/tests/database/retention_registry.test.sql",
+  "supabase/tests/database/privacy_requests.test.sql",
+  "supabase/tests/database/patient_restriction_rls.test.sql",
+  "supabase/tests/database/purge_execution.test.sql",
+  // V2-13b 13B-01 (000180, provisional)
   "supabase/tests/database/billing_provider.test.sql",
   "supabase/tests/database/owner_onboarding.test.sql",
   "supabase/tests/database/billing_lifecycle.test.sql",
   "supabase/tests/database/saas_invoices.test.sql",
   "supabase/tests/database/owner_billing.test.sql",
   "supabase/tests/database/review_fixes_13b_i.test.sql",
+  "supabase/tests/database/billing_retention.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

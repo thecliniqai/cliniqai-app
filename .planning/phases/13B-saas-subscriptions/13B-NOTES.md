@@ -56,6 +56,9 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-47 | 13B-08a (adv M-3): signup-created accounts (auth.users.confirmation_sent_at set) need a server-side `signup_completions` row, written only by `public.mark_signup_completed()` on a fresh emailed-code session (amr otp <= 10 min), before `create_clinic_with_owner`; admin-created and invited accounts are unaffected. The page lets the owner retry the server step with another password without a new code. | Moves the pre-account hijack guard from "the browser finished" to the database. |
 | E-48 | 13B-08a (adv M-4, iso #3): every superseded or replaced provider subscription, and the owner's cancel, is queued in `billing_internal.subscriptions_to_cancel` in the command's transaction; the action cancels at once and marks it done, billing.housekeeping retries the rest (up to 50 attempts). | No live mandate is ever forgotten after a transient provider error. |
 | E-49 | 13B-08a: accepted Lows: iso #12 (the trial anchor follows checkout creation; a checkout opened late in the IST day and paid after midnight gives a trial one day shorter; created subscriptions expire after 60 min anyway), adv L-5 (the per-address verify limiter can be spent by others: advisory by E-24, the 8-digit code is the control), iso #13 copy ("₹1,499" literal in labels: the price is PO-fixed, PO-20). | Small, documented; no security impact. |
+| E-50 | Merge of feature/v2 after V2-11 (#27, 2e630e1c) and V2-13 (#42, f547b551): migrations renumbered 000190-000195 -> 000180-000185 (plan order kept; feature/v2's max was 000179); `ops.ensure_schedules` rebuilt from V2-13's 000179 body plus the four billing schedules (E-30); registries regenerated; the PO-approved `.gitleaksignore` line kept once. | Migration-immutability gate; every CREATE OR REPLACE starts from the latest body. |
+| E-51 | The V2-13-dependent items are `000186_billing_retention.sql`: six rules in the V2-13 retention registry (seeded dry_run like all rules; a platform admin approves each after a dry run): `webhook_payloads_90d` (T-13B-11), `incomplete_clinics_7d`, `unconfirmed_users_7d` (SUB §5.1, AUTH §3.1), `billing_notices_13m`, `billing_findings_13m`, `saas_billing_8y` (keep, counts only: SUB §6.6 survivors). | The 7-day purges run through the retention executor (V2-13 audit exceptions, approval) instead of an ad-hoc job. |
+| E-52 | CTO decision (coordinator, 2026-12-01): CI `test` job timeout 45 -> 60 minutes (runs took 30-45 min; one green run was cancelled at the limit). Own commit. | Prevents a green run being cancelled by the limit; no test change. |
 
 ## Forward-fix items
 
@@ -76,7 +79,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | FF-13 | 13B-08a | adv L-4: reconcile walks every invoice of a subscription (today the newest payment per sync; a charge missed across two cycles needs the next sync). | 13b-ii (13B-07 reconcile) |
 | FF-14 | 13B-08a | iso #14: e2e asserting the invoice row after a Fake charge through the webhook and the job runner, and a reconcile-only invoice spec. | 13b-ii |
 
-## Deferred to V2-13 merge
+## Deferred to V2-13 merge (all built in 000186 after the merge, E-51)
 
 - 13B-01: classify `billing_internal.provider_webhook_events` in the V2-13 retention registry and null its `payload` after 90 days in the retention sweep (T-13B-11; SUB §10.2 `platform.retention_sweep`). Everything else of 13B-01 is built.
 

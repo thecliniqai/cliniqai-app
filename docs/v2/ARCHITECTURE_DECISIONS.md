@@ -253,6 +253,10 @@
   - (+) Medico-legal integrity.
   - (−) The amendment flow must be refactored at the same time.
 - **Evidence:** DB-13, API-04; `app/api/v1/visits/[id]/route.ts:150-165`.
+- **Amendment (V2-13, 2026-11-29, C-1 accepted by the PO):** retention never rewrites a sealed clinical row. At the clinical horizon only
+  the patient's identity columns (`patients`) are anonymised and the files are deleted from Storage; sealed notes, revisions and
+  prescriptions keep their content until a tenant purge. The only paths that may change or delete sealed or audit rows are the FK
+  cascade of a tenant purge and `private.retention_execute` (per-transaction retention token, migration 000176/000177).
 
 ## ADR-016: Tenant-local time computed in one place
 - **Context:** 29 sites (erratum 2026-11-10, C4) compute "today" with `toISOString().split("T")[0]` (UTC), while `tenants.timezone` defaults to Asia/Kolkata. Queue tokens and day views are wrong between 00:00 and 05:30 IST.
@@ -285,6 +289,13 @@
   - Dry-run mode and owner approval for irreversible steps.
 - **Consequences:** Needs legal confirmation of retention periods (Workstream D).
 - **Evidence:** `features/dpdp/erasure.ts:59-110`.
+- **Amendment (V2-13, 2026-11-29):** implemented as one registry, `private.retention_rules` (migration 000177): each rule names a private
+  executor with a dry-run and a live branch over the same candidate set; every rule is seeded dry_run and runs live only after a
+  platform admin (never the proposer) approves it from a named dry run less than 7 days old (`platform.approve_retention_rule`,
+  `platform.suspend_retention_rule`). The daily `retention.sweep` job runs one resumable batch at a time (`FOR UPDATE SKIP LOCKED`).
+  Rights requests live in `public.privacy_requests` (not `erasure_requests`): the owner decides restrict / erase / reject; erasure runs
+  through the `privacy.execute` job after a 24-hour cool-off when the owner is also the requester. Storage deletion is the
+  `ops.storage_deletions` queue and the `storage.delete` job. Schedule: DATA_HANDLING §5 (V2-13 update).
 
 ## ADR-019: Request-scoped caching only
 - **Context:** No caching today; 3–5 redundant auth or DB calls per action.

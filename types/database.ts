@@ -360,6 +360,7 @@ export type Database = {
           id: number;
           metadata: Json | null;
           occurred_at: string;
+          row_hash: string;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -374,6 +375,7 @@ export type Database = {
           id?: number;
           metadata?: Json | null;
           occurred_at?: string;
+          row_hash?: string;
           tenant_id: string;
         };
         Update: {
@@ -387,6 +389,7 @@ export type Database = {
           id?: number;
           metadata?: Json | null;
           occurred_at?: string;
+          row_hash?: string;
           tenant_id?: string;
         };
         Relationships: [
@@ -851,6 +854,8 @@ export type Database = {
           channel: string | null;
           consent_type: string;
           evidence: string;
+          guardian_name: string | null;
+          guardian_relation: string | null;
           id: string;
           language: string | null;
           note: string | null;
@@ -866,6 +871,8 @@ export type Database = {
           channel?: string | null;
           consent_type: string;
           evidence?: string;
+          guardian_name?: string | null;
+          guardian_relation?: string | null;
           id?: string;
           language?: string | null;
           note?: string | null;
@@ -880,6 +887,8 @@ export type Database = {
           channel?: string | null;
           consent_type?: string;
           evidence?: string;
+          guardian_name?: string | null;
+          guardian_relation?: string | null;
           id?: string;
           language?: string | null;
           note?: string | null;
@@ -1919,6 +1928,7 @@ export type Database = {
           age: number | null;
           ai_processing_objected: boolean;
           allergies: string[] | null;
+          anonymised_at: string | null;
           chronic_conditions: string[] | null;
           created_at: string;
           created_by: string;
@@ -1926,6 +1936,7 @@ export type Database = {
           emergency_contact: Json | null;
           erased_at: string | null;
           erasure_reason: string | null;
+          files_purged_at: string | null;
           full_name: string;
           guardian_name: string | null;
           guardian_phone: string | null;
@@ -1951,6 +1962,7 @@ export type Database = {
           age?: number | null;
           ai_processing_objected?: boolean;
           allergies?: string[] | null;
+          anonymised_at?: string | null;
           chronic_conditions?: string[] | null;
           created_at?: string;
           created_by: string;
@@ -1958,6 +1970,7 @@ export type Database = {
           emergency_contact?: Json | null;
           erased_at?: string | null;
           erasure_reason?: string | null;
+          files_purged_at?: string | null;
           full_name: string;
           guardian_name?: string | null;
           guardian_phone?: string | null;
@@ -1982,6 +1995,7 @@ export type Database = {
           age?: number | null;
           ai_processing_objected?: boolean;
           allergies?: string[] | null;
+          anonymised_at?: string | null;
           chronic_conditions?: string[] | null;
           created_at?: string;
           created_by?: string;
@@ -1989,6 +2003,7 @@ export type Database = {
           emergency_contact?: Json | null;
           erased_at?: string | null;
           erasure_reason?: string | null;
+          files_purged_at?: string | null;
           full_name?: string;
           guardian_name?: string | null;
           guardian_phone?: string | null;
@@ -2283,6 +2298,7 @@ export type Database = {
           id: string;
           occurred_at: string;
           payload: NonNullable<Json>;
+          row_hash: string;
           target_tenant_id: string | null;
         };
         ComputedFields: never;
@@ -2293,6 +2309,7 @@ export type Database = {
           id?: string;
           occurred_at?: string;
           payload?: NonNullable<Json>;
+          row_hash?: string;
           target_tenant_id?: string | null;
         };
         Update: {
@@ -2302,6 +2319,7 @@ export type Database = {
           id?: string;
           occurred_at?: string;
           payload?: NonNullable<Json>;
+          row_hash?: string;
           target_tenant_id?: string | null;
         };
         Relationships: [];
@@ -2508,6 +2526,85 @@ export type Database = {
             columns: ["tenant_id", "visit_id"];
             isOneToOne: false;
             referencedRelation: "visits";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      privacy_requests: {
+        Row: {
+          cooloff_until: string | null;
+          decided_at: string | null;
+          decided_by: string | null;
+          decision: string | null;
+          decision_reason: string | null;
+          due_at: string;
+          executed_at: string | null;
+          execution: Json | null;
+          id: string;
+          kind: string;
+          note: string | null;
+          patient_id: string;
+          received_at: string;
+          requested_by: string;
+          status: string;
+          tenant_id: string;
+          withdrawn_at: string | null;
+          withdrawn_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          cooloff_until?: string | null;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision?: string | null;
+          decision_reason?: string | null;
+          due_at: string;
+          executed_at?: string | null;
+          execution?: Json | null;
+          id?: string;
+          kind: string;
+          note?: string | null;
+          patient_id: string;
+          received_at?: string;
+          requested_by: string;
+          status?: string;
+          tenant_id: string;
+          withdrawn_at?: string | null;
+          withdrawn_by?: string | null;
+        };
+        Update: {
+          cooloff_until?: string | null;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision?: string | null;
+          decision_reason?: string | null;
+          due_at?: string;
+          executed_at?: string | null;
+          execution?: Json | null;
+          id?: string;
+          kind?: string;
+          note?: string | null;
+          patient_id?: string;
+          received_at?: string;
+          requested_by?: string;
+          status?: string;
+          tenant_id?: string;
+          withdrawn_at?: string | null;
+          withdrawn_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "privacy_requests_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "privacy_requests_tenant_id_patient_id_fkey";
+            columns: ["tenant_id", "patient_id"];
+            isOneToOne: false;
+            referencedRelation: "patients";
             referencedColumns: ["tenant_id", "id"];
           },
         ];
@@ -3231,6 +3328,36 @@ export type Database = {
           },
         ];
       };
+      tenant_retention_settings: {
+        Row: {
+          clinical_years: number;
+          tenant_id: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          clinical_years?: number;
+          tenant_id: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          clinical_years?: number;
+          tenant_id?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_retention_settings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       tenant_subscriptions: {
         Row: {
           access_ends_at: string | null;
@@ -3943,6 +4070,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      audit_seal_system: { Args: { p_now: string }; Returns: Json };
       available_slots: {
         Args: {
           p_date: string;
@@ -4573,6 +4701,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      patient_restriction_lift: {
+        Args: {
+          p_client_request_id: string;
+          p_patient_id: string;
+          p_reason: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       patient_snapshot: {
         Args: {
           p_exclude_visit_id?: string;
@@ -4598,6 +4735,38 @@ export type Database = {
           perm: string;
           role: string;
         }[];
+      };
+      privacy_execute_system: {
+        Args: { p_now: string; p_request_id: string };
+        Returns: Json;
+      };
+      privacy_request_create: {
+        Args: {
+          p_client_request_id: string;
+          p_kind: string;
+          p_note: string;
+          p_patient_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      privacy_request_decide: {
+        Args: {
+          p_client_request_id: string;
+          p_decision: string;
+          p_reason: string;
+          p_request_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      privacy_request_withdraw: {
+        Args: {
+          p_client_request_id: string;
+          p_request_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       promote_waitlist_entry: {
         Args: {
@@ -4636,6 +4805,8 @@ export type Database = {
           p_channel?: string;
           p_client_request_id: string;
           p_evidence: string;
+          p_guardian_name?: string;
+          p_guardian_relation?: string;
           p_language?: string;
           p_notice_version: string;
           p_patient_id: string;
@@ -4803,6 +4974,18 @@ export type Database = {
       resend_invitation: { Args: { p_invitation_id: string }; Returns: Json };
       resolve_share_token: {
         Args: { p_kinds: string[]; p_token: string };
+        Returns: Json;
+      };
+      retention_settings_set: {
+        Args: {
+          p_client_request_id: string;
+          p_clinical_years: number;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      retention_sweep_system: {
+        Args: { p_batch: number; p_now: string };
         Returns: Json;
       };
       revoke_invitation: { Args: { p_invitation_id: string }; Returns: Json };
@@ -4982,6 +5165,18 @@ export type Database = {
       start_job: {
         Args: { p_id: string; p_lease_token: string };
         Returns: number;
+      };
+      storage_deletion_claim_system: {
+        Args: { p_limit: number };
+        Returns: {
+          bucket: string;
+          id: string;
+          path: string;
+        }[];
+      };
+      storage_deletion_finish_system: {
+        Args: { p_done: string[]; p_failed: string[] };
+        Returns: Json;
       };
       suspend_member: {
         Args: {

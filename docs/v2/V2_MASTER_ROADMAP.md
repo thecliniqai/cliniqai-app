@@ -474,7 +474,7 @@ Every item traces to a verified finding in VERIFICATION_LOG, unless it is marked
 | P2-08 | Performance indexes (trigram search, FK indexes). The k6, Lighthouse and coverage parts moved to P1-41. | DB | DATABASE §4 | S-M | P0-11 | V2-05 (FK), V2-08 (trigram) |
 | P2-09 | Webhook signing secrets: stop returning them on every list; show once at creation, then masked; rotate action | API / Security | WH-04 (`features/webhooks/actions.ts:35,48,107`) | S | — | V2-12 |
 | P2-10 | Print stylesheet and clinic letterhead for Rx and receipt | Frontend | UX-15 | S | P1-28 | V2-09c, V2-10 |
-| P2-11 | Tamper-evident audit: no UPDATE/DELETE even for `service_role` (trigger), optional `prev_hash` chain | DB / Security | DB-23 | S | P1-04 | V2-13 |
+| P2-11 | Tamper-evident audit: no UPDATE/DELETE even for `service_role` (trigger), optional `prev_hash` chain (V2-13: daily per-clinic seals chained instead of a per-row chain, 13-PLAN D-6) | DB / Security | DB-23 | S | P1-04 | V2-13 |
 | ~~P2-12~~ | ~~Drug–allergy inline check~~ **Merged into AI-11** (SA-07 allergy check: substance-level only; class-level deferred to v2.1 per PO-22) | Clinical / Frontend | UX-16 | — | — | see AI-11 |
 | P2-DOC | Errata: SECURITY §3 (C1), API §4 (C2), DATABASE §7 (C29), counts (C3-C8), SEC-01 "six actions" (C31), TEST_STRATEGY T-14 (C32), ARCHITECTURE_DECISIONS ADR-003/006/011 (C18, C19), SECURITY_VERIFICATION Semgrep rule (C20); fill SEC-08…33 template fields; TARGET §10 rows for frontend, testing and security tooling. **New-track errata (bodies, not only banners; sources PWA §12, AI §11.2, AUTH §10, SUB §13.2):** TEST_STRATEGY:247/249/269 (Pixel 5 lane → PWA §9.1 matrix; journey 1 OTP → password login); DATA_HANDLING processor rows (Vertex `asia-south1`, SES, Razorpay, Turnstile/HIBP, India error sink) and the §5 AI-metadata row; TARGET_ARCHITECTURE:151/305 (`lib/integrations/ai`, drop `ai.summary`, add `ai.reservations_cleanup`); DESIGN_SYSTEM:527/549 (no local drafts); UX_AUDIT:730 (server autosave); FRONTEND_TECHNOLOGY_ASSESSMENT:172 (`idb-keyval` rejected); FRONTEND_MIGRATION_PLAN:71/169/222; SECURITY_REMEDIATION P1-7 (`worker-src`/`manifest-src`, `/sw.js` headers) and P1-9 (→ AI-04/AI-05); THREAT_MODEL SR-8 (→ AI-04/AI-05) | Docs | VERIFICATION_LOG §4 | S-M | — | V2-00 |
 | P2-13 | Structured lab orders and results (PO-5 ✅: v2.1) | Product | F10 | L | v2.0 shipped | v2.1 |
@@ -860,7 +860,7 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* concurrency tests; DB constraint tests; `lib/money` unit tests; e2e journey 7.
 - *Evidence:* CI links, PO walkthrough notes.
 
-**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4 · **Status 2026-11-30: complete; merge pending gate**
+**V2-11 Profile, registers, staff & settings, public pages** (prompt Phase 4) · M · G4 · **Status 2026-11-30: merged (PR #27, 2e630e1c; CI 46490438140)**
 - *Objective:* complete the remaining screens on the new system and remove v1 UI.
 - *Scope:* P2-05, staff lifecycle UI (AUTH-05), invites UI (AUTH-06), **AUTH-08 clinic side** (owner TOTP, `requireRecentAuth`, email change, owner transfer), **AUTH-09** (session policy, sign out everywhere, idle local sign-out) with **FT-06** (app-side time-box and inactivity on Supabase Free) and **FT-07** (auth events kept ≥ 180 days), P1-24 (labs relabel, PO-5 ✅), P1-42 journey 10, "Install app" and "Check for updates" entries, M5 cleanup and enforcement (palette reset, grep guards at error).
 - *Dependencies:* V2-06, V2-05 (AUTH-05/06 backend), V2-08; PO-5 ✅.
@@ -880,7 +880,7 @@ Every phase below states the seven fields that prompt §11 requires: objective, 
 - *Tests:* governance unit and DB tests; MSW contracts for MSG91 and AI; API contract tests; rate-limit tests across two instances; the full CI suite after each major upgrade.
 - *Evidence:* CI links, the audit report, the OpenAPI diff; AI-17 configuration evidence (Vertex context caching and request-response logging off, the ZDR request outcome, the GCP budget alert and Vertex quota set).
 
-**V2-13 DPDP lifecycle** (prompt Phase 4/5) · L · G4
+**V2-13 DPDP lifecycle** (prompt Phase 4/5) · L · G4 · **Status 2026-12-01: merged (PR #42, `f547b551`; CI 46528562511); housekeeping rules await the PO's production approval (P-1)**
 - *Objective:* retention and erasure are lawful, reviewed and reversible until approved.
 - *Scope:* P1-17, consent v2, P2-11 (tamper-evident audit).
 - *Dependencies:* PO approval of the retention schedule (PO-12: no counsel); V2-04 (jobs); V2-05 (RLS); P0-16a.

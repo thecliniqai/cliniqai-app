@@ -480,7 +480,7 @@ SELECT cron.schedule('billing-tick', '*/15 * * * *', $c$select ops.enqueue_billi
 SELECT cron.schedule('billing-reconcile', '30 21 * * *', $c$select ops.enqueue_billing_job('billing.reconcile', interval '1 day')$c$);
 SELECT cron.schedule('billing-notify', '30 3 * * *', $c$select ops.enqueue_billing_job('billing.notify', interval '1 day')$c$);
 
--- 9. ops.ensure_schedules (000165 body) knows the four billing schedules (billing-housekeeping of 000191 and the three above).
+-- 9. ops.ensure_schedules (000179 body, V2-13) knows the four billing schedules (billing-housekeeping of 000181 and the three above).
 CREATE OR REPLACE FUNCTION ops.ensure_schedules(p_activate_kick BOOLEAN DEFAULT false)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -501,8 +501,8 @@ BEGIN
         RAISE EXCEPTION 'pg_cron_missing' USING ERRCODE = '55000';
     END IF;
 
-    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162, 000165, 000191 and 000192, verbatim (name-keyed: cron.schedule with an
-    -- existing name updates that row instead of adding one).
+    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162, 000176, 000177 and 000179, verbatim (name-keyed:
+    -- cron.schedule with an existing name updates that row instead of adding one).
     FOR r IN
         SELECT s.name, s.schedule, s.command
           FROM (VALUES
@@ -517,8 +517,10 @@ BEGIN
               ('ops-quota-weekly-summary', '30 3 * * 1', 'select ops.enqueue_quota_weekly_summary()'),
               ('ops-cleanup', '45 21 * * *', 'select ops.cleanup()'),
               ('reminder-scan', '*/5 * * * *', 'select ops.enqueue_reminder_scan()'),
-              ('ai-housekeeping', '*/10 * * * *', 'select ops.ai_housekeeping()'),
-              -- V2-13b 13B-02/13B-03 (000191, 000192): the billing jobs.
+              ('audit-seal', '0 19 * * *', 'select ops.enqueue_audit_seal()'),
+              ('retention-sweep', '30 20 * * *', 'select ops.enqueue_retention_sweep()'),
+              ('storage-delete', '*/10 * * * *', 'select ops.enqueue_storage_delete()'),
+              -- V2-13b 13B-02/13B-03 (000181, 000182): the billing jobs.
               ('billing-housekeeping', '7 * * * *', 'select ops.enqueue_billing_housekeeping()'),
               ('billing-tick', '*/15 * * * *', $c$select ops.enqueue_billing_job('billing.tick', interval '15 minutes')$c$),
               ('billing-reconcile', '30 21 * * *', $c$select ops.enqueue_billing_job('billing.reconcile', interval '1 day')$c$),
@@ -561,8 +563,5 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION ops.ensure_schedules(BOOLEAN) IS
-    'V2-04 04-07c (M-RESTORE), 12B-01: idempotently (re-)creates the fifteen pg_cron schedules of the migrations (reminder-scan since 000162, ai-housekeeping since 000165, the four billing schedules since 000191/000192), e.g. after a '
-    'restore (cron.job is not in the dump). A newly created jobs-kick stays inactive unless p_activate_kick; '
-    'ensure_schedules(true) activates it after the pending-jobs review. Returns the names expected/created/updated/'
-    'inactive/activated. postgres only (SQL editor, restore runbook §8).';
+    'V2-04 04-07c (M-RESTORE), V2-13 (audit-seal, retention-sweep, storage-delete), V2-13b (the four billing schedules): idempotently (re-)creates the pg_cron schedules of the migrations, e.g. after a restore; a newly created jobs-kick stays inactive unless p_activate_kick. postgres only.';
 REVOKE ALL ON FUNCTION ops.ensure_schedules(BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
