@@ -71,19 +71,25 @@ export function ApproveBatch({ batchId, tenants, needsOverride }: { batchId: str
       <p className="text-body-sm">
         Type <code className="font-semibold">{phrase}</code> to approve. Purged data cannot be recovered (backups hold copies for up to 30 days).
       </p>
-      <label className="block space-y-1">
-        <span className="text-body-sm font-medium">Confirmation</span>
-        <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
-      </label>
-      <label className="block space-y-1">
-        <span className="text-body-sm font-medium">Reason</span>
-        <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
-      </label>
-      {needsOverride ? (
-        <label className="block space-y-1">
-          <span className="text-body-sm font-medium">Override reason (notices or export missing)</span>
-          <Input value={override} onChange={(e) => setOverride(e.target.value)} maxLength={500} />
+      <div className="space-y-1">
+        <label htmlFor={`batch-confirm-${batchId}`} className="block text-body-sm font-medium">
+          Confirmation
         </label>
+        <Input id={`batch-confirm-${batchId}`} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
+      </div>
+      <div className="space-y-1">
+        <label htmlFor={`batch-reason-${batchId}`} className="block text-body-sm font-medium">
+          Reason
+        </label>
+        <Input id={`batch-reason-${batchId}`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
+      </div>
+      {needsOverride ? (
+        <div className="space-y-1">
+          <label htmlFor={`batch-override-${batchId}`} className="block text-body-sm font-medium">
+            Override reason (notices or export missing)
+          </label>
+          <Input id={`batch-override-${batchId}`} value={override} onChange={(e) => setOverride(e.target.value)} maxLength={500} />
+        </div>
       ) : null}
       {error ? (
         <Alert tone="danger" live="alert">

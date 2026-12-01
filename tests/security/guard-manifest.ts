@@ -295,6 +295,14 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { platform: "V2-13c 13C-02: platform.update_settings(closed key patch, reason) under the admin's JWT; GSTIN checksum in the RPC; audited." },
   "features/platform/actions.ts#replayDeadLetterAction":
     { platform: "V2-13c 13C-02 (D-13): platform.replay_dead_letter(target job, reason) wraps ops.replay_job behind the actor rule; audited." },
+  "features/platform/lifecycle.ts#purgeDryRunAction":
+    { platform: "V2-13c 13C-04 (D-9): platform.purge_dry_run() for the clinics due now; counts stored, a backup requested; audited." },
+  "features/platform/lifecycle.ts#approvePurgeAction":
+    { platform: "V2-13c 13C-04 (D-9): platform.approve_purge(batch, typed confirmation, reason, override) marks a dry-run batch approved; the purge itself runs in the job after the batch's backup; audited." },
+  "features/platform/lifecycle.ts#cancelPurgeBatchAction":
+    { platform: "V2-13c 13C-04: platform.cancel_purge_batch(batch, reason) for a dry-run or approved batch; audited." },
+  "features/platform/lifecycle.ts#runLifecycleNowAction":
+    { platform: "V2-13c 13C-04: platform.run_lifecycle_now() enqueues one tenant.lifecycle job; no input; audited." },
   "features/auth/security-actions.ts#requestEmailChangeAction":
     { member: "V2-11 11-04 (D-11, AUTH §3.7): the owner's own sign-in email change through Supabase secure change; sensitive, most-sensitive recent auth, owner role from the fresh membership; staff are refused (re-invite)." },
   "features/auth/security-actions.ts#confirmEmailChangeAction":
@@ -328,6 +336,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   // V2-13c 13C-03: the owner's export request (the RPC requires the OWNER) and the download's recent-auth pre-check.
   "features/subscriptions/export-actions.ts#requestTenantExportAction": "clinic:manage",
   "features/subscriptions/export-actions.ts#exportDownloadCheckAction": "clinic:manage",
+  // V2-13c 13C-04 (T12, D-11): the owner's deletion request (most-sensitive recent auth; the RPC requires the OWNER and the clinic name).
+  "features/subscriptions/export-actions.ts#requestClinicDeletionAction": "clinic:manage",
   "features/subscriptions/commands.ts#refreshCheckoutAction": "clinic:manage",
   // clinic:manage (owner/admin) in the guard, then owner only in the action (DR7: the owner manages billing alone).
   "features/subscriptions/commands.ts#startTrialCheckoutAction": "clinic:manage",
@@ -500,6 +510,10 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-13b 13B-02: the input is a whole billing profile (no id): the generic filler cannot build one; the success path, the version check, the role and the other clinic are covered by owner_onboarding.test.sql and tests/e2e/onboarding/signup-checkout.spec.ts. The forged-id variants still run (B's id as a value: refused, nothing of B written).",
   "features/auth/actions.ts#signupVerifyGateAction":
     "V2-13b 13B-02: public, no session: its only input is an email address (the filler passes ids, refused before any data access); the allowed path spends a limiter hit only and is covered by tests/auth/signup-flows.spec.ts and the J-A1 e2e. The forged variants still run.",
+  "features/platform/lifecycle.ts#approvePurgeAction":
+    "V2-13c 13C-04: a successful control needs a platform admin (aal2, two factors) and a dry-run batch; covered by supabase/tests/database/tenant_archive_purge.test.sql, tests/lifecycle/tenant-purge-db.spec.ts and tests/e2e/platform/lifecycle.spec.ts. The forged-id variants still run (refused: not an admin).",
+  "features/platform/lifecycle.ts#cancelPurgeBatchAction":
+    "V2-13c 13C-04: a successful control needs a platform admin and a dry-run batch; covered by platform_rpcs.test.sql (actor loop control). The forged-id variants still run (refused: not an admin).",
   "features/auth/security-actions.ts#verifyTotpEnrolmentAction":
     "V2-11 11-04: a successful control needs a factor just enrolled on the caller's own Auth account and a live TOTP code from its secret; the enrol/verify path is covered by tests/auth/recent-auth-db.spec.ts and tests/e2e/auth/j-a11-owner-totp.spec.ts. The forged-id variants still run (another id: GoTrue refuses, nothing of B returned).",
   "features/auth/security-actions.ts#reauthenticateAction":

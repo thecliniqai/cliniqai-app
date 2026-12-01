@@ -120,6 +120,11 @@ insert into c9b_calls values
   ('grant_override', $$select platform.grant_override('c9b00000-0000-4000-8000-00000000000f', 'ai.scribe', true, null, now() + interval '10 days', 'synthetic', %s)$$),
   ('create_plan_price', $$select platform.create_plan_price('ai_voice_receptionist', 'flat_recurring', 99900, 1800, false, null, now() + interval '1 day', %s)$$),
   ('set_product_availability', $$select platform.set_product_availability('ai_voice_receptionist', false, 'coming_soon', %s)$$),
+  ('purge_dry_run', $$select platform.purge_dry_run(array['c9b00000-0000-4000-8000-000000000011']::uuid[], %s)$$),
+  ('approve_purge', $$select platform.approve_purge('c9b00000-0000-4000-8000-0000000000b1', 'PURGE 1 CLINICS', 'synthetic', 'synthetic override', %s)$$),
+  ('cancel_purge_batch', $$select platform.cancel_purge_batch('c9b00000-0000-4000-8000-0000000000b2', 'synthetic', %s)$$),
+  ('lifecycle_queue', $$select platform.lifecycle_queue(%s)$$),
+  ('run_lifecycle_now', $$select platform.run_lifecycle_now(%s)$$),
   ('tenant_detail', $$select platform.tenant_detail('c9b00000-0000-4000-8000-00000000000a', %s)$$),
   ('revoke_override', $$select platform.revoke_override('c9b00000-0000-4000-8000-00000000000a', 'ai.scribe.voice', 'synthetic', %s)$$),
   ('update_settings', $$select platform.update_settings('{"pending_charge_buffer_hours": 24}', 'synthetic', %s)$$),
@@ -150,6 +155,18 @@ insert into ops.jobs (id, kind, payload, status, attempts, max_attempts, last_er
 values ('c9b00000-0000-4000-8000-0000000000d1', 'email.invite', '{}', 'dead', 5, 5, 'synthetic', now(), 'c9b-dead-1');
 insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
 values (gen_random_uuid(), 'c9b00000-0000-4000-8000-000000000004', 'Authenticator app', 'totp', 'verified', now(), now(), 'SYNTHETICSECRETF');
+
+-- V2-13c 13C-04 fixtures: clinics archived past their purge horizon; one dry-run batch to approve, one to cancel.
+insert into public.tenants (id, name) values
+  ('c9b00000-0000-4000-8000-000000000011', 'Synthetic 13C-04 Eligible Clinic'),
+  ('c9b00000-0000-4000-8000-000000000012', 'Synthetic 13C-04 Batched Clinic'),
+  ('c9b00000-0000-4000-8000-000000000013', 'Synthetic 13C-04 Batched Clinic 2');
+update public.tenant_subscriptions set status = 'archived', expired_at = now() - interval '181 days', archived_at = now() - interval '150 days',
+       access_ends_at = now() - interval '181 days', archive_at = now() - interval '151 days', purge_at = now() - interval '1 day'
+ where tenant_id in ('c9b00000-0000-4000-8000-000000000011', 'c9b00000-0000-4000-8000-000000000012', 'c9b00000-0000-4000-8000-000000000013');
+insert into public.purge_batches (id, tenants, dry_run, created_by) values
+  ('c9b00000-0000-4000-8000-0000000000b1', array['c9b00000-0000-4000-8000-000000000012']::uuid[], '{"tenants": {}, "rows": 0}', 'c9b00000-0000-4000-8000-000000000001'),
+  ('c9b00000-0000-4000-8000-0000000000b2', array['c9b00000-0000-4000-8000-000000000013']::uuid[], '{"tenants": {}, "rows": 0}', 'c9b00000-0000-4000-8000-000000000001');
 
 create temp table c9b_audit_before on commit drop as select count(*)::int as n from public.platform_audit_log;
 
@@ -194,6 +211,11 @@ select set_eq(
         'suspend_retention_rule:true:true:authenticated,service_role',
         -- V2-13b 13B-02: the owner new-clinic grant.
         'grant_owner_new_clinic:true:true:authenticated,service_role',
+        'purge_dry_run:true:true:authenticated,service_role',
+        'approve_purge:true:true:authenticated,service_role',
+        'cancel_purge_batch:true:true:authenticated,service_role',
+        'lifecycle_queue:true:true:authenticated,service_role',
+        'run_lifecycle_now:true:true:authenticated,service_role',
         -- V2-13c: the portal reads and actions (whoami: authenticated only).
         'tenant_detail:true:true:authenticated,service_role',
         'revoke_override:true:true:authenticated,service_role',

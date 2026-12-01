@@ -59,7 +59,8 @@ export function ExportPanel({ exports, formatDate }: { exports: ExportRow[]; for
       setMessage(null);
       const res = await guarded(() => exportDownloadCheckAction());
       if (!res.ok) return setMessage(res.code === "recent_auth_required" ? "Confirm it's you to download." : MESSAGES[res.code] ?? "Something went wrong. Try again.");
-      window.location.assign(`/api/billing/export/${id}?part=${encodeURIComponent(part)}`);
+      // A route handler (302 to a signed URL), not a page: a full navigation, never the client router.
+      window.location.assign(new URL(`/api/billing/export/${id}?part=${encodeURIComponent(part)}`, window.location.origin).href);
     });
 
   return (

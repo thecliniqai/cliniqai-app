@@ -18,7 +18,8 @@
 --                      the clinic's storage objects queued for deletion, the tombstone (name kept, contact columns cleared,
 --                      purged_at), status purged, the deletion certificate, event subscription.purged. Survivors (SUB §6.6):
 --                      tenant_subscriptions, subscription_events, saas_payments, saas_invoices, platform_audit_log (no FK),
---                      deletion_certificates, the owner trial ledger, the provider-cancel queue and the storage-deletion queue.
+--                      deletion_certificates, the owner trial ledger, the provider-cancel queue, the storage-deletion queue and the
+--                      clinic's version counters (no data).
 -- 3. platform.* (actor rule, audit): lifecycle_queue(), purge_dry_run(tenants), approve_purge(batch, confirm, reason, override),
 --    cancel_purge_batch(batch, reason), deletion_certificate(id). D-9: approval needs the typed confirmation `PURGE <n> CLINICS`, a
 --    dry run younger than 7 days, every tenant still eligible, and per tenant the pre-purge notices sent (or failed with retries)
@@ -120,7 +121,9 @@ SET search_path = ''
 AS $$
   select array['public.tenant_subscriptions', 'public.subscription_events', 'public.saas_payments', 'public.saas_invoices',
                'public.deletion_certificates', 'public.tenant_deletion_requests', 'ops.storage_deletions', 'ops.backup_requests',
-               'billing_internal.billing_owner_ledger', 'billing_internal.subscriptions_to_cancel']::text[]
+               'billing_internal.billing_owner_ledger', 'billing_internal.subscriptions_to_cancel',
+               -- version counters only (re-created by the statement triggers of the tombstone's own updates)
+               'public.clinic_versions']::text[]
 $$;
 
 CREATE FUNCTION private.purge_tables()
@@ -829,3 +832,548 @@ CREATE FUNCTION public.platform_run_lifecycle_now() RETURNS uuid
 LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$ select platform.run_lifecycle_now() $$;
 REVOKE EXECUTE ON FUNCTION public.platform_run_lifecycle_now() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.platform_run_lifecycle_now() TO authenticated;
+
+-- 7. The clinical delete guards learn the retention token (FF-3, D-4) ----------------------------------------------------------
+-- Each guard below refuses a DELETE of a sealed or append-only clinical row unless the clinic's own row is gone (the cascade of a
+-- whole-clinic delete, R-4a). The tombstone (D-4) keeps the clinic's row, so the purge runs inside private.retention_execute instead:
+-- a DELETE is allowed when private.retention_active() is true (the token of an approved retention rule's executor, V2-13 D-14; no
+-- API role can set it). Each body is the latest definition (feature/v2 + 13b) with only the first statement added.
+
+CREATE OR REPLACE FUNCTION public.clinical_notes_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+  IF TG_OP = 'UPDATE'
+     AND (NEW.visit_id IS DISTINCT FROM OLD.visit_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id) THEN
+    RAISE EXCEPTION 'CLINICAL_NOTES_KEY_IMMUTABLE' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT auth.uid()) IS NOT NULL THEN
+    -- 05-11a (M-SIGNED): the parent visit must be unsigned, or reopened for amendment. A visit the caller cannot see
+    -- counts as locked (fail closed).
+    IF NOT EXISTS (SELECT 1 FROM public.visits v
+                    WHERE v.tenant_id = OLD.tenant_id AND v.id = OLD.visit_id
+                      AND (v.signed_at IS NULL OR v.status = 'in_consultation')) THEN
+      RAISE EXCEPTION 'CLINICAL_NOTES_VISIT_SIGNED' USING ERRCODE = '42501';
+    END IF;
+    IF TG_OP = 'UPDATE' AND NOT public.has_permission(NEW.tenant_id, 'consultations:edit')
+       AND (to_jsonb(NEW) - 'vitals' - 'updated_at') IS DISTINCT FROM (to_jsonb(OLD) - 'vitals' - 'updated_at') THEN
+      RAISE EXCEPTION 'CLINICAL_NOTES_VITALS_ONLY' USING ERRCODE = '42501';
+    END IF;
+  ELSE
+    -- 000107 (R-3): the same seal for a writer with no session (the service role, a definer called without one). R-4a: a
+    -- DELETE passes when the row's clinic no longer exists (tenant purge cascade).
+    IF EXISTS (SELECT 1 FROM public.visits v
+                WHERE v.tenant_id = OLD.tenant_id AND v.id = OLD.visit_id
+                  AND v.signed_at IS NOT NULL AND v.status <> 'in_consultation')
+       AND NOT (TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = OLD.tenant_id)) THEN
+      RAISE EXCEPTION 'CLINICAL_NOTES_VISIT_SIGNED' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.prescription_items_integrity_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_uid uuid := (SELECT auth.uid());
+    v_rx uuid;
+    v_tenant uuid;
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE'
+       AND (NEW.id IS DISTINCT FROM OLD.id OR NEW.prescription_id IS DISTINCT FROM OLD.prescription_id
+            OR (OLD.tenant_id IS NOT NULL AND NEW.tenant_id IS DISTINCT FROM OLD.tenant_id)) THEN
+        RAISE EXCEPTION 'PRESCRIPTION_ITEM_KEY_IMMUTABLE' USING ERRCODE = '42501';
+    END IF;
+
+    v_rx := CASE WHEN TG_OP = 'DELETE' THEN OLD.prescription_id ELSE NEW.prescription_id END;
+    v_tenant := CASE WHEN TG_OP = 'DELETE' THEN OLD.tenant_id ELSE NEW.tenant_id END;
+    IF v_uid IS NOT NULL THEN
+        IF NOT EXISTS (SELECT 1
+                         FROM public.prescriptions p
+                         JOIN public.visits v ON v.tenant_id = p.tenant_id AND v.id = p.visit_id
+                        WHERE p.id = v_rx
+                          AND (v.signed_at IS NULL OR v.status = 'in_consultation')) THEN
+            RAISE EXCEPTION 'PRESCRIPTION_ITEM_VISIT_SIGNED' USING ERRCODE = '42501';
+        END IF;
+    ELSE
+        -- 000107 (R-3): a writer with no session meets the same seal. R-4a: a DELETE passes when the clinic is gone.
+        IF EXISTS (SELECT 1
+                     FROM public.prescriptions p
+                     JOIN public.visits v ON v.tenant_id = p.tenant_id AND v.id = p.visit_id
+                    WHERE p.id = v_rx
+                      AND v.signed_at IS NOT NULL AND v.status <> 'in_consultation')
+           AND NOT (TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = v_tenant)) THEN
+            RAISE EXCEPTION 'PRESCRIPTION_ITEM_VISIT_SIGNED' USING ERRCODE = '42501';
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.consultation_diagnoses_integrity_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_uid uuid := (SELECT auth.uid());
+    v_tenant uuid;
+    v_visit uuid;
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE'
+       AND (NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+            OR NEW.visit_id IS DISTINCT FROM OLD.visit_id OR NEW.patient_id IS DISTINCT FROM OLD.patient_id) THEN
+        RAISE EXCEPTION 'DIAGNOSIS_KEY_IMMUTABLE' USING ERRCODE = '42501';
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        v_tenant := OLD.tenant_id;
+        v_visit := OLD.visit_id;
+    ELSE
+        v_tenant := NEW.tenant_id;
+        v_visit := NEW.visit_id;
+    END IF;
+    IF v_uid IS NOT NULL THEN
+        IF TG_OP = 'INSERT'
+           AND NOT EXISTS (SELECT 1 FROM public.visits v
+                            WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.visit_id AND v.patient_id = NEW.patient_id) THEN
+            RAISE EXCEPTION 'DIAGNOSIS_PATIENT_MISMATCH' USING ERRCODE = '42501';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.visits v
+                        WHERE v.tenant_id = v_tenant AND v.id = v_visit
+                          AND (v.signed_at IS NULL OR v.status = 'in_consultation')) THEN
+            RAISE EXCEPTION 'DIAGNOSIS_VISIT_SIGNED' USING ERRCODE = '42501';
+        END IF;
+    ELSE
+        -- 000107 (R-3, R-4a), as above.
+        IF EXISTS (SELECT 1 FROM public.visits v
+                    WHERE v.tenant_id = v_tenant AND v.id = v_visit
+                      AND v.signed_at IS NOT NULL AND v.status <> 'in_consultation')
+           AND NOT (TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = v_tenant)) THEN
+            RAISE EXCEPTION 'DIAGNOSIS_VISIT_SIGNED' USING ERRCODE = '42501';
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.invoice_items_integrity_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_uid uuid := (SELECT auth.uid());
+    v_tenant uuid;
+    v_invoice uuid;
+    v_inv record;
+    v_paid numeric;
+    v_others numeric;
+    v_new_total numeric;
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE'
+       AND (NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+            OR NEW.invoice_id IS DISTINCT FROM OLD.invoice_id) THEN
+        RAISE EXCEPTION 'INVOICE_ITEM_KEY_IMMUTABLE' USING ERRCODE = '42501';
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        NEW.total_price := round(NEW.unit_price * NEW.quantity, 2);
+    END IF;
+
+    IF v_uid IS NULL THEN
+        IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+        RETURN NEW;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        v_tenant := OLD.tenant_id;
+        v_invoice := OLD.invoice_id;
+    ELSE
+        v_tenant := NEW.tenant_id;
+        v_invoice := NEW.invoice_id;
+    END IF;
+
+    -- Only callers the item policies admit get here; anyone else is refused by RLS as before (no status oracle).
+    IF NOT (public.has_permission(v_tenant, 'billing:collect')
+            OR (public.has_permission(v_tenant, 'consultations:edit')
+                AND EXISTS (SELECT 1 FROM public.invoices i
+                              JOIN public.visits v ON v.tenant_id = i.tenant_id AND v.id = i.visit_id
+                             WHERE i.tenant_id = v_tenant AND i.id = v_invoice AND v.doctor_id = v_uid))) THEN
+        IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+        RETURN NEW;
+    END IF;
+
+    -- The invoice row lock serialises this check with record_payment (which locks the same row first).
+    SELECT inv.status, inv.discount, inv.tax INTO v_inv
+      FROM public.invoices inv
+     WHERE inv.tenant_id = v_tenant AND inv.id = v_invoice
+       FOR UPDATE;
+    IF NOT FOUND THEN
+        IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+        RETURN NEW; -- the composite FK refuses the row
+    END IF;
+
+    IF v_inv.status IN ('paid', 'cancelled', 'void') THEN
+        RAISE EXCEPTION 'INVOICE_ITEMS_LOCKED' USING ERRCODE = '42501';
+    END IF;
+
+    IF (TG_OP = 'DELETE' AND OLD.total_price > 0) OR (TG_OP = 'UPDATE' AND NEW.total_price < OLD.total_price) THEN
+        SELECT b.net_paid INTO v_paid FROM private.invoice_balance(v_invoice) b;
+        IF v_paid > 0 THEN
+            SELECT coalesce(sum(it.total_price), 0) INTO v_others
+              FROM public.invoice_items it
+             WHERE it.tenant_id = v_tenant AND it.invoice_id = v_invoice AND it.id <> OLD.id;
+            v_new_total := greatest(v_others + (CASE WHEN TG_OP = 'UPDATE' THEN NEW.total_price ELSE 0 END)
+                                    - v_inv.discount + v_inv.tax, 0);
+            IF v_new_total <= v_paid THEN
+                RAISE EXCEPTION 'INVOICE_BELOW_COLLECTED' USING ERRCODE = '42501';
+            END IF;
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.follow_ups_integrity_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_uid uuid := (SELECT auth.uid());
+    v_tenant uuid;
+    v_visit uuid;
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE'
+       AND (NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+            OR NEW.patient_id IS DISTINCT FROM OLD.patient_id
+            OR (NEW.visit_id IS DISTINCT FROM OLD.visit_id
+                -- the FK's ON DELETE SET NULL (visit_id): the system path clears the link once the visit is gone
+                AND NOT (v_uid IS NULL AND NEW.visit_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM public.visits v
+                                          WHERE v.tenant_id = OLD.tenant_id AND v.id = OLD.visit_id)))) THEN
+        RAISE EXCEPTION 'FOLLOW_UP_KEY_IMMUTABLE' USING ERRCODE = '42501';
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        v_tenant := OLD.tenant_id;
+        v_visit := OLD.visit_id;
+    ELSE
+        v_tenant := NEW.tenant_id;
+        v_visit := NEW.visit_id;
+    END IF;
+    IF v_visit IS NOT NULL THEN
+        IF v_uid IS NOT NULL THEN
+            IF TG_OP = 'INSERT'
+               AND NOT EXISTS (SELECT 1 FROM public.visits v
+                                WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.visit_id AND v.patient_id = NEW.patient_id) THEN
+                RAISE EXCEPTION 'FOLLOW_UP_PATIENT_MISMATCH' USING ERRCODE = '42501';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM public.visits v
+                            WHERE v.tenant_id = v_tenant AND v.id = v_visit
+                              AND (v.signed_at IS NULL OR v.status = 'in_consultation')) THEN
+                RAISE EXCEPTION 'FOLLOW_UP_VISIT_SIGNED' USING ERRCODE = '42501';
+            END IF;
+        ELSE
+            -- 000107 (R-3, R-4a), as above.
+            IF EXISTS (SELECT 1 FROM public.visits v
+                        WHERE v.tenant_id = v_tenant AND v.id = v_visit
+                          AND v.signed_at IS NOT NULL AND v.status <> 'in_consultation')
+               AND NOT (TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = v_tenant)) THEN
+                RAISE EXCEPTION 'FOLLOW_UP_VISIT_SIGNED' USING ERRCODE = '42501';
+            END IF;
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.visits_sealed_delete_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    IF OLD.signed_at IS NOT NULL
+       AND NOT ((SELECT auth.uid()) IS NULL AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = OLD.tenant_id)) THEN
+        RAISE EXCEPTION 'VISIT_SIGNED_DELETE_FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    RETURN OLD;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.visit_revisions_append_only()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION 'REVISION_IMMUTABLE' USING ERRCODE = '42501';
+    END IF;
+    -- DELETE: only a writer with no session, and only by the cascade of a tenant purge (R-4a). The visit FK is RESTRICT, so a visit
+    -- with an amendment row cannot be deleted at all.
+    IF (SELECT auth.uid()) IS NOT NULL
+       OR EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = OLD.tenant_id) THEN
+        RAISE EXCEPTION 'REVISION_IMMUTABLE' USING ERRCODE = '42501';
+    END IF;
+    RETURN OLD;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.prescriptions_seal_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_uid uuid := (SELECT auth.uid());
+    v_sealed boolean;
+    v_signer uuid;
+    v_proven boolean;
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    IF v_uid IS NOT NULL THEN
+        -- A visit the caller cannot see counts as sealed (fail closed) for the seal rule; the pair rule below needs a positive proof.
+        v_sealed := NOT EXISTS (SELECT 1 FROM public.visits v
+                                 WHERE v.tenant_id = OLD.tenant_id AND v.id = OLD.visit_id
+                                   AND (v.signed_at IS NULL OR v.status = 'in_consultation'));
+    ELSE
+        v_sealed := EXISTS (SELECT 1 FROM public.visits v
+                             WHERE v.tenant_id = OLD.tenant_id AND v.id = OLD.visit_id
+                               AND v.signed_at IS NOT NULL AND v.status <> 'in_consultation');
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        IF NOT v_sealed THEN
+            RETURN OLD;
+        END IF;
+        -- R-4a: the cascade of a tenant purge.
+        IF v_uid IS NULL AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = OLD.tenant_id) THEN
+            RETURN OLD;
+        END IF;
+        RAISE EXCEPTION 'RX_SEALED' USING ERRCODE = '42501';
+    END IF;
+
+    -- UPDATE. R-8, narrowed by R-12: while the visit is sealed only updated_at and the PDF pair may change; letterhead_mode is frozen.
+    IF v_sealed
+       AND (to_jsonb(NEW) - 'updated_at' - 'pdf_storage_path' - 'pdf_sha256')
+           IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at' - 'pdf_storage_path' - 'pdf_sha256') THEN
+        RAISE EXCEPTION 'RX_SEALED' USING ERRCODE = '42501';
+    END IF;
+
+    -- R-12: a version change never carries a pair (finalize clears it): the pair is always the canonical key of the row's own version.
+    IF NEW.version IS DISTINCT FROM OLD.version AND (NEW.pdf_storage_path IS NOT NULL OR NEW.pdf_sha256 IS NOT NULL) THEN
+        RAISE EXCEPTION 'RX_PDF_PATH_INVALID' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.pdf_storage_path IS NOT DISTINCT FROM OLD.pdf_storage_path AND NEW.pdf_sha256 IS NOT DISTINCT FROM OLD.pdf_sha256 THEN
+        RETURN NEW;
+    END IF;
+
+    -- The visit's signer, only when the visit is proven sealed (signed, not reopened) and visible to this writer (S-10).
+    SELECT v.signed_by INTO v_signer
+      FROM public.visits v
+     WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.visit_id
+       AND v.signed_at IS NOT NULL AND v.status <> 'in_consultation';
+    v_proven := FOUND;
+
+    IF OLD.pdf_storage_path IS NOT NULL OR OLD.pdf_sha256 IS NOT NULL THEN
+        -- An existing pair never changes. It is cleared (both columns) only
+        --  (a) by the statement that raises the version (the amendment's finalize), or
+        --  (b) 000111 (S-3): by the signer of the sealed visit, at the same version, when the recorded object no longer exists, so the signer's
+        --      own archive retry is never blocked by a broken pair.
+        IF NEW.pdf_storage_path IS NULL AND NEW.pdf_sha256 IS NULL THEN
+            IF NEW.version > OLD.version THEN
+                RETURN NEW;
+            END IF;
+            IF v_uid IS NOT NULL AND v_proven AND v_signer = v_uid AND OLD.pdf_storage_path IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM storage.objects o
+                                WHERE o.bucket_id = 'prescriptions' AND o.name = OLD.pdf_storage_path) THEN
+                RETURN NEW;
+            END IF;
+        END IF;
+        RAISE EXCEPTION 'RX_PDF_WRITE_ONCE' USING ERRCODE = '42501';
+    END IF;
+
+    -- NULL to a value: once, both columns together, for a signed header of a visit proven sealed, at its own canonical key, by the signer, for an
+    -- object the signer stored there (ruling R-A).
+    IF NOT v_proven OR NEW.signed_at IS NULL THEN
+        RAISE EXCEPTION 'RX_PDF_NOT_SEALED' USING ERRCODE = '42501';
+    END IF;
+    IF NEW.pdf_storage_path IS NULL OR NEW.pdf_sha256 IS NULL
+       OR NEW.pdf_storage_path IS DISTINCT FROM (NEW.tenant_id::text || '/' || NEW.visit_id::text || '/rx_v' || NEW.version::text || '.pdf') THEN
+        RAISE EXCEPTION 'RX_PDF_PATH_INVALID' USING ERRCODE = '42501';
+    END IF;
+    IF v_uid IS NULL OR v_signer IS DISTINCT FROM v_uid THEN
+        RAISE EXCEPTION 'RX_PDF_SIGNER_ONLY' USING ERRCODE = '42501';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM storage.objects o
+                    WHERE o.bucket_id = 'prescriptions' AND o.name = NEW.pdf_storage_path
+                      AND coalesce(o.owner_id, o.owner::text) = v_uid::text) THEN
+        RAISE EXCEPTION 'RX_PDF_OBJECT_INVALID' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.patient_documents_no_delete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+BEGIN
+    -- V2-13c 13C-04: a tenant purge inside private.retention_execute (approved rule, retention token) deletes sealed rows too.
+    IF TG_OP = 'DELETE' AND private.retention_active() THEN
+        RETURN OLD;
+    END IF;
+    -- R-4a: the purge of a whole clinic (no session, and the clinic's own row is already gone).
+    IF (SELECT auth.uid()) IS NULL AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = OLD.tenant_id) THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'LAB_DOCUMENT_DELETE_FORBIDDEN' USING ERRCODE = '42501';
+END;
+$function$;
+
+-- 8. Schedule ------------------------------------------------------------------------------------------------------------------
+-- ops.ensure_schedules from its latest body (13b 000182 rebuilt on V2-13's) plus `tenant-lifecycle`; applied at once.
+CREATE OR REPLACE FUNCTION ops.ensure_schedules(p_activate_kick boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+    r RECORD;
+    v_job RECORD;
+    v_id BIGINT;
+    v_expected TEXT[] := '{}';
+    v_created TEXT[] := '{}';
+    v_updated TEXT[] := '{}';
+    v_inactive TEXT[] := '{}';
+    v_activated TEXT[] := '{}';
+BEGIN
+    IF pg_catalog.to_regclass('cron.job') IS NULL THEN
+        RAISE EXCEPTION 'pg_cron_missing' USING ERRCODE = '55000';
+    END IF;
+
+    -- The schedules of migrations 000033, 000035, 000039, 000040, 000162, 000176, 000177 and 000179, verbatim (name-keyed:
+    -- cron.schedule with an existing name updates that row instead of adding one).
+    FOR r IN
+        SELECT s.name, s.schedule, s.command
+          FROM (VALUES
+              ('jobs-kick', '* * * * *', 'select ops.kick_job_runner()'),
+              ('jobs-reap', '* * * * *', 'select ops.reap_jobs()'),
+              ('cron-history-cleanup', '15 0 * * *',
+               $c$delete from cron.job_run_details where end_time < now() - interval '7 days'$c$),
+              ('delivery-reap', '* * * * *', 'select ops.reap_delivery_rows()'),
+              ('ops-evaluate-alerts', '*/5 * * * *', 'select ops.evaluate_alerts()'),
+              ('ops-heartbeat', '0 */6 * * *', 'select ops.heartbeat()'),
+              ('ops-quota-snapshot', '30 21 * * *', 'select ops.quota_snapshot()'),
+              ('ops-quota-weekly-summary', '30 3 * * 1', 'select ops.enqueue_quota_weekly_summary()'),
+              ('ops-cleanup', '45 21 * * *', 'select ops.cleanup()'),
+              ('reminder-scan', '*/5 * * * *', 'select ops.enqueue_reminder_scan()'),
+              ('audit-seal', '0 19 * * *', 'select ops.enqueue_audit_seal()'),
+              ('retention-sweep', '30 20 * * *', 'select ops.enqueue_retention_sweep()'),
+              ('storage-delete', '*/10 * * * *', 'select ops.enqueue_storage_delete()'),
+              -- V2-13b 13B-02/13B-03 (000181, 000182): the billing jobs.
+              ('billing-housekeeping', '7 * * * *', 'select ops.enqueue_billing_housekeeping()'),
+              ('billing-tick', '*/15 * * * *', $c$select ops.enqueue_billing_job('billing.tick', interval '15 minutes')$c$),
+              ('billing-reconcile', '30 21 * * *', $c$select ops.enqueue_billing_job('billing.reconcile', interval '1 day')$c$),
+              ('billing-notify', '30 3 * * *', $c$select ops.enqueue_billing_job('billing.notify', interval '1 day')$c$),
+              -- V2-13c 13C-04 (000303): the daily data lifecycle (archive, purge of approved batches, certificates) at 02:30 IST.
+              ('tenant-lifecycle', '0 21 * * *', $c$select ops.enqueue_billing_job('tenant.lifecycle', interval '1 day')$c$)
+          ) AS s(name, schedule, command)
+    LOOP
+        v_expected := v_expected || r.name;
+        SELECT j.jobid, j.schedule, j.command, j.active
+          INTO v_job
+          FROM cron.job j
+         WHERE j.jobname = r.name AND j.username = current_user;
+
+        IF NOT FOUND THEN
+            v_id := cron.schedule(r.name, r.schedule, r.command);
+            v_created := v_created || r.name;
+            -- Never start sending on a restored project before its pending jobs were reviewed (runbook §8).
+            IF r.name = 'jobs-kick' AND NOT p_activate_kick THEN
+                PERFORM cron.alter_job(v_id, active => false);
+                v_inactive := v_inactive || r.name;
+            END IF;
+        ELSE
+            IF v_job.schedule IS DISTINCT FROM r.schedule OR v_job.command IS DISTINCT FROM r.command THEN
+                PERFORM cron.schedule(r.name, r.schedule, r.command);
+                v_updated := v_updated || r.name;
+            END IF;
+            IF r.name = 'jobs-kick' AND p_activate_kick AND NOT v_job.active THEN
+                PERFORM cron.alter_job(v_job.jobid, active => true);
+                v_activated := v_activated || r.name;
+            END IF;
+        END IF;
+    END LOOP;
+
+    RETURN jsonb_build_object(
+        'expected', to_jsonb(v_expected),
+        'created', to_jsonb(v_created),
+        'updated', to_jsonb(v_updated),
+        'inactive', to_jsonb(v_inactive),
+        'activated', to_jsonb(v_activated)
+    );
+END;
+$function$;
+SELECT ops.ensure_schedules();

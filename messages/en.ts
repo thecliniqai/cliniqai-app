@@ -164,6 +164,7 @@ export const en = {
     nav: [
       { href: "/platform/tenants", label: "Clinics" },
       { href: "/platform/plans", label: "Plans & prices" },
+      { href: "/platform/lifecycle", label: "Data lifecycle" },
       { href: "/platform/ops", label: "Ops" },
     ],
     sign_out: "Sign out",

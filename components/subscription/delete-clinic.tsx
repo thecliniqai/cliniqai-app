@@ -43,10 +43,12 @@ export function DeleteClinic({ clinicName, requestedPurgeAfter }: { clinicName: 
         Access ends at once and the subscription is cancelled. After 7 days every record and file of the clinic is permanently deleted;
         our GST invoices and payment records stay as the law requires. Download your data first.
       </p>
-      <label className="block space-y-1">
-        <span className="text-body-sm font-medium">Type the clinic name to confirm</span>
-        <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
-      </label>
+      <div className="space-y-1">
+        <label htmlFor="delete-clinic-confirm" className="block text-body-sm font-medium">
+          Type the clinic name to confirm
+        </label>
+        <Input id="delete-clinic-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
+      </div>
       {error ? (
         <Alert tone="danger" live="alert">
           {error}

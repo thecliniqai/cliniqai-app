@@ -58,6 +58,8 @@ const TEN = [
   "reminder-scan",
   "retention-sweep",
   "storage-delete",
+  // V2-13c 13C-04: the daily data lifecycle.
+  "tenant-lifecycle",
 ];
 
 describe("ops.ensure_schedules() (M-RESTORE)", () => {
