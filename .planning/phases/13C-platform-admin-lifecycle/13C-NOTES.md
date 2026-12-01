@@ -43,6 +43,11 @@ Provisional 000300+ (renumbered above feature/v2's highest at merge, plan order 
 | # | Item | Owner |
 |---|---|---|
 | FF-1 | Separate rate limit for the portal (SUB §9.2 "separate rate limit"); today the app-wide limits apply. | V2-14 |
+| FF-2 | Purge progress tracking: alert after N lifecycle runs with no rows deleted for a running batch (iso M-5). | V2-14 |
+| FF-3 | Remaining plan tests: archive exactly at day 30 (p_now), multi-part data and >100-file exports, EXPORT_TOO_LARGE end to end, "export ready" email notice (iso M-3/M-7). | V2-14 |
+| FF-4 | Export keyset paging in one pass, file parts capped by bytes with streamed downloads, stored entries without a data descriptor; portal copy into messages, tenant list paging, per-member factor flag, portal error boundary (iso L-2..L-10). | V2-14 |
+| FF-5 | D-14: admin step-up before a member MFA reset and a notice to the member (adv L5); server-side idle also in the actor rule for direct RPC calls (adv M3 remainder: a refreshed JWT can still call public.platform_* directly for 7 days). | V2-14 |
+| FF-6 | guard-actions leg 3b `markNoShow` positive control answered NO_SHOW_TOO_EARLY once on the lane (V2-08 seed; not touched here); CI judges, root-cause if it recurs. | watch |
 
 ## Fails-without proofs
 
@@ -58,9 +63,42 @@ Provisional 000300+ (renumbered above feature/v2's highest at merge, plan order 
 - Merged `origin/v2/phase-13b-saas-subscriptions` (feature/v2 with V2-11 and V2-13; 13b migrations 000180-000186) at 931e6236; conflicts:
   job registry, platform_rpcs catalogue, db types (regenerated).
 
+## 13C-06a review fix round (one round)
+
+Reviews on 817ca2e3: isolated (Opus) 3 High, 8 Medium, 11 Low/Info; adversarial (Opus) 4 High, 5 Medium, 5 Low, 2 Info. Migration
+000304_review_fixes_13c (functions re-created from their 000301-000303 bodies) plus app and test changes, commit 0d22b251 and follow-ups.
+
+| Finding | Fix | Test |
+|---|---|---|
+| adv H1: `tenants/<id>/` lab files missed by export, purge, certificate, detail | both prefixes everywhere; export path handling | tenant_archive_purge (2 objects), tenant-export-db (lab in files part), tenant-purge-db |
+| adv H2: purge aborted on a discounted invoice (re-total CHECK) | invoice re-total skipped under the retention token | tenant-purge-db (discounted bill purged) |
+| adv H3 / iso H-2: re-purchase between approval and purge still purged | each clinic re-checked under its lock before every step; dropped, audited; a batch whose last clinic came back is cancelled; running batches cancellable | tenant_archive_purge (clinic E) |
+| adv H4: storage.delete rejected tenant-exports rows | enum widened | purge + export expiry queue rows |
+| iso H-1 / adv M1, M5: exports never expired; quota | lifecycle `prepare` retires expired/failed/abandoned exports and queues their parts; a new request retires the clinic's ready ones | tenant_archive_purge (expiry) |
+| iso H-3 / adv Info: stale deletion request | cleared when the clinic is active/trialing again (trigger); owner withdrawal during the cooling-off | catalogue + e2e path |
+| iso M-1 / adv M2: owner email kept in purge_batches | stripped per clinic when finished, all on cancel | tenant_archive_purge |
+| iso M-2: clinic profile missing from export | `tenants.csv/json` (purged_at excluded) | tenant-export-db |
+| iso L-1 / adv L3: over-broad column regex | explicit secret list + reviewed list; test fails on an unreviewed look-alike | tenant-export-db |
+| iso M-3: no auto refresh while preparing | panel refreshes every 15 s while preparing; "available until" | - |
+| iso M-4: failed purge backup stuck | `prepare` asks again; page shows the status | - |
+| iso M-6: no way out of the MFA page | sign-out + "Sign in again" link | e2e access |
+| adv M3: idle only in the browser | `platform.touch_session` (server-side 30-minute rule, never refreshed once idle) | platform_portal (4) |
+| adv M4: second factor without re-auth | every enrolment needs recent auth | e2e access |
+| adv L1: p_now unbounded | now() ± 1 day | - |
+| adv L4: lint bypasses | `@/` resolved to the root; template `import()` | platform-boundary-lint fixtures |
+| e2e on phones (found running the matrix) | scrollable tables focusable (axe scrollable-region-focusable); sign-in helper waits for the last redirect | platform e2e 20 passed on 3 devices |
+
+Accepted / deferred (with reason): iso M-5 (stalled purge alert) FF-2; iso M-7 remaining plan tests (archive exactly at day 30, multi-part data, >100 files,
+EXPORT_TOO_LARGE in e2e) FF-3; iso M-8 the UI dry run takes every due clinic in the shared e2e DB (spec cleans up the batch's clinics; documented);
+iso L-2 (OFFSET paging without a snapshot), L-3 (file parts by count, objects buffered whole; spike within budget at 100 files), L-4 (stored entries
+with a data descriptor: unzip/Info-ZIP read them), L-5..L-10 (copy in messages, list paging, per-member factor flag, portal error boundary) FF-4;
+adv L2 (members' Auth accounts outlive the purge: they are not clinic data; a user with no clinic sees the neutral page) recorded for V2-14;
+adv L5 (D-14 without step-up or member notice) FF-5; adv Info (factor loop doubles a guess per attempt: GoTrue's MFA rate limit applies) accepted.
+iso L-11: 13C-05 (coupons, refunds) waits for 13b-ii (orchestrator instruction): follow-up PR.
+
 ## Runs (lane clinicos13c, 0 retries)
 
-- pgTAP `supabase/tests/database`: Files=119, Tests=13384, PASS (FLOOR 13384).
-- e2e desktop-chrome tests/e2e/platform + tests/e2e/billing/export.spec.ts: 13 passed (2.8m).
+- pgTAP `supabase/tests/database`: Files=119, Tests=13384, PASS (FLOOR 13384); after 13C-06a: Tests=13396, PASS (FLOOR 13396).
+- e2e desktop-chrome tests/e2e/platform + tests/e2e/billing/export.spec.ts: 13 passed (2.8m); after 13C-06a: tests/e2e/platform on desktop-chrome, pixel-7, iphone-15: 20 passed (6.8m); platform + billing on the 3 devices earlier: 42 passed besides the 6 phone failures fixed.
 - Export spike (`scripts/perf/export-spike.ts --local`, 15,000 patient rows, 200 × 1 MB files): every step < 50 s and < 256 MB RSS growth
   (`evidence/export-spike.json`).
