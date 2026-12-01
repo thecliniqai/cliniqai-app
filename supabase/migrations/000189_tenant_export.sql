@@ -1,4 +1,4 @@
--- Migration: 000302_tenant_export.sql (provisional number; renumbered above feature/v2's highest at merge)
+-- Migration: 000189_tenant_export.sql (renumbered at the feature/v2 merge from provisional 000300-000304)
 -- V2-13c plan 13C-03 (SUB-06 tenant data export; SUB §6.5; decisions D-6, D-7, D-8; threat T-13C-03).
 --
 -- 1. `public.tenant_exports`: one row per whole-clinic export (queued → running → ready | failed; expired after 30 days or at

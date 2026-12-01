@@ -231,7 +231,7 @@
  *           billing_lifecycle 37, saas_invoices 24, owner_billing 17, review_fixes_13b_i 14, billing_retention 14 (new files,
  *           required) + authz_matrix (billing_profiles, saas_payments, saas_invoices and the billing_internal tables, generated)
  *           + retention_registry and purge_execution (26 rules) = 12685 (115 database files; measured on the lane stack after the merge).
- *  13384 — V2-13c (provisional 000300-000303): 12685 + platform_portal 27, platform_config_rpcs 41, tenant_export 17,
+ *  13384 — V2-13c (000187-000191): 12685 + platform_portal 27, platform_config_rpcs 41, tenant_export 17,
  *           tenant_archive_purge 36 (new files, required) + platform_rpcs (the 13c RPCs in the actor loop) + authz_matrix
  *           (tenant_exports, tenant_deletion_requests, purge_batches, deletion_certificates, ops.backup_requests, the
  *           tenant-exports bucket; generated) + retention_registry / purge_execution (28 rules) = 13384 (119 database files; lane);

@@ -1,4 +1,4 @@
--- Migration: 000300_platform_portal.sql (provisional number; renumbered above feature/v2's highest at merge)
+-- Migration: 000187_platform_portal.sql (renumbered at the feature/v2 merge from provisional 000300-000304)
 -- V2-13c plan 13C-01 (SUB-09 portal shell, AUTH-08 platform side; SUBSCRIPTIONS_AND_PLANS §9.2, AUTH_REDESIGN §4.6;
 -- decisions D-1, D-2, D-3, D-15; threats T-13C-01, T-13C-02).
 --

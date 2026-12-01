@@ -233,7 +233,7 @@ const FINAL_DELETE: Record<string, string> = {
   "public.tenant_retention_settings": "rpc_only",
   "ops.audit_seals": "rpc_only",
   "ops.storage_deletions": "rpc_only",
-  // V2-13c (000302, 000303): exports, deletion requests, purge batches, certificates (commands only); backup requests (ops).
+  // V2-13c (000189, 000190): exports, deletion requests, purge batches, certificates (commands only); backup requests (ops).
   "public.tenant_exports": "rpc_only",
   "public.tenant_deletion_requests": "rpc_only",
   "public.purge_batches": "rpc_only",

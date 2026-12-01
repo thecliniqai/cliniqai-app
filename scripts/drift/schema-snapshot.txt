@@ -2044,7 +2044,7 @@ function ops.enqueue_quota_weekly_summary() returns uuid lang=plpgsql security_d
 function ops.enqueue_reminder_scan() returns uuid lang=sql security_definer=f volatility=v config=search_path="" body_md5=70e3a67ddf8cb121745cde4581e2ea2f
 function ops.enqueue_retention_sweep() returns uuid lang=sql security_definer=f volatility=v config=search_path="" body_md5=d6de14889ab0fecf729cfbbe9b5eb230
 function ops.enqueue_storage_delete() returns uuid lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=8976e1ff6b059e403f6e2d0ec6f4a0b4
-function ops.ensure_schedules(p_activate_kick boolean) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=b98d7ea24ae91a450043f1bfc2af23cc
+function ops.ensure_schedules(p_activate_kick boolean) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=d563d4d6f9bacc19b4ba70329f46f657
 function ops.error_events_size() returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=bef6ccb364b88adfc674fe75687ce17e
 function ops.error_sink_daily_cap() returns integer lang=sql security_definer=f volatility=s config=search_path="" body_md5=767817c66a4b05c817c8799a25abb42f
 function ops.evaluate_alerts() returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e67fa1d1df6d4ff02dbb12bc320c5e97

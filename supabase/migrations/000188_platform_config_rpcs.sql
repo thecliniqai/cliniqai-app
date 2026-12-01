@@ -1,9 +1,9 @@
--- Migration: 000301_platform_config_rpcs.sql (provisional number; renumbered above feature/v2's highest at merge)
+-- Migration: 000188_platform_config_rpcs.sql (renumbered at the feature/v2 merge from provisional 000300-000304)
 -- V2-13c plan 13C-02 (SUB-09: tenant detail and actions, Plans & prices, ops panels; SUB §8.1, §9.3; PO-21; decisions D-2,
 -- D-12, D-13, D-14; threats T-13C-01, T-13C-02, T-13C-06). Every function: SECURITY DEFINER, search_path '', the actor rule first
 -- (`private.platform_actor`), EXECUTE for authenticated and service_role only, one platform_audit_log row per write (and per
 -- read that reveals owner contact data) in the same transaction. Each has a caller-bound `public.platform_<name>` entry
--- (SECURITY INVOKER, authenticated only) for the portal, as in 000300.
+-- (SECURITY INVOKER, authenticated only) for the portal, as in 000187.
 --
 --   tenant_detail(tenant)                 closed jsonb: clinic, subscription (masked mandate), owner contact, counts (members,
 --                                         patients, visits, storage objects/bytes), the last 50 subscription events, payments,

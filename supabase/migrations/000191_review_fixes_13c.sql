@@ -1,6 +1,6 @@
--- Migration: 000304_review_fixes_13c.sql (provisional number; renumbered above feature/v2's highest at merge)
+-- Migration: 000191_review_fixes_13c.sql (renumbered at the feature/v2 merge from provisional 000300-000304)
 -- V2-13c 13C-06a: the review fix round (isolated + adversarial reviews of 2026-12-01). Every function below is re-created from its
--- latest definition (000301-000303, or the lane catalogue for invoice_items_sync_invoice) with only the listed change.
+-- latest definition (000188-000190, or the lane catalogue for invoice_items_sync_invoice) with only the listed change.
 --
 --  1. (adv H1) Storage prefixes: clinic-records stores `tenants/<tenant>/...` as well as `<tenant>/...`; the export, its size guard,
 --     the purge's storage queue, the certificate and tenant_detail now match both.

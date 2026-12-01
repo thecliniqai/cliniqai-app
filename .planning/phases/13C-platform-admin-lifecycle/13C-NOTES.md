@@ -7,8 +7,9 @@ Executor: Claude (Opus), CTO delegate (PO deadline 6 Dec 2026). Branch `v2/phase
 
 ## Migration numbers
 
-Provisional 000300+ (renumbered above feature/v2's highest at merge, plan order kept): 000300 platform_portal (13C-01),
-000301 platform_config_rpcs (13C-02), 000302 tenant_export (13C-03), 000303 tenant_archive_purge (13C-04).
+Provisional 000300-000304 during the build; after #43 merged (feature/v2's highest 000186), renumbered in plan order: 000187 platform_portal
+(13C-01), 000188 platform_config_rpcs (13C-02), 000189 tenant_export (13C-03), 000190 tenant_archive_purge (13C-04), 000191
+review_fixes_13c (13C-06a). The functions they re-create start from the latest feature/v2 definitions (checked on the lane after the merge).
 
 ## Executor decisions (one line each)
 
@@ -66,7 +67,7 @@ Provisional 000300+ (renumbered above feature/v2's highest at merge, plan order 
 ## 13C-06a review fix round (one round)
 
 Reviews on 817ca2e3: isolated (Opus) 3 High, 8 Medium, 11 Low/Info; adversarial (Opus) 4 High, 5 Medium, 5 Low, 2 Info. Migration
-000304_review_fixes_13c (functions re-created from their 000301-000303 bodies) plus app and test changes, commit 0d22b251 and follow-ups.
+000191_review_fixes_13c (functions re-created from their 000188-000190 bodies) plus app and test changes, commit 0d22b251 and follow-ups.
 
 | Finding | Fix | Test |
 |---|---|---|

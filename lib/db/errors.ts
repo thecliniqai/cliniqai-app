@@ -75,7 +75,7 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   ENTITLEMENT_KEY_UNKNOWN: "VALIDATION_FAILED",
   PRODUCT_PRICE_REQUIRED: "PRECONDITION_FAILED",
   PRODUCT_STATE_INVALID: "CONFLICT",
-  // V2-13c 13C-02 (migration 000301): platform portal RPCs. An unknown platform setting; an invalid supplier GSTIN (format or
+  // V2-13c 13C-02 (migration 000188): platform portal RPCs. An unknown platform setting; an invalid supplier GSTIN (format or
   // checksum); a plan entitlement change PO-21 forbids (ai.* on a base plan, core.* off); an assisted MFA reset of a platform
   // admin, or of a user without a factor. TENANT_NOT_FOUND / OVERRIDE_NOT_FOUND are P0002 (→ NOT_FOUND).
   SETTING_UNKNOWN: "VALIDATION_FAILED",

@@ -1,4 +1,4 @@
--- Migration: 000303_tenant_archive_purge.sql (provisional number; renumbered above feature/v2's highest at merge)
+-- Migration: 000190_tenant_archive_purge.sql (renumbered at the feature/v2 merge from provisional 000300-000304)
 -- V2-13c plan 13C-04 (SUB-07 archive and purge; SUB §6.3 T9-T12, §6.4, §6.5, §6.6, §10.2; roadmap R10; SUB-D3, SUB-D7; decisions
 -- D-4, D-5, D-9, D-10, D-11; FF-3 of V2-13; threats T-13C-04, T-13C-05).
 --
@@ -1337,7 +1337,7 @@ BEGIN
               ('billing-tick', '*/15 * * * *', $c$select ops.enqueue_billing_job('billing.tick', interval '15 minutes')$c$),
               ('billing-reconcile', '30 21 * * *', $c$select ops.enqueue_billing_job('billing.reconcile', interval '1 day')$c$),
               ('billing-notify', '30 3 * * *', $c$select ops.enqueue_billing_job('billing.notify', interval '1 day')$c$),
-              -- V2-13c 13C-04 (000303): the daily data lifecycle (archive, purge of approved batches, certificates) at 02:30 IST.
+              -- V2-13c 13C-04 (000190): the daily data lifecycle (archive, purge of approved batches, certificates) at 02:30 IST.
               ('tenant-lifecycle', '0 21 * * *', $c$select ops.enqueue_billing_job('tenant.lifecycle', interval '1 day')$c$)
           ) AS s(name, schedule, command)
     LOOP
