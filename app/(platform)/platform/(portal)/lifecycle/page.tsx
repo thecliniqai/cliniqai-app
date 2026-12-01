@@ -31,7 +31,7 @@ export default async function LifecyclePage() {
         {q.archives.length === 0 ? (
           <p className="text-fg-muted">None.</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -63,7 +63,7 @@ export default async function LifecyclePage() {
         {q.purges.length === 0 ? (
           <p className="text-fg-muted">None.</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -105,7 +105,7 @@ export default async function LifecyclePage() {
               {b.dropped > 0 ? ` · ${b.dropped} clinic(s) came back and were left out` : ""}
               {b.override ? " · override recorded" : ""}
             </p>
-            <TableContainer>
+            <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
               <Table>
                 <TableHeader>
                   <TableRow>

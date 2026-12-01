@@ -101,7 +101,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
         {detail.overrides.length === 0 ? (
           <p className="text-body-sm text-fg-muted">{t.empty}</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -140,7 +140,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
         {detail.members.length === 0 ? (
           <p className="text-body-sm text-fg-muted">{t.empty}</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -174,7 +174,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
         {detail.events.length === 0 ? (
           <p className="text-body-sm text-fg-muted">{t.empty}</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -209,7 +209,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
           {detail.payments.length === 0 ? (
             <p className="text-body-sm text-fg-muted">{t.empty}</p>
           ) : (
-            <TableContainer>
+            <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -242,7 +242,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
           {detail.invoices.length === 0 ? (
             <p className="text-body-sm text-fg-muted">{t.empty}</p>
           ) : (
-            <TableContainer>
+            <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -275,7 +275,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
         {detail.webhookEvents.length === 0 ? (
           <p className="text-body-sm text-fg-muted">{t.empty}</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>

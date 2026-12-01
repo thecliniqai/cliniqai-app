@@ -46,7 +46,7 @@ export default async function PlatformTenantsPage({ searchParams }: { searchPara
       {rows.length === 0 ? (
         <p className="text-fg-muted">{t.empty}</p>
       ) : (
-        <TableContainer>
+        <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
           <Table>
             <TableHeader>
               <TableRow>

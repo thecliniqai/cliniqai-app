@@ -83,7 +83,7 @@ export default async function PlatformPlansPage() {
           {plan.prices.length === 0 ? (
             <p className="text-body-sm text-fg-muted">{t.no_prices}</p>
           ) : (
-            <TableContainer>
+            <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
               <Table>
                 <TableHeader>
                   <TableRow>

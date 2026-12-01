@@ -89,7 +89,8 @@ export async function signInPlatformAdmin(page: Page, admin: PlatformAdmin): Pro
   await expect(code).toBeVisible();
   await code.fill(await nextCode(admin.secret, admin.used));
   await page.getByRole("button", { name: "Verify" }).click();
-  await page.waitForURL((url) => url.pathname !== "/login", { timeout: 30_000 });
-  await page.goto("/platform/tenants");
+  // The login page goes to ?next=/platform, which redirects to the clinic list: wait for that last hop (a goto while the redirect is
+  // in flight is interrupted on WebKit).
+  await page.waitForURL((url) => url.pathname === "/platform/tenants", { timeout: 30_000 });
   await expect(page.locator("[data-platform-tenants]")).toBeVisible();
 }

@@ -32,7 +32,7 @@ export default async function PlatformOpsPage() {
         {dead.length === 0 ? (
           <p className="text-body-sm text-fg-muted">{t.no_dead_letters}</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -70,7 +70,7 @@ export default async function PlatformOpsPage() {
         {rum.length === 0 ? (
           <p className="text-body-sm text-fg-muted">{t.no_rum}</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -110,7 +110,7 @@ export default async function PlatformOpsPage() {
         {alerts.length === 0 ? (
           <p className="text-body-sm text-fg-muted">{t.no_alerts}</p>
         ) : (
-          <TableContainer>
+          <TableContainer tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)">
             <Table>
               <TableHeader>
                 <TableRow>
