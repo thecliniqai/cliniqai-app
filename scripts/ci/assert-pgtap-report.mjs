@@ -234,7 +234,8 @@
  *  13384 — V2-13c (provisional 000300-000303): 12685 + platform_portal 27, platform_config_rpcs 41, tenant_export 17,
  *           tenant_archive_purge 36 (new files, required) + platform_rpcs (the 13c RPCs in the actor loop) + authz_matrix
  *           (tenant_exports, tenant_deletion_requests, purge_batches, deletion_certificates, ops.backup_requests, the
- *           tenant-exports bucket; generated) + retention_registry / purge_execution (28 rules) = 13384 (119 database files; lane).
+ *           tenant-exports bucket; generated) + retention_registry / purge_execution (28 rules) = 13384 (119 database files; lane);
+ *           13396 after the 13C-06a fix round (tenant_archive_purge 44, platform_portal 31).
  *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
  *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
@@ -248,7 +249,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 13384;
+export const FLOOR = 13396;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
