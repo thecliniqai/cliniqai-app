@@ -8,7 +8,7 @@
  * The owner-recorded path (24-hour cool-off, withdraw during it) is proven in privacy_requests.test.sql / purge_execution.test.sql.
  * Desktop-chrome, pixel-7 and iphone-15, each with its own patient.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, routeLoopbackOnly, test } from "../fixtures";
 import { readRunData, storageStatePath } from "../support/run-data";
@@ -16,6 +16,15 @@ import { E2E_BASE_URL } from "../support/app-env";
 import { psql } from "../../helpers/sql";
 
 const DEVICES = ["desktop-chrome", "pixel-7", "iphone-15"];
+
+/**
+ * A synthetic mobile in +91 99xxxxxxxx, a range no other spec uses: the run's clinic-B patient (global-setup) and the M0 data use
+ * +91 90000xxxxx, and journey-09 asserts clinic B's phone never appears in clinic A's pages, so a patient of clinic A created here must
+ * never share it (CI 46541888166: a +9190000<time> number collided with clinic B's).
+ */
+function privacyPhone(): string {
+  return `+9199${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
+}
 
 test.use({ storageState: storageStatePath("owner") });
 
@@ -29,7 +38,7 @@ test.beforeEach(({}, testInfo) => {
   const owner = run.tenantA.users.owner.id;
   const name = `Synthetic Erasure ${testInfo.project.name.replace(/[^a-z0-9]/gi, "")} ${Date.now().toString(36)}`;
   [patientId] = psql(
-    `insert into public.patients (tenant_id, full_name, phone, created_by) values ('${t}', '${name}', '+9190001${String(Date.now()).slice(-5)}', '${owner}') returning id`,
+    `insert into public.patients (tenant_id, full_name, phone, created_by) values ('${t}', '${name}', '${privacyPhone()}', '${owner}') returning id`,
   );
   psql(
     `insert into public.communication_queue (tenant_id, patient_id, channel, message_type, template_id, status) ` +

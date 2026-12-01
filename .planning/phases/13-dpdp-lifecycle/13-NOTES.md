@@ -156,3 +156,9 @@ Accepted / deferred (with reason):
   `tests/messaging/governance-db.spec.ts` case that failed once in the mixed run and passes alone with --retry=0 (12A's spec; no V2-13 code
   on its path); CI judges with 0 retries. Privacy e2e on the three devices: 12 passed. Dry-run report regenerated (all_match), approval
   re-recorded (13-APPROVAL.md), stack reset after.
+
+## Post-merge forward-fix (docs PR #45)
+
+- CI 46541888166 (PR #45): `journey-09-clinic-isolation` (receptionist leg) failed all three attempts because a privacy e2e patient of
+  clinic A got `+9190000<clock digits>`, colliding with the run's clinic-B phone (same 90000 range). The privacy specs now draw from
+  `+9199` + 8 random digits. Not a leak; not a retry-only pass.

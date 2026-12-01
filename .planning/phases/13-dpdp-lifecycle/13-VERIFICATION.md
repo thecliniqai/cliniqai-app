@@ -43,6 +43,14 @@ Neither failure below passed on a retry.
   - V2-11's new ui-policy rule `window-dialog` flagged a local function named `confirm`.
   - It was renamed in d3e0f2c5.
 
+- **PR #45 (this docs PR), e2e (CI 46541888166):**
+  - `journey-09-clinic-isolation` failed on all three attempts: "clinic B's phone must not appear in clinic A's pages" found
+    `+919000046516` in `/consultation/<B visit>`.
+  - Root cause: V2-13's privacy e2e gave its clinic-A patients `+9190000<last 5 digits of the clock>`. That is the same 90000 range as
+    the run's clinic-B patient, so one run's numbers collided. It was not a data leak: the number belonged to clinic A's own synthetic
+    patient.
+  - Fixed in this PR: the privacy specs now use `+9199` plus 8 random digits, a range no other spec uses.
+
 ## Not covered by CI (PO evidence, pending)
 
 - Production dry run and approval of the housekeeping rules: P-1 (after deploy).
