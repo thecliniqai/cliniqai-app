@@ -78,6 +78,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | FF-12 | 13B-05 | App-wide subscription banners (trial days left, past due "update method", cancelling, AI preview ends with the trial). | V2-14 |
 | FF-13 | 13B-08a | adv L-4: reconcile walks every invoice of a subscription (today the newest payment per sync; a charge missed across two cycles needs the next sync). | 13b-ii (13B-07 reconcile) |
 | FF-14 | 13B-08a | iso #14: e2e asserting the invoice row after a Fake charge through the webhook and the job runner, and a reconcile-only invoice spec. | 13b-ii |
+| FF-15 | CI 46584058891 | Two Pixel 7 retries (scribe opt-out/in: page.goto ERR_ABORTED; developer-secrets webhook: re-auth never settled), both on `staleDevice`. Root cause: sign-in ends router.replace + router.refresh, so /today was still live when the session was aged and its client raced the spec's next navigation. Fixed in tests/e2e/support/reauth.ts (settle, park on about:blank, then age); lane: 3 specs x3 repeats on Pixel 7, 53 passed, --retries=0. feature/v2 run 46579330352 also retried a scribe test (iPhone 15 @golden, toEqual): a different symptom, left with V2-12 owners. | done in PR #43 |
 
 ## Deferred to V2-13 merge (all built in 000186 after the merge, E-51)
 
