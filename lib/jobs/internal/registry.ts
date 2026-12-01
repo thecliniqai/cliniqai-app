@@ -13,12 +13,13 @@ import { EMAIL_INVITE_HANDLERS } from "./handlers/email-invite";
 import { MESSAGE_REPLY_UNMATCHED_HANDLERS } from "./handlers/message-reply-unmatched";
 import { MESSAGE_SEND_HANDLERS } from "./handlers/message-send";
 import { REMINDER_SCAN_HANDLERS } from "./handlers/reminder-scan";
+import { TENANT_EXPORT_HANDLERS } from "./handlers/tenant-export";
 import { WEBHOOK_DELIVER_HANDLERS } from "./handlers/webhook-deliver";
 import type { HandlerMap } from "./types";
 
 /**
  * The production handlers. 04-03a: `message.send`; 04-03b: `webhook.deliver`; 04-03c: `message.reply_unmatched`;
- * 04-04: `alert.notify`; V2-05 05-07b: `email.invite`; V2-12A 12A-04: `reminder.scan`; V2-13b 13B-01: `billing.sync_subscription`.
+ * 04-04: `alert.notify`; V2-05 05-07b: `email.invite`; V2-12A 12A-04: `reminder.scan`; V2-13b 13B-01: `billing.sync_subscription`; V2-13c 13C-03: `tenant.export`.
  */
 const PRODUCTION_HANDLERS: HandlerMap = {
   ...ALERT_NOTIFY_HANDLERS,
@@ -29,6 +30,7 @@ const PRODUCTION_HANDLERS: HandlerMap = {
   ...MESSAGE_SEND_HANDLERS,
   ...MESSAGE_REPLY_UNMATCHED_HANDLERS,
   ...REMINDER_SCAN_HANDLERS,
+  ...TENANT_EXPORT_HANDLERS,
   ...WEBHOOK_DELIVER_HANDLERS,
 };
 

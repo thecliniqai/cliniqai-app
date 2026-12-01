@@ -30,6 +30,9 @@ export const REASON_OWNER = {
   // V2-13b 13B-02 (D-4): the owner checkout actions store the created provider subscription and apply provider truth (after the
   // session, role and clinic checks in features/subscriptions/commands.ts).
   "billing.owner_checkout": "features/subscriptions/system",
+  // V2-13c 13C-03 (D-7): the owner's export download signs a 15-minute URL for a part of the private tenant-exports bucket, after the
+  // session, recent authentication and tenant_export_download checks in app/api/billing/export/[id]/route.ts.
+  "billing.export_sign": "features/subscriptions/system",
   // V2-04 04-02: the job runner pass (`runJobs` in lib/jobs/internal/runner.ts claims and finishes jobs through it).
   "jobs.run": "app/api/jobs/run",
   "share.sign": "features/sharing/system",
@@ -42,6 +45,10 @@ export const REASON_OWNER = {
   // Auth admin API and redeems the invitation for it, reached only through features/auth/invite-flows.ts after the
   // token, Turnstile, password-policy and Pwned Passwords checks.
   "auth.invite_accept": "features/auth/system",
+  // V2-13c 13C-02 (D-14, proposed ADR-0005 A6): the platform portal's assisted TOTP reset deletes a clinic member's factors through
+  // the Auth admin API, reached only through features/platform/actions.ts after the admin check and the audited
+  // platform.reset_member_mfa_record RPC (which answers the factor ids).
+  "platform.member_mfa_reset": "features/platform/system",
 } as const satisfies Record<string, string>;
 
 export type SystemDbReason = keyof typeof REASON_OWNER;

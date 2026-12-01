@@ -2318,6 +2318,7 @@ export type Database = {
           public_signup_open: boolean;
           purge_after_days: number;
           sac: string;
+          storage_quota_bytes: number;
           supplier_gstin: string | null;
           supplier_legal_name: string | null;
           supplier_state: string | null;
@@ -2335,6 +2336,7 @@ export type Database = {
           public_signup_open?: boolean;
           purge_after_days?: number;
           sac?: string;
+          storage_quota_bytes?: number;
           supplier_gstin?: string | null;
           supplier_legal_name?: string | null;
           supplier_state?: string | null;
@@ -2351,6 +2353,7 @@ export type Database = {
           public_signup_open?: boolean;
           purge_after_days?: number;
           sac?: string;
+          storage_quota_bytes?: number;
           supplier_gstin?: string | null;
           supplier_legal_name?: string | null;
           supplier_state?: string | null;
@@ -3149,6 +3152,63 @@ export type Database = {
           },
           {
             foreignKeyName: "tenant_entitlement_overrides_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      tenant_exports: {
+        Row: {
+          bytes: number;
+          completed_at: string | null;
+          created_at: string;
+          error_code: string | null;
+          expires_at: string | null;
+          id: string;
+          parts: NonNullable<Json>;
+          progress: NonNullable<Json>;
+          requested_by: string | null;
+          started_at: string | null;
+          status: string;
+          tenant_id: string;
+          trigger: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          bytes?: number;
+          completed_at?: string | null;
+          created_at?: string;
+          error_code?: string | null;
+          expires_at?: string | null;
+          id?: string;
+          parts?: NonNullable<Json>;
+          progress?: NonNullable<Json>;
+          requested_by?: string | null;
+          started_at?: string | null;
+          status?: string;
+          tenant_id: string;
+          trigger?: string;
+        };
+        Update: {
+          bytes?: number;
+          completed_at?: string | null;
+          created_at?: string;
+          error_code?: string | null;
+          expires_at?: string | null;
+          id?: string;
+          parts?: NonNullable<Json>;
+          progress?: NonNullable<Json>;
+          requested_by?: string | null;
+          started_at?: string | null;
+          status?: string;
+          tenant_id?: string;
+          trigger?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_exports_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -4876,6 +4936,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      request_tenant_export: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
       reschedule_token_visit: { Args: { p_token: string }; Returns: Json };
       reschedule_visit: {
         Args: {
@@ -5086,6 +5150,14 @@ export type Database = {
       };
       team_page: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_access_for_system: { Args: { p_tenant: string }; Returns: string };
+      tenant_export_download: {
+        Args: { p_export: string; p_part: string };
+        Returns: string;
+      };
+      tenant_export_system: {
+        Args: { p_action: string; p_args?: Json; p_export: string };
+        Returns: Json;
+      };
       tenant_local_date: {
         Args: { p_at: string; p_tenant: string };
         Returns: string;
