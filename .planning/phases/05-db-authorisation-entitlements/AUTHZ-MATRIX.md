@@ -232,6 +232,22 @@ Principals:
 | `public.saas_invoices` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.saas_invoices` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.saas_invoices` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_exports` | S | billing | Y | Y | - | - | - | - | - | - | - | X | - | - | - | Y | Y | - | - | - | Y | Y | - | - | - | - |
+| `public.tenant_exports` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_exports` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_exports` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_deletion_requests` | S | billing | Y | Y | - | - | - | - | - | - | - | X | - | - | - | Y | Y | - | - | - | Y | Y | - | - | - | - |
+| `public.tenant_deletion_requests` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_deletion_requests` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_deletion_requests` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.purge_batches` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.purge_batches` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.purge_batches` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.purge_batches` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.deletion_certificates` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.deletion_certificates` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.deletion_certificates` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.deletion_certificates` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.billing_profiles` | S | billing | Y | Y | - | - | - | - | - | - | - | X | - | - | - | Y | Y | - | - | - | Y | Y | - | - | - | - |
 | `public.billing_profiles` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.billing_profiles` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -348,6 +364,10 @@ Principals:
 | `ops.storage_deletions` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.storage_deletions` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.storage_deletions` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.backup_requests` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.backup_requests` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.backup_requests` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.backup_requests` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.auth_events` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.auth_events` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.auth_events` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -364,6 +384,10 @@ Principals:
 | `storage:prescriptions/malformed` | I | none | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `storage:prescriptions/malformed` | U | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `storage:prescriptions/malformed` | D | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `storage:tenant-exports/export_part` | S | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `storage:tenant-exports/export_part` | I | none | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `storage:tenant-exports/export_part` | U | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `storage:tenant-exports/export_part` | D | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `storage:clinic-records/lab` | S | perm(labs:view) | Y | - | Y | Y | Y | - | - | - | - | - | Y | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `storage:clinic-records/lab` | I | perm(labs:edit) | Y | X | Y | Y | Y | X | X | X | X | X | Y | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `storage:clinic-records/lab` | U | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
@@ -425,6 +449,10 @@ Notes:
 - `public.subscription_events`: append-only by grants (Pitfall 5): SELECT for owner/admin of the active clinic; no API role writes
 - `public.saas_payments`: provider payments of the SaaS subscription; SELECT: owner/admin of the active clinic (authz.billing_tenant_ids); written only by billing_internal.record_payment
 - `public.saas_invoices`: gapless GST invoices and credit notes (D-13, D-14); SELECT: owner/admin of the active clinic at any level; issued only by billing_internal.issue_invoice; no API role writes
+- `public.tenant_exports`: SELECT: owner/admin of the active clinic at any level (authz.billing_tenant_ids); no API role writes; parts in the private tenant-exports bucket
+- `public.tenant_deletion_requests`: SELECT: owner/admin of the active clinic; written only by public.request_clinic_deletion (owner, recent auth)
+- `public.purge_batches`: platform only: read and written through the platform.* lifecycle RPCs (actor rule, aal2); no tenant access
+- `public.deletion_certificates`: platform only: written by the tenant_purge executor, read by platform.lifecycle_queue; no tenant access
 - `public.billing_profiles`: one row per clinic; SELECT: owner/admin of the active clinic (authz.billing_tenant_ids); written only by public.save_billing_profile
 - `public.platform_settings`: the single settings row (seeded by 000084): no tenant access
 - `public.tenant_ai_settings`: the owner's AI opt-in (05-10c): SELECT clinic:view of the active clinic; written only by set_ai_opt_in (owner of the active, full clinic, R-33)
@@ -454,10 +482,12 @@ Notes:
 - `ops.error_events`: no API role holds USAGE on schema ops
 - `ops.audit_seals`: no API role holds USAGE on schema ops
 - `ops.storage_deletions`: no API role holds USAGE on schema ops
+- `ops.backup_requests`: no API role holds USAGE on schema ops; reported through public.backup_request_report_system (service role)
 - `ops.auth_events`: V2-11 11-04 (D-10): written only by public.log_auth_event (definer, actor auth.uid()); no API role holds USAGE on schema ops
 - `storage:prescriptions/rx`: `<tenant>/<visit>/rx_v<n>.pdf` (features/prescriptions/pdf/generator.ts); write-once since 000109: INSERT needs prescriptions:edit AND a signed header with no archived PDF on a sealed visit at that version (the matrix fixture is a draft: refused for everyone), no UPDATE, no DELETE
 - `storage:prescriptions/receipt`: `<tenant>/receipts/inv_<invoice>.pdf` (features/billing/pdf/generator.ts); a doctor archives the receipt of their own visit's invoice (Sign & Bill, R-7); the INSERT cell names an invoice that does not exist
 - `storage:prescriptions/malformed`: no class matches: denied without an error (before 05-02c: 22P02 from the key cast, BACKEND C9)
+- `storage:tenant-exports/export_part`: `<tenant>/<export>/<part>.zip` (lib/jobs/internal/handlers/tenant-export.ts): no client policy at all; 15-minute signed URLs only after the owner's re-auth
 - `storage:clinic-records/lab`: `tenants/<tenant>/patients/<patient>/labs/<document id>.<ext>` (features/labs/service.ts, R-45; the fixture is a legacy synthetic name, the INSERT cell the id-only shape); append-only since V2-09a 000110: no UPDATE, no DELETE
 - `storage:clinic-records/referral_letter`: lib/storage/tenant-path.ts referralLetterPath; UPDATE kept: the archive upserts (R-23)
 - `storage:clinic-records/legacy_root`: `<tenant>/...` keys: no builder writes them, no class matches, denied (05-02c)

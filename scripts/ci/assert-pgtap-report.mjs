@@ -231,6 +231,10 @@
  *           billing_lifecycle 37, saas_invoices 24, owner_billing 17, review_fixes_13b_i 14, billing_retention 14 (new files,
  *           required) + authz_matrix (billing_profiles, saas_payments, saas_invoices and the billing_internal tables, generated)
  *           + retention_registry and purge_execution (26 rules) = 12685 (115 database files; measured on the lane stack after the merge).
+ *  13384 — V2-13c (provisional 000300-000303): 12685 + platform_portal 27, platform_config_rpcs 41, tenant_export 17,
+ *           tenant_archive_purge 36 (new files, required) + platform_rpcs (the 13c RPCs in the actor loop) + authz_matrix
+ *           (tenant_exports, tenant_deletion_requests, purge_batches, deletion_certificates, ops.backup_requests, the
+ *           tenant-exports bucket; generated) + retention_registry / purge_execution (28 rules) = 13384 (119 database files; lane).
  *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
  *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
@@ -244,7 +248,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 12685;
+export const FLOOR = 13384;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -434,6 +438,11 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/owner_billing.test.sql",
   "supabase/tests/database/review_fixes_13b_i.test.sql",
   "supabase/tests/database/billing_retention.test.sql",
+  // V2-13c
+  "supabase/tests/database/platform_portal.test.sql",
+  "supabase/tests/database/platform_config_rpcs.test.sql",
+  "supabase/tests/database/tenant_export.test.sql",
+  "supabase/tests/database/tenant_archive_purge.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

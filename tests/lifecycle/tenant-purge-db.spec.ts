@@ -25,11 +25,11 @@ let adminId: string;
 let batchId: string;
 const sent: Array<{ to: string; subject: string }> = [];
 const fakeEmail: EmailSender = {
-  async send(message) {
+  async send(message: unknown) {
     sent.push({ to: (message as { to: string }).to, subject: (message as { subject: string }).subject });
     return { id: `fake-${sent.length}` } as never;
   },
-} as EmailSender;
+} as unknown as EmailSender;
 
 const counts = (tenant: string): string =>
   psql(`select coalesce(string_agg(x, ','), '') from (

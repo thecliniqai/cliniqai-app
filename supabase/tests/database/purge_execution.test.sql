@@ -90,7 +90,7 @@ insert into ops.retention_runs (id, rule_key, mode, source, run_day, as_of, stat
   ('f7f00000-0000-4000-8000-0000000009a2', 'communications_12m', 'dry_run', 'manual', current_date, now(), 'running', now(), null);
 
 -- 1. Approval ------------------------------------------------------------------------------------------------------------------------------------
-select is(jsonb_array_length(current_setting('f7f.runs')::jsonb), 26, 'retention_dry_run_all: one dry run per rule (26 with the V2-13b billing rules)');
+select is(jsonb_array_length(current_setting('f7f.runs')::jsonb), 28, 'retention_dry_run_all: one dry run per rule (28 with the V2-13b billing and V2-13c lifecycle rules)');
 select is((select row_count from ops.retention_runs where id = pg_temp.run_of('communications_12m')::uuid), 2::bigint,
   'the dry run counts the two queue rows older than 12 months');
 select is(pg_temp.as_user('f7f00000-0000-4000-8000-000000000101',
