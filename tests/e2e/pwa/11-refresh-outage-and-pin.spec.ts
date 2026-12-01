@@ -163,7 +163,13 @@ test.describe("H-AUTHOUT-R1: a rate-limited token refresh is never a sign-out", 
     const undoDefinitive = faultRefresh(String(refreshed.session.refresh_token), 400, "refresh_token_not_found");
     try {
       await expireAccessToken(context);
-      await page.goto("/patients");
+      // The open /patients page's own background work (a Server Action, the status check) meets the same definitive refresh refusal and
+      // sends the page to /login on its own, racing this goto (whose 307 also ends on /login). WebKit reports that overlap as "interrupted
+      // by another navigation to /login" (CI 46646846619, iphone-15): both paths are the expected sign-out, so only that interruption is
+      // accepted; any other navigation error still fails.
+      await page.goto("/patients").catch((err: unknown) => {
+        if (!/interrupted by another navigation to "[^"]*\/login/.test(String(err))) throw err;
+      });
       await page.waitForURL((url) => url.pathname === "/login", { timeout: 20_000 });
       await expect.poll(async () => (await authCookies(context)).length).toBe(0);
     } finally {
