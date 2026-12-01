@@ -11,7 +11,7 @@
  */
 import type { Page } from "@playwright/test";
 import { getAdminClient } from "../../helpers/supabase-admin";
-import { uiSignIn } from "./password-journeys";
+import { switchUser } from "./password-journeys";
 import { run, testTag } from "./m0-data";
 import { runPassword, type RunUser } from "./run-data";
 
@@ -31,8 +31,7 @@ export async function seedOwnDoctor(label: string): Promise<RunUser & { name: st
 
 /** Signs `page`'s context out of the run's role and in as `doctor`, through the login UI (lands on Today). */
 export async function signInAsOwnDoctor(page: Page, doctor: RunUser): Promise<void> {
-  await page.context().clearCookies();
-  await uiSignIn(page, { email: doctor.email, password: runPassword() });
+  await switchUser(page, { email: doctor.email, password: runPassword() });
 }
 
 /** Marks the doctor's membership removed: later specs see the clinic's usual doctor list. Their visits stay as they are. */
