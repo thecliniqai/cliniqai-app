@@ -22,6 +22,8 @@ export interface LifecycleQueue {
     completedAt: string | null;
     override: boolean;
     backupOk: boolean;
+    backupStatus: string | null;
+    dropped: number;
     clinics: Array<{ tenantId: string; clinicName: string; rows: number; storageObjects: number; storageBytes: number; noticesOk: boolean; exportOk: boolean }>;
   }>;
   certificates: Array<{ id: string; tenantId: string; clinicName: string; purgedAt: string; counts: Record<string, number>; storageObjects: number; storageBytes: number; note: string }>;
@@ -65,6 +67,8 @@ export function parseLifecycleQueue(raw: unknown): LifecycleQueue {
       completedAt: s(x.completed_at),
       override: b(x.override),
       backupOk: b(x.backup_ok),
+      backupStatus: s(x.backup_status),
+      dropped: Array.isArray(x.dropped) ? x.dropped.length : 0,
       clinics: list(x.clinics).map((c) => ({
         tenantId: String(c.tenant_id),
         clinicName: s(c.clinic_name) ?? "",

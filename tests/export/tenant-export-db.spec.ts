@@ -64,12 +64,15 @@ beforeAll(async () => {
   }
   const { error } = await getAdminClient().storage.from("clinic-records").upload(`${a.tenantId}/labs/synthetic-report.pdf`, FILE_BYTES, { contentType: "application/pdf" });
   if (error) throw new Error(error.message);
+  // 13C-06a (adv H1): lab reports are stored under `tenants/<tenant>/patients/...`.
+  const lab = await getAdminClient().storage.from("clinic-records").upload(`tenants/${a.tenantId}/patients/p1/labs/lab.pdf`, FILE_BYTES, { contentType: "application/pdf" });
+  if (lab.error) throw new Error(lab.error.message);
 }, 120_000);
 
 afterAll(async () => {
   psql(`delete from ops.jobs where kind = 'tenant.export' and payload ->> 'export_id' in (select id::text from public.tenant_exports where tenant_id in ('${a.tenantId}', '${b.tenantId}'))`);
   psql(`delete from ops.job_runner_runs where worker = '${WORKER}'`);
-  const files = psql(`select bucket_id || '|' || name from storage.objects where name like '${a.tenantId}/%'`);
+  const files = psql(`select bucket_id || '|' || name from storage.objects where name like '${a.tenantId}/%' or name like 'tenants/${a.tenantId}/%'`);
   for (const f of files) {
     const [bucket, name] = f.split("|");
     await getAdminClient().storage.from(bucket!).remove([name!]);
@@ -113,6 +116,12 @@ describe("tenant export (13C-03)", () => {
     const files = await downloadPart("files-01.zip");
     expect(execFileSync("unzip", ["-t", files], { encoding: "utf8" })).toContain("No errors detected");
     expect(execFileSync("unzip", ["-p", files, "files/clinic-records/labs/synthetic-report.pdf"]).equals(FILE_BYTES)).toBe(true);
+    expect(execFileSync("unzip", ["-p", files, "files/clinic-records/patients/p1/labs/lab.pdf"]).equals(FILE_BYTES)).toBe(true);
+    // The clinic profile (13C-06a, iso M-2), without the tombstone marker.
+    const clinic = execFileSync("unzip", ["-p", data, "tenants.csv"], { encoding: "utf8" }).split("\r\n");
+    expect(clinic[0]).toContain("name");
+    expect(clinic[0]).not.toContain("purged_at");
+    expect(clinic[1]).toContain(a.tenantName);
     expect(readFileSync(files).length).toBeGreaterThan(0);
   }, 300_000);
 
@@ -140,10 +149,12 @@ describe("tenant export (13C-03)", () => {
       psql(`select x from unnest(billing_internal.export_excluded_tables()) x
              where not exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = x and c.column_name = 'tenant_id')`),
     ).toEqual([]);
+    // Every column that looks like a secret is either excluded or reviewed as clinic data (13C-06a, iso L-1, adv L3).
     expect(
       psql(`select t || '.' || c from billing_internal.export_tables() t, unnest(billing_internal.export_columns(t)) c
-             where c ~* '(secret|hash|token|password)'`),
+             where c ~* '(secret|hash|token|password|signing_key)' and (t || '.' || c) <> all (billing_internal.export_reviewed_columns())`),
     ).toEqual([]);
+    expect(psql(`select count(*) from unnest(billing_internal.export_columns('webhook_subscriptions')) c where c in ('signing_secret', 'previous_signing_secret')`)).toEqual(["0"]);
     expect(psql("select count(*) > 20 from billing_internal.export_tables()")).toEqual(["t"]);
   });
 });

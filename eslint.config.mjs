@@ -640,9 +640,9 @@ const boundaryDirectivePlugin = {
         const platformDir = path.join(root, "features", "platform");
         const hits = (source) => {
           if (typeof source !== "string") return false;
-          if (/^@\/features\/platform(?:\/|$)/i.test(source)) return true;
-          if (source.startsWith(".")) {
-            const resolved = path.resolve(dir, source);
+          // 13C-06a (adv L4): `@/` resolves to the repository root, so `@/features/../features/platform` and `@/./features/platform` hit too.
+          if (source.startsWith("@/") || source.startsWith(".")) {
+            const resolved = source.startsWith("@/") ? path.resolve(root, source.slice(2)) : path.resolve(dir, source);
             return resolved.toLowerCase() === platformDir.toLowerCase() || resolved.toLowerCase().startsWith((platformDir + path.sep).toLowerCase());
           }
           return false;
@@ -659,7 +659,10 @@ const boundaryDirectivePlugin = {
           ImportDeclaration: (node) => check(node, node.source.value),
           ExportNamedDeclaration: (node) => node.source && check(node, node.source.value),
           ExportAllDeclaration: (node) => check(node, node.source.value),
-          ImportExpression: (node) => node.source.type === "Literal" && check(node, node.source.value),
+          ImportExpression: (node) =>
+            node.source.type === "Literal"
+              ? check(node, node.source.value)
+              : node.source.type === "TemplateLiteral" && node.source.expressions.length === 0 && check(node, node.source.quasis[0].value.cooked),
           CallExpression: (node) => {
             if (node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments[0]?.type === "Literal") {
               check(node, node.arguments[0].value);

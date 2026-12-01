@@ -1,7 +1,7 @@
 /**
  * V2-13c 13C-04 (SUB-07, SUB §6.6; D-4, D-5, D-9; T-13C-04, T-13C-05) on the local stack, end to end through the real job:
- *   - a clinic with signed clinical data (a signed visit with its note, diagnosis and prescription), patients, memberships, audit rows
- *     and a stored file is archived past its purge horizon, with its notices sent and an export made;
+ *   - a clinic with signed clinical data (a signed visit with its note, diagnosis and prescription, a discounted bill), patients,
+ *     memberships, audit rows and stored files (`<tenant>/...` and the lab layout `tenants/<tenant>/...`) is archived past its purge horizon, with its notices sent and an export made;
  *   - a platform admin dry-runs and approves the batch (as postgres with p_actor, the SQL channel);
  *   - the tenant.lifecycle job (real runner, fake backup reporter, fake email) purges it: every purge table is empty for the clinic
  *     (the sealed-row guards let the retention token through), the bystander clinic is untouched, the tombstone, the subscription
@@ -60,11 +60,18 @@ beforeAll(async () => {
   b = await seedTenantWithOwner(`Synthetic Purge Bystander ${Date.now()}`);
   const doctor = await addMemberToTenant(a.tenantId, "doctor");
   const visit = await seedClinicalVisit(a, { doctorId: doctor.userId, diagnosis: true, prescriptions: 1 });
+  // 13C-06a (adv H2): a discounted bill on the visit (deleting its items re-totalled the invoice and broke the discount CHECK).
+  psql(`insert into public.invoices (id, tenant_id, visit_id, patient_id, invoice_number, subtotal, discount, total_amount, status)
+        values (gen_random_uuid(), '${a.tenantId}', '${visit.visitId}', '${visit.patientId}', 'SYN-PURGE-1', 500, 400, 100, 'draft')`);
+  psql(`insert into public.invoice_items (tenant_id, invoice_id, item_type, description, unit_price, quantity, total_price)
+        select '${a.tenantId}', i.id, 'consultation', 'Synthetic consultation', 500, 1, 500 from public.invoices i where i.visit_id = '${visit.visitId}'`);
   const { error } = await callSign(doctor.client, signArgs(a, visit.visitId));
   if (error) throw new Error(`sign: ${error.message}`);
   await seedClinicalVisit(b, { diagnosis: true });
   const upload = await getAdminClient().storage.from("clinic-records").upload(`${a.tenantId}/labs/purge-spec.pdf`, Buffer.from("%PDF-1.4\n% synthetic\n"), { contentType: "application/pdf" });
   if (upload.error) throw new Error(upload.error.message);
+  const lab = await getAdminClient().storage.from("clinic-records").upload(`tenants/${a.tenantId}/patients/${visit.patientId}/labs/purge-spec-lab.pdf`, Buffer.from("%PDF-1.4\n% synthetic lab\n"), { contentType: "application/pdf" });
+  if (lab.error) throw new Error(lab.error.message);
   // A: archived 181 days after expiry, notices sent, export made.
   psql(`update public.tenant_subscriptions set status = 'archived', expired_at = now() - interval '181 days', archived_at = now() - interval '150 days',
         access_ends_at = now() - interval '181 days', archive_at = now() - interval '151 days', purge_at = now() - interval '1 day' where tenant_id = '${a.tenantId}'`);
@@ -114,8 +121,8 @@ describe("tenant purge through the lifecycle job (13C-04)", () => {
     expect(psql(`select status from public.tenant_subscriptions where tenant_id = '${a.tenantId}'`)).toEqual(["purged"]);
     expect(psql(`select count(*) > 0 from public.subscription_events where tenant_id = '${a.tenantId}'`)).toEqual(["t"]);
     expect(psql(`select (counts ->> 'public.visits') || ':' || storage_objects || ':' || (notified_at is not null)::text || ':' || coalesce(notify_email, 'cleared')
-                   from public.deletion_certificates where tenant_id = '${a.tenantId}'`)).toEqual(["1:1:true:cleared"]);
-    expect(psql(`select count(*) from ops.storage_deletions where tenant_id = '${a.tenantId}' and reason = 'tenant_purge'`)).toEqual(["1"]);
+                   from public.deletion_certificates where tenant_id = '${a.tenantId}'`)).toEqual(["1:2:true:cleared"]);
+    expect(psql(`select count(*) from ops.storage_deletions where tenant_id = '${a.tenantId}' and reason = 'tenant_purge'`)).toEqual(["2"]);
     expect(sent.filter((m) => m.to === a.userEmail && /permanently deleted/.test(m.subject))).toHaveLength(1);
   }, 300_000);
 

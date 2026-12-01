@@ -27,7 +27,9 @@ export async function ExportSection() {
         )
       : [],
   }));
-  const formatDate = Object.fromEntries(rows.map((r) => [r.id, formatIstDateTime(r.createdAt)]));
+  const formatDate = Object.fromEntries(
+    rows.flatMap((r) => [[r.id, formatIstDateTime(r.createdAt)], ...(r.expiresAt ? [[`${r.id}:expires`, formatIstDateTime(r.expiresAt)]] : [])]),
+  );
   return <ExportPanel exports={rows} formatDate={formatDate} />;
 }
 

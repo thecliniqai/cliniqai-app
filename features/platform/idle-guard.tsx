@@ -42,3 +42,11 @@ export function PlatformIdleGuard({ email }: { email: string }) {
   }, [email]);
   return null;
 }
+
+/** 13C-06a: on /platform-signed-out, ends this device's idle session at once (the shared hard sign-out). */
+export function PlatformIdleSignOut() {
+  useEffect(() => {
+    void hardSignOut("idle");
+  }, []);
+  return null;
+}

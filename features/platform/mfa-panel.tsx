@@ -19,11 +19,14 @@ export function PlatformMfaPanel({ aal, verifiedFactors }: { aal: "aal1" | "aal2
   const [pending, startTransition] = useTransition();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [enrolment, setEnrolment] = useState<{ factorId: string; qrCode: string; secret: string; name: string } | null>(null);
 
   const needsVerify = verifiedFactors > 0 && aal !== "aal2";
-  const message = (res: Extract<PlatformMfaResult, { ok: false }>) =>
-    res.code === "invalid_code" ? t.wrong_code : res.code === "recent_auth_required" && res.message ? res.message : t.failed;
+  const message = (res: Extract<PlatformMfaResult, { ok: false }>) => {
+    setNeedsSignIn(res.code === "recent_auth_required");
+    return res.code === "invalid_code" ? t.wrong_code : res.code === "recent_auth_required" && res.message ? res.message : t.failed;
+  };
 
   const run = (fn: () => Promise<void>) =>
     startTransition(async () => {
@@ -69,7 +72,12 @@ export function PlatformMfaPanel({ aal, verifiedFactors }: { aal: "aal1" | "aal2
       <p className="text-body-sm text-fg-muted">{t.factors.replace("{count}", String(verifiedFactors))}</p>
       {error ? (
         <Alert tone="danger" live="alert">
-          {error}
+          {error}{" "}
+          {needsSignIn ? (
+            <a href="/login?next=%2Fplatform" className="underline">
+              {t.sign_in_again}
+            </a>
+          ) : null}
         </Alert>
       ) : null}
       {needsVerify ? (

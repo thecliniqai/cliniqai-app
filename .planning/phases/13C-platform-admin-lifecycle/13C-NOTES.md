@@ -30,6 +30,14 @@ Provisional 000300+ (renumbered above feature/v2's highest at merge, plan order 
 | E-14 | Export tables come from information_schema (every `public` base table with `tenant_id`) minus a reviewed exclusion list (export bookkeeping, CliniQ's own subscription/override/event rows, counters and caches); any column matching secret/hash/token/password is dropped. A test fails when an exclusion names a table that no longer has `tenant_id`. | A new tenant table is exported automatically; secrets never leave. |
 | E-15 | The export job is tenant-less (`payload.export_id`). | `claim_jobs` cancels a locked clinic's jobs (R-27); an expired/archived clinic must still export. |
 
+| E-16 | Archive and purge run as two V2-13 retention rules (`tenant_archive`, `tenant_purge`) through `private.retention_execute` (FF-3 of V2-13). Both are seeded dry_run: nothing irreversible runs until the PO approves each rule once (`platform.approve_retention_rule`), and every purge batch still needs its own typed approval. | One entry point for every irreversible delete; the retention token opens the audit/seal triggers. |
+| E-17 | The nine clinical delete guards (sealed visits, prescriptions, notes, diagnoses, follow-ups, invoice items, prescription items, visit revisions, patient documents) also allow a DELETE when `private.retention_active()`; bodies re-created from the latest definitions with only that first statement added. | D-4 keeps the clinic's `tenants` row (tombstone), so the guards' "clinic row gone" exception never applies; the token is only obtainable inside an approved rule's executor. |
+| E-18 | Purge scope: every base table with `tenant_id` in public/ops/private/billing_internal (information_schema), minus the survivors: tenant_subscriptions, subscription_events, saas_payments, saas_invoices, deletion_certificates, tenant_deletion_requests, ops.storage_deletions, ops.backup_requests, the owner trial ledger, the provider-cancel queue, clinic_versions (counters re-created by the tombstone's own statement triggers). Rows are deleted at most p_batch per table per pass, FK violations retried on later passes. | Resumable and idempotent; a new tenant table is purged automatically. |
+| E-19 | D-5 backups: `ops.backup_requests` (archive per clinic, purge per batch); the job's fake reporter marks requests ok only in development/test/e2e/ci (APP_ENV); staging/production need the AWS task to report (PO action). | Irreversible steps never run without a fresh dump outside local tiers. |
+| E-20 | T12 deletion request: access ends at once (status expired, comp cleared), provider subscription queued in `billing_internal.subscriptions_to_cancel`, archive due at once, purge eligible after 7 days; notices are not required for a T12 batch (the owner asked). | SUB §6.3 T12 "as T11, compressed". |
+| E-21 | Login and the platform step-up try the code against every verified TOTP factor. | Platform admins have two factors; GoTrue lists them in no fixed order (found by the 13C-02 UI executor). |
+| E-22 | The deletion certificate keeps the owner's address (captured at the dry run) only until the "Data permanently deleted" notice is sent, then clears it. | Memberships are gone after the purge; no PII kept beyond the notice. |
+
 ## Forward-fix items
 
 | # | Item | Owner |
@@ -39,3 +47,20 @@ Provisional 000300+ (renumbered above feature/v2's highest at merge, plan order 
 ## Fails-without proofs
 
 - 13C-01 (High, aal1 admin access): `evidence/fails-without-13C-01-aal1.txt` (pgTAP test 12 red with the aal2 clause removed; restored, PASS).
+- 13C-03 (High, export without re-auth): `evidence/fails-without-13C-03-export-reauth.txt` (e2e: a stale device got 302 instead of 403).
+- 13C-04 (Critical, purge without approval): `evidence/fails-without-13C-04-purge-approval.txt` (pgTAP: the dry-run-only batch was purged).
+
+## 13C-02 UI (subagent) and the 13b merge
+
+- 12 platform actions (guard kind `platform`, LEG3 exemptions naming their success-path specs), ADR-0005 A6 zone (only features/platform/actions.ts
+  imports features/platform/system; Auth admin `deleteFactor` for exactly the factor ids the audited RPC returned). e2e tenant-actions and
+  plans-prices: 11 passed twice in a row (0 retries). Accepted Low: the Plans page edits entitlements, trial and grace per plan; no per-plan buffer.
+- Merged `origin/v2/phase-13b-saas-subscriptions` (feature/v2 with V2-11 and V2-13; 13b migrations 000180-000186) at 931e6236; conflicts:
+  job registry, platform_rpcs catalogue, db types (regenerated).
+
+## Runs (lane clinicos13c, 0 retries)
+
+- pgTAP `supabase/tests/database`: Files=119, Tests=13384, PASS (FLOOR 13384).
+- e2e desktop-chrome tests/e2e/platform + tests/e2e/billing/export.spec.ts: 13 passed (2.8m).
+- Export spike (`scripts/perf/export-spike.ts --local`, 15,000 patient rows, 200 × 1 MB files): every step < 50 s and < 256 MB RSS growth
+  (`evidence/export-spike.json`).

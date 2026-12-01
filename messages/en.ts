@@ -186,6 +186,7 @@ export const en = {
       failed: "Something went wrong. Try again.",
       done: "Two-step sign-in is ready. Opening the platform…",
       factors: "Authenticators set up: {count} of 2",
+      sign_in_again: "Sign in again",
     },
     tenants: {
       title: "Clinics",

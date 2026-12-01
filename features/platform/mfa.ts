@@ -85,11 +85,11 @@ export async function platformMfaStartAction(): Promise<PlatformMfaResult<{ fact
   if ("ok" in state) return state;
   if (state.verifiedFactors >= REQUIRED_FACTORS) return fail("invalid_input");
   if (state.verifiedFactors > 0 && state.aal !== "aal2") return fail("invalid_input");
-  if (state.verifiedFactors === 0) {
-    const recent = await requireRecentAuth("account.mfa_enrol", "sensitive");
-    if (!recent.ok) {
-      return recent.reason === "RECENT_AUTH_REQUIRED" ? fail("recent_auth_required", recent.error) : fail("unavailable");
-    }
+  // 13C-06a (adv M4): every enrolment, the second one too, needs recent authentication (no factor: a password within 10 minutes;
+  // one factor: a code within 10 minutes), so an unattended session cannot add someone else's authenticator.
+  const recent = await requireRecentAuth("account.mfa_enrol", "sensitive");
+  if (!recent.ok) {
+    return recent.reason === "RECENT_AUTH_REQUIRED" ? fail("recent_auth_required", recent.error) : fail("unavailable");
   }
   const db = await createClient();
   const { data: list, error: listError } = await db.auth.mfa.listFactors();

@@ -11,7 +11,7 @@
 --   5. T12: the owner's deletion request needs recent authentication and the exact clinic name.
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(36);
+select plan(44);
 
 insert into auth.users (id, email) values
   ('13c04000-0000-4000-8000-000000000001', 'c13c04-admin@example.test'),
@@ -23,18 +23,20 @@ insert into public.tenants (id, name) values
   ('13c04000-0000-4000-8000-00000000000a', 'Synthetic 13C-04 Archive Clinic'),
   ('13c04000-0000-4000-8000-00000000000b', 'Synthetic 13C-04 Purge Clinic'),
   ('13c04000-0000-4000-8000-00000000000c', 'Synthetic 13C-04 Comp Clinic'),
-  ('13c04000-0000-4000-8000-00000000000d', 'Synthetic 13C-04 Dry-run-only Clinic');
+  ('13c04000-0000-4000-8000-00000000000d', 'Synthetic 13C-04 Dry-run-only Clinic'),
+  ('13c04000-0000-4000-8000-00000000000e', 'Synthetic 13C-04 Comes-back Clinic');
 insert into public.memberships (user_id, tenant_id, role, full_name) values
   ('13c04000-0000-4000-8000-000000000002', '13c04000-0000-4000-8000-00000000000a', 'owner', 'Synthetic Owner A'),
   ('13c04000-0000-4000-8000-000000000003', '13c04000-0000-4000-8000-00000000000b', 'owner', 'Synthetic Owner B'),
-  ('13c04000-0000-4000-8000-000000000004', '13c04000-0000-4000-8000-00000000000d', 'owner', 'Synthetic Owner D');
+  ('13c04000-0000-4000-8000-000000000004', '13c04000-0000-4000-8000-00000000000d', 'owner', 'Synthetic Owner D'),
+  ('13c04000-0000-4000-8000-000000000004', '13c04000-0000-4000-8000-00000000000e', 'owner', 'Synthetic Owner E');
 update public.tenant_subscriptions set status = 'expired', expired_at = now() - interval '31 days', access_ends_at = now() - interval '31 days',
        archive_at = now() - interval '1 day', purge_at = now() + interval '149 days'
  where tenant_id in ('13c04000-0000-4000-8000-00000000000a', '13c04000-0000-4000-8000-00000000000c');
 update public.tenant_subscriptions set comp_until = now() + interval '30 days' where tenant_id = '13c04000-0000-4000-8000-00000000000c';
 update public.tenant_subscriptions set status = 'archived', expired_at = now() - interval '181 days', archived_at = now() - interval '150 days',
        access_ends_at = now() - interval '181 days', archive_at = now() - interval '151 days', purge_at = now() - interval '1 day'
- where tenant_id in ('13c04000-0000-4000-8000-00000000000b', '13c04000-0000-4000-8000-00000000000d');
+ where tenant_id in ('13c04000-0000-4000-8000-00000000000b', '13c04000-0000-4000-8000-00000000000d', '13c04000-0000-4000-8000-00000000000e');
 -- Clinic data (synthetic) for A and B.
 insert into public.patients (tenant_id, full_name, phone, created_by)
 select t, 'Synthetic Lifecycle Patient ' || g, '+9195' || lpad(g::text, 8, '0'), u
@@ -48,7 +50,9 @@ values ('13c04000-0000-4000-8000-00000000000a', '13c04000-0000-4000-8000-0000000
 insert into public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type)
 values ('13c04000-0000-4000-8000-00000000000b', '13c04000-0000-4000-8000-000000000003', 'owner', 'patient.create', 'patient');
 insert into storage.objects (bucket_id, name, metadata)
-values ('clinic-records', '13c04000-0000-4000-8000-00000000000b/labs/synthetic.pdf', '{"size": 2048}');
+values ('clinic-records', '13c04000-0000-4000-8000-00000000000b/labs/synthetic.pdf', '{"size": 2048}'),
+       -- 13C-06a (adv H1): lab reports live under `tenants/<tenant>/patients/...`.
+       ('clinic-records', 'tenants/13c04000-0000-4000-8000-00000000000b/patients/x/labs/report.pdf', '{"size": 4096}');
 -- B: the three pre-purge notices sent and an export made; D: neither.
 insert into billing_internal.billing_notices (tenant_id, notice, due_on, channel, claimed_at, sent_at)
 select '13c04000-0000-4000-8000-00000000000b', n, current_date - d, 'email', now(), now()
@@ -168,13 +172,41 @@ select is((select status from public.tenant_subscriptions where tenant_id = '13c
 select is((select count(*)::int from public.subscription_events where tenant_id = '13c04000-0000-4000-8000-00000000000b' and type = 'subscription.purged'), 1,
   'survivor: the subscription events stay, with subscription.purged');
 select is((select (counts ->> 'public.patients')::int || ':' || storage_objects || ':' || backup_retention_note from public.deletion_certificates
-            where tenant_id = '13c04000-0000-4000-8000-00000000000b'), '3:1:Copies may persist in encrypted backups for up to 30 days.',
+            where tenant_id = '13c04000-0000-4000-8000-00000000000b'), '3:2:Copies may persist in encrypted backups for up to 30 days.',
   'the deletion certificate carries the counts, the objects and the backup note');
-select is((select count(*)::int from ops.storage_deletions where tenant_id = '13c04000-0000-4000-8000-00000000000b' and reason = 'tenant_purge'), 1,
-  'the clinic''s stored object is queued for deletion');
+select is((select count(*)::int from ops.storage_deletions where tenant_id = '13c04000-0000-4000-8000-00000000000b' and reason = 'tenant_purge'), 2,
+  'both stored objects (incl. the tenants/<id>/ lab report) are queued for deletion');
 select is((select status from public.purge_batches where id = (select (r ->> 'batch_id')::uuid from c04_dry)), 'done', 'the batch is done');
 select is(pg_temp.sys($$select (public.tenant_lifecycle_system('purge', now()) ->> 'rows')$$), '0', 'a second run is a no-op');
-select is((select count(*)::int from public.platform_audit_log where action in ('lifecycle.purge_dry_run', 'lifecycle.purge_approved')), 3,
+-- 13C-06a (adv H3, iso H-2): a clinic re-purchased between approval and purge is dropped, never touched.
+create temp table c04_dry_e on commit drop as
+  select pg_temp.adm($$select public.platform_purge_dry_run(array['13c04000-0000-4000-8000-00000000000e']::uuid[])::text$$)::jsonb as r;
+select is(pg_temp.adm(format($$select (public.platform_approve_purge(%L, 'PURGE 1 CLINICS', 'reviewed', 'synthetic override') ->> 'status')$$,
+            (select r ->> 'batch_id' from c04_dry_e))), 'approved', 'E approved (with an override)');
+update public.tenant_subscriptions set status = 'active', current_period_start = now(), current_period_end = now() + interval '30 days',
+       access_ends_at = now() + interval '31 days' where tenant_id = '13c04000-0000-4000-8000-00000000000e';
+update ops.backup_requests set status = 'ok', reported_at = now() where status = 'pending' and batch_id is not null;
+do $$ begin for i in 1..3 loop perform pg_temp.sys($q$select public.tenant_lifecycle_system('purge', now(), 500)::text$q$); end loop; end $$;
+select is((select count(*)::int from public.memberships where tenant_id = '13c04000-0000-4000-8000-00000000000e'), 1,
+  'the re-purchased clinic keeps its rows');
+select is((select status || ':' || cancelled_reason from public.purge_batches where id = (select (r ->> 'batch_id')::uuid from c04_dry_e)),
+  'cancelled:every clinic came back', 'its batch is cancelled');
+select is((select count(*)::int from public.platform_audit_log where action = 'lifecycle.purge_tenant_dropped'
+            and target_tenant_id = '13c04000-0000-4000-8000-00000000000e'), 1, 'the drop is audited');
+select is((select count(*)::int from public.purge_batches b where b.dry_run::text like '%owner_email%'
+            and b.id = (select (r ->> 'batch_id')::uuid from c04_dry)), 0, 'the owner address left the finished batch (iso M-1)');
+-- 13C-06a (iso H-1, adv M1): an expired export is retired and its part queued for deletion.
+insert into storage.objects (bucket_id, name, metadata)
+select 'tenant-exports', '13c04000-0000-4000-8000-00000000000a/' || e.id || '/data.zip', '{"size": 10}'
+  from public.tenant_exports e where e.tenant_id = '13c04000-0000-4000-8000-00000000000a' limit 1;
+update public.tenant_exports set status = 'ready', completed_at = now() - interval '31 days', expires_at = now() - interval '1 day'
+ where tenant_id = '13c04000-0000-4000-8000-00000000000a';
+select lives_ok($$select public.tenant_lifecycle_system('prepare', now())$$, 'prepare runs the export expiry');
+select is((select string_agg(status, ',') from public.tenant_exports where tenant_id = '13c04000-0000-4000-8000-00000000000a'), 'expired',
+  'the export past its 30 days is expired');
+select is((select count(*)::int from ops.storage_deletions where tenant_id = '13c04000-0000-4000-8000-00000000000a' and reason = 'export_expired'), 1,
+  'its part is queued for deletion');
+select is((select count(*)::int from public.platform_audit_log where action in ('lifecycle.purge_dry_run', 'lifecycle.purge_approved')), 5,
   'dry runs and the approval are in the platform audit trail');
 
 -- 5. T12 ---------------------------------------------------------------------------------------------------------------

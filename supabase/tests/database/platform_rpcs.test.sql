@@ -229,7 +229,7 @@ select set_eq(
         'open_alerts:true:true:authenticated,service_role',
         'reset_member_mfa_record:true:true:authenticated,service_role',
         'plans_catalogue:true:true:authenticated,service_role',
-        'whoami:true:true:authenticated',
+        'whoami:true:true:authenticated', 'touch_session:true:true:authenticated',
         'tenant_list:true:true:authenticated,service_role']::text[],
   'platform has exactly its RPCs (V2-13, V2-13b, V2-13c): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(

@@ -161,7 +161,8 @@ async function filesStep(db: Db, exportId: string, tenantId: string, offset: num
     for (const f of files) {
       const { data, error } = await db.storage.from(f.bucket).download(f.name);
       if (error || !data) throw new Error(`export_file_download:${errorTag(error)}`);
-      const relative = f.name.slice(tenantId.length + 1);
+      // clinic-records keeps `tenants/<tenant>/...` as well as `<tenant>/...` (13C-06a, adv H1).
+      const relative = f.name.startsWith(`tenants/${tenantId}/`) ? f.name.slice(`tenants/${tenantId}/`.length) : f.name.slice(tenantId.length + 1);
       const r = await zip.addEntry(`files/${f.bucket}/${relative}`, new Uint8Array(await data.arrayBuffer()), { store: true });
       manifest.push({ file: r.name, bytes: r.size, sha256: r.sha256 });
     }

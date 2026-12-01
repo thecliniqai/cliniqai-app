@@ -32,7 +32,7 @@ describe("platform boundary (features/platform only from app/(platform))", () =>
     "app/api/x/route.ts",
     "app/billing/locked/page.tsx",
   ])("every import spelling fails at %s", async (rel) => {
-    expect(await linesAt("imports.ts", rel)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(await linesAt("imports.ts", rel)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   }, 60_000);
 
   it.each(["app/(platform)/platform/x/page.tsx", "app/(platform)/platform/(portal)/tenants/page.tsx", "features/platform/x.ts"])(

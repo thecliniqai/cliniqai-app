@@ -6,7 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useRecentAuth } from "@/components/auth/reauth-dialog";
-import { requestClinicDeletionAction } from "@/features/subscriptions/export-actions";
+import { cancelClinicDeletionAction, requestClinicDeletionAction } from "@/features/subscriptions/export-actions";
 
 /**
  * V2-13c 13C-04 (SUB §6.3 T12, D-11): the owner's "Delete this clinic" on /settings/plan. Typed confirmation of the clinic name,
@@ -20,9 +20,23 @@ export function DeleteClinic({ clinicName, requestedPurgeAfter }: { clinicName: 
   const { guarded, dialog } = useRecentAuth();
 
   if (requestedPurgeAfter) {
+    const withdraw = () =>
+      start(async () => {
+        const res = await cancelClinicDeletionAction();
+        if (!res.ok) return setError(res.message ?? "Something went wrong. Try again.");
+        router.refresh();
+      });
     return (
-      <section className="rounded-lg border border-border bg-surface p-4 text-body-sm" data-delete-clinic="requested">
-        Deletion requested. The clinic&apos;s data will be permanently deleted after {requestedPurgeAfter}. Download your data before then.
+      <section className="space-y-2 rounded-lg border border-border bg-surface p-4 text-body-sm" data-delete-clinic="requested">
+        <p>Deletion requested. The clinic&apos;s data will be permanently deleted after {requestedPurgeAfter}. Download your data before then.</p>
+        {error ? (
+          <Alert tone="danger" live="alert">
+            {error}
+          </Alert>
+        ) : null}
+        <Button variant="secondary" size="sm" loading={pending} onClick={withdraw}>
+          Withdraw the deletion request
+        </Button>
       </section>
     );
   }

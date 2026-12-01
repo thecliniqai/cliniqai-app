@@ -338,6 +338,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/subscriptions/export-actions.ts#exportDownloadCheckAction": "clinic:manage",
   // V2-13c 13C-04 (T12, D-11): the owner's deletion request (most-sensitive recent auth; the RPC requires the OWNER and the clinic name).
   "features/subscriptions/export-actions.ts#requestClinicDeletionAction": "clinic:manage",
+  "features/subscriptions/export-actions.ts#cancelClinicDeletionAction": "clinic:manage",
   "features/subscriptions/commands.ts#refreshCheckoutAction": "clinic:manage",
   // clinic:manage (owner/admin) in the guard, then owner only in the action (DR7: the owner manages billing alone).
   "features/subscriptions/commands.ts#startTrialCheckoutAction": "clinic:manage",

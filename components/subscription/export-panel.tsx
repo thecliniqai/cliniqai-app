@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ const MESSAGES: Partial<Record<Extract<ExportActionResult, { ok: false }>["code"
   too_large: "This export is too large to prepare here. Contact support.",
   not_available: "Data export is not available for this clinic.",
   forbidden: "Only the clinic owner can export the clinic's data.",
+  unavailable: "Export is not available right now. Try again in a few minutes.",
 };
 
 function size(bytes: number): string {
@@ -45,6 +46,13 @@ export function ExportPanel({ exports, formatDate }: { exports: ExportRow[]; for
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const { guarded, dialog } = useRecentAuth();
+  // 13C-06a (iso M-3): while an export is being prepared, the list refreshes itself every 15 seconds.
+  const preparing = exports.some((e) => e.status === "queued" || e.status === "running");
+  useEffect(() => {
+    if (!preparing) return;
+    const timer = setInterval(() => router.refresh(), 15_000);
+    return () => clearInterval(timer);
+  }, [preparing, router]);
 
   const request = () =>
     startTransition(async () => {
@@ -86,6 +94,7 @@ export function ExportPanel({ exports, formatDate }: { exports: ExportRow[]; for
             <li key={e.id} className="space-y-1 py-2" data-export-row={e.id}>
               <p className="text-body-sm">
                 {formatDate[e.id] ?? ""} · <span data-export-status>{STATUS[e.status]}</span>
+                {e.status === "ready" && e.expiresAt && formatDate[`${e.id}:expires`] ? ` · available until ${formatDate[`${e.id}:expires`]}` : ""}
               </p>
               {e.status === "ready" ? (
                 <div className="flex flex-wrap gap-2">

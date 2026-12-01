@@ -101,7 +101,8 @@ export default async function LifecyclePage() {
               <span className="font-semibold" data-batch-status>
                 {b.status}
               </span>{" "}
-              · dry run {formatPlatformDateTime(b.dryRunAt)} · {b.tenants} clinics · {b.rows} rows · backup {b.backupOk ? "ok" : "pending"}
+              · dry run {formatPlatformDateTime(b.dryRunAt)} · {b.tenants} clinics · {b.rows} rows · backup {b.backupOk ? "reported" : b.backupStatus === "failed" ? "failed (asked again)" : "pending"}
+              {b.dropped > 0 ? ` · ${b.dropped} clinic(s) came back and were left out` : ""}
               {b.override ? " · override recorded" : ""}
             </p>
             <TableContainer>

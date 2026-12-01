@@ -4364,6 +4364,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      cancel_clinic_deletion: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
       cancel_invoice: {
         Args: {
           p_client_request_id: string;
@@ -5047,6 +5051,10 @@ export type Database = {
       };
       platform_tenant_detail: { Args: { p_tenant: string }; Returns: Json };
       platform_tenant_list: { Args: { p_filter?: Json }; Returns: Json[] };
+      platform_touch_session: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
       platform_update_settings: {
         Args: { p_patch: Json; p_reason: string };
         Returns: Json;

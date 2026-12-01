@@ -80,3 +80,20 @@ export async function requestClinicDeletionAction(input: { confirm: string }): P
   revalidatePath("/settings/plan");
   return { ok: true };
 }
+
+/** 13C-06a (iso H-3): the owner withdraws the deletion request during the 7-day cooling-off (never once it is in a purge batch). */
+export async function cancelClinicDeletionAction(): Promise<ExportActionResult> {
+  await markAction("billing.cancel_clinic_deletion_action");
+  const resolved = await resolveServiceContext("clinic:manage", ACCESS);
+  if (!resolved.ok) return { ok: false, code: resolved.reason === "unauthenticated" ? "unauthenticated" : resolved.reason === "unavailable" ? "unavailable" : "forbidden" };
+  const { error } = await (await createClient()).rpc("cancel_clinic_deletion");
+  if (error) {
+    if (error.message === "OWNER_REQUIRED") return { ok: false, code: "forbidden" };
+    if (error.message === "SUBSCRIPTION_STATE_INVALID") return { ok: false, code: "not_available", message: "The deletion can no longer be withdrawn." };
+    log.warn({ event: "billing.clinic_deletion_cancel.failed", code: errorTag(error), requestId: await getRequestId() });
+    return { ok: false, code: "unavailable" };
+  }
+  revalidatePath("/settings/plan");
+  revalidatePath("/billing/locked");
+  return { ok: true };
+}

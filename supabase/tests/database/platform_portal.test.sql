@@ -10,7 +10,7 @@
 --   4. D-15: owners keep reading subscription_events but not its actor_id column.
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(27);
+select plan(31);
 
 insert into auth.users (id, email) values
   ('13c01000-0000-4000-8000-000000000001', 'c13c01-admin@example.test'),
@@ -179,6 +179,29 @@ select is(
   'false:true:false', 'D-15: authenticated reads subscription_events columns except actor_id (no table-wide SELECT)');
 select is(has_any_column_privilege('authenticated', 'public.tenant_entitlement_overrides', 'SELECT'), false,
   'D-15: authenticated reads no column of tenant_entitlement_overrides (granted_by stays private)');
+
+-- 5. 13C-06a (adv M3): the server-side idle rule ----------------------------------------------------------------------
+create function pg_temp.touch_as(p_user uuid, p_session uuid) returns text language plpgsql as $f$
+declare v_out text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal2', 'session_id', p_session)::text, true);
+  set local role authenticated;
+  begin
+    select public.platform_touch_session() into v_out;
+  exception when others then v_out := 'error:' || sqlstate || ':' || sqlerrm;
+  end;
+  reset role;
+  return v_out;
+end;
+$f$;
+select is(pg_temp.touch_as('13c01000-0000-4000-8000-000000000001', '13c01000-0000-4000-8000-0000000005e1'), 'ok', 'a fresh admin session is recorded');
+update private.platform_session_activity set last_seen = now() - interval '31 minutes' where session_id = '13c01000-0000-4000-8000-0000000005e1';
+select is(pg_temp.touch_as('13c01000-0000-4000-8000-000000000001', '13c01000-0000-4000-8000-0000000005e1'), 'idle',
+  'a session last seen 31 minutes ago is idle (the portal signs it out)');
+select is(pg_temp.touch_as('13c01000-0000-4000-8000-000000000001', '13c01000-0000-4000-8000-0000000005e1'), 'idle',
+  'and stays idle (an idle touch does not refresh it)');
+select is(pg_temp.touch_as('13c01000-0000-4000-8000-000000000002', '13c01000-0000-4000-8000-0000000005e2'), 'error:42501:PLATFORM_ADMIN_REQUIRED',
+  'a clinic owner cannot record a platform session');
 
 select * from finish();
 rollback;

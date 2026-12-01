@@ -20,6 +20,8 @@ export const REQUIRED_FACTORS = 2;
 export const PLATFORM_HOME = "/platform";
 export const PLATFORM_MFA_PATH = "/platform/mfa";
 export const PLATFORM_LOGIN_PATH = `/login?next=${encodeURIComponent(PLATFORM_HOME)}`;
+/** Where an idle portal session goes: the shared sign-out page ends the session, then sign-in (13C-06a). */
+export const PLATFORM_IDLE_PATH = "/platform-signed-out";
 
 export interface PlatformWhoami {
   userId: string;
@@ -67,6 +69,14 @@ export async function requirePlatformAdmin(): Promise<PlatformWhoami> {
   }
   const who = parseWhoami(data);
   if (!who) notFound();
+  // 13C-06a (adv M3): the 30-minute idle rule on the server too: a session last seen on the portal more than 30 minutes ago is
+  // refused for good (the activity is not refreshed once idle), so a closed tab or a replayed cookie cannot resume it.
+  const { data: touched, error: touchError } = await supabase.rpc("platform_touch_session");
+  if (touchError) {
+    log.warn({ event: "platform.touch_session.failed", code: errorTag(touchError), requestId: await getRequestId() });
+    throw new Error("The platform portal could not be loaded.");
+  }
+  if (touched === "idle") redirect(PLATFORM_IDLE_PATH);
   return { userId, email, ...who };
 }
 

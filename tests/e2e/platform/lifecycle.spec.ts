@@ -4,7 +4,9 @@
  *      (locked page), the request shows the cooling-off date;
  *   2. a platform admin opens /platform/lifecycle: an archived clinic past its horizon is listed; Dry run → the batch with its counts;
  *      the approval needs `PURGE 1 CLINICS` and a reason (an override reason, since the clinic has no notices) → approved; the
- *      lifecycle job (run here with the real handler and the fake backup reporter) purges it; the certificate is listed.
+ *      purge step runs here through `tenant_lifecycle_system('purge')` after the backup is marked reported (the job handler, its fake
+ *      backup reporter and the notice are proven in tests/lifecycle/tenant-purge-db.spec.ts); the certificate is listed. The UI dry run takes
+ *      every clinic due in the shared database; the spec only asserts its own clinic and removes the batch's rows after.
  * Synthetic data only. 0 retries. The lifecycle rules are made live for the spec and reset after it.
  */
 import { expect, test } from "../fixtures";
