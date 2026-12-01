@@ -75,6 +75,14 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   ENTITLEMENT_KEY_UNKNOWN: "VALIDATION_FAILED",
   PRODUCT_PRICE_REQUIRED: "PRECONDITION_FAILED",
   PRODUCT_STATE_INVALID: "CONFLICT",
+  // V2-13c 13C-02 (migration 000301): platform portal RPCs. An unknown platform setting; an invalid supplier GSTIN (format or
+  // checksum); a plan entitlement change PO-21 forbids (ai.* on a base plan, core.* off); an assisted MFA reset of a platform
+  // admin, or of a user without a factor. TENANT_NOT_FOUND / OVERRIDE_NOT_FOUND are P0002 (→ NOT_FOUND).
+  SETTING_UNKNOWN: "VALIDATION_FAILED",
+  GSTIN_INVALID: "VALIDATION_FAILED",
+  ENTITLEMENT_CHANGE_REFUSED: "PRECONDITION_FAILED",
+  MFA_RESET_REFUSED: "FORBIDDEN",
+  MFA_NOT_ENROLLED: "CONFLICT",
   // V2-05 05-05 (migration 000087): remove_member. The clinic's only active owner; removing oneself; a member already
   // removed; a revoked invitation (consume_invitation). MEMBER_NOT_FOUND is P0002 (→ NOT_FOUND); STAFF_REMOVE_FORBIDDEN
   // and OWNER_REQUIRED are 42501 (→ FORBIDDEN by SQLSTATE).

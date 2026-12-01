@@ -2,6 +2,7 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 /**
  * AUTH-01 gates (AUTH_REDESIGN §11, 01-06): no code path may create users through OTP or sign in by a mailbox
@@ -602,6 +603,51 @@ const TOOLING_FILES = [
 const BOUNDARY_DIRECTIVE = /^\s*(eslint-disable(?:-next-line|-line)?|eslint-enable|eslint)(?:\s+([\s\S]*?))?(?:\s+--[\s\S]*)?\s*$/;
 const boundaryDirectivePlugin = {
   rules: {
+    /**
+     * V2-13c 13C-01 (D-1, SUB §9.1; T-13C-08): `features/platform/**` (the platform admin portal's code) is importable only from
+     * `app/(platform)/**` and from `features/platform/**` itself. Any static import, re-export, `import()` or `require()` of it
+     * from other app code fails, whether by the `@/` alias or a relative path. Tooling (tests, scripts) is exempt (config below).
+     * Proven by tests/security/platform-boundary-lint.spec.ts against lint-fixtures/platform-boundary/.
+     */
+    "no-platform-import": {
+      meta: { type: "problem", schema: [], docs: { description: "features/platform is importable only from app/(platform)." } },
+      create(context) {
+        const root = context.cwd ?? process.cwd();
+        const filename = context.filename;
+        const rel = path.relative(root, filename).split(path.sep).join("/");
+        if (rel.startsWith("app/(platform)/") || rel.startsWith("features/platform/")) return {};
+        const dir = path.dirname(filename);
+        const platformDir = path.join(root, "features", "platform");
+        const hits = (source) => {
+          if (typeof source !== "string") return false;
+          if (/^@\/features\/platform(?:\/|$)/i.test(source)) return true;
+          if (source.startsWith(".")) {
+            const resolved = path.resolve(dir, source);
+            return resolved.toLowerCase() === platformDir.toLowerCase() || resolved.toLowerCase().startsWith((platformDir + path.sep).toLowerCase());
+          }
+          return false;
+        };
+        const check = (node, source) => {
+          if (hits(source)) {
+            context.report({
+              node,
+              message: `${P134} features/platform is the platform admin portal's code (V2-13c D-1): import it only from app/(platform)/**.`,
+            });
+          }
+        };
+        return {
+          ImportDeclaration: (node) => check(node, node.source.value),
+          ExportNamedDeclaration: (node) => node.source && check(node, node.source.value),
+          ExportAllDeclaration: (node) => check(node, node.source.value),
+          ImportExpression: (node) => node.source.type === "Literal" && check(node, node.source.value),
+          CallExpression: (node) => {
+            if (node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments[0]?.type === "Literal") {
+              check(node, node.arguments[0].value);
+            }
+          },
+        };
+      },
+    },
     // V2-06 06-08: React Compiler rules are waived only through scripts/ci/react-compiler-waivers.json (time-boxed,
     // counted), never by an inline directive.
     "no-compiler-rule-directive": {
@@ -738,6 +784,7 @@ const eslintConfig = [
       "no-restricted-syntax": appSyntax(),
       "@typescript-eslint/no-restricted-imports": appImports(),
       "clinicos/no-boundary-directive": "error",
+      "clinicos/no-platform-import": "error",
     },
   },
   {
@@ -780,6 +827,7 @@ const eslintConfig = [
       "no-restricted-syntax": ["error", ...BASE_RESTRICTED_SYNTAX],
       "@typescript-eslint/no-restricted-imports": "off",
       "clinicos/no-boundary-directive": "off",
+      "clinicos/no-platform-import": "off",
     },
   },
 ];

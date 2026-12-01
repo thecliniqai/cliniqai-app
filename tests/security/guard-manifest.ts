@@ -24,6 +24,10 @@
  *     token is refused with no request-client data access; any fixed message), cross-tenant (as the outsider), and
  *     the `publicToken` leg (signed out, signed in, every forged token refused, nothing written).
  *
+ *   - `{ platform: reason }` (V2-13c 13C-01): a platform admin portal action (`features/platform/**`). The caller is read from the
+ *     cookie session and must be an active platform admin (`platform.whoami()`; the `platform.*` RPC behind a write checks the
+ *     admin row and aal2 again). Legs: unauthenticated; the platform leg (every clinic role of the world, a user with no clinic
+ *     and the outsider are refused, with no data access but the `platform_whoami` check); cross-tenant (as the outsider).
  * Routes (`"file#METHOD"`), by category (see `RouteGuard`). Adding an entry is a security decision: say why in the
  * PR and get the adversarial second review (CLAUDE.md DoD 6).
  */
@@ -35,7 +39,8 @@ export type ActionGuard =
   | { member: string }
   | { authenticated: string }
   | { self: string }
-  | { publicToken: string };
+  | { publicToken: string }
+  | { platform: string };
 
 /** Which of tenant B's seeded rows a session route's `[id]` gets in the cross-tenant leg. */
 export type BResource = "invoice" | "patient" | "visit";
@@ -258,6 +263,12 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { member: "V2-11 11-04: verifies the caller's own new factor with its first code (GoTrue refuses another user's factor id); event and notice to the caller's own address." },
   "features/auth/security-actions.ts#unenrolTotpAction":
     { member: "V2-11 11-04 (D-11): removes the caller's own factor after requireRecentAuth (a fresh code); sensitive (session_is_live, fresh membership); GoTrue refuses another user's factor id." },
+  "features/platform/mfa.ts#platformMfaVerifyAction":
+    { platform: "V2-13c 13C-01 (AUTH §4.6, D-3): a platform admin's own aal1 session steps up with a code of the caller's own verified factor (listed from the session); no id in the input." },
+  "features/platform/mfa.ts#platformMfaStartAction":
+    { platform: "V2-13c 13C-01 (D-3): enrols the platform admin's next TOTP factor on the caller's own Auth account (Phone, then Backup); the first one after requireRecentAuth (password within 10 minutes); no input." },
+  "features/platform/mfa.ts#platformMfaConfirmAction":
+    { platform: "V2-13c 13C-01: verifies the caller's own new factor with its first code (GoTrue refuses another user's factor id); writes the caller's own auth.mfa_enrolled event." },
   "features/auth/security-actions.ts#requestEmailChangeAction":
     { member: "V2-11 11-04 (D-11, AUTH §3.7): the owner's own sign-in email change through Supabase secure change; sensitive, most-sensitive recent auth, owner role from the fresh membership; staff are refused (re-invite)." },
   "features/auth/security-actions.ts#confirmEmailChangeAction":

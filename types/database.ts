@@ -4599,6 +4599,99 @@ export type Database = {
           role: string;
         }[];
       };
+      platform_create_plan_price: {
+        Args: {
+          p_active_from: string;
+          p_base_amount_paise: number;
+          p_plan_code: string;
+          p_provider_plan_id: string;
+          p_tax_rate_bp: number;
+        };
+        Returns: Json;
+      };
+      platform_dead_letters: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json[];
+      };
+      platform_extend_trial: {
+        Args: { p_days: number; p_reason: string; p_tenant: string };
+        Returns: Json;
+      };
+      platform_grant_override: {
+        Args: {
+          p_enabled: boolean;
+          p_expires_at: string;
+          p_key: string;
+          p_limit: number;
+          p_reason: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      platform_open_alerts: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json[];
+      };
+      platform_plans_catalogue: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      platform_replay_dead_letter: {
+        Args: { p_job: string; p_reason: string };
+        Returns: undefined;
+      };
+      platform_request_reconcile: {
+        Args: { p_reason: string; p_tenant: string };
+        Returns: string;
+      };
+      platform_reset_member_mfa_record: {
+        Args: { p_reason: string; p_user: string };
+        Returns: string[];
+      };
+      platform_revoke_override: {
+        Args: { p_key: string; p_reason: string; p_tenant: string };
+        Returns: undefined;
+      };
+      platform_rum_report: { Args: { p_days: number }; Returns: Json[] };
+      platform_set_comp: {
+        Args: { p_reason: string; p_tenant: string; p_until: string };
+        Returns: Json;
+      };
+      platform_set_plan_entitlement: {
+        Args: {
+          p_enabled: boolean;
+          p_key: string;
+          p_limit: number;
+          p_plan_code: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      platform_set_plan_terms: {
+        Args: {
+          p_first_charge_grace_days: number;
+          p_plan_code: string;
+          p_reason: string;
+          p_renewal_grace_days: number;
+          p_trial_days: number;
+        };
+        Returns: Json;
+      };
+      platform_set_product_availability: {
+        Args: {
+          p_plan_code: string;
+          p_purchasable: boolean;
+          p_visibility: string;
+        };
+        Returns: Json;
+      };
+      platform_tenant_detail: { Args: { p_tenant: string }; Returns: Json };
+      platform_tenant_list: { Args: { p_filter?: Json }; Returns: Json[] };
+      platform_update_settings: {
+        Args: { p_patch: Json; p_reason: string };
+        Returns: Json;
+      };
+      platform_whoami: { Args: Record<PropertyKey, never>; Returns: Json };
       promote_waitlist_entry: {
         Args: {
           p_client_request_id: string;
