@@ -244,6 +244,9 @@ bootstrap SQL); the others can start now.
 - **13B-P6** Hosted Auth: "Allow new users to sign up" ON (staging, then production) with this merge. Code-less trial checkout
   stays closed until `platform_settings.public_signup_open = true` and `supplier_gstin` (+ `supplier_state`,
   `supplier_legal_name`) are set: no debit without a GSTIN.
+- **13B-P7** Approve the six billing retention rules (000186: `webhook_payloads_90d`, `incomplete_clinics_7d`,
+  `unconfirmed_users_7d`, `billing_notices_13m`, `billing_findings_13m`, `saas_billing_8y`) in production after a reviewed dry run
+  (`platform.retention_dry_run_all`, then `platform.approve_retention_rule`), as for V2-13 P-1. Until then they only count.
 - **13B-P8** (13b-ii, coupons) Razorpay test-mode offer checklist (SUB §14.9) before any percent/amount coupon: a flat offer with
   `offer_id` and a future `start_at` (authorisation stays ₹5, the first debit is discounted), offer cycles end on time, "On Payment
   Failure = block", an expired offer while linked, the longest future `start_at` accepted for UPI and card (UAT codes defer for
