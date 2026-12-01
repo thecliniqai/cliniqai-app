@@ -185,9 +185,9 @@ Principals:
 | `public.api_keys` | U | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `public.api_keys` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.api_key_usage_daily` | S | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
-| `public.api_key_usage_daily` | I | perm(clinic:manage) | Y | Y | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
-| `public.api_key_usage_daily` | U | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
-| `public.api_key_usage_daily` | D | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `public.api_key_usage_daily` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.api_key_usage_daily` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.api_key_usage_daily` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.webhook_subscriptions` | S | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `public.webhook_subscriptions` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.webhook_subscriptions` | U | perm(clinic:manage) | Y | Y | - | - | - | - | - | - | - | X | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
@@ -252,6 +252,14 @@ Principals:
 | `public.ai_calls` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.ai_calls` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.ai_calls` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.privacy_requests` | S | perm(privacy:request) | Y | Y | Y | Y | - | Y | - | - | - | X | Y | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `public.privacy_requests` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.privacy_requests` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.privacy_requests` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_retention_settings` | S | perm(privacy:request) | Y | Y | Y | Y | - | Y | - | - | - | X | Y | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `public.tenant_retention_settings` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_retention_settings` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `public.tenant_retention_settings` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.platform_admins` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.platform_admins` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `public.platform_admins` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -308,6 +316,14 @@ Principals:
 | `ops.error_events` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.error_events` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.error_events` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.audit_seals` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.audit_seals` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.audit_seals` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.audit_seals` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.storage_deletions` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.storage_deletions` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.storage_deletions` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `ops.storage_deletions` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.auth_events` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.auth_events` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.auth_events` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -373,6 +389,7 @@ Notes:
 - `public.in_app_notifications`: 05-02c (T-05-11): a notice addressed to a user is theirs alone (the fixture); unaddressed notices go to their role or everyone in the active clinic (admin_policies.test.sql); no user-client writer; UPDATE only of is_read/read_at (05-11b M-NOTICE, api_keys_notices_columns.test.sql)
 - `public.audit_logs`: INSERT revoked: users write through log_audit (actor forced, active clinic, 05-02c T-05-12; audit_v2.test.sql)
 - `public.api_keys`: 05-11b M-APIKEY: created_by is the caller; members update only name and revoked_at (never cleared); keys are revoked, never deleted (audit attribution survives); api_keys_notices_columns.test.sql. V2-11 11-07 (D-11): created only through public.api_key_create (recent authentication), INSERT revoked
+- `public.api_key_usage_daily`: V2-13 (12A forward-fix): read by clinic:manage; written only by the API v1 RPCs (definer)
 - `public.webhook_subscriptions`: V2-11 11-07 (D-11): created only through public.webhook_subscription_create (recent authentication); INSERT and UPDATE of endpoint_url/event_types revoked
 - `public.webhook_delivery_queue`: V2-04 000036: SELECT only (delivery logs); writes by enqueue RPCs and the runner
 - `public.plans`: product catalogue: SELECT for signed-in users where visibility <> 'hidden' (hidden rows: billing_catalogue.test.sql); writes by migrations, the service role and platform RPCs (05-09b)
@@ -389,6 +406,8 @@ Notes:
 - `public.ai_usage_monthly`: AI units per clinic, period and feature (05-10c): no tenant access; written only by ai_reserve/ai_commit (definer)
 - `public.ai_quota_reservations`: in-flight AI calls (05-10c): no tenant access; written only by ai_reserve/ai_commit/ai_release (definer)
 - `public.ai_calls`: AI call metadata (12B-01): SELECT owner or admin of the active, full clinic (000169); no tenant DML, written only by ai_record_call (definer)
+- `public.privacy_requests`: rights requests (13-02): SELECT privacy:request of the active clinic (restricted patients hidden from non-owners); written only by the privacy commands (definer)
+- `public.tenant_retention_settings`: the clinic's clinical retention in years (13-01): SELECT privacy:request of the active clinic; written only by retention_settings_set (owner)
 - `public.platform_admins`: platform admins (SUB §9.2, 05-09b): not a tenant role; no API-role access (granted and revoked in SQL, audited by trigger); read through is_platform_admin()
 - `public.platform_audit_log`: platform audit trail (SUB §9.2, 05-09b): append-only by grants, written only by the platform.* RPCs and the platform_admins trigger; no API-role access
 - `public.cdci_brands`: global reference data: SELECT for every signed-in user
@@ -403,6 +422,8 @@ Notes:
 - `public.reference_catalogues`: the version of each global reference catalogue (09E-09, R-5): SELECT for every signed-in user (no PHI, no tenant); raised only by the statement triggers on the catalogue tables (private.reference_catalogue_bump); no API role writes
 - `ops.jobs`: no API role holds USAGE on schema ops
 - `ops.error_events`: no API role holds USAGE on schema ops
+- `ops.audit_seals`: no API role holds USAGE on schema ops
+- `ops.storage_deletions`: no API role holds USAGE on schema ops
 - `ops.auth_events`: V2-11 11-04 (D-10): written only by public.log_auth_event (definer, actor auth.uid()); no API role holds USAGE on schema ops
 - `storage:prescriptions/rx`: `<tenant>/<visit>/rx_v<n>.pdf` (features/prescriptions/pdf/generator.ts); write-once since 000109: INSERT needs prescriptions:edit AND a signed header with no archived PDF on a sealed visit at that version (the matrix fixture is a draft: refused for everyone), no UPDATE, no DELETE
 - `storage:prescriptions/receipt`: `<tenant>/receipts/inv_<invoice>.pdf` (features/billing/pdf/generator.ts); a doctor archives the receipt of their own visit's invoice (Sign & Bill, R-7); the INSERT cell names an invoice that does not exist

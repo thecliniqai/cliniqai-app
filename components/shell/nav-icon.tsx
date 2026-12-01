@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Receipt,
   Share2,
+  ShieldCheck,
   UserCheck,
   Users,
   type LucideIcon,
@@ -29,6 +30,7 @@ const ICONS: Record<NavIconKey, LucideIcon> = {
   developer: KeyRound,
   collections: IndianRupee,
   schedules: CalendarClock,
+  privacy: ShieldCheck,
 };
 
 export function NavIcon({ icon, className, strokeWidth = 1.75 }: { icon: NavIconKey; className?: string; strokeWidth?: number }) {

@@ -371,7 +371,23 @@ insert into c2c_definer values
   ('private.api_v1_claim', 'internal', 'claims the Idempotency-Key of an API write; no API grant (000163, D-13)'),
   ('private.api_v1_appointment_exists', 'internal', 'a scheduled visit of the key''s clinic; no API grant (000163)'),
   ('private.api_v1_appointment_data', 'internal', 'the appointment DTO; no API grant (000163)'),
-  ('private.memberships_revoke_api_keys', 'internal', 'trigger: removing a membership revokes the keys it created (000163, D-11)');
+  ('private.memberships_revoke_api_keys', 'internal', 'trigger: removing a membership revokes the keys it created (000163, D-11)'),
+  -- V2-13 (000176-000179): the privacy commands (active, full clinic; privacy:request or privacy:decide), the system entries of the
+  -- audit.seal, retention.sweep, privacy.execute and storage.delete jobs (service role, no session), and the internals.
+  ('public.privacy_request_create', 'bound', 'p_tenant_id = the active, full clinic with privacy:request; the patient in that clinic (000178, 13-02)'),
+  ('public.privacy_request_decide', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner); the request in that clinic (000178)'),
+  ('public.privacy_request_withdraw', 'bound', 'p_tenant_id = the active, full clinic with privacy:request; requester or owner; the request in that clinic (000178)'),
+  ('public.patient_restriction_lift', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner); the patient in that clinic (000178)'),
+  ('public.retention_settings_set', 'bound', 'p_tenant_id = the active, full clinic with privacy:decide (owner) (000178)'),
+  ('public.audit_seal_system', 'system', 'audit.seal job: seals closed IST days and verifies; service role + no session (000176, 13-04)'),
+  ('public.retention_sweep_system', 'system', 'retention.sweep job: one sweep step at the runner''s clock; service role + no session (000177, 13-01)'),
+  ('public.privacy_execute_system', 'system', 'privacy.execute job: one scheduled erasure past its cool-off; service role + no session (000179, 13-03)'),
+  ('public.storage_deletion_claim_system', 'system', 'storage.delete job: claims queued objects FOR UPDATE SKIP LOCKED; service role + no session (000179)'),
+  ('public.storage_deletion_finish_system', 'system', 'storage.delete job: marks claimed objects; service role + no session (000179)'),
+  ('private.retention_execute', 'internal', 'the single retention entry point: an executor once, live only for an approved rule, sets the retention flag; no API grant (000177)'),
+  ('private.execute_privacy_request', 'internal', 'one scheduled erasure under the request row lock; behind privacy_execute_system; no API grant (000179)'),
+  ('private.restricted_lookup', 'exempt', 'is the patient (or the visit''s patient) restricted: a boolean for the write-refusal trigger, which runs as the writer; private is not an API schema (000178)'),
+  ('private.retention_active', 'exempt', 'is this transaction inside retention_execute (its token row matches the GUC): a boolean for the audit/seal guards and the write-refusal trigger, which run as the writer (000176)');
 
 -- 1. ------------------------------------------------------------------------------------------------------------------
 select set_eq(
@@ -461,7 +477,13 @@ select set_eq(
     'private.api_act_end:', 'private.api_v1_finish:', 'private.api_v1_claim:', 'private.api_v1_appointment_exists:',
     'private.api_v1_appointment_data:', 'private.memberships_revoke_api_keys:',
     'public.record_patient_reply_opt_out_by_number:service_role', 'private.patient_reply_opt_out_apply:',
-    'public.ai_record_call:authenticated', 'private.save_consultation_draft_core:', 'private.ai_feature_on:authenticated'
+    'public.ai_record_call:authenticated', 'private.save_consultation_draft_core:', 'private.ai_feature_on:authenticated',
+    'public.privacy_request_create:authenticated', 'public.privacy_request_decide:authenticated', 'public.privacy_request_withdraw:authenticated',
+    'public.patient_restriction_lift:authenticated', 'public.retention_settings_set:authenticated',
+    'public.audit_seal_system:service_role', 'public.retention_sweep_system:service_role', 'public.privacy_execute_system:service_role',
+    'public.storage_deletion_claim_system:service_role', 'public.storage_deletion_finish_system:service_role',
+    'private.retention_execute:', 'private.execute_privacy_request:', 'private.restricted_lookup:anon,authenticated,service_role',
+    'private.retention_active:anon,authenticated,service_role'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -679,7 +701,14 @@ insert into c2c_access values
   ('public.inbound_webhook_begin', 'neutral'), ('public.inbound_webhook_finish', 'neutral'), ('public.ops_alert_notified', 'neutral'),
   ('public.ops_alert_payload', 'neutral'), ('public.share_resource_tenant', 'claim'), ('public.share_token_resource', 'claim'),
   ('public.webhook_delivery_claim', 'claim'), ('public.webhook_delivery_finish', 'claim'), ('private.log_system_audit', 'neutral'),
-  ('public.invitation_issue_token', 'claim'), ('public.consume_invitation_for', 'neutral'), ('public.invitation_accept_context', 'neutral');
+  ('public.invitation_issue_token', 'claim'), ('public.consume_invitation_for', 'neutral'), ('public.invitation_accept_context', 'neutral'),
+  -- V2-13: the privacy commands need the active, full clinic; the job entries are system paths (an erasure of a locked clinic still
+  -- runs: it only deletes; sealing and retention are platform-wide).
+  ('public.privacy_request_create', 'refuses'), ('public.privacy_request_decide', 'refuses'), ('public.privacy_request_withdraw', 'refuses'),
+  ('public.patient_restriction_lift', 'refuses'), ('public.retention_settings_set', 'refuses'),
+  ('public.audit_seal_system', 'claim'), ('public.retention_sweep_system', 'claim'), ('public.privacy_execute_system', 'claim'),
+  ('public.storage_deletion_claim_system', 'claim'), ('public.storage_deletion_finish_system', 'claim'),
+  ('private.restricted_lookup', 'neutral'), ('private.retention_active', 'neutral');
 select set_eq(
   $$ select fn from c2c_definer where class <> 'internal' $$,
   $$ select fn from c2c_access $$,

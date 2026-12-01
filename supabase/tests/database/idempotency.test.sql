@@ -45,12 +45,17 @@ values ('key:c1600000-0000-4000-8000-000000000a03', 'idem-old', 'hash-old', '{"o
        ('key:c1600000-0000-4000-8000-000000000a03', 'idem-old-2', 'hash-old', '{"old": true}', 200, now() - interval '25 hours');
 select is(private.idempotency_claim('key:c1600000-0000-4000-8000-000000000a03', 'idem-old', 'hash-new'), null,
   'a key older than 24 h is free again (fresh claim, another body accepted)');
-select set_config('c160.cleanup', ops.cleanup()::text, true);
+-- V2-13 (000177): the retention rule idempotency_keys_24h replaces the ops.cleanup() step; approved here for this transaction.
+insert into ops.retention_runs (id, rule_key, mode, source, run_day, as_of, status, finished_at)
+values ('c1600000-0000-4000-8000-0000000009f1', 'idempotency_keys_24h', 'dry_run', 'manual', current_date, now(), 'done', now());
+update private.retention_rules set mode = 'live', approved_run_id = 'c1600000-0000-4000-8000-0000000009f1',
+       approved_by = gen_random_uuid(), approved_at = now() where key in ('idempotency_keys_24h');
+select set_config('c160.cleanup', jsonb_build_object('idempotency_keys', (private.retention_execute('idempotency_keys_24h', 'live', now(), 1000) ->> 'rows')::int)::text, true);
 select ok(
   (current_setting('c160.cleanup')::jsonb ->> 'idempotency_keys')::int = 1
     and not exists (select 1 from private.idempotency_keys where key = 'idem-old-2')
     and exists (select 1 from private.idempotency_keys where key = 'idem-0001' and principal = 'key:c1600000-0000-4000-8000-000000000a01'),
-  'ops.cleanup() purges keys older than 24 h and keeps the current ones'
+  'the idempotency_keys_24h retention rule purges keys older than 24 h and keeps the current ones'
 );
 
 -- 5. Privileges --------------------------------------------------------------------------------------------------------------------------------
