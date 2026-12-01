@@ -297,8 +297,6 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { platform: "V2-13c 13C-02 (D-13): platform.replay_dead_letter(target job, reason) wraps ops.replay_job behind the actor rule; audited." },
   "features/platform/lifecycle.ts#purgeDryRunAction":
     { platform: "V2-13c 13C-04 (D-9): platform.purge_dry_run() for the clinics due now; counts stored, a backup requested; audited." },
-  "features/subscriptions/export-actions.ts#requestClinicDeletionAction":
-    "V2-13c 13C-04: a successful control needs the clinic OWNER with most-sensitive recent authentication and the exact clinic name, and would lock the shared world's clinic; covered by tests/e2e/platform/lifecycle.spec.ts (T12) and tenant_archive_purge.test.sql. The forged-id variants still run.",
   "features/platform/lifecycle.ts#approvePurgeAction":
     { platform: "V2-13c 13C-04 (D-9): platform.approve_purge(batch, typed confirmation, reason, override) marks a dry-run batch approved; the purge itself runs in the job after the batch's backup; audited." },
   "features/platform/lifecycle.ts#cancelPurgeBatchAction":
@@ -501,6 +499,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/subscriptions/export-actions.ts#requestClinicDeletionAction":
+    "V2-13c 13C-04: a successful control needs the clinic OWNER with most-sensitive recent authentication and the exact clinic name, and would lock the shared world's clinic; covered by tests/e2e/platform/lifecycle.spec.ts (T12) and tenant_archive_purge.test.sql. The forged-id variants still run.",
   "features/subscriptions/commands.ts#cancelSubscriptionAction":
     "V2-13b 13B-05: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) behind recent authentication, and a success would cancel the shared world's subscription; covered by tests/e2e/billing/owner-billing.spec.ts and owner_billing.test.sql. The forged-id variants still run.",
   "features/subscriptions/commands.ts#startReplacementAction":
