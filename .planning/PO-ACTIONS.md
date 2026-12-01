@@ -244,6 +244,9 @@ bootstrap SQL); the others can start now.
 - **13B-P6** Hosted Auth: "Allow new users to sign up" ON (staging, then production) with this merge. Code-less trial checkout
   stays closed until `platform_settings.public_signup_open = true` and `supplier_gstin` (+ `supplier_state`,
   `supplier_legal_name`) are set: no debit without a GSTIN.
+- **13B-P7** Approve the six billing retention rules (000186: `webhook_payloads_90d`, `incomplete_clinics_7d`,
+  `unconfirmed_users_7d`, `billing_notices_13m`, `billing_findings_13m`, `saas_billing_8y`) in production after a reviewed dry run
+  (`platform.retention_dry_run_all`, then `platform.approve_retention_rule`), as for V2-13 P-1. Until then they only count.
 - [x] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** Done 2026-11-30: the PO deleted the old V2-13 branch and approved the V2-13b fingerprint (d9b403af). The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.
 
 ## 11. V2-13: DPDP lifecycle (after the V2-13 merge)
