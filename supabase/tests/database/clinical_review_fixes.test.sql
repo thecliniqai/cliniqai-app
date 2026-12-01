@@ -289,8 +289,9 @@ select is((select string_agg(t || ':' || r || ':' || p, ', ')
   'S-9: service_role, authenticated and anon hold neither TRUNCATE nor TRIGGER on the sealed tables');
 select is(pg_temp.attempt('service_role', null, 'truncate public.prescription_items'), 'denied:permission denied for table prescription_items',
   'the service role cannot TRUNCATE a sealed table (no row trigger would fire)');
-select is(pg_temp.attempt('service_role', null, 'truncate public.tenants cascade'), 'denied:permission denied for table visits',
-  'nor reach one through TRUNCATE ... CASCADE');
+select ok(pg_temp.attempt('service_role', null, 'truncate public.tenants cascade') in
+            ('denied:permission denied for table visits', 'denied:permission denied for table audit_logs'),
+  'nor reach one through TRUNCATE ... CASCADE (V2-13: audit_logs, which the service role may not truncate either, can be met first)');
 
 select * from finish();
 rollback;

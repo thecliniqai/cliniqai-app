@@ -63,7 +63,7 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   SUBSCRIPTION_STATE_INVALID: "CONFLICT",
   TRIAL_ALREADY_CONSUMED: "CONFLICT",
   PLAN_PRICE_INVALID: "VALIDATION_FAILED",
-  // V2-13b 13B-01 (migration 000190): the provider seam (service role only). A snapshot that is not the lib/billing/snapshot.ts
+  // V2-13b 13B-01 (migration 000180): the provider seam (service role only). A snapshot that is not the lib/billing/snapshot.ts
   // shape; a snapshot whose subscription is not the clinic's stored mapping (or whose notes name another clinic); a webhook event
   // record with an invalid id, type or payload.
   SNAPSHOT_INVALID: "VALIDATION_FAILED",
@@ -204,6 +204,13 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // V2-11 11-07 (migration 000175, D-11): a D-11 command refused in the database for want of recent authentication (the app
   // re-runs its gate for the dialog's step: recentAuthRefusalAfterDb).
   RECENT_AUTH_REQUIRED: "FORBIDDEN",
+  // V2-13 13-02 (migration 000178): a write to a restricted patient's record (read-only, owner included); a minor's reminder consent
+  // without a guardian; a privacy request no longer in a state that allows the step; lifting the restriction of an erased patient.
+  PATIENT_RESTRICTED: "FORBIDDEN",
+  GUARDIAN_REQUIRED: "VALIDATION_FAILED",
+  REQUEST_STATE_INVALID: "CONFLICT",
+  PATIENT_ERASED: "CONFLICT",
+  PATIENT_NOT_RESTRICTED: "CONFLICT",
 };
 
 /** Reason of a deadlock victim (40P01) or serialization failure (40001): a concurrent write won; retrying is safe. */

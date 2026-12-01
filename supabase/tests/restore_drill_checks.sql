@@ -68,14 +68,14 @@ select is(
 );
 
 -- 7-9. The real-restore path re-creates the schedules (04-07c, M-RESTORE; runbook backup-restore.md §8 step 4): on the
--- restored database ops.ensure_schedules() yields exactly the migrations' eleven pg_cron jobs (reminder-scan since 000162, ai-housekeeping since 000165), `jobs-kick` inactive until
+-- restored database ops.ensure_schedules() yields exactly the migrations' thirteen pg_cron jobs (reminder-scan since 000162; audit-seal, retention-sweep, storage-delete since V2-13), `jobs-kick` inactive until
 -- the pending-jobs review. Rolled back with everything else, so the drill stack still never schedules anything.
 select lives_ok('select ops.ensure_schedules()', 'ops.ensure_schedules() runs on the restored database');
 select is(
   (select array_agg(jobname::text order by jobname) from cron.job),
-  array['ai-housekeeping', 'billing-housekeeping', 'billing-notify', 'billing-reconcile', 'billing-tick', 'cron-history-cleanup',
-        'delivery-reap', 'jobs-kick', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts',
-        'ops-heartbeat', 'ops-quota-snapshot', 'ops-quota-weekly-summary', 'reminder-scan']::text[],
+  array['audit-seal', 'billing-housekeeping', 'billing-notify', 'billing-reconcile', 'billing-tick', 'cron-history-cleanup',
+        'delivery-reap', 'jobs-kick', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts', 'ops-heartbeat', 'ops-quota-snapshot',
+        'ops-quota-weekly-summary', 'reminder-scan', 'retention-sweep', 'storage-delete']::text[],
   'the restore re-creates the expected pg_cron schedule set'
 );
 select is(

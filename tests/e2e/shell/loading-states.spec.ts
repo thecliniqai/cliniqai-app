@@ -142,6 +142,7 @@ const SKELETON_PAGES = [
   { name: "Settings, clinic", path: "/settings/clinic", from: "/today", kind: "settings" },
   { name: "Settings, subscription", path: "/settings/plan", from: "/today", kind: "settings" },
   { name: "Settings, developer", path: "/settings/integrations", from: "/today", kind: "settings" },
+  { name: "Settings, privacy", path: "/settings/privacy", from: "/today", kind: "settings" },
   { name: "Team", path: "/settings/team", from: "/today", kind: "list" },
   { name: "Profile", path: "/profile", from: "/today", kind: "settings" },
   { name: "Referrals", path: "/referrals", from: "/today", kind: "list" },

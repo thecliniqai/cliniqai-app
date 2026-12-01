@@ -1,4 +1,4 @@
--- saas_invoices.test.sql — V2-13b plan 13B-04 (migration 000193; SUB-05; SUB §4, §6.6, §14.5; D-13, D-14; T-13B-07).
+-- saas_invoices.test.sql — V2-13b plan 13B-04 (migration 000183; SUB-05; SUB §4, §6.6, §14.5; D-13, D-14; T-13B-07).
 --   1. grants: no API role writes payments, invoices or sequences; the issue/record functions are service_role only;
 --   2. a captured ₹1,768.82 charge for an intra-state clinic (Karnataka, supplier Karnataka): one invoice, CQ/2026-27/000001,
 --      149900 + 13491 + 13491 = 176882 = captured, buyer/supplier snapshots, place of supply 29;

@@ -189,7 +189,12 @@ select set_eq(
   array['extend_trial:true:true:authenticated,service_role', 'set_comp:true:true:authenticated,service_role',
         'grant_override:true:true:authenticated,service_role', 'create_plan_price:true:true:authenticated,service_role',
         'set_product_availability:true:true:authenticated,service_role',
+        -- V2-13 (000177, 000179): the retention dry run, approval and suspension.
+        'retention_dry_run_all:true:true:authenticated,service_role', 'approve_retention_rule:true:true:authenticated',
+        'suspend_retention_rule:true:true:authenticated,service_role',
+        -- V2-13b 13B-02: the owner new-clinic grant.
         'grant_owner_new_clinic:true:true:authenticated,service_role',
+        -- V2-13c: the portal reads and actions (whoami: authenticated only).
         'tenant_detail:true:true:authenticated,service_role',
         'revoke_override:true:true:authenticated,service_role',
         'update_settings:true:true:authenticated,service_role',
@@ -204,7 +209,7 @@ select set_eq(
         'plans_catalogue:true:true:authenticated,service_role',
         'whoami:true:true:authenticated',
         'tenant_list:true:true:authenticated,service_role']::text[],
-  'platform has exactly its RPCs (13B-02 adds grant_owner_new_clinic; V2-13c adds the portal reads and actions; whoami is authenticated only): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only');
+  'platform has exactly its RPCs (V2-13, V2-13b, V2-13c): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||
           coalesce((select string_agg(a.grantee::regrole::text, ',' order by 1)

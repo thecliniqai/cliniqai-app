@@ -1,4 +1,4 @@
--- billing_provider.test.sql — V2-13b plan 13B-01 (migration 000190; SUB §6.2, §6.3, §10.1; D-5; threats T-13B-01, T-13B-03).
+-- billing_provider.test.sql — V2-13b plan 13B-01 (migration 000180; SUB §6.2, §6.3, §10.1; D-5; threats T-13B-01, T-13B-03).
 -- The provider seam in the database:
 --   1. grants: the new billing_internal functions and the event table are service_role only; the public entries are service_role
 --      only; authenticated cannot reach any of them;

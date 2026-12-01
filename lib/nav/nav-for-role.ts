@@ -31,7 +31,8 @@ export type NavIconKey =
   | "subscription"
   | "developer"
   | "collections"
-  | "schedules";
+  | "schedules"
+  | "privacy";
 
 export type NavGroup = "primary" | "secondary";
 
@@ -164,6 +165,9 @@ const DESTINATIONS: readonly DestinationSpec[] = [
   { id: "schedules", href: "/settings/schedules", label: "Schedules", icon: "schedules", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
   { id: "plan", href: "/settings/plan", label: "Plan & billing", icon: "subscription", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
   { id: "integrations", href: "/settings/integrations", label: "Integrations", icon: "developer", permission: "clinic:manage", audience: SETTINGS, bottomRank: 99 },
+  // V2-13 13-02 (P1-11, D-9): the privacy request register and the clinical retention. Owner and admin (a doctor or receptionist records a request
+  // on the patient record).
+  { id: "privacy", href: "/settings/privacy", label: "Privacy", icon: "privacy", permission: "privacy:request", audience: SETTINGS, bottomRank: 99 },
 ];
 
 /** IA §3.7 Actions with a v1 target. Each needs its permission and its target page among the role's destinations. */

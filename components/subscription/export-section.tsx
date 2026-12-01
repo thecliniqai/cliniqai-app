@@ -3,6 +3,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { formatIstDateTime } from "@/components/subscription/access-page-shell";
 import { ExportPanel, type ExportRow } from "@/components/subscription/export-panel";
+import { DeleteClinic } from "@/components/subscription/delete-clinic";
 
 /**
  * V2-13c 13C-03: the owner's export section (server half): the clinic's last exports through RLS (`tenant_exports_select`,
@@ -28,4 +29,15 @@ export async function ExportSection() {
   }));
   const formatDate = Object.fromEntries(rows.map((r) => [r.id, formatIstDateTime(r.createdAt)]));
   return <ExportPanel exports={rows} formatDate={formatDate} />;
+}
+
+/** V2-13c 13C-04 (T12): the owner's deletion request (server half): the clinic's name and any pending request, through RLS. */
+export async function DeleteClinicSection({ tenantId }: { tenantId: string }) {
+  const db = await createClient();
+  const [{ data: tenant }, { data: request }] = await Promise.all([
+    db.from("tenants").select("name").eq("id", tenantId).maybeSingle<{ name: string }>(),
+    db.from("tenant_deletion_requests").select("purge_after").eq("tenant_id", tenantId).maybeSingle<{ purge_after: string }>(),
+  ]);
+  if (!tenant) return null;
+  return <DeleteClinic clinicName={tenant.name} requestedPurgeAfter={request ? formatIstDateTime(request.purge_after) : null} />;
 }

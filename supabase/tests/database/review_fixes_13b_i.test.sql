@@ -1,4 +1,4 @@
--- review_fixes_13b_i.test.sql — V2-13b 13B-08a (migration 000195): the review findings of 13b-i, each with its outcome.
+-- review_fixes_13b_i.test.sql — V2-13b 13B-08a (migration 000185): the review findings of 13b-i, each with its outcome.
 --   adv M-1 / iso #4: an owner with an active clinic cannot create another without a grant (has_clinic → NEW_CLINIC_NOT_ALLOWED);
 --   adv M-3: a signup-created account (confirmation sent) cannot create a clinic until mark_signup_completed ran on a fresh emailed-code
 --            session; a password session cannot mark it;

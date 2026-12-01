@@ -2,7 +2,7 @@
  * The subscription lifecycle as one pure function (V2-13b 13B-01, D-6; SUBSCRIPTIONS_AND_PLANS.md §6.1-§6.3).
  *
  * `nextState(state, event, now, cfg)` is the SPEC. Its SQL twin for provider snapshots is `billing_internal.provider_next_state`
- * (migration 000190), which `billing_internal.apply_provider_state` runs under the row lock; the two are checked against one case
+ * (migration 000180), which `billing_internal.apply_provider_state` runs under the row lock; the two are checked against one case
  * table (tests/billing/next-state-cases.ts: every row runs here, every `sql: true` row also runs against the SQL). The time rules
  * (`tick`) and the archive/purge/deletion events are specified here first; 13B-03's `billing_internal.lifecycle_tick` is their twin.
  *

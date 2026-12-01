@@ -53,3 +53,30 @@ export async function exportDownloadCheckAction(): Promise<ExportActionResult> {
   }
   return { ok: true };
 }
+
+/**
+ * V2-13c 13C-04 (SUB §6.3 T12, D-11): the owner asks to delete the clinic, typing its name. Most-sensitive recent authentication (the
+ * database repeats it, `private.assert_recent_auth`); access ends at once, the provider subscription is queued for cancellation,
+ * an export stays available, and the purge becomes eligible after a 7-day cooling-off (a platform admin still approves it).
+ */
+export async function requestClinicDeletionAction(input: { confirm: string }): Promise<ExportActionResult> {
+  await markAction("billing.request_clinic_deletion_action");
+  const resolved = await resolveServiceContext("clinic:manage", ACCESS, { sensitive: "dpdp.export" });
+  if (!resolved.ok) return { ok: false, code: resolved.reason === "unauthenticated" ? "unauthenticated" : resolved.reason === "unavailable" ? "unavailable" : "forbidden" };
+  const recent = await requireRecentAuth("dpdp.export", "most-sensitive");
+  if (!recent.ok) {
+    if (recent.reason === "RECENT_AUTH_REQUIRED") return { ok: false, code: "recent_auth_required", message: recent.error };
+    return { ok: false, code: recent.reason === "UNAUTHENTICATED" ? "unauthenticated" : "unavailable" };
+  }
+  const confirm = typeof input?.confirm === "string" ? input.confirm.slice(0, 200) : "";
+  const { error } = await (await createClient()).rpc("request_clinic_deletion", { p_confirm: confirm });
+  if (error) {
+    if (error.message === "OWNER_REQUIRED") return { ok: false, code: "forbidden" };
+    if (error.message === "DELETION_CONFIRMATION_MISMATCH") return { ok: false, code: "not_available", message: "The clinic name does not match." };
+    if (error.message === "SUBSCRIPTION_STATE_INVALID") return { ok: false, code: "not_available", message: "Deletion was already requested." };
+    log.warn({ event: "billing.clinic_deletion.failed", code: errorTag(error), requestId: await getRequestId() });
+    return { ok: false, code: "unavailable" };
+  }
+  revalidatePath("/settings/plan");
+  return { ok: true };
+}

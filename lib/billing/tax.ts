@@ -1,6 +1,6 @@
 /**
  * GST of one SaaS invoice line in integer paise (V2-13b 13B-04; SUB §4). The only tax code in TypeScript; its SQL twin is
- * `billing_internal.tax_split` (000193); tests/billing/tax-split.spec.ts runs one case table against both.
+ * `billing_internal.tax_split` (000183); tests/billing/tax-split.spec.ts runs one case table against both.
  *
  * Half-up rounding per line (PostgreSQL `round(numeric)` semantics): intra-state supply (place of supply = the supplier's state)
  * gets CGST and SGST of half the rate each, rounded separately; inter-state gets IGST at the full rate.

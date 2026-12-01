@@ -10,7 +10,7 @@
  * | Reports        | Billing & Reports `/billing/reports`               | –            | –     | – (P3, no billing:view) | ● | ● |
  * | Records        | Visits `/visits`, Referrals `/referrals`           | ○            | ○     | ○ (under More) | ○ (§3.3 secondary) | ○ |
  * | Collections    | Collections `/billing/collections` (V2-10 10-05; CTO 10-P4, V2-11 11-03) | ● | – | – (no billing:view) | ● | ● |
- * | Settings       | Team, Clinic, Schedules, Plan & billing, Integrations `/settings/*` (V2-11 11-03, D-15) | – | – | – (own profile = user menu) | ○ | ○ |
+ * | Settings       | Team, Clinic, Schedules, Plan & billing, Integrations `/settings/*` (V2-11 11-03, D-15), Privacy `/settings/privacy` (V2-13) | – | – | – (own profile = user menu) | ○ | ○ |
  *
  * ● primary, ○ secondary, – hidden.
  */
@@ -40,6 +40,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
       "Schedules /settings/schedules",
       "Plan & billing /settings/plan",
       "Integrations /settings/integrations",
+      "Privacy /settings/privacy",
     ],
   },
   admin: {
@@ -52,6 +53,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
       "Schedules /settings/schedules",
       "Plan & billing /settings/plan",
       "Integrations /settings/integrations",
+      "Privacy /settings/privacy",
     ],
   },
   doctor: {
@@ -68,7 +70,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
   },
 };
 
-const SETTINGS = ["/settings/team", "/settings/clinic", "/settings/schedules", "/settings/plan", "/settings/integrations"];
+const SETTINGS = ["/settings/team", "/settings/clinic", "/settings/schedules", "/settings/plan", "/settings/integrations", "/settings/privacy"];
 const flat = (m: NavModel) => [...m.primary, ...m.secondary];
 const pairs = (list: { label: string; href: string }[]) => list.map((d) => `${d.label} ${d.href}`);
 

@@ -1,4 +1,4 @@
--- billing_lifecycle.test.sql — V2-13b plan 13B-03 (migration 000192; SUB §6.2, §6.3, §10.2; D-16, D-17, A13; T-13B-10, T-13B-12).
+-- billing_lifecycle.test.sql — V2-13b plan 13B-03 (migration 000182; SUB §6.2, §6.3, §10.2; D-16, D-17, A13; T-13B-10, T-13B-12).
 -- Time travel with p_now through the access rule and lifecycle_tick:
 --   1. grants: the tick, notice, reconcile and cfg functions are out of reach for clients; the system entries are service_role only;
 --   2. a cancelled trial locks at trial_end exactly (no buffer), and the tick stores expired (T7) at that instant, not a second before;

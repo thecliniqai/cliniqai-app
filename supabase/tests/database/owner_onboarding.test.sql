@@ -1,4 +1,4 @@
--- owner_onboarding.test.sql — V2-13b plan 13B-02 (migration 000191; SUB §4, §5.1, §5.4; AUTH §3.1, §3.3; D-8, D-9, D-10, D-18).
+-- owner_onboarding.test.sql — V2-13b plan 13B-02 (migration 000181; SUB §4, §5.1, §5.4; AUTH §3.1, §3.3; D-8, D-9, D-10, D-18).
 --   1. grants: billing_internal functions and the ledger are out of reach for anon/authenticated; the caller-bound reads and the
 --      profile command are authenticated only; the system entries are service_role only;
 --   2. billing profile: owner saves (insert, then update with the version), ROW_CHANGED on a stale version, INPUT_INVALID on a bad

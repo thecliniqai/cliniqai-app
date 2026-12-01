@@ -1,4 +1,4 @@
--- owner_billing.test.sql — V2-13b plan 13B-05 (migration 000194; SUB §5.3, §6.3, §8.2; 13B-01 FF-4, E-12).
+-- owner_billing.test.sql — V2-13b plan 13B-05 (migration 000184; SUB §5.3, §6.3, §8.2; 13B-01 FF-4, E-12).
 --   1. grants: the commands are service_role only (through the session-checked actions);
 --   2. cancel in trial: access to trial_end exactly, cancel_source owner, event, version + 1; a stale version is ROW_CHANGED; a second
 --      cancel is NOT_CANCELLABLE; locked at trial_end exactly;

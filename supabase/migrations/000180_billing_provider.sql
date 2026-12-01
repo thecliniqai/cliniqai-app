@@ -1,4 +1,4 @@
--- Migration: 000190_billing_provider.sql (provisional number; the plan text says 000180, renumbered at merge, 13B-NOTES E-3)
+-- Migration: 000180_billing_provider.sql (provisional number; the plan text says 000180, renumbered at merge, 13B-NOTES E-3)
 -- V2-13b plan 13B-01 (SUB-03; SUBSCRIPTIONS_AND_PLANS.md §6.2, §6.3, §10.1; decisions D-1..D-6; threats T-13B-01, T-13B-03,
 -- T-13B-11). Provider events move a clinic's subscription only through provider truth, once, in any order.
 --

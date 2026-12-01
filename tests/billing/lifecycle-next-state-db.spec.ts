@@ -1,6 +1,6 @@
 /**
  * V2-13b 13B-01 (D-6, the 09E R-6 parity pattern): every `sql: true` row of the lifecycle case table runs against
- * `billing_internal.provider_next_state` (migration 000190) on the local stack, and must give the same transition and the same
+ * `billing_internal.provider_next_state` (migration 000180) on the local stack, and must give the same transition and the same
  * stored state as `nextState` (lib/billing/lifecycle.ts). One psql call evaluates the whole table (pure function, no rows written).
  */
 import { beforeAll, describe, expect, it } from "vitest";
