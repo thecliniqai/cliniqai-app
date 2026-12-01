@@ -53,6 +53,12 @@ Neither failure below passed on a retry.
   - Fixed in this PR: the run's patients now get `+9196` plus 8 random digits and the privacy specs `+9199` plus 8 random digits, ranges
     no other spec uses.
 
+- **PR #45, test (CI 46553468506):** V2-11's `tests/auth/review-fixes-11-db.spec.ts` MEDIUM-1 expected the eleventh re-auth attempt to be
+  `rate_limited`, but got `ok: true`.
+  - Root cause: the limiter counts in fixed 10-minute windows aligned to the epoch (000160). Eleven attempts that straddle a window
+    boundary land in two buckets, so the result depends on the time of day.
+  - Fixed in this PR: the spec starts its attempts at least 90 s inside a window (timeout 180 s).
+
 ## Not covered by CI (PO evidence, pending)
 
 - Production dry run and approval of the housekeeping rules: P-1 (after deploy).
