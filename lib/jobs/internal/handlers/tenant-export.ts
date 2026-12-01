@@ -3,10 +3,11 @@
  * resumable steps, one job per step (each step enqueues the next through `tenant_export_system('step')`, dedupe key
  * `tenant.export:<export>:<step>`), so no single run holds a large clinic in memory or past the function limit:
  *
- *   - step 0 `data`: every export table (information_schema, minus the excluded list; columns minus secrets) as `<table>.csv` and
- *     `<table>.json`, a README.md and manifest.json (row counts, SHA-256 per file) into `data.zip`, written to a temp file, then
- *     uploaded to the private `tenant-exports` bucket at `<tenant>/<export>/data.zip`;
- *   - steps 1..n `files`: the clinic's stored files ({@link FILE_BATCH} per step) into `files-NN.zip` (with its own manifest);
+ *   - `data` steps: every export table (information_schema, minus the excluded list; columns minus secrets) as `<table>.csv` and
+ *     `<table>.json` and a manifest.json (row counts, SHA-256 per file) into `data.zip` (with the README) and, when the tables do not
+ *     fit one step's time, `data-NN.zip` parts; each written to a temp file, then streamed to the private `tenant-exports` bucket at `<tenant>/<export>/data.zip`;
+ *   - steps 1..n `files`: the clinic's stored files ({@link FILE_BATCH} per step; 100, not the plan's 200: the 13C-03 spike measured
+ *     ~220 MB RSS growth for 200 x 1 MB, too close to the 256 MB budget) into `files-NN.zip` (with its own manifest);
  *   - the last step marks the export ready (expires in 30 days). The owner downloads through app/api/billing/export/[id] only.
  *
  * Idempotent: a step re-run after a crash rewrites the same part (`upsert`); `start` refuses a row that is no longer running.
@@ -14,7 +15,7 @@
  * of the clinic's data is logged: errors carry a code only.
  */
 import { createHash } from "node:crypto";
-import { createWriteStream, promises as fs } from "node:fs";
+import { createReadStream, createWriteStream, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
@@ -25,13 +26,15 @@ import type { HandlerResult, JobContext, JobHandler } from "../types";
 
 export const TENANT_EXPORT_KIND = "tenant.export";
 export const EXPORT_BUCKET = "tenant-exports";
-export const FILE_BATCH = 200;
+export const FILE_BATCH = 100;
 const PAGE = 1000;
+/** A data step starts no new table after this long (one table always fits; the spike measured ~7 s for 15,000 rows twice). */
+const DATA_STEP_MS = 25_000;
 const MAX_MS = 50_000;
 
 type Db = JobContext["db"];
 type Part = { name: string; bytes: number; sha256: string };
-type Progress = { phase?: "data" | "files"; file_offset?: number; part?: number; step?: number };
+type Progress = { phase?: "data" | "files"; table_index?: number; data_part?: number; file_offset?: number; part?: number; step?: number };
 
 const START = z.object({
   proceed: z.boolean(),
@@ -76,9 +79,11 @@ async function zipToTempFile(build: (zip: ZipWriter) => Promise<void>): Promise<
   return { file, bytes, sha256: hash.digest("hex") };
 }
 
+/** Streams the temp file to Storage (13C-03 spike: a whole-part buffer grew RSS by ~850 MB for a 200 MB part). */
 async function upload(db: Db, objectPath: string, file: string): Promise<void> {
-  const body = await fs.readFile(file);
-  const { error } = await db.storage.from(EXPORT_BUCKET).upload(objectPath, body, { contentType: "application/zip", upsert: true });
+  const { error } = await db.storage
+    .from(EXPORT_BUCKET)
+    .upload(objectPath, createReadStream(file), { contentType: "application/zip", upsert: true, duplex: "half" });
   await fs.rm(path.dirname(file), { recursive: true, force: true });
   if (error) throw new Error(`export_upload:${errorTag(error)}`);
 }
@@ -99,12 +104,20 @@ const README = (tables: string[]) =>
     "",
   ].join("\n");
 
-async function dataStep(db: Db, exportId: string, tenantId: string, tables: string[]): Promise<Part> {
+/**
+ * One data part: tables from `from` on, until {@link DATA_STEP_MS} has passed (always at least one table), into `data.zip` (the
+ * first part, with the README) or `data-NN.zip`. Answers the part and the index of the next table.
+ */
+async function dataStep(db: Db, exportId: string, tenantId: string, tables: string[], from: number, partNo: number): Promise<{ part: Part; next: number }> {
+  const started = Date.now();
+  let next = from;
+  const name = partNo === 1 ? "data.zip" : `data-${String(partNo).padStart(2, "0")}.zip`;
   const manifest: Array<{ file: string; rows?: number; bytes: number; sha256: string }> = [];
   const add = (r: ZipEntryResult, rows?: number) => manifest.push({ file: r.name, ...(rows === undefined ? {} : { rows }), bytes: r.size, sha256: r.sha256 });
   const built = await zipToTempFile(async (zip) => {
-    add(await zip.addEntry("README.md", README(tables)));
-    for (const table of tables) {
+    if (partNo === 1) add(await zip.addEntry("README.md", README(tables)));
+    for (; next < tables.length && (next === from || Date.now() - started < DATA_STEP_MS); next += 1) {
+      const table = tables[next]!;
       let rows = 0;
       const csv = async function* () {
         let header = true;
@@ -133,10 +146,10 @@ async function dataStep(db: Db, exportId: string, tenantId: string, tables: stri
       };
       add(await zip.addEntry(`${table}.json`, json()), rows);
     }
-    await zip.addEntry("manifest.json", JSON.stringify({ export_id: exportId, tenant_id: tenantId, files: manifest }, null, 2));
+    await zip.addEntry("manifest.json", JSON.stringify({ export_id: exportId, tenant_id: tenantId, part: name, files: manifest }, null, 2));
   });
-  await upload(db, `${tenantId}/${exportId}/data.zip`, built.file);
-  return { name: "data.zip", bytes: built.bytes, sha256: built.sha256 };
+  await upload(db, `${tenantId}/${exportId}/${name}`, built.file);
+  return { part: { name, bytes: built.bytes, sha256: built.sha256 }, next };
 }
 
 async function filesStep(db: Db, exportId: string, tenantId: string, offset: number, part: number): Promise<Part | null> {
@@ -171,9 +184,13 @@ export function createTenantExportHandler(): JobHandler<{ export_id: string }> {
         const parts = start.parts ?? [];
         const bytes = () => parts.reduce((n, p) => n + p.bytes, 0);
         if (progress.phase === undefined || progress.phase === "data") {
-          const data = await dataStep(ctx.db, exportId, start.tenant_id, start.tables ?? []);
-          const next = [...parts.filter((p) => p.name !== data.name), data];
-          await call(ctx.db, "step", exportId, { progress: { phase: "files", file_offset: 0, part: 1 }, parts: next, bytes: next.reduce((n, p) => n + p.bytes, 0) });
+          const tables = start.tables ?? [];
+          const dataPart = progress.data_part ?? 1;
+          const { part, next: nextTable } = await dataStep(ctx.db, exportId, start.tenant_id, tables, progress.table_index ?? 0, dataPart);
+          const next = [...parts.filter((p) => p.name !== part.name), part];
+          const after: Progress =
+            nextTable < tables.length ? { phase: "data", table_index: nextTable, data_part: dataPart + 1 } : { phase: "files", file_offset: 0, part: 1 };
+          await call(ctx.db, "step", exportId, { progress: after, parts: next, bytes: next.reduce((n, p) => n + p.bytes, 0) });
           return { outcome: "done" };
         }
         const offset = progress.file_offset ?? 0;

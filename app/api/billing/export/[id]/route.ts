@@ -12,7 +12,7 @@ interface RouteContext {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PART_RE = /^(data|files-\d{2,3})\.zip$/;
+const PART_RE = /^(data|data-\d{2,3}|files-\d{2,3})\.zip$/;
 const NO_STORE = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 
 /**
