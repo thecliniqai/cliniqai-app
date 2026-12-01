@@ -12,45 +12,11 @@ import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";
 import { guardedContext } from "../support/password-journeys";
 import { ownClinic } from "../registers/support";
-import { createUnlinkedUser, seededUserPassword, seedTenantSubscription, seedTenantWithOwner } from "../../helpers/tenants";
+import { createUnlinkedUser, seedTenantSubscription, seedTenantWithOwner } from "../../helpers/tenants";
 import { psql } from "../../helpers/sql";
-import { totpCode } from "../../helpers/totp";
-import type { Page } from "@playwright/test";
+import { enrolThroughPage as enrol, nextCode, passwordToPlatform } from "./support";
 
 test.use({ storageState: { cookies: [], origins: [] } });
-
-/** A code from a 30 s window no earlier code of this test used (GoTrue may refuse a code twice). */
-async function nextCode(secret: string, used: Set<string>): Promise<string> {
-  for (let i = 0; i < 40; i += 1) {
-    const left = 30 - (Math.floor(Date.now() / 1000) % 30);
-    const code = totpCode(secret);
-    if (!used.has(code) && left > 4) {
-      used.add(code);
-      return code;
-    }
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  throw new Error("no fresh TOTP window");
-}
-
-async function passwordToPlatform(page: Page, email: string): Promise<void> {
-  await page.goto("/login?next=%2Fplatform");
-  const submit = page.getByRole("button", { name: "Sign in", exact: true });
-  await expect(submit).toBeEnabled();
-  await page.getByLabel(/^Email/).fill(email);
-  await page.getByLabel(/^Password/).fill(seededUserPassword());
-  await submit.click();
-}
-
-async function enrol(page: Page, used: Set<string>): Promise<string> {
-  const panel = page.locator("[data-platform-mfa]");
-  await panel.getByRole("button", { name: "Set up" }).click();
-  await expect(panel.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
-  const secret = (await panel.locator("[data-platform-mfa-secret]").textContent())!.trim();
-  await panel.getByLabel("Code from the app").fill(await nextCode(secret, used));
-  await panel.getByRole("button", { name: "Turn on" }).click();
-  return secret;
-}
 
 test("@golden 13C-01: non-admin 404; admin enrols two factors; aal1 device asks for a code; idle sign-out", async ({ page, browser }) => {
   test.setTimeout(300_000);

@@ -473,6 +473,12 @@ const A5_SUBSCRIPTIONS_ONLY = {
   regex: String.raw`^(@\/features\/(?!subscriptions\/${SYSTEM_TAIL})[^/]+\/${SYSTEM_TAIL}|\.\/(?!system$).*system$)`,
   message: `${P134} the owner billing actions (proposed ADR-0005 A5) may import features/subscriptions/system only.`,
 };
+// Proposed ADR-0005 A6 (V2-13c 13C-02, plan D-14): the platform portal actions delete a clinic member's TOTP factors through
+// features/platform/system (Auth admin API) after the admin check and the audited platform.reset_member_mfa_record RPC; that module only.
+const A6_PLATFORM_ONLY = {
+  regex: String.raw`^(@\/features\/(?!platform\/${SYSTEM_TAIL})[^/]+\/${SYSTEM_TAIL}|\.\/(?!system$).*system$)`,
+  message: `${P134} the platform portal actions (proposed ADR-0005 A6) may import features/platform/system only.`,
+};
 const appImports = (allow = [], extraPatterns = [], extraPaths = []) => [
   "error",
   {
@@ -556,6 +562,20 @@ const BOUNDARY_IMPORT_ZONES = [
   // through features/subscriptions/system after their session, role and clinic checks; that module only.
   {
     files: ["features/subscriptions/commands.ts"],
+    allow: ["featureSystem"],
+    extraPatterns: [A5_SUBSCRIPTIONS_ONLY],
+  },
+  // Proposed ADR-0005 A6 (V2-13c 13C-02, D-14): the platform portal actions (features/platform/actions.ts) reach the Auth admin API
+  // through features/platform/system after the admin check and the audited RPC; that module only.
+  {
+    files: ["features/platform/actions.ts"],
+    allow: ["featureSystem"],
+    extraPatterns: [A6_PLATFORM_ONLY],
+  },
+  // Proposed ADR-0005 A7 (V2-13c 13C-03, D-7): the owner's export download route signs a 15-minute URL through
+  // features/subscriptions/system after the session, recent-auth and tenant_export_download checks; that module only.
+  {
+    files: ["app/api/billing/export/\\[id\\]/route.ts"],
     allow: ["featureSystem"],
     extraPatterns: [A5_SUBSCRIPTIONS_ONLY],
   },

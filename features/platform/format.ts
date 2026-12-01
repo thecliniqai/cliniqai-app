@@ -1,3 +1,5 @@
+import { formatINR } from "@/lib/money/format";
+
 /**
  * V2-13c: dates on the platform portal, in IST (the platform's zone, SUB §10.3): "24 Nov 2026" or "24 Nov 2026, 10:00 am".
  */
@@ -21,7 +23,7 @@ export function formatPlatformDateTime(iso: string): string {
   return Number.isNaN(d.getTime()) ? "—" : DATE_TIME.format(d);
 }
 
-/** Paise as rupees: 176882 → "₹1,768.82". */
+/** Paise as rupees through the shared formatter (DESIGN_SYSTEM §7.7): 176882 → "₹1,768.82". */
 export function formatPaise(paise: number): string {
-  return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatINR(paise);
 }

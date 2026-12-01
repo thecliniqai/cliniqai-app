@@ -82,9 +82,6 @@ export const SENSITIVE_ACTIONS = {
   "account.mfa_unenrol": ["features/auth/security-actions.ts#unenrolTotpAction"],
   // V2-11 11-07 (review HIGH-2): enrolling a TOTP factor (start and verify).
   "account.mfa_enrol": ["features/auth/security-actions.ts#startTotpEnrolmentAction", "features/auth/security-actions.ts#verifyTotpEnrolmentAction"],
-  // V2-13c 13C-01 (AUTH §4.6 platform side): a platform admin's first TOTP enrolment (an unattended session must not enrol an
-  // attacker's authenticator, which would open the portal).
-  "platform.mfa_enrol": ["features/platform/mfa.ts#platformMfaStartAction"],
   // Any call to an external AI provider (every AI gateway entry point).
   "ai.scribe.generate": ["features/ai/scribe-action.ts#generateScribeDraft"],
   // V2-12B 12B-02: the owner's AI opt-in and opt-out (consent to the AI terms).
@@ -152,8 +149,6 @@ export const RECENT_AUTH_ACTIONS = {
     level: "sensitive",
     entries: ["features/auth/security-actions.ts#startTotpEnrolmentAction", "features/auth/security-actions.ts#verifyTotpEnrolmentAction"],
   },
-  // V2-13c 13C-01: the platform admin's first factor (no factor yet: a password sign-in within 10 minutes).
-  "platform.mfa_enrol": { level: "sensitive", entries: ["features/platform/mfa.ts#platformMfaStartAction"] },
   // V2-11 merge (12B FF-1): the owner's AI opt-in and opt-out (consent to the AI terms for the clinic).
   "ai.opt_in": { level: "sensitive", entries: ["features/ai/opt-in-action.ts#setAiOptIn"] },
 } as const satisfies Partial<Record<SensitiveAction, { level: "sensitive" | "most-sensitive"; entries: readonly string[]; when?: string }>>;

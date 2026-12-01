@@ -1,0 +1,40 @@
+{
+  "generated_at": "2026-12-01T05:44:57.805Z",
+  "inputs": {
+    "visits_as_patients": 15000,
+    "files": 200,
+    "file_kb": 1024
+  },
+  "budget": {
+    "step_ms": 50000,
+    "step_rss_mb": 256
+  },
+  "steps": [
+    {
+      "step": 0,
+      "ms": 6873,
+      "peak_rss_mb": 158,
+      "rss_growth_mb": 27
+    },
+    {
+      "step": 1,
+      "ms": 4475,
+      "peak_rss_mb": 275,
+      "rss_growth_mb": 120
+    },
+    {
+      "step": 2,
+      "ms": 4592,
+      "peak_rss_mb": 287,
+      "rss_growth_mb": 12
+    },
+    {
+      "step": 3,
+      "ms": 40,
+      "peak_rss_mb": 273,
+      "rss_growth_mb": 0
+    }
+  ],
+  "export": "ready|210703575|[{\"name\": \"data.zip\", \"bytes\": 953351, \"sha256\": \"57046a3b2ad4a4dc9d56676058198c99800376194d88d463572ffbaa8b22ea07\"}, {\"name\": \"files-01.zip\", \"bytes\": 104875195, \"sha256\": \"c5569c1dd457bd4457410a5fb52580d51316a5447e4698604c77f80f45e1debf\"}, {\"name\": \"files-02.zip\", \"bytes\": 104875029, \"sha256\": \"21925545e0f13ba903dd00e70d3d8ae4ab4718c953df691690f6ead4533165b6\"}]",
+  "within_budget": true
+}

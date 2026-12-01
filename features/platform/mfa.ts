@@ -20,7 +20,8 @@ import { parseWhoami, REQUIRED_FACTORS } from "./guard";
  * - `platformMfaVerifyAction(code)`: an admin with a verified factor and an aal1 session steps up to aal2 with a code.
  * - `platformMfaStartAction()`: starts the next enrolment ("Phone" first, then "Backup"); abandoned unverified factors are
  *   removed first. The first factor needs a password sign-in within 10 minutes (`requireRecentAuth`, the 11-07 HIGH-2 rule: an
- *   unattended session must not enrol someone else's authenticator); a second one needs the aal2 session (GoTrue refuses an
+ *   unattended session must not enrol someone else's authenticator; the gate is the clinic enrolment's, `account.mfa_enrol`, reused
+ *   for its rule and log name: this entry is not on the clinic lists, whose specs seed clinic members); a second one needs the aal2 session (GoTrue refuses an
  *   aal1 enrolment once a factor exists).
  * - `platformMfaConfirmAction(factorId, code)`: the first code verifies the factor (the session becomes aal2).
  * Answers carry no secrets but the enrolment's own QR and key (shown once to the admin).
@@ -65,9 +66,14 @@ export async function platformMfaVerifyAction(input: unknown): Promise<PlatformM
   const db = await createClient();
   const { data: list, error: listError } = await db.auth.mfa.listFactors();
   if (listError) return fail("unavailable");
-  const factor = list?.totp?.find((f) => f.status === "verified");
-  if (!factor) return fail("invalid_input");
-  const { error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code: parsed.data.code });
+  // Either authenticator's code is accepted: GoTrue lists the factors in no fixed order.
+  const verified = list?.totp?.filter((f) => f.status === "verified") ?? [];
+  if (verified.length === 0) return fail("invalid_input");
+  let error: unknown = null;
+  for (const factor of verified) {
+    ({ error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code: parsed.data.code }));
+    if (!error) break;
+  }
   if (error) return authFailure(error, "invalid_code");
   await recordAuthEvent("auth.reauthenticated", { userId: state.userId, method: "totp", aal: "aal2" });
   return { ok: true, verifiedFactors: state.verifiedFactors, aal: "aal2" };
@@ -80,7 +86,7 @@ export async function platformMfaStartAction(): Promise<PlatformMfaResult<{ fact
   if (state.verifiedFactors >= REQUIRED_FACTORS) return fail("invalid_input");
   if (state.verifiedFactors > 0 && state.aal !== "aal2") return fail("invalid_input");
   if (state.verifiedFactors === 0) {
-    const recent = await requireRecentAuth("platform.mfa_enrol", "sensitive");
+    const recent = await requireRecentAuth("account.mfa_enrol", "sensitive");
     if (!recent.ok) {
       return recent.reason === "RECENT_AUTH_REQUIRED" ? fail("recent_auth_required", recent.error) : fail("unavailable");
     }
