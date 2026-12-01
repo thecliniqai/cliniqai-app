@@ -68,6 +68,12 @@ export async function ageDevice(context: BrowserContext, minutes: number): Promi
 export async function staleDevice(browser: Browser, user: JourneyUser): Promise<{ context: BrowserContext; page: Page; blocked: string[] }> {
   const device = await guardedContext(browser);
   await uiSignIn(device.page, user);
+  // V2-13b forward-fix (CI 46584058891, two Pixel 7 retries): sign-in ends with router.replace + router.refresh, so /today may still be
+  // loading when the URL matches. A live app page would then see the aged session below and refresh or sign out on its own, racing the
+  // spec's next navigation (page.goto ERR_ABORTED; a re-auth dialog that never settles). Let it settle and leave it first: the spec's
+  // own navigation is the only thing that touches the aged session.
+  await device.page.waitForLoadState("networkidle");
+  await device.page.goto("about:blank");
   await ageDevice(device.context, 11);
   return device;
 }
