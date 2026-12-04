@@ -68,6 +68,8 @@ export interface ProviderPayment {
   card?: { last4?: string | null; network?: string | null } | null;
   created_at: number;
   error_code?: string | null;
+  /** 13B-07: the paise refunded so far (Razorpay `amount_refunded`); reconcile compares it with our processed refunds. */
+  amount_refunded?: number | null;
 }
 
 export interface ProviderInvoice {
@@ -92,6 +94,8 @@ export interface ProviderRefund {
   status: "pending" | "processed" | "failed";
   receipt: string | null;
   created_at: number;
+  /** 13B-07: `normal` or `instant` (an `optimum` request that fell back reports `normal`). */
+  speed_processed?: string | null;
 }
 
 export interface ProviderCustomer {
@@ -108,7 +112,7 @@ export interface CreateSubscriptionInput {
   totalCount: number;
   /** Always false: Razorpay must not send its own receipts beside our GST invoice (SUB §3.3). */
   customerNotify: false;
-  notes: { tenant_id: string; subject: "base" | `addon:${string}` };
+  notes: { tenant_id: string; subject: "base" | `addon:${string}`; redemption_id?: string };
   /** 13B-06: the provider offer for a percent/amount coupon (D-15). */
   offerId?: string;
 }
@@ -117,7 +121,7 @@ export interface RefundInput {
   amountPaise: number;
   /** Our idempotency reference (13B-07): one refund per receipt. */
   receipt: string;
-  speed?: "normal";
+  speed?: "normal" | "optimum";
 }
 
 export interface CallOptions {

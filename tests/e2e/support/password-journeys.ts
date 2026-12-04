@@ -41,6 +41,17 @@ export async function uiSignIn(page: Page, user: JourneyUser): Promise<void> {
   await page.waitForURL((url) => url.pathname === "/today", { timeout: 30_000 });
 }
 
+/**
+ * Signs `page` out and in as `user`. The page leaves the app first, while the old session is still valid: a live app page whose cookies
+ * vanish notices it (session-status check, realtime) and navigates to /login?next=…, interrupting the sign-in's own navigation
+ * (CI 46630747082, journey 7 on iPhone 15; same class as 06-tabs-and-devices, CI 43724590429).
+ */
+export async function switchUser(page: Page, user: JourneyUser): Promise<void> {
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+  await uiSignIn(page, user);
+}
+
 /** A fresh browser context with the fixture's loopback-only network block; blocked hosts land in `blocked`. */
 export async function guardedContext(browser: Browser): Promise<{ context: BrowserContext; page: Page; blocked: string[] }> {
   const context = await browser.newContext({ baseURL: E2E_BASE_URL, serviceWorkers: "block" });

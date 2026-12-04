@@ -333,7 +333,9 @@ export async function teardownRun(
     if (!part.every((id) => UUID_RE.test(id))) throw new Error("teardown: unexpected tenant id");
     const list = part.map((id) => `'${id}'`).join(",");
     psql(
-      `delete from public.saas_invoices where tenant_id in (${list}) and doc_type = 'credit_note'; ` +
+      // 13B-07: refunds reference payments and credit notes (RESTRICT): they go first.
+      `delete from billing_internal.saas_refunds where tenant_id in (${list}); ` +
+        `delete from public.saas_invoices where tenant_id in (${list}) and doc_type = 'credit_note'; ` +
         `delete from public.saas_invoices where tenant_id in (${list}); ` +
         `delete from public.saas_payments where tenant_id in (${list});`,
     );
@@ -343,6 +345,18 @@ export async function teardownRun(
     const { error } = await admin.from("tenants").delete().in("id", part);
     if (error) throw new Error(`teardown: deleting run tenants failed: ${error.message}`);
   }
+
+  // V2-13b 13B-06: the runs' synthetic coupon campaigns (no tenant column; their redemptions went with the run tenants).
+  psql(
+    "delete from billing_internal.coupon_redemptions r using billing_internal.coupons c where c.id = r.coupon_id and c.name like 'E2E Synthetic%' " +
+      "and not exists (select 1 from public.saas_invoices i where i.coupon_redemption_id = r.id); " +
+      "delete from billing_internal.coupon_codes k using billing_internal.coupons c where c.id = k.coupon_id and c.name like 'E2E Synthetic%' " +
+      "and not exists (select 1 from billing_internal.coupon_redemptions r where r.coupon_code_id = k.id); " +
+      "delete from billing_internal.coupon_applicability a using billing_internal.coupons c where c.id = a.coupon_id and c.name like 'E2E Synthetic%'; " +
+      "delete from billing_internal.coupon_provider_offers o using billing_internal.coupons c where c.id = o.coupon_id and c.name like 'E2E Synthetic%'; " +
+      "delete from billing_internal.coupons c where c.name like 'E2E Synthetic%' " +
+      "and not exists (select 1 from billing_internal.coupon_codes k where k.coupon_id = c.id);",
+  );
 
   removeRunPlatformAdmins(userIds);
 

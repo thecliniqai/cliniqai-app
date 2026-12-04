@@ -10,6 +10,7 @@ import { BillingActions } from "@/components/subscription/billing-actions";
 import { InvoiceList, type InvoiceRow } from "@/components/subscription/invoice-list";
 import { DeleteClinicSection, ExportSection } from "@/components/subscription/export-section";
 import { AiComingSoonRow } from "@/components/clinical/ai-coming-soon-row";
+import { couponLine } from "@/features/subscriptions/coupon-copy";
 
 /**
  * Settings → Plan & billing (V2-13b 13B-05; SUB §5.1 step 5, §5.3, §8.2; DR7 the owner manages billing alone). Owner/admin read it;
@@ -43,14 +44,18 @@ function Row({ label, children, testId }: { label: string; children: React.React
 
 function statusLine(o: NonNullable<Awaited<ReturnType<typeof readBillingOverview>>>, charge: string): string {
   const method = o.mandateDisplay ? ` via ${o.mandateMethod === "card" ? "card" : "UPI AutoPay"} (${o.mandateDisplay})` : "";
+  // 13B-06 (SUB §14.4): a coupon-deferred first debit after the trial.
+  const freeAfterTrial = o.fundedUntil && o.trialEnd && Date.parse(o.fundedUntil) > Date.parse(o.trialEnd) ? o.fundedUntil : null;
   if (o.status === "trialing" && o.trialEnd) {
-    return o.cancelAtPeriodEnd
-      ? `Your trial continues until ${istDateTime(o.trialEnd)}; you will not be charged.`
+    if (o.cancelAtPeriodEnd) return `Your trial continues until ${istDateTime(o.trialEnd)}; you will not be charged.`;
+    return freeAfterTrial
+      ? `Free trial until ${istDateTime(o.trialEnd)}, then free until ${istDateTime(freeAfterTrial)} with your offer, then ₹1,499 + GST (${charge}) per month${method}. Cancel anytime.`
       : `Free trial until ${istDateTime(o.trialEnd)}, then ₹1,499 + GST (${charge}) per month${method}. Cancel anytime.`;
   }
   if (o.status === "active" && o.currentPeriodEnd) {
-    return o.cancelAtPeriodEnd
-      ? `Cancelled: access until ${istDateTime(o.currentPeriodEnd)}. You will not be charged again.`
+    if (o.cancelAtPeriodEnd) return `Cancelled: access until ${istDateTime(o.currentPeriodEnd)}. You will not be charged again.`;
+    return o.fundedBy === "coupon"
+      ? `Free until ${istDateTime(o.currentPeriodEnd)} with your offer, then ₹1,499 + GST (${charge}) per month${method}. Cancel anytime.`
       : `₹1,499 + GST (${charge}) per month${method}. Next debit on ${istDateTime(o.currentPeriodEnd)}. Cancel anytime.`;
   }
   if (o.status === "past_due") {
@@ -124,6 +129,11 @@ async function BillingSettingsPage() {
               </Row>
             ) : null}
             {overview.accessEndsAt ? <Row label="Access until">{istDateTime(overview.accessEndsAt)}</Row> : null}
+            {couponLine(overview.coupon) ? (
+              <Row label="Offer" testId="billing-coupon-line">
+                {couponLine(overview.coupon)}
+              </Row>
+            ) : null}
           </dl>
           {/* SUB-08 / PO-21: the shared AI row (no price, no button); kept away from the price card text (L1-R6). */}
           <div data-testid="billing-ai-row">
@@ -136,6 +146,19 @@ async function BillingSettingsPage() {
               cancelAtPeriodEnd={overview.cancelAtPeriodEnd}
               inTrial={overview.status === "trialing"}
               version={overview.version}
+              hasCoupon={overview.coupon?.status === "applied"}
+              reconfirm={overview.coupon?.reconfirm === true}
+              discountEndsOnChange={
+                overview.coupon?.status === "applied" &&
+                (overview.coupon.kind === "percent" || overview.coupon.kind === "amount") &&
+                overview.coupon.duration !== "forever"
+              }
+              discountEndsOnResume={
+                overview.coupon?.status === "applied" &&
+                (overview.coupon.kind === "percent" || overview.coupon.kind === "amount") &&
+                overview.coupon.duration !== "forever" &&
+                overview.coupon.cyclesUsed > 0
+              }
             />
           ) : (
             <p className="mt-4 text-xs text-fg-muted">Only the clinic owner can change the subscription.</p>

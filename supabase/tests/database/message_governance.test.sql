@@ -177,15 +177,17 @@ select is(pg_temp.enq('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-400
 select is((select count(*)::int from public.communication_queue q
             where q.tenant_id in ('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-00000000000c') and q.status = 'pending'),
   0, 'no blocked enqueue wrote a queue row');
+-- V2-13b forward-fix (2026-12-04): the enqueue never defers to a time before now, so the fixed night of 2026-12-01 failed from
+-- 2 Dec 2026; the night is now 30 days after the run (current_date is UTC; 23:00 New York of that date, due 08:00 the next day).
 select is(pg_temp.enq('c1610000-0000-4000-8000-00000000000b', 'c1610000-0000-4000-8000-000000002001', 'appointment_reminder', 'whatsapp',
-                      '2026-12-01 23:00'::timestamp at time zone 'America/New_York') ->> 'reason',
+                      ((current_date + 30)::timestamp + time '23:00') at time zone 'America/New_York') ->> 'reason',
   'QUIET_HOURS', 'enqueue x QUIET_HOURS: queued and deferred');
 select is((select q.next_retry_at from public.communication_queue q where q.tenant_id = 'c1610000-0000-4000-8000-00000000000b'
             and q.message_type = 'appointment_reminder'),
-  '2026-12-02 08:00'::timestamp at time zone 'America/New_York', 'the deferred row is due at the end of the clinic''s quiet hours');
+  ((current_date + 31)::timestamp + time '08:00') at time zone 'America/New_York', 'the deferred row is due at the end of the clinic''s quiet hours');
 select is((select j.run_at from ops.jobs j where j.kind = 'message.send' and j.payload ->> 'queue_id' =
             (select q.id::text from public.communication_queue q where q.tenant_id = 'c1610000-0000-4000-8000-00000000000b' and q.message_type = 'appointment_reminder')),
-  '2026-12-02 08:00'::timestamp at time zone 'America/New_York', 'its message.send job runs at that time too');
+  ((current_date + 31)::timestamp + time '08:00') at time zone 'America/New_York', 'its message.send job runs at that time too');
 select is(pg_temp.enq('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'prescription_ready') ->> 'status',
   'pending', 'an allowed message is queued (pending)');
 

@@ -1533,8 +1533,43 @@ export const TARGETS: readonly Target[] = [
     fixture: { provider_subscription_id: "'sub_AuthzFixture'", tenant_id: A, reason: "'authz_fixture'" },
     insert: { provider_subscription_id: "'sub_AuthzInsert'", tenant_id: A, reason: "'authz_insert'" },
     update: "attempts",
+    // 13B-06: the coupon campaign and code the coupon_redemptions fixture below references (no tenant column: no matrix row).
+    fixtureSql:
+      `insert into billing_internal.coupons (id, name, purpose, kind, free_cycles, duration, duration_cycles, valid_from, valid_to) ` +
+      `values (${q(FX.row(205))}, 'Synthetic authz coupon', 'marketing', 'free_cycles', 1, 'repeating', 1, now(), now() + interval '1 day'); ` +
+      `insert into billing_internal.coupon_codes (id, coupon_id, code) values (${q(FX.row(206))}, ${q(FX.row(205))}, 'AUTHZFIXTURE')`,
     rules: opsRules,
     note: "no API role holds USAGE on schema billing_internal; written by the billing commands, worked by billing.housekeeping (service role)",
+  },
+  // V2-13b 13B-06 (SUB §14.3): a coupon on a clinic; owners read it only through my_billing_overview (no code, no id).
+  {
+    kind: "table",
+    schema: "billing_internal",
+    table: "coupon_redemptions",
+    key: ["id"],
+    fixture: { id: q(FX.row(207)), coupon_id: q(FX.row(205)), coupon_code_id: q(FX.row(206)), tenant_id: A, channel: "'checkout'", status: "'released'" },
+    insert: { id: q(FX.row(208)), coupon_id: q(FX.row(205)), coupon_code_id: q(FX.row(206)), tenant_id: A, channel: "'checkout'", status: "'released'" },
+    update: "reason",
+    rules: opsRules,
+    note: "no API role holds USAGE on schema billing_internal; written only by the billing_internal coupon functions and the platform.* coupon RPCs",
+  },
+  // V2-13b 13B-07 (SUB §14.7): refunds of SaaS payments (the saas_payments fixture above is the parent); owners see the credit notes.
+  {
+    kind: "table",
+    schema: "billing_internal",
+    table: "saas_refunds",
+    key: ["id"],
+    fixture: {
+      id: q(FX.row(209)), tenant_id: A, saas_payment_id: q(FX.row(201)), amount_paise: "100", reason_code: "'other'", channel: "'sql'",
+      idempotency_key: "'rfd_AuthzFixture'",
+    },
+    insert: {
+      id: q(FX.row(210)), tenant_id: A, saas_payment_id: q(FX.row(201)), amount_paise: "100", reason_code: "'other'", channel: "'sql'",
+      idempotency_key: "'rfd_AuthzInsert'",
+    },
+    update: "reason",
+    rules: opsRules,
+    note: "no API role holds USAGE on schema billing_internal; written only by billing_internal.refund_request / settle_refund (platform.refund_payment, the refund jobs)",
   },
   {
     kind: "table",

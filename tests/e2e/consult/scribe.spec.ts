@@ -57,7 +57,10 @@ async function resetStub() {
 
 async function newConsult(page: Page, opts: { objected?: boolean } = {}) {
   const { tenantA } = run();
-  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, `E2E Synthetic Scribe ${testTag()}`);
+  // Digits only after the fixed words (CI 46579330352, 46613667028): the gateway pseudonymises the patient's name tokens in the notes, and a
+  // random hex tag such as "0e2bdd" gave the token "bdd", whose transliteration pattern matches the "BD" of the shorthand; the stub then
+  // never saw "BD" and the advice came back unexpanded. A letter-free tag yields no name token.
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, `E2E Synthetic Scribe ${parseInt(testTag(), 16)}`);
   if (opts.objected) {
     const { error } = await admin.from("patients").update({ ai_processing_objected: true }).eq("id", patient.id);
     if (error) throw new Error(error.message);

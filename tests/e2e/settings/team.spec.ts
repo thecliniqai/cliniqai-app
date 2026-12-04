@@ -15,7 +15,7 @@ import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { addMemberToTenant, seededUserPassword } from "../../helpers/tenants";
 import { psql } from "../../helpers/sql";
-import { guardedContext, uiSignIn } from "../support/password-journeys";
+import { guardedContext, switchUser, uiSignIn } from "../support/password-journeys";
 import { expectAxeClean, ownClinic, settled, WIDTHS } from "../registers/support";
 import { invitationLink, inviteFromTeam } from "../support/team-journey";
 import { ageDevice, completePasswordReauth, staleDevice } from "../support/reauth";
@@ -65,8 +65,7 @@ test("suspend ends the receptionist's access on their next action; reactivate re
     await expect(row).toHaveAttribute("data-member-status", "active");
     expect((await membershipOf(owner.tenantId, recep.userId)).status).toBe("active");
 
-    await other.context.clearCookies();
-    await uiSignIn(other.page, { email: recep.userEmail, password: seededUserPassword() });
+    await switchUser(other.page, { email: recep.userEmail, password: seededUserPassword() });
     await other.page.goto("/patients");
     await expect(other.page.locator("[data-patients-register]")).toBeVisible();
   } finally {

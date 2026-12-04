@@ -8,7 +8,7 @@
 import { expect, test } from "../fixtures";
 import { ownClinic } from "../registers/support";
 import { awaitHydrated } from "../support/hydrated";
-import { mailCount, newestCode, uiSignIn } from "../support/password-journeys";
+import { mailCount, newestCode, switchUser, uiSignIn } from "../support/password-journeys";
 import { addMemberToTenant, seededUserPassword } from "../../helpers/tenants";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { psql } from "../../helpers/sql";
@@ -57,8 +57,7 @@ test("the owner changes the sign-in email with a code from each address", async 
 test("a staff member is told to ask the owner (re-invite); no email form", async ({ page }) => {
   const { owner } = await ownClinic(page, "EmailStaff");
   const nurse = await addMemberToTenant(owner.tenantId, "nurse");
-  await page.context().clearCookies();
-  await uiSignIn(page, { email: nurse.userEmail, password: seededUserPassword() });
+  await switchUser(page, { email: nurse.userEmail, password: seededUserPassword() });
   await page.goto("/profile/security");
   await awaitHydrated(page, "[data-security-view]");
   const section = page.locator("[data-email-section]");

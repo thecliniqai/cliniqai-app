@@ -13,7 +13,7 @@
  */
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { uiSignIn } from "../support/password-journeys";
+import { switchUser } from "../support/password-journeys";
 import { invoicesOf, seedPatient, seedVisit, testTag } from "../support/m0-data";
 import { openBill, openToday } from "../support/today-page";
 import { addMemberToTenant, seededUserPassword, seedTenantWithOwner } from "../../helpers/tenants";
@@ -23,8 +23,7 @@ import { pdfText } from "../../helpers/pdf-text";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 async function signInAs(page: Page, email: string): Promise<void> {
-  await page.context().clearCookies();
-  await uiSignIn(page, { email, password: seededUserPassword() });
+  await switchUser(page, { email, password: seededUserPassword() });
 }
 
 function checkoutDrawer(page: Page) {

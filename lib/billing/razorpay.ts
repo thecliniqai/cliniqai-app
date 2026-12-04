@@ -68,6 +68,7 @@ const paymentSchema = z
     card: z.object({ last4: z.string().nullable().optional(), network: z.string().nullable().optional() }).passthrough().nullable().optional(),
     created_at: z.number().int().nonnegative(),
     error_code: z.string().nullable().optional(),
+    amount_refunded: z.number().int().nonnegative().nullable().optional(),
   })
   .passthrough();
 
@@ -96,6 +97,7 @@ const refundSchema = z
     status: z.enum(["pending", "processed", "failed"]),
     receipt: z.string().nullable().optional(),
     created_at: z.number().int().nonnegative(),
+    speed_processed: z.string().nullable().optional(),
   })
   .passthrough();
 
@@ -297,6 +299,7 @@ export class RazorpayProvider implements BillingProvider {
       card: raw.card ? { last4: raw.card.last4 ?? null, network: raw.card.network ?? null } : null,
       created_at: raw.created_at,
       error_code: raw.error_code ?? null,
+      amount_refunded: raw.amount_refunded ?? null,
     };
   }
 
@@ -312,9 +315,21 @@ export class RazorpayProvider implements BillingProvider {
     return { ...raw, entity: "refund", receipt: raw.receipt ?? null };
   }
 
+  /** Every refund of the payment (13B-08b ADV-4: pages of 100, at most 10 pages). */
   async fetchRefunds(paymentId: string, opts?: CallOptions): Promise<ProviderRefund[]> {
-    const raw = await this.call("GET", `/payments/${assertId(paymentId)}/refunds`, collection(refundSchema), undefined, opts);
-    return raw.items.map((r) => ({ ...r, entity: "refund" as const, receipt: r.receipt ?? null }));
+    const out: ProviderRefund[] = [];
+    for (let page = 0; page < 10; page += 1) {
+      const raw = await this.call(
+        "GET",
+        `/payments/${assertId(paymentId)}/refunds?count=100&skip=${page * 100}`,
+        collection(refundSchema),
+        undefined,
+        opts,
+      );
+      out.push(...raw.items.map((r) => ({ ...r, entity: "refund" as const, receipt: r.receipt ?? null })));
+      if (raw.items.length < 100) break;
+    }
+    return out;
   }
 
   async fetchCustomer(id: string, opts?: CallOptions): Promise<ProviderCustomer> {

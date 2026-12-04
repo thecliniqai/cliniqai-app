@@ -57,6 +57,10 @@ export interface SubscriptionState {
   mandate_revoked_at: string | null;
   provider_status: ProviderStatus | null;
   provider_paid_count: number;
+  /** 13B-06 (SUB §14.4): the coupon-deferred first debit (free cycles / UAT); the tick funds the gap after the trial. */
+  funded_until?: string | null;
+  /** 13B-06: `coupon` while the current active period is a free coupon period. */
+  funded_by?: "coupon" | null;
 }
 
 /** A normalised provider fetch (lib/billing/snapshot.ts builds it from the Razorpay or Fake entities). */
@@ -126,7 +130,9 @@ export type Transition =
   /** trialing → trialing with a moved first-charge date (extend_trial through the provider). */
   | "RESCHEDULE"
   /** A charge captured after the owner cancelled (SUB §6.3 race): no state change; an alert (13b-i, D-16) / refund (13B-07). */
-  | "CHARGE_AFTER_CANCEL";
+  | "CHARGE_AFTER_CANCEL"
+  /** 13B-06 (SUB §14.4): trialing/active → active, coupon-funded, from the end of the trial (or period) to funded_until. */
+  | "FUND";
 
 export interface LifecycleResult {
   state: SubscriptionState;
@@ -161,6 +167,7 @@ export const EVENT_TYPES: Readonly<Record<Transition, string>> = {
   RENEW: "subscription.renewed",
   RESCHEDULE: "trial.rescheduled",
   CHARGE_AFTER_CANCEL: "payment.after_cancel",
+  FUND: "coupon.free_period_started",
 };
 
 const HOUR = 3_600_000;
@@ -193,7 +200,10 @@ export function accessEndsAt(state: SubscriptionState, cfg: LifecycleConfig): st
     case "trialing": {
       const end = ms(state.trial_end);
       if (end === null) return null;
-      return iso(state.cancel_at_period_end ? end : end + buffer);
+      if (state.cancel_at_period_end) return iso(end);
+      // 13B-06: a coupon-deferred first debit is the charge the buffer waits for.
+      const funded = ms(state.funded_until ?? null);
+      return iso((funded !== null && funded > end ? funded : end) + buffer);
     }
     case "active": {
       const end = ms(state.current_period_end);
@@ -248,7 +258,11 @@ function withProvider(state: SubscriptionState, snap: ProviderSnapshot): Subscri
 function startTrial(state: SubscriptionState, snap: ProviderSnapshot, now: number, cfg: LifecycleConfig): SubscriptionState {
   const t0 = reqMs(snap.authenticated_at, now);
   const startAt = ms(snap.start_at);
-  const trialEnd = startAt !== null && startAt > t0 ? startAt : trialAnchor(t0, cfg.trial_days);
+  const anchor = trialAnchor(t0, cfg.trial_days);
+  const funded = ms(state.funded_until ?? null);
+  // 13B-06: the provider's start_at is the coupon-deferred first debit; the trial keeps its natural anchor.
+  const trialEnd =
+    funded !== null && startAt !== null && startAt >= funded ? Math.min(anchor, startAt) : startAt !== null && startAt > t0 ? startAt : anchor;
   return {
     ...state,
     status: "trialing",
@@ -270,6 +284,8 @@ function activate(state: SubscriptionState, snap: ProviderSnapshot, now: number)
     status: "active",
     current_period_start: snap.current_start,
     current_period_end: snap.current_end,
+    // 13B-06: a paid period ends any coupon-funded one.
+    funded_by: null,
   };
   if (next.mandate_authenticated_at === null) next = { ...next, mandate_authenticated_at: iso(reqMs(snap.authenticated_at, now)) };
   // Out of order (the charge seen before the authentication): the trial that preceded the first charge is recorded.
@@ -297,7 +313,7 @@ function providerEvent(state: SubscriptionState, snap: ProviderSnapshot, now: nu
       if (s === "trialing" && !state.cancel_at_period_end) {
         const startAt = ms(snap.start_at);
         const trialStart = reqMs(state.trial_start, now);
-        if (startAt !== null && startAt > trialStart && startAt !== ms(state.trial_end)) {
+        if (startAt !== null && startAt > trialStart && startAt !== ms(state.trial_end) && startAt !== ms(state.funded_until ?? null)) {
           return result(withProvider({ ...state, trial_end: iso(startAt) }, snap), "RESCHEDULE", cfg);
         }
       }
@@ -390,6 +406,25 @@ function providerEvent(state: SubscriptionState, snap: ProviderSnapshot, now: nu
   }
 }
 
+/**
+ * 13B-06 FUND (SUB §14.4): a free coupon period follows the end of the trial (or paid period) up to the deferred debit. Returns the
+ * result when the rule applies (funded_until after the end), `unchanged` before the end, null when there is no funded period.
+ */
+function fund(state: SubscriptionState, end: number, now: number, cfg: LifecycleConfig): LifecycleResult | null {
+  const funded = ms(state.funded_until ?? null);
+  if (funded === null || funded <= end) return null;
+  if (now < end) return unchanged(state);
+  const next: SubscriptionState = {
+    ...state,
+    status: "active",
+    current_period_start: iso(end),
+    current_period_end: iso(funded),
+    funded_by: "coupon",
+    access_ends_at: iso(funded + cfg.buffer_hours * HOUR),
+  };
+  return { state: next, transition: "FUND", event_type: EVENT_TYPES.FUND };
+}
+
 function tickEvent(state: SubscriptionState, now: number, cfg: LifecycleConfig): LifecycleResult {
   const buffer = cfg.buffer_hours * HOUR;
   switch (state.status) {
@@ -399,6 +434,8 @@ function tickEvent(state: SubscriptionState, now: number, cfg: LifecycleConfig):
       if (state.cancel_at_period_end) {
         return now >= end ? { state: expire(state, end, cfg), transition: "T7", event_type: EVENT_TYPES.T7 } : unchanged(state);
       }
+      const funded = fund(state, end, now, cfg);
+      if (funded) return funded;
       if (now < end + buffer) return unchanged(state);
       // T3 time rule: no charge by the anchor + buffer.
       const next: SubscriptionState = {
@@ -416,12 +453,16 @@ function tickEvent(state: SubscriptionState, now: number, cfg: LifecycleConfig):
       if (state.cancel_at_period_end) {
         return now >= end ? { state: expire(state, end, cfg), transition: "T6", event_type: EVENT_TYPES.T6 } : unchanged(state);
       }
+      const funded = fund(state, end, now, cfg);
+      if (funded) return funded;
       if (now < end + buffer) return unchanged(state);
+      // 13B-06: the first debit after a coupon-funded period is a first charge (the first-charge grace).
+      const firstCharge = state.funded_by === "coupon" && state.provider_paid_count === 0;
       const next: SubscriptionState = {
         ...state,
         status: "past_due",
         past_due_since: iso(end),
-        grace_until: iso(end + cfg.renewal_grace_days * DAY),
+        grace_until: iso(end + (firstCharge ? cfg.first_charge_grace_days : cfg.renewal_grace_days) * DAY),
         halted_at: null,
       };
       return result(next, "T3", cfg);
@@ -503,5 +544,7 @@ export function incompleteState(): SubscriptionState {
     mandate_revoked_at: null,
     provider_status: null,
     provider_paid_count: 0,
+    funded_until: null,
+    funded_by: null,
   };
 }

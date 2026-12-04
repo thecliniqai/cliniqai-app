@@ -19,7 +19,7 @@ import { countKongCalls } from "../support/kong-calls";
 import { storageStatePath } from "../support/run-data";
 import { ownClinic, seedBookedToday, seedWaitingToday, tokensOfVisit, todayName, visitStatusOf } from "../support/today-data";
 import { countBoardRequests, countRscRequests, countStateRequests, openToday, rowInLane, rowOf, showLane } from "../support/today-page";
-import { uiSignIn } from "../support/password-journeys";
+import { switchUser, uiSignIn } from "../support/password-journeys";
 import { seededUserPassword } from "../../helpers/tenants";
 
 test.use({ storageState: storageStatePath("receptionist") });
@@ -69,8 +69,7 @@ test("@golden check-in is one action: the row moves to Waiting at once; the data
 test("@golden a check-in on one screen reaches another browser of the clinic within 2 s (private Realtime channel)", async ({ page, browser }) => {
   const clinic = await ownClinic();
   const { visitId, name } = await clinic.seed();
-  await page.context().clearCookies();
-  await uiSignIn(page, { email: clinic.receptionist.email, password: seededUserPassword() });
+  await switchUser(page, { email: clinic.receptionist.email, password: seededUserPassword() });
   await openToday(page);
   await expect(liveStatus(page)).toHaveText("Live", { timeout: 20_000 });
 

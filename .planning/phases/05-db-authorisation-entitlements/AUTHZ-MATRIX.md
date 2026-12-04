@@ -348,6 +348,14 @@ Principals:
 | `billing_internal.subscriptions_to_cancel` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.subscriptions_to_cancel` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.subscriptions_to_cancel` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.coupon_redemptions` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.coupon_redemptions` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.coupon_redemptions` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.coupon_redemptions` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.saas_refunds` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.saas_refunds` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.saas_refunds` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.saas_refunds` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.jobs` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.jobs` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `ops.jobs` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -478,6 +486,8 @@ Notes:
 - `billing_internal.billing_notices`: no API role holds USAGE on schema billing_internal; written only by public.billing_notices_system (service role)
 - `billing_internal.reconcile_findings`: no API role holds USAGE on schema billing_internal; written only by the billing jobs (service role)
 - `billing_internal.subscriptions_to_cancel`: no API role holds USAGE on schema billing_internal; written by the billing commands, worked by billing.housekeeping (service role)
+- `billing_internal.coupon_redemptions`: no API role holds USAGE on schema billing_internal; written only by the billing_internal coupon functions and the platform.* coupon RPCs
+- `billing_internal.saas_refunds`: no API role holds USAGE on schema billing_internal; written only by billing_internal.refund_request / settle_refund (platform.refund_payment, the refund jobs)
 - `ops.jobs`: no API role holds USAGE on schema ops
 - `ops.error_events`: no API role holds USAGE on schema ops
 - `ops.audit_seals`: no API role holds USAGE on schema ops

@@ -244,6 +244,24 @@ bootstrap SQL); the others can start now.
 - **13B-P6** Hosted Auth: "Allow new users to sign up" ON (staging, then production) with this merge. Code-less trial checkout
   stays closed until `platform_settings.public_signup_open = true` and `supplier_gstin` (+ `supplier_state`,
   `supplier_legal_name`) are set: no debit without a GSTIN.
+- **13B-P7** Approve the six billing retention rules (000186: `webhook_payloads_90d`, `incomplete_clinics_7d`,
+  `unconfirmed_users_7d`, `billing_notices_13m`, `billing_findings_13m`, `saas_billing_8y`) in production after a reviewed dry run
+  (`platform.retention_dry_run_all`, then `platform.approve_retention_rule`), as for V2-13 P-1. Until then they only count.
+- **13B-P8** (13b-ii, coupons) Razorpay test-mode offer checklist (SUB §14.9) before any percent/amount coupon: a flat offer with
+  `offer_id` and a future `start_at` (authorisation stays ₹5, the first debit is discounted), offer cycles end on time, "On Payment
+  Failure = block", an expired offer while linked, the longest future `start_at` accepted for UPI and card (UAT codes defer for
+  months). Only then set `platform_settings.offer_coupons_enabled = true` and register the Dashboard offers
+  (`platform.register_provider_offer`, docs/runbooks/subscriptions-sql.md "Coupons").
+- **13B-P9** (13b-ii) The UAT campaign: the UAT exit date (`free_until`, SUB-D11) and the tester emails; Claude prints the
+  `platform.create_coupon` / `generate_codes` snippet, you send each tester their link (`/onboarding/billing?code=…`). Codes are shown
+  once: keep the export private.
+- **13B-P10** (13b-ii) Razorpay test-mode refund checklist on staging: normal and `optimum`, partial and full, `refund.processed` /
+  `refund.failed` delivered, a refund made by hand in the Dashboard imported by the next reconcile; record ids only.
+- **13B-P11** (13b-ii) Retention: the `saas_billing_8y` rule now also counts refunds and the coupon redemptions invoices reference (all
+  kept 8 years, counts only); confirm the description in the next `platform.retention_dry_run_all` review.
+- **13B-P12** (13b-ii) GST: declare SaaS credit notes in GSTR-1 (manual in v2.0) and mark the FY done with
+  `update public.platform_settings set credit_notes_reported_through_fy = '<fy>';` (the `credit_note_reporting_due` alert warns from
+  1 November).
 - [x] **11-P5 gitleaks finding on the V2-13 branch (decision, one line).** Done 2026-11-30: the PO deleted the old V2-13 branch and approved the V2-13b fingerprint (d9b403af). The gitleaks security job flags a finding in `supabase/tests/database/idempotency.test.sql` on the V2-13 branch. Choose one: delete the old branch, or approve an ignore entry. Claude waits for your choice before changing that branch.
 
 ## 13. V2-13c: platform admin portal and tenant data lifecycle (PR #46, after its merge)
