@@ -64,7 +64,7 @@ describe("contentSecurityPolicy", () => {
 
   it("Razorpay only on the billing pages", () => {
     expect(policy).not.toContain("razorpay");
-    for (const path of ["/onboarding/billing", "/settings/billing", "/billing/locked", "/billing/locked/staff"]) {
+    for (const path of ["/onboarding/billing", "/settings/billing", "/settings/plan", "/billing/locked", "/billing/locked/staff"]) {
       const p = contentSecurityPolicy({ nonce: "x", pathname: path, supabaseUrl: SUPABASE });
       expect(directive(p, "connect-src"), path).toEqual(expect.arrayContaining(["https://api.razorpay.com", "https://lumberjack.razorpay.com"]));
       expect(directive(p, "frame-src"), path).toContain("https://api.razorpay.com");

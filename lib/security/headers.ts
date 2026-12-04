@@ -18,7 +18,7 @@ export const NONCE_HEADER = "x-nonce";
 export const CSP_HEADER = "content-security-policy";
 
 /** Pages that open the Razorpay checkout (subscriptions, SUBSCRIPTIONS_AND_PLANS; plan D-4). */
-export const BILLING_PAGE_PREFIXES = ["/onboarding/billing", "/settings/billing", "/billing/locked"] as const;
+export const BILLING_PAGE_PREFIXES = ["/onboarding/billing", "/settings/billing", "/settings/plan", "/billing/locked"] as const;
 const RAZORPAY_SCRIPT = "https://checkout.razorpay.com";
 const RAZORPAY_FRAME = "https://api.razorpay.com";
 const RAZORPAY_CONNECT = ["https://api.razorpay.com", "https://lumberjack.razorpay.com"] as const;
