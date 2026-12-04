@@ -2,11 +2,13 @@
 --   1. coupon_list / coupon_detail / refund_payment_once: SECURITY DEFINER, actor rule (non-admin, aal1 admin refused); the portal entries
 --      are INVOKER and authenticated only;
 --   2. a generated code is never returned by a read (list or detail; counts only);
---   3. refund_payment_once: one refund per request id (a repeat answers the first result, replayed), another request id refunds again
---      within the captured amount, a request id reused for another payment is refused; audited once per refund.
+--   3. refund_payment_once: a ui caller without a recent step-up (no fresh amr) is refused; a payment of another clinic is not found;
+--      one refund per request id (a repeat answers the first result, replayed; the same id with other terms or another payment is
+--      refused), another request id refunds again within the captured amount; audited once per refund with channel ui; coupon_detail
+--      is audited.
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(13);
+select plan(19);
 
 insert into auth.users (id, email) values
   ('13c05000-0000-4000-8000-000000000001', 'c13c05-admin@example.test'),
@@ -16,7 +18,8 @@ insert into public.tenants (id, name) values ('13c05000-0000-4000-8000-000000000
 insert into public.memberships (user_id, tenant_id, role) values
   ('13c05000-0000-4000-8000-000000000002', '13c05000-0000-4000-8000-00000000000a', 'owner');
 insert into public.saas_payments (id, tenant_id, provider, provider_payment_id, amount_paise, status, captured_at)
-values ('13c05000-0000-4000-8000-0000000000a1'::uuid, '13c05000-0000-4000-8000-00000000000a', 'razorpay', 'pay_Synth13C05a', 176882, 'captured', now() - interval '2 days');
+values ('13c05000-0000-4000-8000-0000000000a1'::uuid, '13c05000-0000-4000-8000-00000000000a', 'razorpay', 'pay_Synth13C05a', 176882, 'captured', now() - interval '2 days'),
+       ('13c05000-0000-4000-8000-0000000000a2'::uuid, '13c05000-0000-4000-8000-00000000000a', 'razorpay', 'pay_Synth13C05b', 176882, 'captured', now() - interval '1 day');
 
 create temp table c05 on commit drop as
   select (platform.create_coupon(jsonb_build_object('name', 'Synthetic UAT 13C-05', 'purpose', 'uat', 'kind', 'uat',
@@ -25,11 +28,14 @@ create temp table c05 on commit drop as
 create temp table c05_codes on commit drop as
   select platform.generate_codes((select id from c05), 3, 'SYN', true, null, '13c05000-0000-4000-8000-000000000001') as r;
 
-create function pg_temp.as_admin(p_aal text, p_sql text) returns text language plpgsql as $f$
+-- p_fresh: the JWT carries a password amr from now (the admin has no factor in this file, so that is the D-11 'sensitive' proof).
+create function pg_temp.as_admin(p_aal text, p_sql text, p_fresh boolean default true) returns text language plpgsql as $f$
 declare v_out text;
 begin
   begin
-    perform set_config('request.jwt.claims', json_build_object('sub', '13c05000-0000-4000-8000-000000000001', 'role', 'authenticated', 'aal', p_aal)::text, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', '13c05000-0000-4000-8000-000000000001', 'role', 'authenticated', 'aal', p_aal,
+      'amr', case when p_fresh then json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))))
+                  else json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now())) - 3600)) end)::text, true);
     set local role authenticated;
     execute p_sql into v_out;
     reset role;
@@ -60,12 +66,13 @@ $f$;
 select is(pg_temp.as_owner('select public.platform_coupon_list()::text'), 'error:42501:PLATFORM_ADMIN_REQUIRED', 'a clinic owner cannot list coupons');
 select is(pg_temp.as_admin('aal1', format('select public.platform_coupon_detail(%L)::text', (select id from c05))),
   'error:42501:PLATFORM_ADMIN_REQUIRED', 'an aal1 admin cannot read a coupon');
-select is(pg_temp.as_owner(format('select public.platform_refund_payment_once(%L, 100, ''normal'', ''goodwill'', ''x'', gen_random_uuid())::text', '13c05000-0000-4000-8000-0000000000a1')),
+select is(pg_temp.as_owner(format('select public.platform_refund_payment_once(%L, %L, 100, ''normal'', ''goodwill'', ''x'', gen_random_uuid())::text', '13c05000-0000-4000-8000-00000000000a', '13c05000-0000-4000-8000-0000000000a1')),
   'error:42501:PLATFORM_ADMIN_REQUIRED', 'a clinic owner cannot refund');
 select is_empty(
   $$ select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname in ('platform_coupon_list', 'platform_coupon_detail', 'platform_refund_payment_once',
-            'platform_create_coupon', 'platform_generate_codes', 'platform_apply_coupon_to_tenant')
+            'platform_create_coupon', 'platform_generate_codes', 'platform_apply_coupon_to_tenant', 'platform_register_provider_offer',
+            'platform_set_coupon_status', 'platform_revoke_redemption')
         and (p.prosecdef or has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('service_role', p.oid, 'EXECUTE')) $$,
   'the coupon portal entries are INVOKER and authenticated only');
 
@@ -79,18 +86,36 @@ select is_empty(
   'no generated code appears in the list or the detail (counts only)');
 select is((pg_temp.as_admin('aal2', format('select public.platform_coupon_detail(%L)::text', (select id from c05)))::jsonb -> 'codes' ->> 'active'), '3',
   'the detail counts the codes by status');
+select ok((select count(*) from public.platform_audit_log where action = 'coupon.detail' and channel = 'ui'
+            and actor_id = '13c05000-0000-4000-8000-000000000001' and payload ->> 'coupon_id' = (select id from c05)::text) > 0,
+  'the detail read is audited (coupon.detail, channel ui)');
 
 -- 3. ---------------------------------------------------------------------------------------------------------------------------------
-select is(pg_temp.as_admin('aal2', $$select (public.platform_refund_payment_once('13c05000-0000-4000-8000-0000000000a1'::uuid, 50000, 'normal', 'goodwill', 'synthetic goodwill', '13c05000-0000-4000-8000-00000000b001'::uuid) ->> 'replayed')$$),
+create function pg_temp.refund(p_payment text, p_amount bigint, p_request text, p_fresh boolean default true, p_code text default 'goodwill',
+                               p_tenant text default '13c05000-0000-4000-8000-00000000000a') returns text language sql as $f$
+  select pg_temp.as_admin('aal2', format('select public.platform_refund_payment_once(%L, %L, %s, ''normal'', %L, ''synthetic goodwill'', %L)::text',
+                                         p_tenant, p_payment, p_amount, p_code, p_request), p_fresh) $f$;
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 50000, '13c05000-0000-4000-8000-00000000b001', false),
+  'error:P0001:RECENT_AUTH_REQUIRED', 'an aal2 admin session without a recent step-up cannot refund (direct PostgREST call)');
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 50000, '13c05000-0000-4000-8000-00000000b001', true, 'goodwill', '13c05000-0000-4000-8000-00000000000b'),
+  'error:P0002:PAYMENT_NOT_FOUND', 'a payment named with another clinic is not found');
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 50000, '13c05000-0000-4000-8000-00000000b001')::jsonb ->> 'replayed',
   'false', 'the first request refunds');
-select is(pg_temp.as_admin('aal2', $$select (public.platform_refund_payment_once('13c05000-0000-4000-8000-0000000000a1'::uuid, 50000, 'normal', 'goodwill', 'synthetic goodwill', '13c05000-0000-4000-8000-00000000b001'::uuid) ->> 'replayed')$$),
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 50000, '13c05000-0000-4000-8000-00000000b001')::jsonb ->> 'replayed',
   'true', 'the same request id again answers the first result');
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 60000, '13c05000-0000-4000-8000-00000000b001'),
+  'error:P0001:INPUT_INVALID', 'the same request id with another amount is refused');
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a2', 50000, '13c05000-0000-4000-8000-00000000b001'),
+  'error:P0001:INPUT_INVALID', 'the same request id for another payment is refused');
 select is((select count(*)::int from billing_internal.saas_refunds where saas_payment_id = '13c05000-0000-4000-8000-0000000000a1'::uuid), 1,
   'one refund row for the repeated request');
-select is(pg_temp.as_admin('aal2', $$select public.platform_refund_payment_once('13c05000-0000-4000-8000-0000000000a1'::uuid, 200000, 'normal', 'goodwill', 'x', gen_random_uuid())::text$$),
-  'error:P0001:REFUND_EXCEEDS_CAPTURED', 'a new request beyond the captured amount is refused (13b rule)');
-select is((select count(*)::int from public.platform_audit_log where action = 'refund.requested' and actor_id = '13c05000-0000-4000-8000-000000000001'), 1,
-  'the refund is audited once, channel ui');
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 30000, '13c05000-0000-4000-8000-00000000b002')::jsonb ->> 'replayed',
+  'false', 'another request id refunds again within the captured amount');
+select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 200000, '13c05000-0000-4000-8000-00000000b003'),
+  'error:P0001:REFUND_EXCEEDS_CAPTURED', 'a new request beyond what is left is refused (13b rule)');
+select is((select count(*)::int from public.platform_audit_log where action = 'refund.requested' and channel = 'ui'
+             and actor_id = '13c05000-0000-4000-8000-000000000001'), 2,
+  'each refund is audited once, channel ui');
 
 select * from finish();
 rollback;

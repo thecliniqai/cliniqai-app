@@ -34,6 +34,8 @@ export interface CouponDetail {
   coupon: CouponTerms;
   codes: Record<string, number>;
   assignedCodes: number;
+  /** All redemptions of the campaign; `redemptions` lists the newest 500. */
+  redemptionsTotal: number;
   offers: Array<{ id: string; supplyType: string; providerOfferId: string; offerAmountPaise: number; redemptionType: string; cycles: number | null }>;
   redemptions: Array<{ id: string; tenantId: string; clinicName: string; status: string; channel: string | null; appliedAt: string | null; freeUntil: string | null }>;
 }
@@ -73,6 +75,7 @@ export function parseCouponDetail(raw: unknown): CouponDetail | null {
     coupon: terms(rec(r.coupon)),
     codes: Object.fromEntries(Object.entries(rec(r.codes)).map(([k, v]) => [k, n(v) ?? 0])),
     assignedCodes: n(r.assigned_codes) ?? 0,
+    redemptionsTotal: n(r.redemptions_total) ?? 0,
     offers: list(r.offers).map((o) => ({
       id: String(o.id ?? ""),
       supplyType: s(o.supply_type) ?? "",

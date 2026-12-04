@@ -111,6 +111,11 @@ export default async function PlatformCouponPage({ params }: { params: Promise<{
         <h2 id="coupon-redemptions" className="text-title-3 font-semibold">
           Redemptions
         </h2>
+        {detail.redemptionsTotal > detail.redemptions.length ? (
+          <p className="text-body-sm text-fg-muted">
+            The newest {detail.redemptions.length} of {detail.redemptionsTotal}.
+          </p>
+        ) : null}
         {detail.redemptions.length === 0 ? (
           <p className="text-body-sm text-fg-muted">No redemptions yet.</p>
         ) : (

@@ -5064,6 +5064,7 @@ export type Database = {
           p_reason_code: string;
           p_request: string;
           p_speed: string;
+          p_tenant: string;
         };
         Returns: Json;
       };

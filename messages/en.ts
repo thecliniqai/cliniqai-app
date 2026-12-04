@@ -275,6 +275,8 @@ export const en = {
         LOCK_TIMEOUT: "Another change is in progress. Try again in a moment.",
         // V2-13c 13C-05
         TOTP_CODE_INVALID: "That authenticator code didn't work. Enter the current code from your app.",
+        RATE_LIMITED: "Too many attempts. Wait a few minutes and try again.",
+        RECENT_AUTH_REQUIRED: "Confirm it's you with a code from your authenticator, then try again.",
         OFFER_COUPONS_DISABLED: "Percent and amount coupons are switched off in the platform settings.",
         PAYMENT_NOT_CAPTURED: "Only a captured payment can be refunded.",
         REFUND_TOO_OLD: "This payment is older than 6 months: refund it by hand outside the app.",

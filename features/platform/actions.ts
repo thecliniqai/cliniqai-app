@@ -13,6 +13,9 @@ import { DEFAULT_CLINIC_TZ as PLATFORM_TZ, isYmd, zonedDateTimeToUtcIso } from "
 import { en } from "@/messages/en";
 import { deleteMemberTotpFactors } from "@/features/platform/system";
 import { parseWhoami, portalReady } from "./guard";
+import { enforce } from "@/lib/rate-limit/limit";
+import { recordAuthEvent } from "@/features/auth/security";
+import { authErrorCodeOf, isRateLimitCode } from "@/features/auth/errors";
 
 /**
  * V2-13c 13C-02 (SUB §9.3, SUB-09; D-2, D-13, D-14; T-13C-01, T-13C-06): the portal's writes. Guard kind `platform`
@@ -70,7 +73,7 @@ async function rpcFailure(event: `${string}.${string}`, error: DbErrorLike): Pro
     case "VALIDATION_FAILED":
       return fail("invalid_input", mapped.reason);
     case "FORBIDDEN":
-      return fail("forbidden", mapped.reason === "MFA_RESET_REFUSED" ? mapped.reason : undefined);
+      return fail("forbidden", mapped.reason === "MFA_RESET_REFUSED" || mapped.reason === "RECENT_AUTH_REQUIRED" ? mapped.reason : undefined);
     case "NOT_FOUND":
       return fail("not_found", mapped.reason);
     case "CONFLICT":
@@ -552,9 +555,11 @@ const refundInput = z.object({
 });
 
 /**
- * SUB §14.7 Refund (13b-ii platform.refund_payment behind 000195's request id): the admin proves themselves again with a code from
- * their authenticator (a fresh aal2 step-up on this session, every verified factor tried) before one refund is requested; a repeat of
- * the same request id (double click, retried submit) answers the first result. The refund job and the credit note follow 13b-ii.
+ * SUB §14.7 Refund (13b-ii platform.refund_payment behind 000195's request id). The admin proves themselves again with a code from
+ * their authenticator on every refund (a fresh TOTP step-up on this session; the D-11 reauth limits per session and per user apply;
+ * `auth.reauthenticated` on success, a warning event on failure); the database repeats the rule (000195: a ui caller needs a recent
+ * TOTP amr, private.assert_recent_auth), so a direct PostgREST call without the step-up is refused. A repeat of the same request id
+ * answers the first result; the payment must belong to the page's clinic. The refund job and the credit note follow 13b-ii.
  */
 export async function refundPaymentAction(input: unknown): Promise<PlatformActionResult<{ refundId: string; replayed: boolean }>> {
   await markAction("platform.refund_payment_action");
@@ -564,6 +569,10 @@ export async function refundPaymentAction(input: unknown): Promise<PlatformActio
   if (!parsed.success) return fail("invalid_input");
   const v = parsed.data;
   const db = await createClient();
+  const userId = (await getSessionClaims()).userId;
+  for (const policy of ["auth.reauth.session", "auth.reauth.user"] as const) {
+    if (!(await enforce(db, policy)).ok) return fail("refused", "RATE_LIMITED");
+  }
   const { data: list, error: listError } = await db.auth.mfa.listFactors();
   if (listError) return fail("unavailable");
   const verified = list?.totp?.filter((f) => f.status === "verified") ?? [];
@@ -572,8 +581,13 @@ export async function refundPaymentAction(input: unknown): Promise<PlatformActio
     ({ error: stepUp } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code: v.totpCode }));
     if (!stepUp) break;
   }
-  if (stepUp) return fail("forbidden", "TOTP_CODE_INVALID");
+  if (stepUp) {
+    log.warn({ event: "platform.refund.step_up_failed", requestId: await getRequestId() });
+    return isRateLimitCode(authErrorCodeOf(stepUp)) ? fail("refused", "RATE_LIMITED") : fail("forbidden", "TOTP_CODE_INVALID");
+  }
+  await recordAuthEvent("auth.reauthenticated", { userId, method: "totp", aal: "aal2" });
   const { data, error } = await db.rpc("platform_refund_payment_once", {
+    p_tenant: v.targetTenantId,
     p_payment: v.paymentId,
     p_amount_paise: v.amountPaise,
     p_speed: v.speed,

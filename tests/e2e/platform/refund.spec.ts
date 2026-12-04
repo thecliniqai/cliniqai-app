@@ -39,7 +39,7 @@ test("@golden 13C-05: refund with a fresh authenticator code → one refund, aud
   await awaitHydrated(page, `[data-platform-tenant="${clinic.tenantId}"]`);
 
   const openRefund = async () => {
-    await page.getByRole("button", { name: "Refund this payment" }).click();
+    await page.getByRole("button", { name: /^Refund ₹1,768.82 of / }).click();
     const dialog = page.locator("[data-refund-dialog]");
     await expect(dialog).toBeVisible();
     await dialog.getByLabel(/^Amount/).fill("500");
@@ -80,7 +80,7 @@ test("@golden 13C-05: refund with a fresh authenticator code → one refund, aud
     // The same request id again (a retried submit): the first refund answers, nothing new is requested.
     const [requestId] = psql(`select request_id from private.platform_refund_requests where (result ->> 'refund_id')::uuid = '${refundId}'`);
     const [replayed] = psql(
-      `select platform.refund_payment_once('${paymentId}', 50000, 'normal', 'goodwill', 'x', '${requestId}', '${admin.userId}') ->> 'replayed'`,
+      `select platform.refund_payment_once('${clinic.tenantId}', '${paymentId}', 50000, 'normal', 'goodwill', 'x', '${requestId}', '${admin.userId}') ->> 'replayed'`,
     );
     expect(replayed).toBe("true");
     expect(psql(`select count(*) from billing_internal.saas_refunds where saas_payment_id = '${paymentId}'`)).toEqual(["1"]);

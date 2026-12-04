@@ -382,10 +382,13 @@ column private.invoice_counters.last_value integer not_null=t default=- identity
 column private.invoice_counters.tenant_id uuid not_null=t default=- identity=- generated=-
 column private.invoice_counters.updated_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column private.platform_refund_requests.actor_id uuid not_null=t default=- identity=- generated=-
+column private.platform_refund_requests.amount_paise bigint not_null=t default=- identity=- generated=-
 column private.platform_refund_requests.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column private.platform_refund_requests.payment_id uuid not_null=t default=- identity=- generated=-
+column private.platform_refund_requests.reason_code text not_null=t default=- identity=- generated=-
 column private.platform_refund_requests.request_id uuid not_null=t default=- identity=- generated=-
 column private.platform_refund_requests.result jsonb not_null=t default=- identity=- generated=-
+column private.platform_refund_requests.speed text not_null=t default=- identity=- generated=-
 column private.platform_session_activity.last_seen timestamp with time zone not_null=t default=now() identity=- generated=-
 column private.platform_session_activity.session_id uuid not_null=t default=- identity=- generated=-
 column private.platform_session_activity.user_id uuid not_null=t default=- identity=- generated=-
@@ -1537,6 +1540,7 @@ constraint private.invoice_counters.invoice_counters_fy_check CHECK ((fy ~ '^[0-
 constraint private.invoice_counters.invoice_counters_last_value_check CHECK ((last_value >= 0))
 constraint private.invoice_counters.invoice_counters_pkey PRIMARY KEY (tenant_id, fy)
 constraint private.invoice_counters.invoice_counters_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint private.platform_refund_requests.platform_refund_requests_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES saas_payments(id) ON DELETE CASCADE
 constraint private.platform_refund_requests.platform_refund_requests_pkey PRIMARY KEY (request_id)
 constraint private.platform_session_activity.platform_session_activity_pkey PRIMARY KEY (session_id)
 constraint private.rate_limit_buckets.rate_limit_buckets_count_check CHECK ((count >= 1))
@@ -2281,8 +2285,8 @@ function platform.apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason te
 function platform.approve_purge(p_batch uuid, p_confirm text, p_reason text, p_override_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=f4447d32ac6c50486adc31f0dc6d3148
 function platform.approve_retention_rule(p_rule text, p_run_id uuid, p_note text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=9fa4fb54a0900bc1bf0ab368f0c9c187
 function platform.cancel_purge_batch(p_batch uuid, p_reason text, p_actor uuid) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=b1629174bdf4ba104e5df5637f1dae43
-function platform.coupon_detail(p_coupon uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=bc50cccc0a9b2fd99876c4e5ead07bb2
-function platform.coupon_list(p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=2ac33f95a6ea93560ea5fe048aba6a55
+function platform.coupon_detail(p_coupon uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=1fa3199d3d10de0eb176bf5f737e3b1c
+function platform.coupon_list(p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=9fa107bf9dbf320a4bc6e29f3672adf5
 function platform.create_coupon(p_spec jsonb, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=ef9fed0f3943de2870c4d4878ec92521
 function platform.create_plan_price(p_plan_code text, p_billing_model text, p_base_amount_paise bigint, p_tax_rate_bp integer, p_tax_inclusive boolean, p_provider_plan_id text, p_active_from timestamp with time zone, p_actor uuid) returns plan_prices lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2314301414275bd3ecfc582ee5227980
 function platform.dead_letters(p_actor uuid) returns TABLE(job_id uuid, kind text, attempts integer, last_error_code text, created_at timestamp with time zone, finished_at timestamp with time zone) lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=92bdef5d0f559bacf9eea38387487789
@@ -2295,7 +2299,7 @@ function platform.open_alerts(p_actor uuid) returns TABLE(alert_id uuid, rule te
 function platform.plans_catalogue(p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=0556c5078dc68d778bfe31eb427d2dee
 function platform.purge_dry_run(p_tenants uuid[], p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=75647ad128f5214076eba7327eff2887
 function platform.refund_payment(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=bf5a4cb6f2c2c9d7157276f2bcddfd6e
-function platform.refund_payment_once(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=30df7e8f4d62d43fc5c14fcf9eb2c0ce
+function platform.refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=f8e580035fd4cb1c91fa48ae479589ad
 function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=e14b35f694d88c6ce575d35f8f387b31
 function platform.replay_dead_letter(p_job uuid, p_reason text, p_actor uuid) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=a7bddd4226c5753608ce22989599afd2
 function platform.request_reconcile(p_tenant uuid, p_reason text, p_actor uuid) returns uuid lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=79841921bf18f9e8ef1bb2bbbc720f1c
@@ -2682,7 +2686,7 @@ function public.permission_matrix() returns TABLE(role text, perm text) lang=sql
 function public.platform_apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=e9ff8a3206f22310277c4c2673921019
 function public.platform_approve_purge(p_batch uuid, p_confirm text, p_reason text, p_override_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=87861fc86a1dd454bdee672c86741a9e
 function public.platform_cancel_purge_batch(p_batch uuid, p_reason text) returns void lang=sql security_definer=f volatility=v config=search_path="" body_md5=7ca7b0d597ffe5adf0d0d8ff6ca13b1d
-function public.platform_coupon_detail(p_coupon uuid) returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=1c9f28f900414dc426748b5be7c8835c
+function public.platform_coupon_detail(p_coupon uuid) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=1c9f28f900414dc426748b5be7c8835c
 function public.platform_coupon_list() returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=b0271421c4dbc2d04be2ad61dc23ad5d
 function public.platform_create_coupon(p_spec jsonb) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=872bc9e2660c6e5aadff301b240554b3
 function public.platform_create_plan_price(p_plan_code text, p_base_amount_paise bigint, p_tax_rate_bp integer, p_provider_plan_id text, p_active_from timestamp with time zone) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=db59f37d6a2705cd6dfd59cadc895871
@@ -2694,7 +2698,7 @@ function public.platform_lifecycle_queue() returns jsonb lang=sql security_defin
 function public.platform_open_alerts() returns SETOF jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=ae6dc74be92a719302c59a7ecfdce568
 function public.platform_plans_catalogue() returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=f0d8f930324a4b9f39003bfa8724defd
 function public.platform_purge_dry_run(p_tenants uuid[]) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=5cf57a80514d167ae933fe9d96122cdf
-function public.platform_refund_payment_once(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=fc97d439b7b072822c05e0489a87ad24
+function public.platform_refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=97ca4c26568e36ce715428fde463c7c0
 function public.platform_register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_provider_offer_id text, p_offer_amount_paise bigint, p_redemption_type text, p_cycles integer) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=659e32b9c0ec8b9fceb22d259438adce
 function public.platform_replay_dead_letter(p_job uuid, p_reason text) returns void lang=sql security_definer=f volatility=v config=search_path="" body_md5=02351647f91512300aff8c25453a7333
 function public.platform_request_reconcile(p_tenant uuid, p_reason text) returns uuid lang=sql security_definer=f volatility=v config=search_path="" body_md5=a5069a94745f63ba9d5b2121efd65184
@@ -3009,8 +3013,8 @@ grant function platform.purge_dry_run(p_tenants uuid[], p_actor uuid) EXECUTE to
 grant function platform.purge_dry_run(p_tenants uuid[], p_actor uuid) EXECUTE to service_role
 grant function platform.refund_payment(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.refund_payment(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid) EXECUTE to service_role
-grant function platform.refund_payment_once(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) EXECUTE to authenticated
-grant function platform.refund_payment_once(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) EXECUTE to service_role
+grant function platform.refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) EXECUTE to authenticated
+grant function platform.refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) EXECUTE to service_role
 grant function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) EXECUTE to authenticated
 grant function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) EXECUTE to service_role
 grant function platform.replay_dead_letter(p_job uuid, p_reason text, p_actor uuid) EXECUTE to authenticated
@@ -3233,7 +3237,7 @@ grant function public.platform_lifecycle_queue() EXECUTE to authenticated
 grant function public.platform_open_alerts() EXECUTE to authenticated
 grant function public.platform_plans_catalogue() EXECUTE to authenticated
 grant function public.platform_purge_dry_run(p_tenants uuid[]) EXECUTE to authenticated
-grant function public.platform_refund_payment_once(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid) EXECUTE to authenticated
+grant function public.platform_refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid) EXECUTE to authenticated
 grant function public.platform_register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_provider_offer_id text, p_offer_amount_paise bigint, p_redemption_type text, p_cycles integer) EXECUTE to authenticated
 grant function public.platform_replay_dead_letter(p_job uuid, p_reason text) EXECUTE to authenticated
 grant function public.platform_request_reconcile(p_tenant uuid, p_reason text) EXECUTE to authenticated
@@ -4019,6 +4023,7 @@ index private.command_hash_key_pkey CREATE UNIQUE INDEX command_hash_key_pkey ON
 index private.command_results_created_at_idx CREATE INDEX command_results_created_at_idx ON private.command_results USING btree (created_at)
 index private.command_results_pkey CREATE UNIQUE INDEX command_results_pkey ON private.command_results USING btree (tenant_id, client_request_id)
 index private.idempotency_keys_pkey CREATE UNIQUE INDEX idempotency_keys_pkey ON private.idempotency_keys USING btree (principal, key)
+index private.idx_platform_refund_requests_payment CREATE INDEX idx_platform_refund_requests_payment ON private.platform_refund_requests USING btree (payment_id)
 index private.invoice_counters_pkey CREATE UNIQUE INDEX invoice_counters_pkey ON private.invoice_counters USING btree (tenant_id, fy)
 index private.platform_refund_requests_pkey CREATE UNIQUE INDEX platform_refund_requests_pkey ON private.platform_refund_requests USING btree (request_id)
 index private.platform_session_activity_pkey CREATE UNIQUE INDEX platform_session_activity_pkey ON private.platform_session_activity USING btree (session_id)
@@ -4515,7 +4520,7 @@ relation private.command_hash_key kind=r rls=t force_rls=f
 relation private.command_results kind=r rls=t force_rls=f
 relation private.idempotency_keys kind=r rls=t force_rls=f
 relation private.invoice_counters kind=r rls=t force_rls=f
-relation private.platform_refund_requests kind=r rls=f force_rls=f
+relation private.platform_refund_requests kind=r rls=t force_rls=f
 relation private.platform_session_activity kind=r rls=f force_rls=f
 relation private.rate_limit_buckets kind=r rls=t force_rls=f
 relation private.restricted_patients kind=r rls=f force_rls=f

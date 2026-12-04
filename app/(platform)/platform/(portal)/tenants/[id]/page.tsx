@@ -220,9 +220,6 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
                     <TableHead>{t.col_status}</TableHead>
                     <TableHead>{t.col_method}</TableHead>
                     <TableHead className="text-right">{t.col_refunded}</TableHead>
-                    <TableHead>
-                      <span className="sr-only">{t.section_actions}</span>
-                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -233,11 +230,6 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
                       <TableCell>{p.status}</TableCell>
                       <TableCell>{p.method ?? ""}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatINR(p.refundedPaise)}</TableCell>
-                      <TableCell>
-                        {(p.status === "captured" || p.status === "refunded") && p.capturedAt && p.amountPaise > p.refundedPaise ? (
-                          <RefundDialog tenantId={tenantId} paymentId={p.id} refundablePaise={p.amountPaise - p.refundedPaise} />
-                        ) : null}
-                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -245,6 +237,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
             </TableContainer>
           )}
         </section>
+        <RefundActions tenantId={tenantId} payments={detail.payments} />
         <section aria-labelledby="tenant-invoices" className="space-y-2">
           <h2 id="tenant-invoices" className="text-title-3 font-semibold">
             {t.section_invoices}
@@ -386,4 +379,25 @@ function formatBytes(bytes: number): string {
     i += 1;
   }
   return `${v.toFixed(1)} ${units[i]}`;
+}
+
+/** 13C-05: one Refund per refundable payment, outside the sideways-scrolling table (a wide table's last column is off screen at 360 px). */
+function RefundActions({ tenantId, payments }: { tenantId: string; payments: TenantDetail["payments"] }) {
+  const refundable = payments.filter(
+    (p) => (p.status === "captured" || p.status === "refunded") && p.capturedAt !== null && p.amountPaise > p.refundedPaise,
+  );
+  if (refundable.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2" data-refund-actions>
+      {refundable.map((p) => (
+        <RefundDialog
+          key={p.id}
+          tenantId={tenantId}
+          paymentId={p.id}
+          refundablePaise={p.amountPaise - p.refundedPaise}
+          label={`Refund ${formatINR(p.amountPaise)} of ${formatPlatformDate(p.capturedAt ?? p.createdAt)}`}
+        />
+      ))}
+    </div>
+  );
 }

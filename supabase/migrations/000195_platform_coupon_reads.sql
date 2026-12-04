@@ -4,9 +4,13 @@
 -- 1. Reads (actor rule, closed keys): platform.coupon_list() (campaigns with their terms and counts) and platform.coupon_detail(coupon)
 --    (terms, code counts by status, provider offers, redemptions with the clinic name). A code itself is NEVER returned by a read: it is
 --    shown once, by platform.generate_codes, and exported to CSV in the browser (13B-06).
--- 2. platform.refund_payment_once(payment, amount, speed, reason_code, reason, request): platform.refund_payment (13B-07) behind a client
---    request id: a repeated request (a double click, a retried submit) answers the first result and requests nothing new
---    (private.platform_refund_requests, postgres only).
+--    Capped at 500 campaigns / 500 redemptions (with the totals). coupon_detail is audited (coupon.detail), as tenant.detail is.
+-- 2. platform.refund_payment_once(tenant, payment, amount, speed, reason_code, reason, request): platform.refund_payment (13B-07) behind
+--    a client request id: a repeated request (a double click, a retried submit) answers the first result and requests nothing new
+--    (private.platform_refund_requests, postgres only); the same id with other terms, another payment or another admin is refused.
+--    The payment must belong to the named clinic. A ui caller (portal) needs a recent TOTP step-up on its JWT
+--    (private.assert_recent_auth('sensitive'), D-11): the portal's Refund asks for a code every time, and a direct PostgREST call
+--    with an old aal2 session is refused (RECENT_AUTH_REQUIRED).
 -- 3. Caller-bound portal entries (SECURITY INVOKER, authenticated only, as 000187/000188) for the reads and for the 13b-ii platform
 --    writes the screens call: create_coupon, generate_codes, register_provider_offer, set_coupon_status, revoke_redemption,
 --    apply_coupon_to_tenant, refund_payment_once.
@@ -28,25 +32,31 @@ BEGIN
         'valid_from', c.valid_from, 'valid_to', c.valid_to, 'max_redemptions', c.max_redemptions, 'created_at', c.created_at,
         'codes', (SELECT count(*) FROM billing_internal.coupon_codes k WHERE k.coupon_id = c.id),
         'redemptions', (SELECT count(*) FROM billing_internal.coupon_redemptions r WHERE r.coupon_id = c.id))
-        ORDER BY c.created_at DESC) FROM billing_internal.coupons c), '[]'::jsonb);
+        ORDER BY c.created_at DESC) FROM (SELECT * FROM billing_internal.coupons x ORDER BY x.created_at DESC LIMIT 500) c), '[]'::jsonb);
 END;
 $$;
 
 CREATE FUNCTION platform.coupon_detail(p_coupon uuid, p_actor uuid DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+    v_actor uuid;
+    v_channel text;
     c billing_internal.coupons;
+    v_total bigint;
 BEGIN
-    PERFORM private.platform_actor(p_actor);
+    SELECT x.actor, x.channel INTO v_actor, v_channel FROM private.platform_actor(p_actor) x;
     SELECT * INTO c FROM billing_internal.coupons x WHERE x.id = p_coupon;
     IF NOT FOUND THEN
         RAISE 'COUPON_NOT_FOUND' USING ERRCODE = 'P0002';
     END IF;
+    SELECT count(*) INTO v_total FROM billing_internal.coupon_redemptions r WHERE r.coupon_id = c.id;
+    INSERT INTO public.platform_audit_log (actor_id, channel, action, payload)
+    VALUES (v_actor, v_channel, 'coupon.detail', jsonb_build_object('coupon_id', c.id, 'redemptions', v_total));
     RETURN jsonb_build_object(
         'coupon', jsonb_build_object(
             'id', c.id, 'name', c.name, 'purpose', c.purpose, 'kind', c.kind, 'status', c.status,
@@ -65,54 +75,71 @@ BEGIN
             'offer_amount_paise', o.offer_amount_paise, 'redemption_type', o.redemption_type, 'cycles', o.cycles,
             'registered_at', o.registered_at, 'verified_at', o.verified_at) ORDER BY o.registered_at)
             FROM billing_internal.coupon_provider_offers o WHERE o.coupon_id = c.id), '[]'::jsonb),
+        'redemptions_total', v_total,
         'redemptions', coalesce((SELECT jsonb_agg(jsonb_build_object(
             'id', r.id, 'tenant_id', r.tenant_id, 'clinic_name', t.name, 'status', r.status, 'channel', r.channel,
             'applied_at', r.applied_at, 'start_at', r.start_at, 'free_until', r.free_until, 'ends_at', r.ends_at,
             'cycles_total', r.cycles_total, 'cycles_used', r.cycles_used) ORDER BY r.reserved_at DESC)
-            FROM billing_internal.coupon_redemptions r JOIN public.tenants t ON t.id = r.tenant_id
-           WHERE r.coupon_id = c.id), '[]'::jsonb));
+            FROM (SELECT * FROM billing_internal.coupon_redemptions y WHERE y.coupon_id = c.id ORDER BY y.reserved_at DESC LIMIT 500) r
+            JOIN public.tenants t ON t.id = r.tenant_id), '[]'::jsonb));
 END;
 $$;
 
 -- 2. ---------------------------------------------------------------------------------------------------------------------------------
 CREATE TABLE private.platform_refund_requests (
     request_id uuid PRIMARY KEY,
-    payment_id uuid NOT NULL,
+    payment_id uuid NOT NULL REFERENCES public.saas_payments (id) ON DELETE CASCADE,
     actor_id uuid NOT NULL,
+    amount_paise bigint NOT NULL,
+    speed text NOT NULL,
+    reason_code text NOT NULL,
     result jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX idx_platform_refund_requests_payment ON private.platform_refund_requests (payment_id);
+ALTER TABLE private.platform_refund_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.platform_refund_requests FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON TABLE private.platform_refund_requests IS
-    'V2-13c 13C-05: the first result of each portal refund request id (a repeated submit answers it again). postgres only.';
+    'V2-13c 13C-05: the first result of each portal refund request id with its terms (a repeated submit answers it again). postgres only; RLS on, no policy.';
 
-CREATE FUNCTION platform.refund_payment_once(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text,
-                                             p_request uuid, p_actor uuid DEFAULT NULL)
+CREATE FUNCTION platform.refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text,
+                                             p_reason text, p_request uuid, p_actor uuid DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = ''
+SET lock_timeout = '5s'
 AS $$
 DECLARE
     v_actor uuid;
+    v_channel text;
     v_prior private.platform_refund_requests;
     v_res jsonb;
 BEGIN
-    SELECT a.actor INTO v_actor FROM private.platform_actor(p_actor) a;
-    IF p_request IS NULL THEN
+    SELECT a.actor, a.channel INTO v_actor, v_channel FROM private.platform_actor(p_actor) a;
+    IF v_channel = 'ui' THEN
+        PERFORM private.assert_recent_auth('sensitive');
+    END IF;
+    IF p_request IS NULL OR p_tenant IS NULL THEN
         RAISE 'INPUT_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.saas_payments sp WHERE sp.id = p_payment AND sp.tenant_id = p_tenant) THEN
+        RAISE 'PAYMENT_NOT_FOUND' USING ERRCODE = 'P0002';
     END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('platform.refund:' || p_request::text, 0));
     SELECT * INTO v_prior FROM private.platform_refund_requests x WHERE x.request_id = p_request;
     IF FOUND THEN
-        IF v_prior.payment_id IS DISTINCT FROM p_payment OR v_prior.actor_id IS DISTINCT FROM v_actor THEN
+        IF v_prior.payment_id IS DISTINCT FROM p_payment OR v_prior.actor_id IS DISTINCT FROM v_actor
+           OR v_prior.amount_paise IS DISTINCT FROM p_amount_paise OR v_prior.speed IS DISTINCT FROM p_speed
+           OR v_prior.reason_code IS DISTINCT FROM p_reason_code THEN
             RAISE 'INPUT_INVALID' USING ERRCODE = 'P0001';
         END IF;
         RETURN v_prior.result || jsonb_build_object('replayed', true);
     END IF;
     v_res := platform.refund_payment(p_payment, p_amount_paise, p_speed, p_reason_code, p_reason, p_actor);
-    INSERT INTO private.platform_refund_requests (request_id, payment_id, actor_id, result) VALUES (p_request, p_payment, v_actor, v_res);
+    INSERT INTO private.platform_refund_requests (request_id, payment_id, actor_id, amount_paise, speed, reason_code, result)
+    VALUES (p_request, p_payment, v_actor, p_amount_paise, p_speed, p_reason_code, v_res);
     RETURN v_res || jsonb_build_object('replayed', false);
 END;
 $$;
@@ -122,7 +149,7 @@ DECLARE
     v_sig text;
 BEGIN
     FOREACH v_sig IN ARRAY ARRAY['platform.coupon_list(uuid)', 'platform.coupon_detail(uuid, uuid)',
-                                 'platform.refund_payment_once(uuid, bigint, text, text, text, uuid, uuid)']
+                                 'platform.refund_payment_once(uuid, uuid, bigint, text, text, text, uuid, uuid)']
     LOOP
         EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_sig);
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', v_sig);
@@ -134,7 +161,7 @@ $$;
 CREATE FUNCTION public.platform_coupon_list() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$ select platform.coupon_list() $$;
 CREATE FUNCTION public.platform_coupon_detail(p_coupon uuid) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$ select platform.coupon_detail(p_coupon) $$;
+LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$ select platform.coupon_detail(p_coupon) $$;
 CREATE FUNCTION public.platform_create_coupon(p_spec jsonb) RETURNS jsonb
 LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$ select to_jsonb(platform.create_coupon(p_spec)) $$;
 CREATE FUNCTION public.platform_generate_codes(p_coupon uuid, p_count integer, p_prefix text, p_single_use boolean, p_assigned_emails text[])
@@ -153,10 +180,10 @@ CREATE FUNCTION public.platform_revoke_redemption(p_redemption uuid, p_reason te
 LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$ select to_jsonb(platform.revoke_redemption(p_redemption, p_reason)) $$;
 CREATE FUNCTION public.platform_apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text) RETURNS jsonb
 LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$ select to_jsonb(platform.apply_coupon_to_tenant(p_tenant, p_code, p_reason)) $$;
-CREATE FUNCTION public.platform_refund_payment_once(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text,
-                                                    p_request uuid) RETURNS jsonb
+CREATE FUNCTION public.platform_refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text,
+                                                    p_reason text, p_request uuid) RETURNS jsonb
 LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
-  select platform.refund_payment_once(p_payment, p_amount_paise, p_speed, p_reason_code, p_reason, p_request) $$;
+  select platform.refund_payment_once(p_tenant, p_payment, p_amount_paise, p_speed, p_reason_code, p_reason, p_request) $$;
 
 DO $$
 DECLARE
@@ -167,7 +194,7 @@ BEGIN
                                  'public.platform_register_provider_offer(uuid, uuid, text, text, bigint, text, integer)',
                                  'public.platform_set_coupon_status(uuid, text, text)', 'public.platform_revoke_redemption(uuid, text)',
                                  'public.platform_apply_coupon_to_tenant(uuid, text, text)',
-                                 'public.platform_refund_payment_once(uuid, bigint, text, text, text, uuid)']
+                                 'public.platform_refund_payment_once(uuid, uuid, bigint, text, text, text, uuid)']
     LOOP
         EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_sig);
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', v_sig);

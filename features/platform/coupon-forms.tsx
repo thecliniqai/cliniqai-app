@@ -149,7 +149,9 @@ export function GenerateCodesForm({ couponId, couponName }: { couponId: string; 
   const download = () => {
     if (!codes) return;
     const rows = [["code", "assigned_email"], ...codes.map((c, i) => [c, assigned[i] ?? ""])];
-    const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(",")).join("\r\n") + "\r\n";
+    // A cell a spreadsheet would run as a formula (=, +, -, @, tab, CR) is prefixed with ' (CSV injection).
+    const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+    const csv = rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const a = document.createElement("a");
     a.href = url;
@@ -319,7 +321,18 @@ export function ApplyCouponDialog({ tenantId }: { tenantId: string }) {
   );
 }
 
-export function RefundDialog({ tenantId, paymentId, refundablePaise }: { tenantId: string; paymentId: string; refundablePaise: number }) {
+export function RefundDialog({
+  tenantId,
+  paymentId,
+  refundablePaise,
+  label,
+}: {
+  tenantId: string;
+  paymentId: string;
+  refundablePaise: number;
+  /** "Refund ₹1,768.82 of 3 Dec 2026": names the payment. */
+  label: string;
+}) {
   const [amount, setAmount] = useState((refundablePaise / 100).toFixed(2));
   const [speed, setSpeed] = useState("normal");
   const [reasonCode, setReasonCode] = useState("uat_tester");
@@ -329,8 +342,7 @@ export function RefundDialog({ tenantId, paymentId, refundablePaise }: { tenantI
   const paise = rupeesToPaise(amount);
   return (
     <ActionDialog
-      triggerLabel="Refund"
-      triggerAriaLabel="Refund this payment"
+      triggerLabel={label}
       triggerVariant="danger-quiet"
       title="Refund this payment"
       description="A GST credit note is issued when the provider confirms the refund. Enter a code from your authenticator to confirm."
