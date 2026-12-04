@@ -2666,7 +2666,7 @@ function public.my_account_security() returns jsonb lang=sql security_definer=t 
 function public.my_billing_overview() returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=97b1f65af5ef19a2f911aae38cee377a
 function public.my_clinic_creation_eligibility() returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=d6989a2d45341afae08ed698cf02c5d4
 function public.my_entitlements(p_tenant uuid) returns TABLE(key text, enabled boolean, limit_value bigint) lang=sql security_definer=t volatility=s config=search_path="" body_md5=b47c81184d11c8adf99f09f76520ff32
-function public.my_saas_refunds() returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=523985d24d391d9d84e89494dffc7018
+function public.my_saas_refunds() returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=7794206c330c91296e685b7443521e2c
 function public.my_tenant_access(p_tenant uuid) returns text lang=sql security_definer=t volatility=s config=search_path="" body_md5=a31ab21d762791e16d6784402fbb25a9
 function public.my_totp_enrolled() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=68c2e6657632ba3f75bb7dea66b90fe0
 function public.my_totp_factor() returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=754fb223affe833ade813ec0813d4db7

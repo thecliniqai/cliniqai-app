@@ -124,9 +124,11 @@ select is((select count(*)::int from public.platform_audit_log where action = 'r
 
 -- 4. ---------------------------------------------------------------------------------------------------------------------------------
 select is(pg_temp.as_owner($$select string_agg((e ->> 'amount_paise') || ':' || (e ->> 'status'), ',' order by (e ->> 'amount_paise')::int)
-                              || '|' || bool_or(e ? 'id' or e ? 'tenant_id' or e ? 'reason')::text
+                              || '|' || bool_and((select array_agg(k order by k) from jsonb_object_keys(e) k)
+                                                 = array['amount_paise', 'created_at', 'credit_note_number', 'processed_at', 'speed_processed',
+                                                         'speed_requested', 'status'])::text
                               from jsonb_array_elements(public.my_saas_refunds()) e$$),
-  '30000:requested,50000:requested|false', 'the owner lists the clinic''s refunds, without ids or the admin reason');
+  '30000:requested,50000:requested|true', 'the owner lists the clinic''s refunds with exactly the public keys (no ids, reason or provider ids)');
 select is(pg_temp.as_owner('select public.my_saas_refunds()::text', '13c05000-0000-4000-8000-000000000003'), '[]',
   'the owner of another clinic sees none');
 select ok(not has_function_privilege('anon', 'public.my_saas_refunds()', 'EXECUTE'), 'anon cannot list refunds');

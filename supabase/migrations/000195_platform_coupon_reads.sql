@@ -222,7 +222,7 @@ BEGIN
         'amount_paise', r.amount_paise, 'status', r.status, 'speed_requested', r.speed_requested, 'speed_processed', r.speed_processed,
         'created_at', r.created_at, 'processed_at', r.processed_at, 'credit_note_number', i.number) ORDER BY r.created_at DESC)
         FROM (SELECT * FROM billing_internal.saas_refunds x WHERE x.tenant_id = v_tenant ORDER BY x.created_at DESC LIMIT 24) r
-        LEFT JOIN public.saas_invoices i ON i.id = r.credit_note_id), '[]'::jsonb);
+        LEFT JOIN public.saas_invoices i ON i.id = r.credit_note_id AND i.tenant_id = r.tenant_id), '[]'::jsonb);
 END;
 $$;
 REVOKE EXECUTE ON FUNCTION public.my_saas_refunds() FROM PUBLIC, anon, authenticated, service_role;
