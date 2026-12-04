@@ -83,6 +83,12 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   ENTITLEMENT_CHANGE_REFUSED: "PRECONDITION_FAILED",
   MFA_RESET_REFUSED: "FORBIDDEN",
   MFA_NOT_ENROLLED: "CONFLICT",
+  // V2-13c 13C-05 (portal Coupons and Refund over the 13b-ii RPCs, migrations 000192-000195): offer coupons switched off; a refund of a
+  // payment that is not captured, older than 6 months or beyond the captured amount. COUPON_NOT_FOUND / PAYMENT_NOT_FOUND are P0002.
+  OFFER_COUPONS_DISABLED: "PRECONDITION_FAILED",
+  PAYMENT_NOT_CAPTURED: "CONFLICT",
+  REFUND_TOO_OLD: "PRECONDITION_FAILED",
+  REFUND_EXCEEDS_CAPTURED: "VALIDATION_FAILED",
   // V2-05 05-05 (migration 000087): remove_member. The clinic's only active owner; removing oneself; a member already
   // removed; a revoked invitation (consume_invitation). MEMBER_NOT_FOUND is P0002 (→ NOT_FOUND); STAFF_REMOVE_FORBIDDEN
   // and OWNER_REQUIRED are 42501 (→ FORBIDDEN by SQLSTATE).

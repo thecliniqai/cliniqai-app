@@ -379,3 +379,210 @@ export async function replayDeadLetterAction(input: unknown): Promise<PlatformAc
   revalidatePath("/platform/ops");
   return { ok: true };
 }
+
+// -- 13C-05 Coupons and Refund (SUB-COUPON-06; SUB §14.3, §14.7) ---------------------------------------------------------
+
+const couponPage = (id: string) => `/platform/coupons/${id}`;
+const couponName = z.string().trim().min(2).max(60);
+
+const createCouponInput = z.object({
+  name: couponName,
+  purpose: z.enum(["marketing", "uat", "goodwill", "partner"]),
+  kind: z.enum(["percent", "amount", "free_cycles", "trial_extension", "uat"]),
+  percentBp: z.number().int().min(1).max(9900).optional(),
+  amountOffPaise: z.number().int().min(1).max(MAX_MONEY_PAISE).optional(),
+  freeCycles: z.number().int().min(1).max(12).optional(),
+  trialExtraDays: z.number().int().min(1).max(90).optional(),
+  freeUntil: isoDate.optional(),
+  validTo: isoDate,
+  maxRedemptions: z.number().int().min(1).max(100_000).optional(),
+});
+
+/** A campaign (13b-ii platform.create_coupon); percent/amount ones start paused until their provider offers are registered. */
+export async function createCouponAction(input: unknown): Promise<PlatformActionResult<{ couponId: string }>> {
+  await markAction("platform.create_coupon_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = createCouponInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const v = parsed.data;
+  const validTo = endOfIstDay(v.validTo);
+  const freeUntil = v.freeUntil ? endOfIstDay(v.freeUntil) : null;
+  if (!validTo || (v.kind === "uat" && !freeUntil)) return fail("invalid_input");
+  const spec: Record<string, unknown> = {
+    name: v.name,
+    purpose: v.purpose,
+    kind: v.kind,
+    valid_to: validTo,
+    ...(v.percentBp !== undefined ? { percent_bp: v.percentBp, duration: "once" } : {}),
+    ...(v.amountOffPaise !== undefined ? { amount_off_paise: v.amountOffPaise, duration: "once" } : {}),
+    ...(v.freeCycles !== undefined ? { free_cycles: v.freeCycles } : {}),
+    ...(v.trialExtraDays !== undefined ? { trial_extra_days: v.trialExtraDays } : {}),
+    ...(freeUntil ? { free_until: freeUntil } : {}),
+    ...(v.maxRedemptions !== undefined ? { max_redemptions: v.maxRedemptions } : {}),
+  };
+  const { data, error } = await (await createClient()).rpc("platform_create_coupon", { p_spec: spec as never });
+  if (error) return rpcFailure("platform.create_coupon.failed", error);
+  const couponId = String((data as { coupon_id?: unknown } | null)?.coupon_id ?? "");
+  revalidatePath("/platform/coupons");
+  return { ok: true, couponId };
+}
+
+const generateCodesInput = z.object({
+  couponId: uuid,
+  count: z.number().int().min(1).max(500),
+  prefix: z.string().trim().regex(/^[A-Z0-9]{0,8}$/).optional(),
+  singleUse: z.boolean(),
+  assignedEmails: z.array(z.string().trim().toLowerCase().email().max(254)).max(500).optional(),
+});
+
+/** Generates codes; they are answered ONCE here (the browser offers the CSV) and never listed again by any read. */
+export async function generateCodesAction(input: unknown): Promise<PlatformActionResult<{ codes: string[] }>> {
+  await markAction("platform.generate_codes_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = generateCodesInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const v = parsed.data;
+  const emails = v.assignedEmails && v.assignedEmails.length > 0 ? v.assignedEmails : null;
+  if (emails && emails.length !== v.count) return fail("invalid_input");
+  const { data, error } = await (await createClient()).rpc("platform_generate_codes", {
+    p_coupon: v.couponId,
+    p_count: v.count,
+    p_prefix: nullable(v.prefix || null),
+    p_single_use: v.singleUse,
+    p_assigned_emails: nullable(emails),
+  });
+  if (error) return rpcFailure("platform.generate_codes.failed", error);
+  const codes = ((data as { codes?: unknown } | null)?.codes ?? []) as unknown[];
+  revalidatePath(couponPage(v.couponId));
+  return { ok: true, codes: codes.filter((c): c is string => typeof c === "string") };
+}
+
+const couponStatusInput = z.object({ couponId: uuid, status: z.enum(["active", "paused", "archived"]), reason });
+
+export async function setCouponStatusAction(input: unknown): Promise<PlatformActionResult> {
+  await markAction("platform.set_coupon_status_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = couponStatusInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const { error } = await (await createClient()).rpc("platform_set_coupon_status", {
+    p_coupon: parsed.data.couponId,
+    p_status: parsed.data.status,
+    p_reason: parsed.data.reason,
+  });
+  if (error) return rpcFailure("platform.set_coupon_status.failed", error);
+  revalidatePath(couponPage(parsed.data.couponId));
+  revalidatePath("/platform/coupons");
+  return { ok: true };
+}
+
+const offerInput = z.object({
+  couponId: uuid,
+  planPriceId: uuid,
+  supplyType: z.enum(["intra", "inter"]),
+  providerOfferId: z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/),
+  offerAmountPaise: z.number().int().min(0).max(MAX_MONEY_PAISE),
+  redemptionType: z.enum(["single_use", "limited_cycles", "forever"]),
+  cycles: z.number().int().min(1).max(120).optional(),
+});
+
+/** Registers the provider offer for one supply type (13b-ii checks the price, the amounts and one offer per supply type). */
+export async function registerProviderOfferAction(input: unknown): Promise<PlatformActionResult> {
+  await markAction("platform.register_provider_offer_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = offerInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const v = parsed.data;
+  const { error } = await (await createClient()).rpc("platform_register_provider_offer", {
+    p_coupon: v.couponId,
+    p_plan_price: v.planPriceId,
+    p_supply_type: v.supplyType,
+    p_provider_offer_id: v.providerOfferId,
+    p_offer_amount_paise: v.offerAmountPaise,
+    p_redemption_type: v.redemptionType,
+    p_cycles: nullable(v.cycles ?? null),
+  });
+  if (error) return rpcFailure("platform.register_provider_offer.failed", error);
+  revalidatePath(couponPage(v.couponId));
+  return { ok: true };
+}
+
+const revokeRedemptionInput = z.object({ couponId: uuid, redemptionId: uuid, reason });
+
+export async function revokeRedemptionAction(input: unknown): Promise<PlatformActionResult> {
+  await markAction("platform.revoke_redemption_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = revokeRedemptionInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const { error } = await (await createClient()).rpc("platform_revoke_redemption", { p_redemption: parsed.data.redemptionId, p_reason: parsed.data.reason });
+  if (error) return rpcFailure("platform.revoke_redemption.failed", error);
+  revalidatePath(couponPage(parsed.data.couponId));
+  return { ok: true };
+}
+
+const applyCouponInput = z.object({ targetTenantId: uuid, code: z.string().trim().min(3).max(40), reason });
+
+/** "Apply code to clinic": the 13B-06 RPC reserves the code and creates the owner's re-confirm task (no charge changes here). */
+export async function applyCouponToTenantAction(input: unknown): Promise<PlatformActionResult> {
+  await markAction("platform.apply_coupon_to_tenant_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = applyCouponInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const v = parsed.data;
+  const { error } = await (await createClient()).rpc("platform_apply_coupon_to_tenant", { p_tenant: v.targetTenantId, p_code: v.code, p_reason: v.reason });
+  if (error) return rpcFailure("platform.apply_coupon.failed", error);
+  revalidatePath(tenantPage(v.targetTenantId));
+  return { ok: true };
+}
+
+const refundInput = z.object({
+  targetTenantId: uuid,
+  paymentId: uuid,
+  amountPaise: z.number().int().min(1).max(MAX_MONEY_PAISE),
+  speed: z.enum(["normal", "optimum"]),
+  reasonCode: z.enum(["uat_tester", "double_debit", "goodwill", "other"]),
+  reason,
+  totpCode: z.string().trim().regex(/^\d{6}$/),
+  requestId: uuid,
+});
+
+/**
+ * SUB §14.7 Refund (13b-ii platform.refund_payment behind 000195's request id): the admin proves themselves again with a code from
+ * their authenticator (a fresh aal2 step-up on this session, every verified factor tried) before one refund is requested; a repeat of
+ * the same request id (double click, retried submit) answers the first result. The refund job and the credit note follow 13b-ii.
+ */
+export async function refundPaymentAction(input: unknown): Promise<PlatformActionResult<{ refundId: string; replayed: boolean }>> {
+  await markAction("platform.refund_payment_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = refundInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const v = parsed.data;
+  const db = await createClient();
+  const { data: list, error: listError } = await db.auth.mfa.listFactors();
+  if (listError) return fail("unavailable");
+  const verified = list?.totp?.filter((f) => f.status === "verified") ?? [];
+  let stepUp: unknown = verified.length === 0 ? new Error("no factor") : null;
+  for (const factor of verified) {
+    ({ error: stepUp } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code: v.totpCode }));
+    if (!stepUp) break;
+  }
+  if (stepUp) return fail("forbidden", "TOTP_CODE_INVALID");
+  const { data, error } = await db.rpc("platform_refund_payment_once", {
+    p_payment: v.paymentId,
+    p_amount_paise: v.amountPaise,
+    p_speed: v.speed,
+    p_reason_code: v.reasonCode,
+    p_reason: v.reason,
+    p_request: v.requestId,
+  });
+  if (error) return rpcFailure("platform.refund_payment.failed", error);
+  const out = (data ?? {}) as { refund_id?: unknown; replayed?: unknown };
+  revalidatePath(tenantPage(v.targetTenantId));
+  return { ok: true, refundId: String(out.refund_id ?? ""), replayed: out.replayed === true };
+}

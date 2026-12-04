@@ -65,6 +65,8 @@ export const SERVER_ROUTE_PATTERNS = [
   "/patients/[id]/visits",
   "/platform",
   "/platform-signed-out",
+  "/platform/coupons",
+  "/platform/coupons/[id]",
   "/platform/lifecycle",
   "/platform/mfa",
   "/platform/ops",

@@ -11,6 +11,7 @@ import {
   ResetMemberMfaDialog,
   RevokeOverrideDialog,
 } from "@/features/platform/tenant-actions";
+import { ApplyCouponDialog, RefundDialog } from "@/features/platform/coupon-forms";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatINR } from "@/lib/money/format";
@@ -53,6 +54,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
           {sub && sub.status !== "purged" ? <CompDialog tenantId={tenantId} compUntil={sub.compUntil} /> : null}
           {sub && sub.status !== "purged" ? <GrantOverrideDialog tenantId={tenantId} keys={entitlementKeys} overrides={detail.overrides} /> : null}
           {sub?.hasProviderSubscription && sub.status !== "purged" ? <ReconcileDialog tenantId={tenantId} /> : null}
+          {sub && sub.status !== "purged" ? <ApplyCouponDialog tenantId={tenantId} /> : null}
         </div>
         {sub && sub.status !== "trialing" ? <p className="text-body-sm text-fg-muted">{t.extend_trial.not_trialing}</p> : null}
         {sub && !sub.hasProviderSubscription ? <p className="text-body-sm text-fg-muted">{t.reconcile.no_provider}</p> : null}
@@ -218,6 +220,9 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
                     <TableHead>{t.col_status}</TableHead>
                     <TableHead>{t.col_method}</TableHead>
                     <TableHead className="text-right">{t.col_refunded}</TableHead>
+                    <TableHead>
+                      <span className="sr-only">{t.section_actions}</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -228,6 +233,11 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
                       <TableCell>{p.status}</TableCell>
                       <TableCell>{p.method ?? ""}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatINR(p.refundedPaise)}</TableCell>
+                      <TableCell>
+                        {(p.status === "captured" || p.status === "refunded") && p.capturedAt && p.amountPaise > p.refundedPaise ? (
+                          <RefundDialog tenantId={tenantId} paymentId={p.id} refundablePaise={p.amountPaise - p.refundedPaise} />
+                        ) : null}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

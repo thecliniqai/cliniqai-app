@@ -4984,6 +4984,10 @@ export type Database = {
           role: string;
         }[];
       };
+      platform_apply_coupon_to_tenant: {
+        Args: { p_code: string; p_reason: string; p_tenant: string };
+        Returns: Json;
+      };
       platform_approve_purge: {
         Args: {
           p_batch: string;
@@ -4997,6 +5001,9 @@ export type Database = {
         Args: { p_batch: string; p_reason: string };
         Returns: undefined;
       };
+      platform_coupon_detail: { Args: { p_coupon: string }; Returns: Json };
+      platform_coupon_list: { Args: Record<PropertyKey, never>; Returns: Json };
+      platform_create_coupon: { Args: { p_spec: Json }; Returns: Json };
       platform_create_plan_price: {
         Args: {
           p_active_from: string;
@@ -5013,6 +5020,16 @@ export type Database = {
       };
       platform_extend_trial: {
         Args: { p_days: number; p_reason: string; p_tenant: string };
+        Returns: Json;
+      };
+      platform_generate_codes: {
+        Args: {
+          p_assigned_emails: string[];
+          p_count: number;
+          p_coupon: string;
+          p_prefix: string;
+          p_single_use: boolean;
+        };
         Returns: Json;
       };
       platform_grant_override: {
@@ -5039,6 +5056,29 @@ export type Database = {
         Returns: Json;
       };
       platform_purge_dry_run: { Args: { p_tenants?: string[] }; Returns: Json };
+      platform_refund_payment_once: {
+        Args: {
+          p_amount_paise: number;
+          p_payment: string;
+          p_reason: string;
+          p_reason_code: string;
+          p_request: string;
+          p_speed: string;
+        };
+        Returns: Json;
+      };
+      platform_register_provider_offer: {
+        Args: {
+          p_coupon: string;
+          p_cycles: number;
+          p_offer_amount_paise: number;
+          p_plan_price: string;
+          p_provider_offer_id: string;
+          p_redemption_type: string;
+          p_supply_type: string;
+        };
+        Returns: Json;
+      };
       platform_replay_dead_letter: {
         Args: { p_job: string; p_reason: string };
         Returns: undefined;
@@ -5055,6 +5095,10 @@ export type Database = {
         Args: { p_key: string; p_reason: string; p_tenant: string };
         Returns: undefined;
       };
+      platform_revoke_redemption: {
+        Args: { p_reason: string; p_redemption: string };
+        Returns: Json;
+      };
       platform_rum_report: { Args: { p_days: number }; Returns: Json[] };
       platform_run_lifecycle_now: {
         Args: Record<PropertyKey, never>;
@@ -5062,6 +5106,10 @@ export type Database = {
       };
       platform_set_comp: {
         Args: { p_reason: string; p_tenant: string; p_until: string };
+        Returns: Json;
+      };
+      platform_set_coupon_status: {
+        Args: { p_coupon: string; p_reason: string; p_status: string };
         Returns: Json;
       };
       platform_set_plan_entitlement: {
