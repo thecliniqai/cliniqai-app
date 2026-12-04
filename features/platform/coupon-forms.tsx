@@ -188,7 +188,7 @@ export function GenerateCodesForm({ couponId, couponName }: { couponId: string; 
           <Alert tone="warning" live="status">
             {codes.length} codes generated. They are shown only now.
           </Alert>
-          <ul className="grid gap-1 font-mono text-body-sm">
+          <ul className="grid gap-1 text-body-sm tabular-nums">
             {codes.map((c) => (
               <li key={c} data-generated-code>
                 {c}
