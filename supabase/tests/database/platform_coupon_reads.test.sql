@@ -6,17 +6,22 @@
 --      one refund per request id (a repeat answers the first result, replayed; the same id with other terms or another payment is
 --      refused), another request id refunds again within the captured amount; audited once per refund with channel ui; coupon_detail
 --      is audited.
+--   4. my_saas_refunds (13b-ii FF-17): the clinic owner sees its two refunds (no ids); a member of another clinic sees none; anon cannot
+--      call it.
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(19);
+select plan(22);
 
 insert into auth.users (id, email) values
   ('13c05000-0000-4000-8000-000000000001', 'c13c05-admin@example.test'),
   ('13c05000-0000-4000-8000-000000000002', 'c13c05-owner@example.test');
 insert into public.platform_admins (user_id) values ('13c05000-0000-4000-8000-000000000001');
 insert into public.tenants (id, name) values ('13c05000-0000-4000-8000-00000000000a', 'Synthetic 13C-05 Clinic');
+insert into auth.users (id, email) values ('13c05000-0000-4000-8000-000000000003', 'c13c05-other@example.test');
+insert into public.tenants (id, name) values ('13c05000-0000-4000-8000-00000000000c', 'Synthetic 13C-05 Other Clinic');
 insert into public.memberships (user_id, tenant_id, role) values
-  ('13c05000-0000-4000-8000-000000000002', '13c05000-0000-4000-8000-00000000000a', 'owner');
+  ('13c05000-0000-4000-8000-000000000002', '13c05000-0000-4000-8000-00000000000a', 'owner'),
+  ('13c05000-0000-4000-8000-000000000003', '13c05000-0000-4000-8000-00000000000c', 'owner');
 insert into public.saas_payments (id, tenant_id, provider, provider_payment_id, amount_paise, status, captured_at)
 values ('13c05000-0000-4000-8000-0000000000a1'::uuid, '13c05000-0000-4000-8000-00000000000a', 'razorpay', 'pay_Synth13C05a', 176882, 'captured', now() - interval '2 days'),
        ('13c05000-0000-4000-8000-0000000000a2'::uuid, '13c05000-0000-4000-8000-00000000000a', 'razorpay', 'pay_Synth13C05b', 176882, 'captured', now() - interval '1 day');
@@ -46,11 +51,11 @@ begin
   return coalesce(v_out, 'ok');
 end;
 $f$;
-create function pg_temp.as_owner(p_sql text) returns text language plpgsql as $f$
+create function pg_temp.as_owner(p_sql text, p_user text default '13c05000-0000-4000-8000-000000000002') returns text language plpgsql as $f$
 declare v_out text;
 begin
   begin
-    perform set_config('request.jwt.claims', json_build_object('sub', '13c05000-0000-4000-8000-000000000002', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal2')::text, true);
     set local role authenticated;
     execute p_sql into v_out;
     reset role;
@@ -116,6 +121,15 @@ select is(pg_temp.refund('13c05000-0000-4000-8000-0000000000a1', 200000, '13c050
 select is((select count(*)::int from public.platform_audit_log where action = 'refund.requested' and channel = 'ui'
              and actor_id = '13c05000-0000-4000-8000-000000000001'), 2,
   'each refund is audited once, channel ui');
+
+-- 4. ---------------------------------------------------------------------------------------------------------------------------------
+select is(pg_temp.as_owner($$select string_agg((e ->> 'amount_paise') || ':' || (e ->> 'status'), ',' order by (e ->> 'amount_paise')::int)
+                              || '|' || bool_or(e ? 'id' or e ? 'tenant_id' or e ? 'reason')::text
+                              from jsonb_array_elements(public.my_saas_refunds()) e$$),
+  '30000:requested,50000:requested|false', 'the owner lists the clinic''s refunds, without ids or the admin reason');
+select is(pg_temp.as_owner('select public.my_saas_refunds()::text', '13c05000-0000-4000-8000-000000000003'), '[]',
+  'the owner of another clinic sees none');
+select ok(not has_function_privilege('anon', 'public.my_saas_refunds()', 'EXECUTE'), 'anon cannot list refunds');
 
 select * from finish();
 rollback;

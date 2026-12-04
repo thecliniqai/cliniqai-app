@@ -4898,6 +4898,7 @@ export type Database = {
           limit_value: number;
         }[];
       };
+      my_saas_refunds: { Args: Record<PropertyKey, never>; Returns: Json };
       my_tenant_access: { Args: { p_tenant: string }; Returns: string };
       my_totp_enrolled: { Args: Record<PropertyKey, never>; Returns: boolean };
       my_totp_factor: { Args: Record<PropertyKey, never>; Returns: Json };

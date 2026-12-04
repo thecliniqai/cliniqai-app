@@ -14,6 +14,8 @@
 -- 3. Caller-bound portal entries (SECURITY INVOKER, authenticated only, as 000187/000188) for the reads and for the 13b-ii platform
 --    writes the screens call: create_coupon, generate_codes, register_provider_offer, set_coupon_status, revoke_redemption,
 --    apply_coupon_to_tenant, refund_payment_once.
+-- 4. public.my_saas_refunds() (13b-ii FF-17): the clinic's refunds for its owner/admin (authz.billing_tenant_ids, as my_billing_overview):
+--    amount, status, speed asked and used, dates and the credit note number; no ids, no admin reason, no provider ids. Newest 24.
 
 -- 1. ---------------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION platform.coupon_list(p_actor uuid DEFAULT NULL)
@@ -201,3 +203,29 @@ BEGIN
     END LOOP;
 END;
 $$;
+
+-- 4. ---------------------------------------------------------------------------------------------------------------------------------
+CREATE FUNCTION public.my_saas_refunds()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_tenant uuid := (SELECT authz.billing_tenant_ids() LIMIT 1);
+BEGIN
+    IF auth.uid() IS NULL OR v_tenant IS NULL THEN
+        RETURN '[]'::jsonb;
+    END IF;
+    RETURN coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'amount_paise', r.amount_paise, 'status', r.status, 'speed_requested', r.speed_requested, 'speed_processed', r.speed_processed,
+        'created_at', r.created_at, 'processed_at', r.processed_at, 'credit_note_number', i.number) ORDER BY r.created_at DESC)
+        FROM (SELECT * FROM billing_internal.saas_refunds x WHERE x.tenant_id = v_tenant ORDER BY x.created_at DESC LIMIT 24) r
+        LEFT JOIN public.saas_invoices i ON i.id = r.credit_note_id), '[]'::jsonb);
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.my_saas_refunds() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.my_saas_refunds() TO authenticated;
+COMMENT ON FUNCTION public.my_saas_refunds() IS
+    'V2-13c 13C-05 (13b-ii FF-17): the active billing clinic''s refunds for its owner/admin (newest 24): amount, status, speeds, dates, credit note number.';
