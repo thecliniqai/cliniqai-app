@@ -4,6 +4,7 @@ import type { SetPasswordResult } from "./password-flows";
 import { changePassword, setNewPassword } from "./service";
 import { acceptInviteWithPassword, type AcceptInviteWithPasswordResult } from "./invite-flows";
 import { markAction } from "@/lib/observability/db-timing";
+import { completeSignup, signupVerifyGate, type CompleteSignupResult } from "./signup";
 
 /**
  * Password server actions (V2-03 03-12a: AUTH-04b, FT-05, A00-5). Guard kind `self` (tests/security/guard-manifest.ts):
@@ -39,4 +40,22 @@ export async function acceptInviteWithPasswordAction(input: {
 }): Promise<AcceptInviteWithPasswordResult> {
   await markAction("auth.accept_invite_with_password_action");
   return acceptInviteWithPassword(input);
+}
+
+/**
+ * V2-13b 13B-02 (AUTH-07, AUTH §3.1): the owner signup's last step, on the session the browser just established with the emailed
+ * signup code: sets the entered password again (pre-account hijack guard) and signs out every other session. Guard kind `self`.
+ */
+export async function completeSignupAction(input: { password: string }): Promise<CompleteSignupResult> {
+  await markAction("auth.complete_signup_action");
+  return completeSignup(input);
+}
+
+/**
+ * V2-13b 13B-02: the per-address signup code limiter (5 per 15 minutes), called before each code check. Public by design (no
+ * session yet): it only spends the budget of the address it names and answers allowed or not.
+ */
+export async function signupVerifyGateAction(email: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  await markAction("auth.signup_verify_gate_action");
+  return signupVerifyGate(email);
 }

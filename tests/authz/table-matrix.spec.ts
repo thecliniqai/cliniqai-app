@@ -200,6 +200,9 @@ const FINAL_DELETE: Record<string, string> = {
   "public.tenant_entitlement_overrides": "rpc_only",
   "public.tenant_subscriptions": "rpc_only",
   "public.subscription_events": "rpc_only",
+  "public.billing_profiles": "rpc_only",
+  "public.saas_payments": "rpc_only",
+  "public.saas_invoices": "rpc_only",
   "public.platform_settings": "rpc_only",
   "public.platform_admins": "rpc_only",
   "public.platform_audit_log": "rpc_only",
@@ -219,6 +222,9 @@ const FINAL_DELETE: Record<string, string> = {
   "public.cdci_suppliers": "rpc_only",
   "public.opd_diagnoses": "rpc_only",
   "public.reference_catalogues": "rpc_only",
+  "billing_internal.billing_notices": "rpc_only",
+  "billing_internal.reconcile_findings": "rpc_only",
+  "billing_internal.subscriptions_to_cancel": "rpc_only",
   "ops.jobs": "rpc_only",
   "ops.error_events": "rpc_only",
   "ops.auth_events": "rpc_only",
@@ -227,6 +233,12 @@ const FINAL_DELETE: Record<string, string> = {
   "public.tenant_retention_settings": "rpc_only",
   "ops.audit_seals": "rpc_only",
   "ops.storage_deletions": "rpc_only",
+  // V2-13c (000189, 000190): exports, deletion requests, purge batches, certificates (commands only); backup requests (ops).
+  "public.tenant_exports": "rpc_only",
+  "public.tenant_deletion_requests": "rpc_only",
+  "public.purge_batches": "rpc_only",
+  "public.deletion_certificates": "rpc_only",
+  "ops.backup_requests": "rpc_only",
 };
 
 describe("the DELETE column (final since 05-04)", () => {
@@ -425,6 +437,8 @@ const TARGET_SIU_05_02C: Record<string, [string, string, string, string]> = {
   ],
   "storage:clinic-records/legacy_root": ["none", "none", "none", "none"],
   "storage:clinic-records/malformed": ["none", "none", "none", "none"],
+  // V2-13c 13C-03 (D-7): the export bucket has no client policy at all.
+  "storage:tenant-exports/export_part": ["none", "none", "none", "none"],
 };
 
 describe("the admin/system tables and the storage classes (target since 05-02c)", () => {
@@ -537,8 +551,15 @@ describe("the subscription tables (SUB-01, since 05-09a)", () => {
     // visible at every level (member helper), proven over the live catalogue by access_lock_rls.test.sql.
     // clinic_versions (09E-04): readable at every level on purpose, so a device of a locked clinic learns its access level from clinic_live_state.
     expect([...admitted].sort()).toEqual([
+      // 13B-02: the billing profile is billing scope (owner/admin at every level), as the subscription.
+      "public.billing_profiles:select",
       "public.clinic_versions:select",
+      "public.saas_invoices:select",
+      "public.saas_payments:select",
       "public.subscription_events:select",
+      // V2-13c: the owner of a locked clinic still sees its exports and its deletion request (SUB §6.5, T12).
+      "public.tenant_deletion_requests:select",
+      "public.tenant_exports:select",
       "public.tenant_subscriptions:select",
       "public.tenants:select",
     ]);

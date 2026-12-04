@@ -181,9 +181,9 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-24.04
-    # 45 (was 30): pgTAP + full Vitest with coverage + canary reached 30 min at V2-08 08-04a (CI 44851237140, canary
+    # 60 (was 45; CTO decision 2026-12-01, V2-13b E-52: runs took 30-45 min and a green run was cancelled at 45). 45 (was 30): pgTAP + full Vitest with coverage + canary reached 30 min at V2-08 08-04a (CI 44851237140, canary
     # passed and was then cancelled by the limit).
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

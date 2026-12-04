@@ -210,7 +210,8 @@ function payloadTooLarge(requestId: string): NextResponse {
 }
 
 /** Exact paths that never carry a user session: no cookie refresh, no default-deny redirect (they are `/api`). */
-const SESSIONLESS_PATHS: ReadonlySet<string> = new Set(["/api/health", "/api/ready", "/api/jobs/run"]);
+// V2-13b 13B-01: the Razorpay webhook is server to server (HMAC-authenticated, never a session), so it skips the refresh too.
+const SESSIONLESS_PATHS: ReadonlySet<string> = new Set(["/api/health", "/api/ready", "/api/jobs/run", "/api/webhooks/razorpay"]);
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;

@@ -11,7 +11,7 @@
 begin;
 select plan(14);
 
-insert into auth.users (id, email) values ('c09e0000-0000-4000-8000-000000000101', 'c09e-founder@example.test');
+insert into auth.users (id, email, email_confirmed_at) values ('c09e0000-0000-4000-8000-000000000101', 'c09e-founder@example.test', now());
 
 -- The trigger itself ---------------------------------------------------------------------------------------------------
 select is(
@@ -59,7 +59,7 @@ select is((select count(*)::int from public.memberships m join c09e_created c on
   'create_clinic_with_owner is otherwise unchanged: the caller is the owner');
 
 -- Exactly one -----------------------------------------------------------------------------------------------------------
-select throws_ok($$insert into public.tenant_subscriptions (tenant_id, status) values ('c09e0000-0000-4000-8000-00000000000a', 'trialing')$$,
+select throws_ok($$insert into public.tenant_subscriptions (tenant_id, status, trial_start) values ('c09e0000-0000-4000-8000-00000000000a', 'trialing', now())$$,
   '23505', null, 'a second subscription row for a clinic is impossible (PK tenant_id)');
 update public.tenant_subscriptions set status = 'active', version = 7 where tenant_id = 'c09e0000-0000-4000-8000-00000000000b';
 select is(array[has_function_privilege('authenticated', 'private.tenants_create_subscription()', 'EXECUTE'),

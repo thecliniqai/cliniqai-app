@@ -104,3 +104,18 @@ export type ResetRequestInput = z.infer<typeof resetRequestSchema>;
 export type CompleteResetInput = z.infer<typeof completeResetSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type SetNewPasswordInput = z.infer<typeof setNewPasswordSchema>;
+
+/** V2-13b 13B-02 (AUTH §3.1): the owner signup form. */
+export const signupDetailsSchema = z.object({
+  fullName: z.string().trim().min(2, "Enter your full name").max(120, "Use at most 120 characters"),
+  email: emailSchema,
+  password: newPasswordSchema,
+  acceptTerms: z.literal(true, { message: "Accept the Terms of Service to continue" }),
+});
+
+export type SignupDetailsInput = z.input<typeof signupDetailsSchema>;
+
+export const signupCodeSchema = z.object({
+  email: emailSchema,
+  code: recoveryCodeSchema,
+});

@@ -2,6 +2,7 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 /**
  * AUTH-01 gates (AUTH_REDESIGN §11, 01-06): no code path may create users through OTP or sign in by a mailbox
@@ -466,6 +467,18 @@ const A4_AUTH_ONLY = {
   regex: String.raw`^@\/features\/(?!auth\/${SYSTEM_TAIL})[^/]+\/${SYSTEM_TAIL}`,
   message: `${P134} invite acceptance (proposed ADR-0005 A4) may import features/auth/system only.`,
 };
+// Proposed ADR-0005 A5 (V2-13b 13B-02, plan D-4): the owner billing server actions store the created provider subscription and
+// apply provider truth through features/subscriptions/system after their session, role and clinic checks; that module only.
+const A5_SUBSCRIPTIONS_ONLY = {
+  regex: String.raw`^(@\/features\/(?!subscriptions\/${SYSTEM_TAIL})[^/]+\/${SYSTEM_TAIL}|\.\/(?!system$).*system$)`,
+  message: `${P134} the owner billing actions (proposed ADR-0005 A5) may import features/subscriptions/system only.`,
+};
+// Proposed ADR-0005 A6 (V2-13c 13C-02, plan D-14): the platform portal actions delete a clinic member's TOTP factors through
+// features/platform/system (Auth admin API) after the admin check and the audited platform.reset_member_mfa_record RPC; that module only.
+const A6_PLATFORM_ONLY = {
+  regex: String.raw`^(@\/features\/(?!platform\/${SYSTEM_TAIL})[^/]+\/${SYSTEM_TAIL}|\.\/(?!system$).*system$)`,
+  message: `${P134} the platform portal actions (proposed ADR-0005 A6) may import features/platform/system only.`,
+};
 const appImports = (allow = [], extraPatterns = [], extraPaths = []) => [
   "error",
   {
@@ -545,6 +558,27 @@ const BOUNDARY_IMPORT_ZONES = [
     allow: ["featureSystem"],
     extraPatterns: [A4_AUTH_ONLY],
   },
+  // Proposed ADR-0005 A5 (V2-13b 13B-02, D-4): the owner billing actions (features/subscriptions/commands.ts) reach provider truth
+  // through features/subscriptions/system after their session, role and clinic checks; that module only.
+  {
+    files: ["features/subscriptions/commands.ts"],
+    allow: ["featureSystem"],
+    extraPatterns: [A5_SUBSCRIPTIONS_ONLY],
+  },
+  // Proposed ADR-0005 A6 (V2-13c 13C-02, D-14): the platform portal actions (features/platform/actions.ts) reach the Auth admin API
+  // through features/platform/system after the admin check and the audited RPC; that module only.
+  {
+    files: ["features/platform/actions.ts"],
+    allow: ["featureSystem"],
+    extraPatterns: [A6_PLATFORM_ONLY],
+  },
+  // Proposed ADR-0005 A7 (V2-13c 13C-03, D-7): the owner's export download route signs a 15-minute URL through
+  // features/subscriptions/system after the session, recent-auth and tenant_export_download checks; that module only.
+  {
+    files: ["app/api/billing/export/\\[id\\]/route.ts"],
+    allow: ["featureSystem"],
+    extraPatterns: [A5_SUBSCRIPTIONS_ONLY],
+  },
   // ADR-0005 A1: the five public share routes (minimatch escapes the brackets of the dynamic segment).
   {
     files: [
@@ -589,6 +623,54 @@ const TOOLING_FILES = [
 const BOUNDARY_DIRECTIVE = /^\s*(eslint-disable(?:-next-line|-line)?|eslint-enable|eslint)(?:\s+([\s\S]*?))?(?:\s+--[\s\S]*)?\s*$/;
 const boundaryDirectivePlugin = {
   rules: {
+    /**
+     * V2-13c 13C-01 (D-1, SUB §9.1; T-13C-08): `features/platform/**` (the platform admin portal's code) is importable only from
+     * `app/(platform)/**` and from `features/platform/**` itself. Any static import, re-export, `import()` or `require()` of it
+     * from other app code fails, whether by the `@/` alias or a relative path. Tooling (tests, scripts) is exempt (config below).
+     * Proven by tests/security/platform-boundary-lint.spec.ts against lint-fixtures/platform-boundary/.
+     */
+    "no-platform-import": {
+      meta: { type: "problem", schema: [], docs: { description: "features/platform is importable only from app/(platform)." } },
+      create(context) {
+        const root = context.cwd ?? process.cwd();
+        const filename = context.filename;
+        const rel = path.relative(root, filename).split(path.sep).join("/");
+        if (rel.startsWith("app/(platform)/") || rel.startsWith("features/platform/")) return {};
+        const dir = path.dirname(filename);
+        const platformDir = path.join(root, "features", "platform");
+        const hits = (source) => {
+          if (typeof source !== "string") return false;
+          // 13C-06a (adv L4): `@/` resolves to the repository root, so `@/features/../features/platform` and `@/./features/platform` hit too.
+          if (source.startsWith("@/") || source.startsWith(".")) {
+            const resolved = source.startsWith("@/") ? path.resolve(root, source.slice(2)) : path.resolve(dir, source);
+            return resolved.toLowerCase() === platformDir.toLowerCase() || resolved.toLowerCase().startsWith((platformDir + path.sep).toLowerCase());
+          }
+          return false;
+        };
+        const check = (node, source) => {
+          if (hits(source)) {
+            context.report({
+              node,
+              message: `${P134} features/platform is the platform admin portal's code (V2-13c D-1): import it only from app/(platform)/**.`,
+            });
+          }
+        };
+        return {
+          ImportDeclaration: (node) => check(node, node.source.value),
+          ExportNamedDeclaration: (node) => node.source && check(node, node.source.value),
+          ExportAllDeclaration: (node) => check(node, node.source.value),
+          ImportExpression: (node) =>
+            node.source.type === "Literal"
+              ? check(node, node.source.value)
+              : node.source.type === "TemplateLiteral" && node.source.expressions.length === 0 && check(node, node.source.quasis[0].value.cooked),
+          CallExpression: (node) => {
+            if (node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments[0]?.type === "Literal") {
+              check(node, node.arguments[0].value);
+            }
+          },
+        };
+      },
+    },
     // V2-06 06-08: React Compiler rules are waived only through scripts/ci/react-compiler-waivers.json (time-boxed,
     // counted), never by an inline directive.
     "no-compiler-rule-directive": {
@@ -725,6 +807,7 @@ const eslintConfig = [
       "no-restricted-syntax": appSyntax(),
       "@typescript-eslint/no-restricted-imports": appImports(),
       "clinicos/no-boundary-directive": "error",
+      "clinicos/no-platform-import": "error",
     },
   },
   {
@@ -767,6 +850,7 @@ const eslintConfig = [
       "no-restricted-syntax": ["error", ...BASE_RESTRICTED_SYNTAX],
       "@typescript-eslint/no-restricted-imports": "off",
       "clinicos/no-boundary-directive": "off",
+      "clinicos/no-platform-import": "off",
     },
   },
 ];

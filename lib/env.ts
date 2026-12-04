@@ -56,6 +56,22 @@ export type EmailProviderName = (typeof EMAIL_PROVIDERS)[number];
 export const MAILPIT_TIERS: readonly AppEnv[] = ["development", "test", "e2e", "ci"];
 /** 04-00b: the providers that deliver real mail (what `/api/ready` reports as `configured`; production must use one). */
 export const REAL_EMAIL_PROVIDERS: readonly EmailProviderName[] = ["ses", "resend"];
+/**
+ * V2-13b 13B-01 (D-1, D-2): the billing provider. `fake` keeps subscriptions in the server process (local tiers, the e2e server,
+ * the specs); production refuses it. Defaults to `fake` outside staging/production and to `razorpay` there.
+ */
+export const BILLING_PROVIDERS = ["razorpay", "fake"] as const;
+export type BillingProviderName = (typeof BILLING_PROVIDERS)[number];
+/** Razorpay key ids: `rzp_test_` (test mode) or `rzp_live_`; production refuses a test key (SUB §10.1). */
+export const RAZORPAY_KEY_ID_PATTERN = /^rzp_(test|live)_[A-Za-z0-9]{6,40}$/;
+export const RAZORPAY_TEST_KEY_PREFIX = "rzp_test_";
+/** A Razorpay webhook secret is chosen in the Dashboard; staging/production need at least this many characters. */
+export const MIN_RAZORPAY_WEBHOOK_SECRET_LENGTH = 16;
+/**
+ * V2-13b 13B-01 (D-3, SUB §11): the tiers whose billing clock honours `TEST_NOW` (and the Fake's control route). Builds for any
+ * other tier compile the override out (`CLINICOS_TEST_CLOCK=off`, next.config.ts).
+ */
+export const TEST_CLOCK_TIERS: readonly AppEnv[] = ["development", "test", "e2e", "ci"];
 
 /** 03-12a (FT-05): breached-password check switch, and the tiers that may point it at another range API. */
 export const PWNED_CHECK_VALUES = ["on", "off"] as const;
@@ -242,6 +258,11 @@ const shapeSchema = z.object({
   SESSION_CONTEXT_SECRET: text.optional(),
   RATE_LIMIT_KEY_SECRET: text.optional(),
   DIAG_ERROR_ROUTE_ENABLED: flag.optional(),
+  BILLING_PROVIDER: z.enum(BILLING_PROVIDERS).optional(),
+  RAZORPAY_KEY_ID: text.optional(),
+  RAZORPAY_KEY_SECRET: text.optional(),
+  RAZORPAY_WEBHOOK_SECRET: text.optional(),
+  TEST_NOW: text.optional(),
   EMAIL_PROVIDER: z.enum(EMAIL_PROVIDERS).optional(),
   EMAIL_FROM: text.email().optional(),
   MAILPIT_API_URL: text.url().optional(),
@@ -335,6 +356,16 @@ export interface Env {
   /** 12A-06a (M-2): HMAC key of the `ip` rate-limit keys; required in staging/production (a local fallback key elsewhere). */
   RATE_LIMIT_KEY_SECRET?: string;
   DIAG_ERROR_ROUTE_ENABLED: boolean;
+  /** 13B-01 (D-2): `fake` outside staging/production by default, `razorpay` there; production refuses `fake`. */
+  BILLING_PROVIDER: BillingProviderName;
+  /** 13B-01: Razorpay key id (`rzp_test_` / `rzp_live_`); production refuses a test key. Server only. */
+  RAZORPAY_KEY_ID?: string;
+  /** 13B-01: Razorpay key secret (Basic auth, checkout signature). Server only. */
+  RAZORPAY_KEY_SECRET?: string;
+  /** 13B-01: the webhook secret (HMAC-SHA256 of the raw body). Unset: every webhook is refused. Server only. */
+  RAZORPAY_WEBHOOK_SECRET?: string;
+  /** 13B-01 (D-3): the billing clock override (ISO time), honoured only in TEST_CLOCK_TIERS; refused in staging/production. */
+  TEST_NOW?: string;
   /** Defaults to `disabled` outside staging and production; required there. */
   EMAIL_PROVIDER: EmailProviderName;
   EMAIL_FROM?: string;
@@ -673,6 +704,35 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
   // alerts then stay visible in ops.alerts and the ops report). The shape (an email address) is checked above.
   if (tier === "production" && !present(raw.OPS_ALERT_EMAIL)) add("OPS_ALERT_EMAIL", "required in production (R-1)");
 
+  // V2-13b 13B-01 (D-1..D-3, SUB §10.1): billing. The Fake never runs in production; a Razorpay key id has the Razorpay shape in
+  // every tier, production refuses a test-mode key and the other tiers a live one; the billing clock override never reaches a
+  // deploy tier. Production with BILLING_PROVIDER=razorpay set explicitly needs the key pair and the webhook secret.
+  // 13B-08a (adv L-6): the Fake (and its unauthenticated control route) only in the local tiers; staging uses Razorpay test mode.
+  if (raw.BILLING_PROVIDER === "fake" && DEPLOY_TIERS.includes(tier)) add("BILLING_PROVIDER", "must not be fake in staging or production (D-2)");
+  if (present(raw.RAZORPAY_KEY_ID)) {
+    if (!RAZORPAY_KEY_ID_PATTERN.test(raw.RAZORPAY_KEY_ID)) add("RAZORPAY_KEY_ID", "must be a Razorpay key id (rzp_test_... or rzp_live_...)");
+    else if (tier === "production" && raw.RAZORPAY_KEY_ID.startsWith(RAZORPAY_TEST_KEY_PREFIX)) {
+      add("RAZORPAY_KEY_ID", "must not be a test-mode key (rzp_test_) in production");
+    } else if (tier !== "production" && !raw.RAZORPAY_KEY_ID.startsWith(RAZORPAY_TEST_KEY_PREFIX)) {
+      add("RAZORPAY_KEY_ID", `must be a test-mode key (rzp_test_) in ${tier}`);
+    }
+  }
+  if (present(raw.RAZORPAY_KEY_ID) !== present(raw.RAZORPAY_KEY_SECRET)) {
+    add(present(raw.RAZORPAY_KEY_ID) ? "RAZORPAY_KEY_SECRET" : "RAZORPAY_KEY_ID", "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are set together");
+  }
+  if (deploy && present(raw.RAZORPAY_WEBHOOK_SECRET) && raw.RAZORPAY_WEBHOOK_SECRET.length < MIN_RAZORPAY_WEBHOOK_SECRET_LENGTH) {
+    add("RAZORPAY_WEBHOOK_SECRET", `at least ${MIN_RAZORPAY_WEBHOOK_SECRET_LENGTH} characters in ${tier}`);
+  }
+  if (tier === "production" && raw.BILLING_PROVIDER === "razorpay") {
+    for (const name of ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"] as const) {
+      if (!present(raw[name])) add(name, "required in production when BILLING_PROVIDER=razorpay");
+    }
+  }
+  if (present(raw.TEST_NOW)) {
+    if (!TEST_CLOCK_TIERS.includes(tier)) add("TEST_NOW", `must not be set in ${tier} (D-3)`);
+    else if (!Number.isFinite(Date.parse(raw.TEST_NOW))) add("TEST_NOW", "must be an ISO 8601 time");
+  }
+
   // 03-11b (AUTH-03, PO-A3, R-16, R-17, R-31): auth email. Off (`disabled`) unless chosen; staging must choose (a real
   // provider, or disabled until the PO's provider account exists); production sends through a real provider (04-00b:
   // resend until go-live, ses after it). Mailpit is a loopback catcher for local lanes only. SES and Resend need the
@@ -906,6 +966,7 @@ export function parseEnv(source: EnvSource): Env {
     JOBS_DRILL_ENABLED: s.JOBS_DRILL_ENABLED === "true",
     // Checked above: present in staging/production.
     EMAIL_PROVIDER: s.EMAIL_PROVIDER ?? "disabled",
+    BILLING_PROVIDER: s.BILLING_PROVIDER ?? (DEPLOY_TIERS.includes(tier) ? "razorpay" : "fake"),
     PWNED_CHECK: s.PWNED_CHECK ?? "off",
     PWNED_API_BASE_URL: s.PWNED_API_BASE_URL ?? PWNED_API_PUBLIC_BASE_URL,
     TURNSTILE_VERIFY_URL: s.TURNSTILE_VERIFY_URL ?? TURNSTILE_VERIFY_PUBLIC_URL,
@@ -1318,6 +1379,40 @@ export const ENV_DOCS: Record<
       "Optional deployment id (1-64 of A-Z a-z 0-9 _ -); wins over Vercel's VERCEL_DEPLOYMENT_ID. Next's deploymentId",
       "(data-dpl-id, ?dpl= assets) and /api/session-status report it, so an open app sees a new deploy (06-06, R-21).",
       "Leave unset on Vercel; the e2e lane sets a fixed value for build and serve.",
+    ],
+    example: "",
+  },
+  BILLING_PROVIDER: {
+    group: "Billing (SaaS subscriptions)",
+    notes: [
+      "razorpay | fake (13B-01, D-2). Default fake outside staging/production, razorpay there; production refuses fake.",
+      "fake keeps subscriptions in the server process and enables POST /api/dev/billing-fake in the local tiers only.",
+    ],
+    example: "fake",
+  },
+  RAZORPAY_KEY_ID: {
+    group: "Billing (SaaS subscriptions)",
+    notes: ["Razorpay key id (rzp_test_... outside production, rzp_live_... in production). Set together with RAZORPAY_KEY_SECRET."],
+    example: SET_IN_VERCEL,
+  },
+  RAZORPAY_KEY_SECRET: {
+    group: "Billing (SaaS subscriptions)",
+    notes: ["Razorpay key secret. Server only; mark it Sensitive in Vercel."],
+    example: SET_IN_VERCEL,
+  },
+  RAZORPAY_WEBHOOK_SECRET: {
+    group: "Billing (SaaS subscriptions)",
+    notes: [
+      "Webhook secret set in the Razorpay Dashboard (HMAC-SHA256 of the raw body). Unset: every webhook is refused.",
+      `At least ${MIN_RAZORPAY_WEBHOOK_SECRET_LENGTH} characters in staging/production. Server only.`,
+    ],
+    example: SET_IN_VERCEL,
+  },
+  TEST_NOW: {
+    group: "Billing (SaaS subscriptions)",
+    notes: [
+      "Billing clock override (ISO time, D-3) for development/test/e2e/ci only; refused in staging/production and compiled",
+      "out of builds for those tiers. Leave unset.",
     ],
     example: "",
   },

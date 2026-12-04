@@ -40,6 +40,11 @@ function session(steps: string[]): Result {
 // V2-13: audit-seal (000176), retention-sweep (000177), storage-delete (000179); ai-housekeeping (12B-01) was replaced by retention rules.
 const TEN = [
   "audit-seal",
+  // V2-13b 13B-02/03: the four billing schedules.
+  "billing-housekeeping",
+  "billing-notify",
+  "billing-reconcile",
+  "billing-tick",
   "cron-history-cleanup",
   "delivery-reap",
   "jobs-kick",
@@ -53,6 +58,8 @@ const TEN = [
   "reminder-scan",
   "retention-sweep",
   "storage-delete",
+  // V2-13c 13C-04: the daily data lifecycle.
+  "tenant-lifecycle",
 ];
 
 describe("ops.ensure_schedules() (M-RESTORE)", () => {

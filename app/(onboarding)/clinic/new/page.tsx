@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { CLINIC_SWITCH_MESSAGES, hasActiveMembership } from "@/features/clinics/switch";
 import { NewClinicForm } from "./new-clinic-form";
+import { createClient } from "@/lib/supabase/server";
+import { AccessPageShell } from "@/components/subscription/access-page-shell";
+import { en } from "@/messages/en";
 
 /**
  * `/clinic/new` (onboarding). A user who already has an active membership does not set up another clinic here (V2-08 08-05, R-17):
@@ -20,6 +23,16 @@ export default async function NewClinicPage() {
           </Link>
         </div>
       </main>
+    );
+  }
+  // V2-13b 13B-02 (D-8, AUTH §3.3): a removed user, or an owner who already used a trial, gets the neutral page, never the form.
+  const supabase = await createClient();
+  const { data: verdict } = await supabase.rpc("my_clinic_creation_eligibility");
+  if (verdict === "not_allowed" || verdict === "email_unverified") {
+    return (
+      <AccessPageShell testId="clinic-new-not-member" title={en.subscription.not_member.title}>
+        <p>{en.subscription.not_member.body}</p>
+      </AccessPageShell>
     );
   }
   return <NewClinicForm />;

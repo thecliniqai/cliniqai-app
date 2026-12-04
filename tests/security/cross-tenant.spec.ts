@@ -96,7 +96,7 @@ describe("Cross-Tenant Security Proof & Operational Hardening (REQ-multi-tenancy
 
       const { data, error } = await ecosystem.tenantA.owner.client
         .from("subscription_events")
-        .select("*")
+        .select("id, tenant_id, type") // V2-13c D-15: every column but actor_id
         .eq("tenant_id", ecosystem.tenantB.tenantId);
 
       expect(error).toBeNull();

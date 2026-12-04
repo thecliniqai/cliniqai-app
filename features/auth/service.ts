@@ -249,6 +249,19 @@ export async function setNewPassword(input: unknown, deps: PasswordServiceDeps =
 }
 
 /**
+ * V2-13b 13B-02: signs out every other session of the caller (the owner signup's pre-account hijack guard). Lives here because the
+ * sign-out guard (ui-policy `signout-guard`) exempts this module by name. Answers whether GoTrue accepted it.
+ */
+export async function signOutOtherSessions(db: Pick<SupabaseClient, "auth">): Promise<boolean> {
+  try {
+    const { error } = await db.auth.signOut({ scope: "others" });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Ends one session at GoTrue by its access token (`POST /auth/v1/logout?scope=local`; the token is its own credential, no
  * service role). Used for the session a password re-entry or an email-change verification replaces or creates, so no
  * orphan session stays live. Best effort. Lives here (V2-11 11-05) because the sign-out guard (ui-policy `signout-guard`) exempts this

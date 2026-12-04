@@ -261,7 +261,9 @@ describe("locked and onboarding clinics: layout redirects, page loaders, destina
       expect(ownerTree).toContain("Synthetic Locked Clinic");
       expect(ownerTree).toContain("Expired");
       expect(ownerTree).toContain("Your clinic's data is safe. Nothing has been deleted.");
-      expect(ownerTree).toContain("Renewal and data export will open on this page soon.");
+      // V2-13b 13B-05: the owner renews here (re-purchase) and downloads invoices; export arrives with 13C-03.
+      expect(ownerTree).toContain('"repurchaseOnly":true');
+      expect(ownerTree).toContain('"invoices":');
       expect(ownerTree).not.toContain("Not available"); // the end date is known (access ended 30 days ago)
 
       as("lockedReceptionist");

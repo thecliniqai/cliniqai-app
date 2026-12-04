@@ -94,7 +94,9 @@ async function load(c: ActionCase) {
 
 /** No membership needed: onboarding/invitation (`authenticated`) and own-account actions (`self`, 03-12a). */
 const isAuthenticatedOnly = (g: ActionGuard | undefined) =>
-  typeof g === "object" && ("authenticated" in g || "self" in g || "publicToken" in g);
+  typeof g === "object" && ("authenticated" in g || "self" in g || "publicToken" in g || "platform" in g);
+/** V2-13c 13C-01: a platform admin portal action (refused for every non-admin; its own leg below). */
+const isPlatform = (g: ActionGuard | undefined) => typeof g === "object" && "platform" in g;
 /** 05-07b: callable without a session; a single-use token in the input is the authorisation. */
 const isPublicToken = (g: ActionGuard | undefined) => typeof g === "object" && "publicToken" in g;
 const isSelf = (g: ActionGuard | undefined) => typeof g === "object" && "self" in g;
@@ -245,6 +247,44 @@ describe("P0-13: every server action is in the guard manifest and guarded", () =
       });
     });
 
+    describe("platform leg: every non-admin is refused before any data access but the admin check (V2-13c 13C-01)", () => {
+      const platformCases = cases.filter((c) => isPlatform(ACTION_GUARDS[c.key]));
+      let before: Record<string, number>;
+      beforeAll(async () => {
+        before = await countRows(admin);
+      });
+
+      it("the platform MFA actions are platform actions (the leg is not vacuous)", () => {
+        expect(platformCases.map((c) => c.key)).toEqual(
+          expect.arrayContaining([
+            "features/platform/mfa.ts#platformMfaConfirmAction",
+            "features/platform/mfa.ts#platformMfaStartAction",
+            "features/platform/mfa.ts#platformMfaVerifyAction",
+          ]),
+        );
+      });
+
+      it.each(platformCases.map(label))("%s", async (_k, c) => {
+        const fn = await load(c);
+        const callers: Array<[string, object]> = [
+          ...Object.entries(world.roles).map(([role, member]): [string, object] => [`role ${role}`, member.client]),
+          ["no membership", world.noMember.client],
+          ["outsider", world.outsider.client],
+        ];
+        const violations = [];
+        for (const [who, client] of callers) {
+          const o = await refusedActionLeg(slot, c, fn, client, who, world.b);
+          // The admin check itself (`platform_whoami`) is the refusal's only data access.
+          violations.push(...o.filter((v) => !/^data access before the refusal: rpc:platform_whoami$/.test(v.detail)));
+        }
+        expect(violations, report(violations)).toEqual([]);
+      });
+
+      it("wrote nothing", async () => {
+        expect(await countRows(admin)).toEqual(before);
+      });
+    });
+
     describe("self leg: own-account actions take no id and touch nothing but auth (03-12a)", () => {
       const selfCases = cases.filter((c) => isSelf(ACTION_GUARDS[c.key]));
       let before: Record<string, number>;
@@ -255,6 +295,7 @@ describe("P0-13: every server action is in the guard manifest and guarded", () =
       it("the change-password and reset actions are self actions (the leg is not vacuous)", () => {
         expect(selfCases.map((c) => c.key).sort()).toEqual([
           "features/auth/actions.ts#changePasswordAction",
+          "features/auth/actions.ts#completeSignupAction",
           "features/auth/actions.ts#setNewPasswordAction",
         ]);
       });

@@ -53,10 +53,10 @@ describe("auth policy check (config.toml vs supabase/auth-policy.json, local col
     expect(r.stderr).toContain("MISMATCH auth.jwt_expiry: config.toml has 3600, policy (local) wants 900");
   });
 
-  it("fails when signups are turned on (A00-1)", () => {
-    const r = checkConfig((t) => t.replace(/^enable_signup = false$/m, "enable_signup = true"));
+  it("fails when owner signup is turned off (AUTH-07, V2-13b)", () => {
+    const r = checkConfig((t) => t.replace(/^enable_signup = true$/m, "enable_signup = false"));
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("MISMATCH auth.enable_signup: config.toml has true, policy (local) wants false");
+    expect(r.stderr).toContain("MISMATCH auth.enable_signup: config.toml has false, policy (local) wants true");
   });
 
   it("fails when email confirmations are turned off", () => {
@@ -204,7 +204,7 @@ describe("auth policy check (config.toml vs supabase/auth-policy.json, local col
     const r = runNodeChecker("check-auth-config.mjs", ["--print", "staging"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("security_update_password_require_current_password = true");
-    expect(r.stdout).toContain("disable_signup = true"); // printed as the hosted field holds it (inverse of enable_signup)
+    expect(r.stdout).toContain("disable_signup = false"); // printed as the hosted field holds it (inverse of enable_signup)
     expect(r.stdout).toContain("smtp_max_frequency = 60");
     expect(r.stdout).toContain("mailer_otp_length = 8");
     expect(r.stdout).toContain('hook_send_email_uri = "{{STAGING_ORIGIN}}/api/auth/send-email"');

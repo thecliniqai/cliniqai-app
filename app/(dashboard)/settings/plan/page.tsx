@@ -1,8 +1,22 @@
-import { getSubscriptionOverview, type AccessLevel, type SubscriptionStatus } from "@/features/billing/subscription";
 import { Badge, type BadgeColor } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { CreditCard, Calendar } from "lucide-react";
+import { CreditCard } from "lucide-react";
 import { withPageAuth } from "@/lib/auth/page";
+import { createClient } from "@/lib/supabase/server";
+import { readBillingOverview, type SubscriptionStatus } from "@/features/subscriptions/queries";
+import { formatINR } from "@/lib/money/format";
+import { serverEnv } from "@/lib/env-server";
+import { BillingActions } from "@/components/subscription/billing-actions";
+import { InvoiceList, type InvoiceRow } from "@/components/subscription/invoice-list";
+import { DeleteClinicSection, ExportSection } from "@/components/subscription/export-section";
+import { AiComingSoonRow } from "@/components/clinical/ai-coming-soon-row";
+
+/**
+ * Settings → Plan & billing (V2-13b 13B-05; SUB §5.1 step 5, §5.3, §8.2; DR7 the owner manages billing alone). Owner/admin read it;
+ * the owner acts: cancel (trial: "continues until …; you will not be charged"; paid: "access until …"), resume, change the payment
+ * method. Every price reads "₹1,499 + GST (₹1,768.82)"; the AI row says "Coming soon" with no price and no buy control (PO-21).
+ * Times in IST (SUB §10.3).
+ */
 
 const STATUS_LABEL: Record<SubscriptionStatus, { label: string; color: BadgeColor }> = {
   incomplete: { label: "Setup incomplete", color: "warning" },
@@ -14,77 +28,72 @@ const STATUS_LABEL: Record<SubscriptionStatus, { label: string; color: BadgeColo
   purged: { label: "Closed", color: "gray" },
 };
 
-const ACCESS_LABEL: Record<AccessLevel, string> = {
-  full: "Full access",
-  locked: "Locked: billing, export and account pages only",
-  onboarding: "Setup required",
-  none: "No access",
-};
-
-/**
- * Whether a complimentary period is still running at request time. A module-level helper, not inline in the page:
- * this is a server component rendered once per request, so reading the clock is correct here, but React Compiler's
- * `purity` rule cannot tell a server component from a client one (V2-06 06-08, R-30).
- */
-function compPeriodActive(compUntil: string | null | undefined, now: number = Date.now()): boolean {
-  return compUntil ? new Date(compUntil).getTime() > now : false;
+function istDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-// SUB §10.3: subscription times are shown in IST.
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
-    <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between" data-testid={testId}>
       <dt className="text-sm text-fg-muted">{label}</dt>
       <dd className="text-sm font-medium text-fg">{children}</dd>
     </div>
   );
 }
 
-function DateValue({ iso }: { iso: string }) {
-  return (
-    <span className="flex items-center gap-1.5 tabular-nums">
-      <Calendar className="w-3.5 h-3.5 text-fg-subtle" aria-hidden="true" />
-      {formatDate(iso)}
-    </span>
-  );
+function statusLine(o: NonNullable<Awaited<ReturnType<typeof readBillingOverview>>>, charge: string): string {
+  const method = o.mandateDisplay ? ` via ${o.mandateMethod === "card" ? "card" : "UPI AutoPay"} (${o.mandateDisplay})` : "";
+  if (o.status === "trialing" && o.trialEnd) {
+    return o.cancelAtPeriodEnd
+      ? `Your trial continues until ${istDateTime(o.trialEnd)}; you will not be charged.`
+      : `Free trial until ${istDateTime(o.trialEnd)}, then ₹1,499 + GST (${charge}) per month${method}. Cancel anytime.`;
+  }
+  if (o.status === "active" && o.currentPeriodEnd) {
+    return o.cancelAtPeriodEnd
+      ? `Cancelled: access until ${istDateTime(o.currentPeriodEnd)}. You will not be charged again.`
+      : `₹1,499 + GST (${charge}) per month${method}. Next debit on ${istDateTime(o.currentPeriodEnd)}. Cancel anytime.`;
+  }
+  if (o.status === "past_due") {
+    return `The last payment failed. Access continues until ${o.accessEndsAt ? istDateTime(o.accessEndsAt) : "the bank's last retry"}; update the payment method.`;
+  }
+  return "";
 }
 
 async function BillingSettingsPage() {
-  let overview;
-  try {
-    overview = await getSubscriptionOverview();
-  } catch {
+  const supabase = await createClient();
+  const overview = await readBillingOverview(supabase);
+  if (!overview) {
     return (
       <Card className="max-w-3xl border-danger-border/30 bg-danger-bg/50">
         <CardContent className="p-6">
           <h2 className="text-base font-bold text-danger-fg">Access Denied</h2>
-          <p className="text-xs text-danger-fg mt-1">
-            Billing details are restricted to Clinic Owners and Administrators.
-          </p>
+          <p className="text-xs text-danger-fg mt-1">Billing details are restricted to Clinic Owners and Administrators.</p>
         </CardContent>
       </Card>
     );
   }
-
-  const { subscription, accessLevel } = overview;
-  const compActive = compPeriodActive(subscription?.compUntil);
+  const { data: invoices } = await supabase
+    .from("saas_invoices")
+    .select("id, number, doc_type, issued_at, total_paise")
+    .order("issued_at", { ascending: false })
+    .limit(24);
+  const charge = formatINR(overview.price?.chargePaise ?? 176_882);
+  const { data: me } = await supabase.auth.getClaims();
+  const userId = (me?.claims as { sub?: string } | undefined)?.sub;
+  const { data: role } = await supabase
+    .from("memberships")
+    .select("role")
+    .eq("tenant_id", overview.tenantId)
+    .eq("user_id", userId ?? "")
+    .eq("status", "active")
+    .maybeSingle<{ role: string }>();
+  const isOwner = role?.role === "owner";
 
   return (
     <div className="space-y-6 max-w-3xl" data-testid="billing-settings">
       <div className="pb-2 border-b border-border">
-        <h1 className="text-2xl font-bold tracking-tight text-fg">Subscription & Billing</h1>
-        <p className="text-sm text-fg-secondary mt-0.5">Your clinic&apos;s plan status and access dates.</p>
+        <h1 className="text-2xl font-bold tracking-tight text-fg">Plan & billing</h1>
+        <p className="text-sm text-fg-secondary mt-0.5">Your clinic&apos;s subscription, payment method and GST invoices.</p>
       </div>
 
       <Card>
@@ -94,50 +103,50 @@ async function BillingSettingsPage() {
               <CreditCard className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <CardTitle>Current Subscription</CardTitle>
-              <CardDescription>Status and access for this clinic workspace</CardDescription>
+              <CardTitle>Standard plan</CardTitle>
+              <CardDescription>₹1,499 + GST ({charge}) per month</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent>
-          {subscription ? (
-            <dl className="divide-y divide-border-subtle" data-testid="subscription-overview">
-              <Row label="Status">
-                <Badge color={STATUS_LABEL[subscription.status].color} size="sm">
-                  {STATUS_LABEL[subscription.status].label}
-                </Badge>
-              </Row>
-              <Row label="Access">{accessLevel ? ACCESS_LABEL[accessLevel] : "Unknown"}</Row>
-              {subscription.trialEnd && (
-                <Row label="Trial ends">
-                  <DateValue iso={subscription.trialEnd} />
-                </Row>
-              )}
-              {subscription.currentPeriodEnd && (
-                <Row label="Current period ends">
-                  <DateValue iso={subscription.currentPeriodEnd} />
-                </Row>
-              )}
-              {subscription.accessEndsAt && (
-                <Row label="Access until">
-                  <DateValue iso={subscription.accessEndsAt} />
-                </Row>
-              )}
-              {compActive && subscription.compUntil && (
-                <Row label="Complimentary access until">
-                  <DateValue iso={subscription.compUntil} />
-                </Row>
-              )}
-              {subscription.cancelAtPeriodEnd && <Row label="Renewal">Cancels at the end of the period</Row>}
-            </dl>
-          ) : (
-            <p className="text-xs text-fg-muted py-4 text-center">No subscription record found for this clinic.</p>
-          )}
-          <p className="mt-4 rounded-lg bg-surface-soft px-3 py-2 text-xs text-fg-secondary" role="note">
-            Plan management arrives with billing (V2-13b).
+          <p className="text-sm text-fg" data-testid="billing-status-line">
+            {statusLine(overview, charge)}
           </p>
+          <dl className="divide-y divide-border-subtle mt-3" data-testid="subscription-overview">
+            <Row label="Status">
+              <Badge color={STATUS_LABEL[overview.status].color} size="sm">
+                {STATUS_LABEL[overview.status].label}
+              </Badge>
+            </Row>
+            {overview.mandateDisplay ? (
+              <Row label="Payment method">
+                {overview.mandateMethod === "card" ? "Card" : "UPI AutoPay"} ({overview.mandateDisplay})
+              </Row>
+            ) : null}
+            {overview.accessEndsAt ? <Row label="Access until">{istDateTime(overview.accessEndsAt)}</Row> : null}
+          </dl>
+          {/* SUB-08 / PO-21: the shared AI row (no price, no button); kept away from the price card text (L1-R6). */}
+          <div data-testid="billing-ai-row">
+            <AiComingSoonRow />
+          </div>
+          {isOwner ? (
+            <BillingActions
+              provider={serverEnv().BILLING_PROVIDER === "fake" ? "fake" : "razorpay"}
+              status={overview.status}
+              cancelAtPeriodEnd={overview.cancelAtPeriodEnd}
+              inTrial={overview.status === "trialing"}
+              version={overview.version}
+            />
+          ) : (
+            <p className="mt-4 text-xs text-fg-muted">Only the clinic owner can change the subscription.</p>
+          )}
         </CardContent>
       </Card>
+
+      <InvoiceList invoices={(invoices ?? []) as InvoiceRow[]} />
+      {/* V2-13c 13C-03 (SUB §6.5): the owner's whole-clinic data export. */}
+      {isOwner && overview.status !== "incomplete" && overview.status !== "purged" ? <ExportSection /> : null}
+      {isOwner && overview.status !== "incomplete" && overview.status !== "purged" ? <DeleteClinicSection tenantId={overview.tenantId} /> : null}
     </div>
   );
 }

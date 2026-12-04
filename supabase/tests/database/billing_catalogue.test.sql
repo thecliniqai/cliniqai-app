@@ -47,8 +47,8 @@ delete from public.plan_prices where plan_id = 'c09c0000-0000-4000-8000-00000000
 delete from public.plans where id = 'c09c0000-0000-4000-8000-000000000001';
 select set_eq($$ select code from public.plans where purchasable $$, array['standard'],
   'no product is purchasable except Standard (acceptance 13)');
-select set_eq($$ select code from public.plans $$, array['standard', 'standard_trial', 'ai_assist', 'ai_voice_receptionist'],
-  'the four seeded products');
+select set_eq($$ select code from public.plans $$, array['standard', 'standard_trial', 'ai_assist', 'ai_voice_receptionist', 'extra_branch'],
+  'the five seeded products (13B-02: extra_branch, hidden and not purchasable, CTO-1)');
 select is(
   (select array_agg(row(code, kind, category, purchasable, visibility)::text order by code) from public.plans
     where code in ('ai_assist', 'ai_voice_receptionist')),

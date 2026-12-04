@@ -409,6 +409,57 @@ export type Database = {
           },
         ];
       };
+      billing_profiles: {
+        Row: {
+          address: string | null;
+          billing_email: string | null;
+          created_at: string;
+          gstin: string | null;
+          legal_name: string;
+          plans_branches: boolean;
+          state_code: string;
+          tenant_id: string;
+          updated_at: string;
+          version: number;
+          whatsapp_billing_opt_in: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          address?: string | null;
+          billing_email?: string | null;
+          created_at?: string;
+          gstin?: string | null;
+          legal_name: string;
+          plans_branches?: boolean;
+          state_code: string;
+          tenant_id: string;
+          updated_at?: string;
+          version?: number;
+          whatsapp_billing_opt_in?: boolean;
+        };
+        Update: {
+          address?: string | null;
+          billing_email?: string | null;
+          created_at?: string;
+          gstin?: string | null;
+          legal_name?: string;
+          plans_branches?: boolean;
+          state_code?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          version?: number;
+          whatsapp_billing_opt_in?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "billing_profiles_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       cdci_brands: {
         Row: {
           brand_name: string;
@@ -989,6 +1040,64 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "patients";
             referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      deletion_certificates: {
+        Row: {
+          backup_retention_note: string;
+          batch_id: string | null;
+          clinic_name: string;
+          counts: NonNullable<Json>;
+          id: string;
+          notified_at: string | null;
+          notify_email: string | null;
+          purged_at: string;
+          storage_bytes: number;
+          storage_objects: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          backup_retention_note: string;
+          batch_id?: string | null;
+          clinic_name: string;
+          counts: NonNullable<Json>;
+          id?: string;
+          notified_at?: string | null;
+          notify_email?: string | null;
+          purged_at?: string;
+          storage_bytes?: number;
+          storage_objects?: number;
+          tenant_id: string;
+        };
+        Update: {
+          backup_retention_note?: string;
+          batch_id?: string | null;
+          clinic_name?: string;
+          counts?: NonNullable<Json>;
+          id?: string;
+          notified_at?: string | null;
+          notify_email?: string | null;
+          purged_at?: string;
+          storage_bytes?: number;
+          storage_objects?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "deletion_certificates_batch_id_fkey";
+            columns: ["batch_id"];
+            isOneToOne: false;
+            referencedRelation: "purge_batches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "deletion_certificates_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
           },
         ];
       };
@@ -2282,9 +2391,12 @@ export type Database = {
           lock_window_days: number;
           log_retention_days: number;
           pending_charge_buffer_hours: number;
+          public_signup_open: boolean;
           purge_after_days: number;
           sac: string;
+          storage_quota_bytes: number;
           supplier_gstin: string | null;
+          supplier_legal_name: string | null;
           supplier_state: string | null;
           updated_at: string;
         };
@@ -2297,9 +2409,12 @@ export type Database = {
           lock_window_days?: number;
           log_retention_days?: number;
           pending_charge_buffer_hours?: number;
+          public_signup_open?: boolean;
           purge_after_days?: number;
           sac?: string;
+          storage_quota_bytes?: number;
           supplier_gstin?: string | null;
+          supplier_legal_name?: string | null;
           supplier_state?: string | null;
           updated_at?: string;
         };
@@ -2311,9 +2426,12 @@ export type Database = {
           lock_window_days?: number;
           log_retention_days?: number;
           pending_charge_buffer_hours?: number;
+          public_signup_open?: boolean;
           purge_after_days?: number;
           sac?: string;
+          storage_quota_bytes?: number;
           supplier_gstin?: string | null;
+          supplier_legal_name?: string | null;
           supplier_state?: string | null;
           updated_at?: string;
         };
@@ -2551,6 +2669,52 @@ export type Database = {
             referencedColumns: ["tenant_id", "id"];
           },
         ];
+      };
+      purge_batches: {
+        Row: {
+          approval_reason: string | null;
+          approved_at: string | null;
+          approved_by: string | null;
+          cancelled_reason: string | null;
+          completed_at: string | null;
+          created_by: string;
+          dry_run: NonNullable<Json>;
+          dry_run_at: string;
+          id: string;
+          override_reason: string | null;
+          status: string;
+          tenants: string[];
+        };
+        ComputedFields: never;
+        Insert: {
+          approval_reason?: string | null;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          cancelled_reason?: string | null;
+          completed_at?: string | null;
+          created_by: string;
+          dry_run: NonNullable<Json>;
+          dry_run_at?: string;
+          id?: string;
+          override_reason?: string | null;
+          status?: string;
+          tenants: string[];
+        };
+        Update: {
+          approval_reason?: string | null;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          cancelled_reason?: string | null;
+          completed_at?: string | null;
+          created_by?: string;
+          dry_run?: NonNullable<Json>;
+          dry_run_at?: string;
+          id?: string;
+          override_reason?: string | null;
+          status?: string;
+          tenants?: string[];
+        };
+        Relationships: [];
       };
       queue_token_counters: {
         Row: {
@@ -2799,6 +2963,179 @@ export type Database = {
           },
         ];
       };
+      saas_invoices: {
+        Row: {
+          buyer: NonNullable<Json>;
+          cgst_paise: number;
+          coupon_redemption_id: string | null;
+          created_at: string;
+          credit_note_of: string | null;
+          discount_label: string | null;
+          discount_paise: number;
+          doc_type: string;
+          fy: string;
+          gross_paise: number;
+          id: string;
+          igst_paise: number;
+          issued_at: string;
+          number: string;
+          payment_id: string | null;
+          pdf_sha256: string;
+          period_end: string | null;
+          period_start: string | null;
+          place_of_supply: string;
+          sac: string;
+          seq: number;
+          series: string;
+          sgst_paise: number;
+          supplier: NonNullable<Json>;
+          tax_rate_bp: number;
+          taxable_paise: number;
+          tenant_id: string;
+          total_paise: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          buyer: NonNullable<Json>;
+          cgst_paise?: number;
+          coupon_redemption_id?: string | null;
+          created_at?: string;
+          credit_note_of?: string | null;
+          discount_label?: string | null;
+          discount_paise?: number;
+          doc_type: string;
+          fy: string;
+          gross_paise: number;
+          id?: string;
+          igst_paise?: number;
+          issued_at: string;
+          number: string;
+          payment_id?: string | null;
+          pdf_sha256: string;
+          period_end?: string | null;
+          period_start?: string | null;
+          place_of_supply: string;
+          sac: string;
+          seq: number;
+          series: string;
+          sgst_paise?: number;
+          supplier: NonNullable<Json>;
+          tax_rate_bp: number;
+          taxable_paise: number;
+          tenant_id: string;
+          total_paise: number;
+        };
+        Update: {
+          buyer?: NonNullable<Json>;
+          cgst_paise?: number;
+          coupon_redemption_id?: string | null;
+          created_at?: string;
+          credit_note_of?: string | null;
+          discount_label?: string | null;
+          discount_paise?: number;
+          doc_type?: string;
+          fy?: string;
+          gross_paise?: number;
+          id?: string;
+          igst_paise?: number;
+          issued_at?: string;
+          number?: string;
+          payment_id?: string | null;
+          pdf_sha256?: string;
+          period_end?: string | null;
+          period_start?: string | null;
+          place_of_supply?: string;
+          sac?: string;
+          seq?: number;
+          series?: string;
+          sgst_paise?: number;
+          supplier?: NonNullable<Json>;
+          tax_rate_bp?: number;
+          taxable_paise?: number;
+          tenant_id?: string;
+          total_paise?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "saas_invoices_credit_note_of_fkey";
+            columns: ["credit_note_of"];
+            isOneToOne: false;
+            referencedRelation: "saas_invoices";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "saas_invoices_payment_id_fkey";
+            columns: ["payment_id"];
+            isOneToOne: false;
+            referencedRelation: "saas_payments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "saas_invoices_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      saas_payments: {
+        Row: {
+          amount_paise: number;
+          captured_at: string | null;
+          created_at: string;
+          currency: string;
+          id: string;
+          method: string | null;
+          provider: string;
+          provider_payment_id: string;
+          provider_subscription_id: string | null;
+          refunded_paise: number;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_paise: number;
+          captured_at?: string | null;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          method?: string | null;
+          provider?: string;
+          provider_payment_id: string;
+          provider_subscription_id?: string | null;
+          refunded_paise?: number;
+          status: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          amount_paise?: number;
+          captured_at?: string | null;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          method?: string | null;
+          provider?: string;
+          provider_payment_id?: string;
+          provider_subscription_id?: string | null;
+          refunded_paise?: number;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "saas_payments_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       schedule_blocks: {
         Row: {
           all_day: boolean | null;
@@ -2971,6 +3308,36 @@ export type Database = {
           },
         ];
       };
+      tenant_deletion_requests: {
+        Row: {
+          purge_after: string;
+          requested_at: string;
+          requested_by: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          purge_after: string;
+          requested_at?: string;
+          requested_by: string;
+          tenant_id: string;
+        };
+        Update: {
+          purge_after?: string;
+          requested_at?: string;
+          requested_by?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_deletion_requests_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       tenant_entitlement_overrides: {
         Row: {
           created_at: string;
@@ -3016,6 +3383,63 @@ export type Database = {
           },
           {
             foreignKeyName: "tenant_entitlement_overrides_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      tenant_exports: {
+        Row: {
+          bytes: number;
+          completed_at: string | null;
+          created_at: string;
+          error_code: string | null;
+          expires_at: string | null;
+          id: string;
+          parts: NonNullable<Json>;
+          progress: NonNullable<Json>;
+          requested_by: string | null;
+          started_at: string | null;
+          status: string;
+          tenant_id: string;
+          trigger: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          bytes?: number;
+          completed_at?: string | null;
+          created_at?: string;
+          error_code?: string | null;
+          expires_at?: string | null;
+          id?: string;
+          parts?: NonNullable<Json>;
+          progress?: NonNullable<Json>;
+          requested_by?: string | null;
+          started_at?: string | null;
+          status?: string;
+          tenant_id: string;
+          trigger?: string;
+        };
+        Update: {
+          bytes?: number;
+          completed_at?: string | null;
+          created_at?: string;
+          error_code?: string | null;
+          expires_at?: string | null;
+          id?: string;
+          parts?: NonNullable<Json>;
+          progress?: NonNullable<Json>;
+          requested_by?: string | null;
+          started_at?: string | null;
+          status?: string;
+          tenant_id?: string;
+          trigger?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_exports_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -3136,6 +3560,7 @@ export type Database = {
           cancel_at_period_end: boolean;
           cancel_source: string | null;
           canceled_at: string | null;
+          checkout_started_at: string | null;
           comp_until: string | null;
           created_at: string;
           current_period_end: string | null;
@@ -3149,15 +3574,22 @@ export type Database = {
           mandate_method: string | null;
           mandate_revoked_at: string | null;
           past_due_since: string | null;
+          pending_mode: string | null;
+          pending_provider_subscription_id: string | null;
+          pending_started_at: string | null;
           plan_price_id: string | null;
           provider: string;
           provider_customer_id: string | null;
+          provider_paid_count: number;
+          provider_status: string | null;
           provider_subscription_id: string | null;
+          provider_synced_at: string | null;
           purge_at: string | null;
           purged_at: string | null;
           status: string;
           tenant_id: string;
           trial_consumed: boolean;
+          trial_eligible: boolean;
           trial_end: string | null;
           trial_start: string | null;
           updated_at: string;
@@ -3171,6 +3603,7 @@ export type Database = {
           cancel_at_period_end?: boolean;
           cancel_source?: string | null;
           canceled_at?: string | null;
+          checkout_started_at?: string | null;
           comp_until?: string | null;
           created_at?: string;
           current_period_end?: string | null;
@@ -3184,15 +3617,22 @@ export type Database = {
           mandate_method?: string | null;
           mandate_revoked_at?: string | null;
           past_due_since?: string | null;
+          pending_mode?: string | null;
+          pending_provider_subscription_id?: string | null;
+          pending_started_at?: string | null;
           plan_price_id?: string | null;
           provider?: string;
           provider_customer_id?: string | null;
+          provider_paid_count?: number;
+          provider_status?: string | null;
           provider_subscription_id?: string | null;
+          provider_synced_at?: string | null;
           purge_at?: string | null;
           purged_at?: string | null;
           status?: string;
           tenant_id: string;
           trial_consumed?: boolean;
+          trial_eligible?: boolean;
           trial_end?: string | null;
           trial_start?: string | null;
           updated_at?: string;
@@ -3205,6 +3645,7 @@ export type Database = {
           cancel_at_period_end?: boolean;
           cancel_source?: string | null;
           canceled_at?: string | null;
+          checkout_started_at?: string | null;
           comp_until?: string | null;
           created_at?: string;
           current_period_end?: string | null;
@@ -3218,15 +3659,22 @@ export type Database = {
           mandate_method?: string | null;
           mandate_revoked_at?: string | null;
           past_due_since?: string | null;
+          pending_mode?: string | null;
+          pending_provider_subscription_id?: string | null;
+          pending_started_at?: string | null;
           plan_price_id?: string | null;
           provider?: string;
           provider_customer_id?: string | null;
+          provider_paid_count?: number;
+          provider_status?: string | null;
           provider_subscription_id?: string | null;
+          provider_synced_at?: string | null;
           purge_at?: string | null;
           purged_at?: string | null;
           status?: string;
           tenant_id?: string;
           trial_consumed?: boolean;
+          trial_eligible?: boolean;
           trial_end?: string | null;
           trial_start?: string | null;
           updated_at?: string;
@@ -3267,6 +3715,7 @@ export type Database = {
           name: string;
           owner_is_practicing_doctor: boolean | null;
           phone: string | null;
+          purged_at: string | null;
           referral_directory_listed: boolean;
           registration_number: string | null;
           rx_letterhead_mode: string;
@@ -3295,6 +3744,7 @@ export type Database = {
           name: string;
           owner_is_practicing_doctor?: boolean | null;
           phone?: string | null;
+          purged_at?: string | null;
           referral_directory_listed?: boolean;
           registration_number?: string | null;
           rx_letterhead_mode?: string;
@@ -3322,6 +3772,7 @@ export type Database = {
           name?: string;
           owner_is_practicing_doctor?: boolean | null;
           phone?: string | null;
+          purged_at?: string | null;
           referral_directory_listed?: boolean;
           registration_number?: string | null;
           rx_letterhead_mode?: string;
@@ -3828,6 +4279,24 @@ export type Database = {
           slot_start: string;
         }[];
       };
+      backup_request_report_system: {
+        Args: { p_id: string; p_note?: string; p_ok: boolean };
+        Returns: undefined;
+      };
+      billing_begin_checkout_system: {
+        Args: {
+          p_allow_unlinked_price: boolean;
+          p_now: string;
+          p_plan_price_id: string;
+          p_provider_subscription_id: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_cancel_queue_system: {
+        Args: { p_action: string; p_now: string; p_sub: string };
+        Returns: Json;
+      };
       billing_collections: {
         Args: {
           p_cursor?: Json;
@@ -3838,6 +4307,66 @@ export type Database = {
           p_to: string;
         };
         Returns: Json;
+      };
+      billing_housekeeping_system: {
+        Args: {
+          p_action: string;
+          p_now: string;
+          p_provider_subscription_id: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_notices_system: {
+        Args: {
+          p_action: string;
+          p_due_on: string;
+          p_notice: string;
+          p_now: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_owner_command_system: {
+        Args: {
+          p_action: string;
+          p_actor: string;
+          p_args: Json;
+          p_now: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_reconcile_system: {
+        Args: {
+          p_action: string;
+          p_details: Json;
+          p_now: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      billing_record_payment_system: {
+        Args: { p_now: string; p_snapshot: Json };
+        Returns: Json;
+      };
+      billing_sync_apply_system: {
+        Args: { p_event_id: string; p_now: string; p_snapshot: Json };
+        Returns: Json;
+      };
+      billing_tick_system: { Args: { p_now: string }; Returns: Json };
+      billing_webhook_record_system: {
+        Args: {
+          p_event_id: string;
+          p_event_type: string;
+          p_payload: Json;
+          p_subscription_id: string;
+        };
+        Returns: Json;
+      };
+      cancel_clinic_deletion: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
       };
       cancel_invoice: {
         Args: {
@@ -4308,7 +4837,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      mark_signup_completed: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
       my_account_security: { Args: Record<PropertyKey, never>; Returns: Json };
+      my_billing_overview: { Args: Record<PropertyKey, never>; Returns: Json };
+      my_clinic_creation_eligibility: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
       my_entitlements: {
         Args: { p_tenant: string };
         Returns: {
@@ -4403,6 +4941,125 @@ export type Database = {
           role: string;
         }[];
       };
+      platform_approve_purge: {
+        Args: {
+          p_batch: string;
+          p_confirm: string;
+          p_override_reason?: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      platform_cancel_purge_batch: {
+        Args: { p_batch: string; p_reason: string };
+        Returns: undefined;
+      };
+      platform_create_plan_price: {
+        Args: {
+          p_active_from: string;
+          p_base_amount_paise: number;
+          p_plan_code: string;
+          p_provider_plan_id: string;
+          p_tax_rate_bp: number;
+        };
+        Returns: Json;
+      };
+      platform_dead_letters: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json[];
+      };
+      platform_extend_trial: {
+        Args: { p_days: number; p_reason: string; p_tenant: string };
+        Returns: Json;
+      };
+      platform_grant_override: {
+        Args: {
+          p_enabled: boolean;
+          p_expires_at: string;
+          p_key: string;
+          p_limit: number;
+          p_reason: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      platform_lifecycle_queue: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      platform_open_alerts: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json[];
+      };
+      platform_plans_catalogue: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      platform_purge_dry_run: { Args: { p_tenants?: string[] }; Returns: Json };
+      platform_replay_dead_letter: {
+        Args: { p_job: string; p_reason: string };
+        Returns: undefined;
+      };
+      platform_request_reconcile: {
+        Args: { p_reason: string; p_tenant: string };
+        Returns: string;
+      };
+      platform_reset_member_mfa_record: {
+        Args: { p_reason: string; p_user: string };
+        Returns: string[];
+      };
+      platform_revoke_override: {
+        Args: { p_key: string; p_reason: string; p_tenant: string };
+        Returns: undefined;
+      };
+      platform_rum_report: { Args: { p_days: number }; Returns: Json[] };
+      platform_run_lifecycle_now: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
+      platform_set_comp: {
+        Args: { p_reason: string; p_tenant: string; p_until: string };
+        Returns: Json;
+      };
+      platform_set_plan_entitlement: {
+        Args: {
+          p_enabled: boolean;
+          p_key: string;
+          p_limit: number;
+          p_plan_code: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      platform_set_plan_terms: {
+        Args: {
+          p_first_charge_grace_days: number;
+          p_plan_code: string;
+          p_reason: string;
+          p_renewal_grace_days: number;
+          p_trial_days: number;
+        };
+        Returns: Json;
+      };
+      platform_set_product_availability: {
+        Args: {
+          p_plan_code: string;
+          p_purchasable: boolean;
+          p_visibility: string;
+        };
+        Returns: Json;
+      };
+      platform_tenant_detail: { Args: { p_tenant: string }; Returns: Json };
+      platform_tenant_list: { Args: { p_filter?: Json }; Returns: Json[] };
+      platform_touch_session: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
+      platform_update_settings: {
+        Args: { p_patch: Json; p_reason: string };
+        Returns: Json;
+      };
+      platform_whoami: { Args: Record<PropertyKey, never>; Returns: Json };
       privacy_execute_system: {
         Args: { p_now: string; p_request_id: string };
         Returns: Json;
@@ -4621,6 +5278,11 @@ export type Database = {
         };
         Returns: Json;
       };
+      request_clinic_deletion: { Args: { p_confirm: string }; Returns: Json };
+      request_tenant_export: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
       reschedule_token_visit: { Args: { p_token: string }; Returns: Json };
       reschedule_visit: {
         Args: {
@@ -4659,6 +5321,20 @@ export type Database = {
       revoke_share_token: { Args: { p_token_id: string }; Returns: string };
       rx_allergy_context: {
         Args: { p_tenant_id: string; p_visit_id: string };
+        Returns: Json;
+      };
+      save_billing_profile: {
+        Args: {
+          p_address: string;
+          p_billing_email: string;
+          p_expected_version?: number;
+          p_gstin: string;
+          p_legal_name: string;
+          p_plans_branches: boolean;
+          p_state_code: string;
+          p_tenant_id: string;
+          p_whatsapp_billing_opt_in: boolean;
+        };
         Returns: Json;
       };
       save_consultation_draft: {
@@ -4841,6 +5517,23 @@ export type Database = {
       };
       team_page: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_access_for_system: { Args: { p_tenant: string }; Returns: string };
+      tenant_export_download: {
+        Args: { p_export: string; p_part: string };
+        Returns: string;
+      };
+      tenant_export_system: {
+        Args: { p_action: string; p_args?: Json; p_export: string };
+        Returns: Json;
+      };
+      tenant_lifecycle_system: {
+        Args: {
+          p_action: string;
+          p_ids?: string[];
+          p_limit?: number;
+          p_now: string;
+        };
+        Returns: Json;
+      };
       tenant_local_date: {
         Args: { p_at: string; p_tenant: string };
         Returns: string;

@@ -356,6 +356,12 @@ const ALLOWED_IMPORTER = [
 const A3_ROUTE = "app/api/auth/send-email/route.ts";
 // Proposed ADR-0005 A4 (V2-05 05-07b, R-44): invite acceptance, a feature_system importer only (never the factory).
 const A4_MODULE = "features/auth/invite-flows.ts";
+/** Proposed ADR-0005 A5 (V2-13b 13B-02, D-4): the owner billing actions reach features/subscriptions/system only. */
+const A5_MODULE = "features/subscriptions/commands.ts";
+/** Proposed ADR-0005 A6 (V2-13c 13C-02, D-14): the platform portal actions reach features/platform/system only. */
+const A6_MODULE = "features/platform/actions.ts";
+// V2-13c 13C-03 (proposed ADR-0005 A7): the export download route signs through features/subscriptions/system.
+const A7_ROUTE = "app/api/billing/export/[id]/route.ts";
 // The V2-03 register (03-02/03-04): the P1-37 entry plus three V2-04 entries, five globs. 04-03c deleted the V2-04 ones.
 const V2_03_REGISTER = ["app/api/v1/**", "lib/api/**", "app/api/cron/**", "lib/messaging/dispatcher.ts", "lib/webhooks/**"];
 
@@ -372,12 +378,18 @@ describe("P1-34 acceptance counters (scripts/ci/p1-34-counters.mjs, static-check
     expect(c.system_module_importers.factory.filter((f) => !ALLOWED_IMPORTER.some((re) => re.test(f)))).toEqual([]);
     expect(
       c.system_module_importers.feature_system.filter(
-        (f) => !A1_ROUTES.includes(f) && f !== A3_ROUTE && f !== A4_MODULE && !ALLOWED_IMPORTER.some((re) => re.test(f)),
+        (f) =>
+          !A1_ROUTES.includes(f) && f !== A3_ROUTE && f !== A4_MODULE && f !== A5_MODULE && f !== A6_MODULE && f !== A7_ROUTE && !ALLOWED_IMPORTER.some((re) => re.test(f)),
       ),
     ).toEqual([]);
     // A4 is used, and only as a feature_system importer.
     expect(c.system_module_importers.feature_system).toContain(A4_MODULE);
     expect(c.system_module_importers.factory).not.toContain(A4_MODULE);
+    expect(c.system_module_importers.factory).not.toContain(A5_MODULE);
+    expect(c.system_module_importers.feature_system).toContain(A6_MODULE);
+    expect(c.system_module_importers.factory).not.toContain(A6_MODULE);
+    expect(c.system_module_importers.feature_system).toContain(A7_ROUTE);
+    expect(c.system_module_importers.factory).not.toContain(A7_ROUTE);
     expect(c.system_module_importers.non_canonical).toEqual([]);
     expect(c.system_module_importers.factory).not.toContain(A3_ROUTE);
     // No importer is left on a deleted register path (the files are gone or moved to the job runner).

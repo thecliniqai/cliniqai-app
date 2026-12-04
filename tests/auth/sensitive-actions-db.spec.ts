@@ -119,6 +119,7 @@ import {
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateScribeDraft } from "@/features/ai/scribe-action";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
+import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction } from "@/features/subscriptions/commands";
 import { requestEmailChangeAction, startTotpEnrolmentAction, unenrolTotpAction, verifyTotpEnrolmentAction } from "@/features/auth/security-actions";
 import { decidePrivacyRequest, liftPatientRestriction, setClinicRetention } from "@/features/privacy/actions";
 import { checkInVisit } from "@/features/queue/actions";
@@ -198,6 +199,12 @@ const CASES: Record<string, Call> = {
   "features/ai/scribe-action.ts#generateScribeDraft": () =>
     generateScribeDraft({ visitId: "00000000-0000-4000-8000-0000000000b1", shorthand: "Synthetic shorthand" }),
   "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
+  // V2-13b 13B-05: the owner's cancel and mandate changes (a passing control cancels the synthetic clinic's trial, or opens a Fake
+  // replacement checkout; verify refuses the forged signature after the gate).
+  "features/subscriptions/commands.ts#cancelSubscriptionAction": () => cancelSubscriptionAction({}),
+  "features/subscriptions/commands.ts#startReplacementAction": () => startReplacementAction("change_method"),
+  "features/subscriptions/commands.ts#verifyReplacementAction": () =>
+    verifyReplacementAction({ paymentId: "pay_Synthetic13b05", subscriptionId: "sub_Synthetic13b05", signature: "0".repeat(64) }),
   // V2-13 13-02: the owner's privacy decisions (a live call on a random id answers not found; nothing is written).
   "features/privacy/actions.ts#decidePrivacyRequest": () =>
     decidePrivacyRequest({ requestId: randomUUID(), decision: "reject", reason: "Synthetic reason" }, randomUUID()),

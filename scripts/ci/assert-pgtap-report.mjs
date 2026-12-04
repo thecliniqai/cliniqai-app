@@ -227,6 +227,17 @@
  *           + patient_restriction_rls 33 + purge_execution 35 (new files, required) + authz_matrix 384 (7008 -> 7392: privacy_requests,
  *           tenant_retention_settings, ops.audit_seals, ops.storage_deletions, generated) + composite_fks 2, ai_calls 0 (rewritten),
  *           consent_v2/definer_functions/authz_helpers/platform_rpcs/access_lock_rls lists updated in place = 11916 (108 files; measured after merging V2-11).
+ *  12685 — V2-13b PR 13b-i merged onto V2-13 (000180-000186): 11916 + billing_provider 41, owner_onboarding 40,
+ *           billing_lifecycle 37, saas_invoices 24, owner_billing 17, review_fixes_13b_i 14, billing_retention 14 (new files,
+ *           required) + authz_matrix (billing_profiles, saas_payments, saas_invoices and the billing_internal tables, generated)
+ *           + retention_registry and purge_execution (26 rules) = 12685 (115 database files; measured on the lane stack after the merge).
+ *  13384 — V2-13c (000187-000191): 12685 + platform_portal 27, platform_config_rpcs 41, tenant_export 17,
+ *           tenant_archive_purge 36 (new files, required) + platform_rpcs (the 13c RPCs in the actor loop) + authz_matrix
+ *           (tenant_exports, tenant_deletion_requests, purge_batches, deletion_certificates, ops.backup_requests, the
+ *           tenant-exports bucket; generated) + retention_registry / purge_execution (28 rules) = 13384 (119 database files; lane);
+ *           13396 after the 13C-06a fix round (tenant_archive_purge 44, platform_portal 31).
+ *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
+ *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -238,7 +249,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 11916;
+export const FLOOR = 13396;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -420,6 +431,19 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/privacy_requests.test.sql",
   "supabase/tests/database/patient_restriction_rls.test.sql",
   "supabase/tests/database/purge_execution.test.sql",
+  // V2-13b 13B-01 (000180, provisional)
+  "supabase/tests/database/billing_provider.test.sql",
+  "supabase/tests/database/owner_onboarding.test.sql",
+  "supabase/tests/database/billing_lifecycle.test.sql",
+  "supabase/tests/database/saas_invoices.test.sql",
+  "supabase/tests/database/owner_billing.test.sql",
+  "supabase/tests/database/review_fixes_13b_i.test.sql",
+  "supabase/tests/database/billing_retention.test.sql",
+  // V2-13c
+  "supabase/tests/database/platform_portal.test.sql",
+  "supabase/tests/database/platform_config_rpcs.test.sql",
+  "supabase/tests/database/tenant_export.test.sql",
+  "supabase/tests/database/tenant_archive_purge.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

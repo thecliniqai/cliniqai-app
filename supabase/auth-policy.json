@@ -78,11 +78,11 @@
       "toml": "auth.enable_signup",
       "hosted": "disable_signup",
       "transform": "invert",
-      "local": false,
-      "staging": false,
-      "production": false,
-      "dashboard": "Authentication > Sign In / Providers > User Signups > Allow new users to sign up: OFF",
-      "source": "Ruling A00-1 (signups off on every environment until AUTH-07, V2-13b); 01-06 ruling R1",
+      "local": true,
+      "staging": true,
+      "production": true,
+      "dashboard": "Authentication > Sign In / Providers > User Signups > Allow new users to sign up: ON",
+      "source": "AUTH-07 (V2-13b 13B-02): owner signup at /signup (Turnstile, emailed code); ruling A00-1 lifted. Code-less checkout stays closed until public_signup_open and the supplier GSTIN (plan D-10)",
       "deviation_reason": null
     },
     {

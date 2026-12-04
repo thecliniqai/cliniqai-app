@@ -80,14 +80,14 @@ describe("hosted auth-config drift check (staging column, injected fetch)", () =
     expect((r.calls[0].init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
   });
 
-  it("fails naming disable_signup when signups are on in the hosted project (A00-1)", async () => {
+  it("fails naming disable_signup when owner signup is off in the hosted project (AUTH-07)", async () => {
     const body = stagingResponse();
-    body.disable_signup = false;
+    body.disable_signup = true;
     const r = await run(body);
     expect(r.exitCode).toBe(1);
-    expect(r.lines).toContain("auth-config-hosted: DRIFT disable_signup (signup): hosted false, policy (staging) wants true");
+    expect(r.lines).toContain("auth-config-hosted: DRIFT disable_signup (signup): hosted true, policy (staging) wants false");
     expect(r.report?.mismatches).toEqual([
-      { field: "disable_signup", id: "signup", toml: "auth.enable_signup", expected: true, actual: false },
+      { field: "disable_signup", id: "signup", toml: "auth.enable_signup", expected: false, actual: true },
     ]);
   });
 

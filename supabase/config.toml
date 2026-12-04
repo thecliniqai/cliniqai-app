@@ -20,9 +20,8 @@ additional_redirect_urls = ["https://localhost:3000"]
 jwt_expiry = 900
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
-# Signups are off on every environment until owner signup returns in V2-13b (AUTH-07, ruling A00-1); seeds use
-# admin.createUser (01-06 ruling R1).
-enable_signup = false
+# V2-13b 13B-02 (AUTH-07): owner signup at /signup (emailed code); staff join only by invitation. Seeds use admin.createUser.
+enable_signup = true
 enable_anonymous_sign_ins = false
 # Server-side password minimum, matching the client schema (AR-L6); no composition rules (NIST SP 800-63B-4).
 minimum_password_length = 10

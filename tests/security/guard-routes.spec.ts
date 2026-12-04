@@ -51,6 +51,8 @@ import {
   sessionStatusRouteLegs,
   runnerRouteLegs,
   webhookSignatureRouteLegs,
+  razorpayWebhookRouteLegs,
+  devOnlyRouteLegs,
   publicTokenRouteLegs,
   report,
   signoutRouteLegs,
@@ -231,6 +233,18 @@ describe("P0-13: every route handler is in the guard manifest and guarded", () =
           (value) => vi.stubEnv("SEND_EMAIL_HOOK_SECRET", value),
           () => emailSends.length
         );
+        expect(violations, report(violations)).toEqual([]);
+      });
+
+      // V2-13b 13B-01: the Razorpay webhook (random secrets per run) and the Fake billing control route.
+      it.each(ofKind("razorpay-webhook"))("razorpay-webhook: %s", async (_k, c) => {
+        const secrets = { secret: `test_whsec_${randomBytes(16).toString("hex")}`, other: `test_whsec_${randomBytes(16).toString("hex")}` };
+        const violations = await razorpayWebhookRouteLegs(slot, c, secrets, (value) => vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", value));
+        expect(violations, report(violations)).toEqual([]);
+      });
+
+      it.each(ofKind("dev-only"))("dev-only: %s", async (_k, c) => {
+        const violations = await devOnlyRouteLegs(slot, c, world.roles.owner.client, (name, value) => vi.stubEnv(name, value));
         expect(violations, report(violations)).toEqual([]);
       });
 

@@ -1,0 +1,15 @@
+{
+  "id": "rfnd_SyntheticR001",
+  "entity": "refund",
+  "amount": 176882,
+  "currency": "INR",
+  "payment_id": "pay_SyntheticChg01",
+  "notes": [],
+  "receipt": "rf-synthetic-0001",
+  "acquirer_data": { "rrn": null },
+  "created_at": 1795581060,
+  "batch_id": null,
+  "status": "processed",
+  "speed_processed": "normal",
+  "speed_requested": "normal"
+}

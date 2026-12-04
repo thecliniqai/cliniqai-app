@@ -1270,3 +1270,41 @@ describe("env schema: deployment id (06-06, R-21)", () => {
     expect(deploymentIdFrom(env)).toBe(E2E_DEPLOYMENT_ID);
   });
 });
+
+describe("env schema: billing (V2-13b 13B-01, D-1..D-3)", () => {
+  // Synthetic, key-shaped, assembled at run time (gitleaks).
+  const TEST_KEY = ["rzp", "test", "MARKERsynth01"].join("_");
+  const LIVE_KEY = ["rzp", "live", "MARKERsynth01"].join("_");
+  const KEY_SECRET = "MARKER-razorpay-key-secret-value";
+  const HOOK = "MARKER-razorpay-webhook-secret-value";
+
+  it("defaults: fake outside staging/production, razorpay in them", () => {
+    expect(parseEnv(CI_BUILD).BILLING_PROVIDER).toBe("fake");
+    expect(parseEnv(PRODUCTION).BILLING_PROVIDER).toBe("razorpay");
+    expect(parseEnv(STAGING).BILLING_PROVIDER).toBe("razorpay");
+  });
+
+  it("production refuses the Fake, a test-mode key and an incomplete explicit razorpay configuration", () => {
+    expectRejected({ ...PRODUCTION, BILLING_PROVIDER: "fake" }, "BILLING_PROVIDER");
+    const complete = { BILLING_PROVIDER: "razorpay", RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: HOOK };
+    expectRejected({ ...PRODUCTION, ...complete, RAZORPAY_KEY_ID: TEST_KEY }, "RAZORPAY_KEY_ID");
+    expectRejected({ ...PRODUCTION, BILLING_PROVIDER: "razorpay" }, "RAZORPAY_WEBHOOK_SECRET");
+    expect(parseEnv({ ...PRODUCTION, ...complete, RAZORPAY_KEY_ID: LIVE_KEY }).BILLING_PROVIDER).toBe("razorpay");
+  });
+
+  it("outside production only test-mode keys; the pair is set together; a short webhook secret is refused in a deploy tier", () => {
+    expectRejected({ ...STAGING, RAZORPAY_KEY_ID: LIVE_KEY, RAZORPAY_KEY_SECRET: KEY_SECRET }, "RAZORPAY_KEY_ID");
+    expectRejected({ ...CI_BUILD, RAZORPAY_KEY_ID: "MARKER-not-a-key", RAZORPAY_KEY_SECRET: KEY_SECRET }, "RAZORPAY_KEY_ID");
+    expectRejected({ ...STAGING, RAZORPAY_KEY_ID: TEST_KEY }, "RAZORPAY_KEY_SECRET");
+    expectRejected({ ...STAGING, RAZORPAY_WEBHOOK_SECRET: "short" }, "RAZORPAY_WEBHOOK_SECRET");
+    const staging = parseEnv({ ...STAGING, RAZORPAY_KEY_ID: TEST_KEY, RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: HOOK });
+    expect(staging.RAZORPAY_KEY_ID).toBe(TEST_KEY);
+  });
+
+  it("TEST_NOW is refused in staging and production, and must be a time in the local tiers", () => {
+    expectRejected({ ...PRODUCTION, TEST_NOW: "2026-11-24T04:30:00Z" }, "TEST_NOW");
+    expectRejected({ ...STAGING, TEST_NOW: "2026-11-24T04:30:00Z" }, "TEST_NOW");
+    expectRejected({ ...CI_BUILD, TEST_NOW: "MARKER-not-a-time" }, "TEST_NOW");
+    expect(parseEnv({ ...CI_BUILD, TEST_NOW: "2026-11-24T04:30:00Z" }).TEST_NOW).toBe("2026-11-24T04:30:00Z");
+  });
+});

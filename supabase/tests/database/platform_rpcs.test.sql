@@ -119,7 +119,25 @@ insert into c9b_calls values
   ('set_comp', $$select platform.set_comp('c9b00000-0000-4000-8000-00000000000c', now() + interval '10 days', 'synthetic', %s)$$),
   ('grant_override', $$select platform.grant_override('c9b00000-0000-4000-8000-00000000000f', 'ai.scribe', true, null, now() + interval '10 days', 'synthetic', %s)$$),
   ('create_plan_price', $$select platform.create_plan_price('ai_voice_receptionist', 'flat_recurring', 99900, 1800, false, null, now() + interval '1 day', %s)$$),
-  ('set_product_availability', $$select platform.set_product_availability('ai_voice_receptionist', false, 'coming_soon', %s)$$);
+  ('set_product_availability', $$select platform.set_product_availability('ai_voice_receptionist', false, 'coming_soon', %s)$$),
+  ('purge_dry_run', $$select platform.purge_dry_run(array['c9b00000-0000-4000-8000-000000000011']::uuid[], %s)$$),
+  ('approve_purge', $$select platform.approve_purge('c9b00000-0000-4000-8000-0000000000b1', 'PURGE 1 CLINICS', 'synthetic', 'synthetic override', %s)$$),
+  ('cancel_purge_batch', $$select platform.cancel_purge_batch('c9b00000-0000-4000-8000-0000000000b2', 'synthetic', %s)$$),
+  ('lifecycle_queue', $$select platform.lifecycle_queue(%s)$$),
+  ('run_lifecycle_now', $$select platform.run_lifecycle_now(%s)$$),
+  ('tenant_detail', $$select platform.tenant_detail('c9b00000-0000-4000-8000-00000000000a', %s)$$),
+  ('revoke_override', $$select platform.revoke_override('c9b00000-0000-4000-8000-00000000000a', 'ai.scribe.voice', 'synthetic', %s)$$),
+  ('update_settings', $$select platform.update_settings('{"pending_charge_buffer_hours": 24}', 'synthetic', %s)$$),
+  ('set_plan_terms', $$select platform.set_plan_terms('standard', null, null, 7, 'synthetic', %s)$$),
+  ('set_plan_entitlement', $$select platform.set_plan_entitlement('standard', 'messaging.monthly_quota', true, 500, 'synthetic', %s)$$),
+  ('request_reconcile', $$select platform.request_reconcile('c9b00000-0000-4000-8000-00000000000f', 'synthetic', %s)$$),
+  ('dead_letters', $$select platform.dead_letters(%s)$$),
+  ('replay_dead_letter', $$select platform.replay_dead_letter('c9b00000-0000-4000-8000-0000000000d1', 'synthetic', %s)$$),
+  ('rum_report', $$select platform.rum_report(7, %s)$$),
+  ('open_alerts', $$select platform.open_alerts(%s)$$),
+  ('reset_member_mfa_record', $$select platform.reset_member_mfa_record('c9b00000-0000-4000-8000-000000000004', 'synthetic', %s)$$),
+  ('plans_catalogue', $$select platform.plans_catalogue(%s)$$),
+  ('tenant_list', $$select platform.tenant_list('{}'::jsonb, %s)$$);
 
 -- Outcome of every call as (role, user, aal) with p_actor = p_actor, rolled back; one row per fn.
 create function pg_temp.calls_as(p_role text, p_user uuid, p_aal text, p_actor uuid)
@@ -127,6 +145,28 @@ returns table (fn text, outcome text) language sql as $f$
   select c.fn, pg_temp.do_as(p_role, p_user, p_aal, format(c.tpl, quote_nullable(p_actor)), false)
     from c9b_calls c order by c.fn
 $f$;
+
+-- V2-13c 13C-02 fixtures for the loop's controls: an override to revoke, a provider subscription to reconcile, a dead job to
+-- replay, a member's TOTP factor to reset.
+insert into public.tenant_entitlement_overrides (tenant_id, key, enabled, reason)
+values ('c9b00000-0000-4000-8000-00000000000a', 'ai.scribe.voice', true, 'synthetic');
+update public.tenant_subscriptions set provider_subscription_id = 'sub_SynthC9b0f' where tenant_id = 'c9b00000-0000-4000-8000-00000000000f';
+insert into ops.jobs (id, kind, payload, status, attempts, max_attempts, last_error, finished_at, dedupe_key)
+values ('c9b00000-0000-4000-8000-0000000000d1', 'email.invite', '{}', 'dead', 5, 5, 'synthetic', now(), 'c9b-dead-1');
+insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+values (gen_random_uuid(), 'c9b00000-0000-4000-8000-000000000004', 'Authenticator app', 'totp', 'verified', now(), now(), 'SYNTHETICSECRETF');
+
+-- V2-13c 13C-04 fixtures: clinics archived past their purge horizon; one dry-run batch to approve, one to cancel.
+insert into public.tenants (id, name) values
+  ('c9b00000-0000-4000-8000-000000000011', 'Synthetic 13C-04 Eligible Clinic'),
+  ('c9b00000-0000-4000-8000-000000000012', 'Synthetic 13C-04 Batched Clinic'),
+  ('c9b00000-0000-4000-8000-000000000013', 'Synthetic 13C-04 Batched Clinic 2');
+update public.tenant_subscriptions set status = 'archived', expired_at = now() - interval '181 days', archived_at = now() - interval '150 days',
+       access_ends_at = now() - interval '181 days', archive_at = now() - interval '151 days', purge_at = now() - interval '1 day'
+ where tenant_id in ('c9b00000-0000-4000-8000-000000000011', 'c9b00000-0000-4000-8000-000000000012', 'c9b00000-0000-4000-8000-000000000013');
+insert into public.purge_batches (id, tenants, dry_run, created_by) values
+  ('c9b00000-0000-4000-8000-0000000000b1', array['c9b00000-0000-4000-8000-000000000012']::uuid[], '{"tenants": {}, "rows": 0}', 'c9b00000-0000-4000-8000-000000000001'),
+  ('c9b00000-0000-4000-8000-0000000000b2', array['c9b00000-0000-4000-8000-000000000013']::uuid[], '{"tenants": {}, "rows": 0}', 'c9b00000-0000-4000-8000-000000000001');
 
 create temp table c9b_audit_before on commit drop as select count(*)::int as n from public.platform_audit_log;
 
@@ -168,8 +208,30 @@ select set_eq(
         'set_product_availability:true:true:authenticated,service_role',
         -- V2-13 (000177, 000179): the retention dry run, approval and suspension.
         'retention_dry_run_all:true:true:authenticated,service_role', 'approve_retention_rule:true:true:authenticated',
-        'suspend_retention_rule:true:true:authenticated,service_role']::text[],
-  'platform has exactly the eight RPCs: SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
+        'suspend_retention_rule:true:true:authenticated,service_role',
+        -- V2-13b 13B-02: the owner new-clinic grant.
+        'grant_owner_new_clinic:true:true:authenticated,service_role',
+        'purge_dry_run:true:true:authenticated,service_role',
+        'approve_purge:true:true:authenticated,service_role',
+        'cancel_purge_batch:true:true:authenticated,service_role',
+        'lifecycle_queue:true:true:authenticated,service_role',
+        'run_lifecycle_now:true:true:authenticated,service_role',
+        -- V2-13c: the portal reads and actions (whoami: authenticated only).
+        'tenant_detail:true:true:authenticated,service_role',
+        'revoke_override:true:true:authenticated,service_role',
+        'update_settings:true:true:authenticated,service_role',
+        'set_plan_terms:true:true:authenticated,service_role',
+        'set_plan_entitlement:true:true:authenticated,service_role',
+        'request_reconcile:true:true:authenticated,service_role',
+        'dead_letters:true:true:authenticated,service_role',
+        'replay_dead_letter:true:true:authenticated,service_role',
+        'rum_report:true:true:authenticated,service_role',
+        'open_alerts:true:true:authenticated,service_role',
+        'reset_member_mfa_record:true:true:authenticated,service_role',
+        'plans_catalogue:true:true:authenticated,service_role',
+        'whoami:true:true:authenticated', 'touch_session:true:true:authenticated',
+        'tenant_list:true:true:authenticated,service_role']::text[],
+  'platform has exactly its RPCs (V2-13, V2-13b, V2-13c): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||
           coalesce((select string_agg(a.grantee::regrole::text, ',' order by 1)
