@@ -230,6 +230,11 @@ select set_eq(
         'reset_member_mfa_record:true:true:authenticated,service_role',
         'plans_catalogue:true:true:authenticated,service_role',
         'whoami:true:true:authenticated', 'touch_session:true:true:authenticated',
+        -- V2-13b 13B-06: the coupon RPCs (SUB §14.3); 13B-07: the refund RPC (SUB §14.7).
+        'create_coupon:true:true:authenticated,service_role', 'generate_codes:true:true:authenticated,service_role',
+        'register_provider_offer:true:true:authenticated,service_role', 'set_coupon_status:true:true:authenticated,service_role',
+        'apply_coupon_to_tenant:true:true:authenticated,service_role', 'revoke_redemption:true:true:authenticated,service_role',
+        'refund_payment:true:true:authenticated,service_role',
         'tenant_list:true:true:authenticated,service_role']::text[],
   'platform has exactly its RPCs (V2-13, V2-13b, V2-13c): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(

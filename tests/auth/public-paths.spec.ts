@@ -252,6 +252,9 @@ describe("03-12b public paths (enumerated from app/)", () => {
     expect(at("/today?_rsc=abc123")).toBe("/today");
     expect(at("/today?date=2026-01-01&_rsc=abc")).toBe("/today?date=2026-01-01");
     expect(at("/")).toBe("/");
+    // 13B-08b (ADV-10): an offer code (a bearer secret) never travels on through the login redirect.
+    expect(at("/onboarding/billing?code=UATAB12")).toBe("/onboarding/billing");
+    expect(at("/onboarding/billing?step=2&code=UATAB12")).toBe("/onboarding/billing?step=2");
     expect(loginNextValue(new URL("http://localhost:3100//evil.example/x"))).toBeNull();
     const backslash = new URL("http://localhost:3100/x");
     backslash.pathname = "/\\evil.example";

@@ -41,6 +41,11 @@ export const RATE_LIMIT_POLICIES = {
   "auth.event.user": { windowSeconds: 60, limit: 10, scope: "internal", onError: "closed" },
   // V2-13b 13B-02 (AUTH §3.1): signup code checks per address (the key is an HMAC of the normalised address, like the ip scope).
   "signup.verify": { windowSeconds: 900, limit: 5, scope: "ip", onError: "closed" },
+  // V2-13b 13B-06 (SUB §14.5 step 2): coupon code checks per user and per address; the clinic's 20 per day is spent inside
+  // billing_internal.coupon_preview (internal: the onboarding clinic is not `full`).
+  "coupon.user": { windowSeconds: 900, limit: 5, scope: "user", onError: "closed" },
+  "coupon.ip": { windowSeconds: 900, limit: 5, scope: "ip", onError: "closed" },
+  "coupon.tenant": { windowSeconds: 86_400, limit: 20, scope: "internal", onError: "closed" },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;

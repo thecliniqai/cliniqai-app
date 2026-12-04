@@ -6,7 +6,10 @@
  *   access rule never depends on it having run (tenant_access_level reads timestamps); it tidies the stored status, writes events and
  *   triggers the locking side effects.
  * - `billing.reconcile` (03:00 IST): every non-terminal subscription with a provider id is fetched and applied (provider truth); a
- *   correction (`applied`) is recorded as a divergence finding, which the `billing_divergence` alert reports.
+ *   correction (`applied`) is recorded as a divergence finding, which the `billing_divergence` alert reports. 13B-07 (FF-13): EVERY
+ *   paid invoice of the subscription is recorded (a charge missed across two cycles is invoiced too), and each payment whose provider
+ *   `amount_refunded` differs from our processed refunds (or that has a refund still requested) has its refunds fetched and settled:
+ *   a Dashboard refund is imported and alerted (SUB §14.7).
  * - `billing.notify` (09:00 IST): owner notices due today (debit −3/−1, grace −2/−1, period end −3, archive −7/−1, purge −30/−7/−1).
  *   Claim before send (the (clinic, notice, IST day) row is the dedupe), release on a failed send so the retry sends it once.
  *
@@ -19,6 +22,8 @@ import { billingNow } from "@/lib/billing/clock";
 import { getBillingProvider } from "@/lib/billing";
 import { BillingProviderError, PROVIDER_ID_PATTERN, type BillingProvider } from "@/lib/billing/provider";
 import { fetchProviderSnapshot } from "@/lib/billing/sync";
+import type { ProviderSnapshot } from "@/lib/billing/lifecycle";
+import { toSnapshot } from "@/lib/billing/snapshot";
 import { getEmailSender, type EmailSender } from "@/lib/email";
 import { BILLING_NOTICE_KINDS, renderBillingNotice, type BillingNoticeKind } from "@/lib/email/templates/billing-notice";
 import type { HandlerResult, JobHandler } from "../types";
@@ -81,11 +86,9 @@ export function createBillingReconcileHandler(options: BillingLifecycleOptions =
             failed += 1;
             continue;
           }
-          // 13B-08a (iso #1): a charge whose webhook was lost is recorded and invoiced here too (idempotent per payment).
-          const recorded = await ctx.db
-            .rpc("billing_record_payment_system", { p_snapshot: snapshot as never, p_now: now().toISOString() })
-            .abortSignal(ctx.signal);
-          if (recorded.error) failed += 1;
+          // 13B-08a (iso #1), 13B-07 (FF-13): every paid invoice's payment is recorded and invoiced (idempotent per payment), not only
+          // the newest; refunds are settled where the provider's refunded sum differs from ours.
+          failed += await reconcilePayments(ctx, providerOf(), snapshot, now);
           const outcome = applied.data as { outcome?: string; transition?: string; status?: string } | null;
           if (outcome?.outcome === "applied") {
             corrected += 1;
@@ -172,6 +175,69 @@ export function createBillingNotifyHandler(options: BillingLifecycleOptions = {}
       return { outcome: "done" };
     },
   };
+}
+
+/** FF-13 / §14.7: the subscription's paid invoices (newest first, at most 24) recorded, and their refunds reconciled. Returns the failures. */
+async function reconcilePayments(
+  ctx: Parameters<JobHandler<unknown>["run"]>[2],
+  provider: BillingProvider,
+  snapshot: ProviderSnapshot,
+  now: () => Date,
+): Promise<number> {
+  let failed = 0;
+  const invoices = (await provider.fetchInvoices(snapshot.subscription_id, { signal: ctx.signal }))
+    .filter((i) => i.payment_id !== null && PROVIDER_ID_PATTERN.test(i.payment_id))
+    .slice(0, 24);
+  const subscription = await provider.fetchSubscription(snapshot.subscription_id, { signal: ctx.signal });
+  for (const invoice of invoices) {
+    if (ctx.signal.aborted) break;
+    const payment = await provider.fetchPayment(invoice.payment_id!, { signal: ctx.signal });
+    const one = toSnapshot(subscription, payment, now());
+    const recorded = await ctx.db
+      .rpc("billing_record_payment_system", { p_snapshot: one as never, p_now: now().toISOString() })
+      .abortSignal(ctx.signal);
+    if (recorded.error) {
+      failed += 1;
+      continue;
+    }
+    if (payment.status !== "captured" && payment.status !== "refunded") continue;
+    const check = await ctx.db
+      .rpc("billing_refund_system", {
+        p_action: "check_payment",
+        p_refund: null as never,
+        p_args: { payment_id: payment.id, amount_refunded: payment.amount_refunded ?? 0 } as never,
+        p_now: now().toISOString(),
+      })
+      .abortSignal(ctx.signal);
+    if (check.error) {
+      failed += 1;
+      continue;
+    }
+    if ((check.data as { fetch?: boolean } | null)?.fetch !== true) continue;
+    for (const refund of await provider.fetchRefunds(payment.id, { signal: ctx.signal })) {
+      const settled = await ctx.db
+        .rpc("billing_refund_system", {
+          p_action: "settle",
+          p_refund: null as never,
+          p_args: { id: refund.id, payment_id: refund.payment_id, amount: refund.amount, status: refund.status, receipt: refund.receipt,
+                    speed_processed: refund.speed_processed ?? null } as never,
+          p_now: now().toISOString(),
+        })
+        .abortSignal(ctx.signal);
+      if (settled.error) failed += 1;
+    }
+    // 13B-08b (ADV-4): the provider's refunded sum must now equal ours.
+    const verified = await ctx.db
+      .rpc("billing_refund_system", {
+        p_action: "verify_payment",
+        p_refund: null as never,
+        p_args: { payment_id: payment.id, amount_refunded: payment.amount_refunded ?? 0 } as never,
+        p_now: now().toISOString(),
+      })
+      .abortSignal(ctx.signal);
+    if (verified.error) failed += 1;
+  }
+  return failed;
 }
 
 export const BILLING_LIFECYCLE_HANDLERS = {
