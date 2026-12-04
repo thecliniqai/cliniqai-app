@@ -1,6 +1,6 @@
 /**
  * The GST credit-note split (V2-13b 13B-07; SUBSCRIPTIONS_AND_PLANS §14.7, review addendum 4 fix 2). The TypeScript twin of
- * `billing_internal.credit_note_split` (migration 000188); tests/billing/credit-note-split.spec.ts runs one case table against both.
+ * `billing_internal.credit_note_split` (migration 000193); tests/billing/credit-note-split.spec.ts runs one case table against both.
  *
  * Always from the invoice's OWN lines, never from the plan price:
  * - a full refund (or the final credit note against an invoice) takes the remainder of each line: an exact reversal when nothing came

@@ -1,5 +1,5 @@
 -- V2-13b 13B-08b: review fixes for 13b-ii (isolated review ISO, adversarial review ADV; 13B-NOTES "13B-08b"). Every CREATE OR REPLACE
--- starts from the latest body (000187 / 000188 / 000181).
+-- starts from the latest body (000192 / 000193 / 000181).
 --
 -- 1. (ADV-1 High, ISO-5) coupon_reserve: refused (`in_progress`) while a checkout is in progress; the code is resolved before anything is
 --    released; a reservation linked to a provider subscription is never released here (only checkout_expired does); a code spends the
@@ -280,7 +280,7 @@ $$;
 REVOKE ALL ON FUNCTION billing_internal.begin_checkout(uuid, text, uuid, boolean, timestamptz, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION billing_internal.begin_checkout(uuid, text, uuid, boolean, timestamptz, uuid) TO service_role;
 COMMENT ON FUNCTION billing_internal.begin_checkout(uuid, text, uuid, boolean, timestamptz, uuid) IS
-    '13B-08b (ADV-1): begin_checkout (000187) linking only the given live reservation of the clinic (COUPON_RESERVATION_INVALID otherwise); NULL links none.';
+    '13B-08b (ADV-1): begin_checkout (000192) linking only the given live reservation of the clinic (COUPON_RESERVATION_INVALID otherwise); NULL links none.';
 
 CREATE OR REPLACE FUNCTION billing_internal.begin_checkout(
     p_tenant uuid,
@@ -763,7 +763,7 @@ BEGIN
 END;
 $$;
 
--- 13B-08b: the refund entry's writes run in definer functions (the service role holds only SELECT on saas_refunds; the 000188 `attempt`
+-- 13B-08b: the refund entry's writes run in definer functions (the service role holds only SELECT on saas_refunds; the 000193 `attempt`
 -- update was refused for it and ignored by the job).
 CREATE FUNCTION billing_internal.refund_attempt(p_refund uuid)
 RETURNS boolean

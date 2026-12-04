@@ -50,6 +50,10 @@ async function openConsult(page: Page, label: string): Promise<void> {
   const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, `E2E Synthetic ${label} ${testTag()}`);
   const visitId = await seedVisit({ tenantId: tenantA.id, patientId: patient.id, doctorId: own.id, createdBy: tenantA.users.receptionist.id, status: "in_consultation" });
   await signInAsOwnDoctor(page, own);
+  // CI 46646846619 (iphone-15): the goto below was issued while Today's post-sign-in burst (router refresh, RSC prefetches, chunk loads, all
+  // through the fixture's request interception) was still in flight; WebKit then sent nothing more to the app for 30 s (the server logged no
+  // request at all) and the navigation never committed. Today settles first (the network idle), then the consult opens.
+  await page.waitForLoadState("networkidle");
   await page.goto(`/consultation/${visitId}`);
   await expect(page.getByLabel("History of Present Illness & Clinical Notes")).toBeVisible();
   await awaitHydrated(page);

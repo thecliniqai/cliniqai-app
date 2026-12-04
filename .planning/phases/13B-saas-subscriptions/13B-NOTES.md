@@ -81,6 +81,7 @@ from tool output; evidence lives in `evidence/` and the CI run.
 | E-72 | 13B-08b (ADV-4): no Razorpay refund idempotency header is sent: I could not confirm one in the documented Refunds API without network access; our receipt lookup before every refund (E-65) is the control, and 13B-P10 checks the receipt behaviour in test mode. | Brief: only a documented header. |
 | E-73 | 13B-08b: a reservation still linked to an expired-but-not-yet-housekept checkout blocks a different code at Start (`invalid`) until billing.housekeeping releases it (hourly); the same code re-uses it. | Only checkout_expired may release a linked reservation (ADV-1). |
 | E-74 | 13B-08b record-only: ISO-12 (the per-user and per-address code budget is shared by preview and Start): accepted as E-59. ADV-12 (`already_used` tells the owner the coupon exists): accepted, SUB §14.5 step 2 requires that message to that owner only. | Spec-mandated behaviour. |
+| E-75 | Merge of feature/v2 after V2-13c (#46, 8c0546c0) and #50 into 13b-ii: migrations renumbered 000187-000189 -> 000192-000194 (feature/v2's max was 000191); no function is defined by both 13c and 13b-ii, so no body rebuild was needed; registries regenerated; pgTAP FLOOR 13747 (122 database files). Forward-fix in the same merge: message_governance.test.sql enqueued at a fixed past night (2026-12-01) and failed on every branch from 2 Dec; the night is now current_date + 30. | Migration-immutability gate; CI red on feature/v2 from the date bomb. |
 
 ## Forward-fix items
 

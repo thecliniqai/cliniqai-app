@@ -1,4 +1,4 @@
--- review_fixes_13b_ii.test.sql — V2-13b 13B-08b (migration 000189): each review fix with the case that fails without it.
+-- review_fixes_13b_ii.test.sql — V2-13b 13B-08b (migration 000194): each review fix with the case that fails without it.
 --   1. ADV-1/ISO-5: interleavings of two Starts: reserve/reserve (the first reservation is released before it is linked: its
 --      begin_checkout is refused, the second links) and reserve+begin/reserve (the second is `in_progress`; the linked reservation stays
 --      live and cannot be released); a code spends coupon.tenant; a deferred first debit with no live redemption → coupon_unbacked;

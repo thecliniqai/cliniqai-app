@@ -141,9 +141,15 @@ export default function LoginPage() {
     try {
       const client = createClient();
       const { data: factors, error: listError } = await client.auth.mfa.listFactors();
-      const factor = factors?.totp?.find((f) => f.status === "verified");
-      if (listError || !factor) throw new Error("no factor");
-      const { error: verifyError } = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code: code.trim() });
+      // V2-13c: a user may have several verified factors (platform admins have two, D-3); GoTrue lists them in no fixed order, so
+      // the code is tried against each until one accepts it.
+      const verified = factors?.totp?.filter((f) => f.status === "verified") ?? [];
+      if (listError || verified.length === 0) throw new Error("no factor");
+      let verifyError: unknown = null;
+      for (const factor of verified) {
+        ({ error: verifyError } = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code: code.trim() }));
+        if (!verifyError) break;
+      }
       if (verifyError) {
         setError("That code didn't work. Check your authenticator app and try again.");
         setCode("");

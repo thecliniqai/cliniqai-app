@@ -1,4 +1,4 @@
--- coupons.test.sql — V2-13b plan 13B-06 (migration 000187; SUB-COUPON-01/02/03/07; SUB §14.2-§14.6, §14.9 DB rows, §14.10; T-13B-08).
+-- coupons.test.sql — V2-13b plan 13B-06 (migration 000192; SUB-COUPON-01/02/03/07; SUB §14.2-§14.6, §14.9 DB rows, §14.10; T-13B-08).
 --   1. kind CHECKs; codes normalised (`uat-ab12` = `UATAB12`); per-supply-type offers (20 % → 141506 both; 50 % → 88442 intra /
 --      88441 inter); register refuses a mismatched amount; enable refused without both offers; percent/amount refused while the
 --      switch is off;

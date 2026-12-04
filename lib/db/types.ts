@@ -30,6 +30,8 @@ export interface Tenant {
   /** The clinic's default Rx paper size and letterhead mode, frozen on a header at its creation (V2-09c R-12; the settings card is 09C-04). */
   rx_paper_size?: "A4" | "A5";
   rx_letterhead_mode?: "blank_paper" | "preprinted_letterhead";
+  /** V2-13c D-4: set on the tombstone of a purged clinic. */
+  purged_at?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -8,6 +8,7 @@ import { formatINR } from "@/lib/money/format";
 import { serverEnv } from "@/lib/env-server";
 import { BillingActions } from "@/components/subscription/billing-actions";
 import { InvoiceList, type InvoiceRow } from "@/components/subscription/invoice-list";
+import { DeleteClinicSection, ExportSection } from "@/components/subscription/export-section";
 import { AiComingSoonRow } from "@/components/clinical/ai-coming-soon-row";
 import { couponLine } from "@/features/subscriptions/coupon-copy";
 
@@ -166,6 +167,9 @@ async function BillingSettingsPage() {
       </Card>
 
       <InvoiceList invoices={(invoices ?? []) as InvoiceRow[]} />
+      {/* V2-13c 13C-03 (SUB §6.5): the owner's whole-clinic data export. */}
+      {isOwner && overview.status !== "incomplete" && overview.status !== "purged" ? <ExportSection /> : null}
+      {isOwner && overview.status !== "incomplete" && overview.status !== "purged" ? <DeleteClinicSection tenantId={overview.tenantId} /> : null}
     </div>
   );
 }

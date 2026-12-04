@@ -647,6 +647,12 @@ const REQUIRED_FILES = [
   "tests/billing/lifecycle-tick-db.spec.ts",
   "tests/billing/notices-no-links.spec.ts",
   "tests/billing/tax-split.spec.ts",
+  // V2-13c
+  "tests/security/platform-boundary-lint.spec.ts",
+  "tests/export/zip-writer.spec.ts",
+  "tests/export/csv.spec.ts",
+  "tests/export/tenant-export-db.spec.ts",
+  "tests/lifecycle/tenant-purge-db.spec.ts",
   "tests/billing/invoice-pdf-golden.spec.ts",
   "tests/billing/invoice-numbering-db.spec.ts",
   "tests/billing/fake-provider.spec.ts",

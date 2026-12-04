@@ -24,6 +24,10 @@
  *     token is refused with no request-client data access; any fixed message), cross-tenant (as the outsider), and
  *     the `publicToken` leg (signed out, signed in, every forged token refused, nothing written).
  *
+ *   - `{ platform: reason }` (V2-13c 13C-01): a platform admin portal action (`features/platform/**`). The caller is read from the
+ *     cookie session and must be an active platform admin (`platform.whoami()`; the `platform.*` RPC behind a write checks the
+ *     admin row and aal2 again). Legs: unauthenticated; the platform leg (every clinic role of the world, a user with no clinic
+ *     and the outsider are refused, with no data access but the `platform_whoami` check); cross-tenant (as the outsider).
  * Routes (`"file#METHOD"`), by category (see `RouteGuard`). Adding an entry is a security decision: say why in the
  * PR and get the adversarial second review (CLAUDE.md DoD 6).
  */
@@ -35,7 +39,8 @@ export type ActionGuard =
   | { member: string }
   | { authenticated: string }
   | { self: string }
-  | { publicToken: string };
+  | { publicToken: string }
+  | { platform: string };
 
 /** Which of tenant B's seeded rows a session route's `[id]` gets in the cross-tenant leg. */
 export type BResource = "invoice" | "patient" | "visit";
@@ -258,6 +263,46 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { member: "V2-11 11-04: verifies the caller's own new factor with its first code (GoTrue refuses another user's factor id); event and notice to the caller's own address." },
   "features/auth/security-actions.ts#unenrolTotpAction":
     { member: "V2-11 11-04 (D-11): removes the caller's own factor after requireRecentAuth (a fresh code); sensitive (session_is_live, fresh membership); GoTrue refuses another user's factor id." },
+  "features/platform/mfa.ts#platformMfaVerifyAction":
+    { platform: "V2-13c 13C-01 (AUTH §4.6, D-3): a platform admin's own aal1 session steps up with a code of the caller's own verified factor (listed from the session); no id in the input." },
+  "features/platform/mfa.ts#platformMfaStartAction":
+    { platform: "V2-13c 13C-01 (D-3): enrols the platform admin's next TOTP factor on the caller's own Auth account (Phone, then Backup); the first one after requireRecentAuth (password within 10 minutes); no input." },
+  "features/platform/mfa.ts#platformMfaConfirmAction":
+    { platform: "V2-13c 13C-01: verifies the caller's own new factor with its first code (GoTrue refuses another user's factor id); writes the caller's own auth.mfa_enrolled event." },
+  // V2-13c 13C-02 (SUB §9.3; D-2, D-13, D-14): the portal writes. Each refuses anyone but a portal-ready admin (platform_whoami: admin
+  // row, aal2, two factors), then calls one caller-bound platform_* RPC whose definer re-applies the actor rule and audits the write.
+  "features/platform/actions.ts#extendTrialAction":
+    { platform: "V2-13c 13C-02: platform.extend_trial(target clinic, 1..90 days, reason) under the admin's JWT; the target clinic id is the RPC's own authorised subject." },
+  "features/platform/actions.ts#setCompAction":
+    { platform: "V2-13c 13C-02: platform.set_comp(target clinic, until | null, reason) under the admin's JWT; audited with before/after." },
+  "features/platform/actions.ts#grantOverrideAction":
+    { platform: "V2-13c 13C-02: platform.grant_override(target clinic, key, enabled, limit, expiry, reason) under the admin's JWT; audited." },
+  "features/platform/actions.ts#revokeOverrideAction":
+    { platform: "V2-13c 13C-02: platform.revoke_override(target clinic, key, reason) under the admin's JWT; event + audit row." },
+  "features/platform/actions.ts#requestReconcileAction":
+    { platform: "V2-13c 13C-02: platform.request_reconcile(target clinic, reason) enqueues billing.sync_subscription for the clinic's STORED provider subscription; audited." },
+  "features/platform/actions.ts#resetMemberMfaAction":
+    { platform: "V2-13c 13C-02 (D-14): platform.reset_member_mfa_record(target user, reason) first (audit row; refuses platform admins and non-members), then features/platform/system deletes exactly the factor ids the RPC answered (Auth admin API, proposed ADR-0005 A6)." },
+  "features/platform/actions.ts#createPlanPriceAction":
+    { platform: "V2-13c 13C-02: platform.create_plan_price(plan code, base paise, tax bp, provider plan id, active from) under the admin's JWT; a new version, never a rewrite; audited." },
+  "features/platform/actions.ts#setProductAvailabilityAction":
+    { platform: "V2-13c 13C-02: platform.set_product_availability(plan code, purchasable, visibility); refuses a product without an active price with a provider plan; audited." },
+  "features/platform/actions.ts#setPlanTermsAction":
+    { platform: "V2-13c 13C-02: platform.set_plan_terms(plan code, trial, grace days, reason) under the admin's JWT; audited with before/after." },
+  "features/platform/actions.ts#setPlanEntitlementAction":
+    { platform: "V2-13c 13C-02: platform.set_plan_entitlement(plan code, key, enabled, limit, reason); PO-21 refusals in the RPC; audited." },
+  "features/platform/actions.ts#updateSettingsAction":
+    { platform: "V2-13c 13C-02: platform.update_settings(closed key patch, reason) under the admin's JWT; GSTIN checksum in the RPC; audited." },
+  "features/platform/actions.ts#replayDeadLetterAction":
+    { platform: "V2-13c 13C-02 (D-13): platform.replay_dead_letter(target job, reason) wraps ops.replay_job behind the actor rule; audited." },
+  "features/platform/lifecycle.ts#purgeDryRunAction":
+    { platform: "V2-13c 13C-04 (D-9): platform.purge_dry_run() for the clinics due now; counts stored, a backup requested; audited." },
+  "features/platform/lifecycle.ts#approvePurgeAction":
+    { platform: "V2-13c 13C-04 (D-9): platform.approve_purge(batch, typed confirmation, reason, override) marks a dry-run batch approved; the purge itself runs in the job after the batch's backup; audited." },
+  "features/platform/lifecycle.ts#cancelPurgeBatchAction":
+    { platform: "V2-13c 13C-04: platform.cancel_purge_batch(batch, reason) for a dry-run or approved batch; audited." },
+  "features/platform/lifecycle.ts#runLifecycleNowAction":
+    { platform: "V2-13c 13C-04: platform.run_lifecycle_now() enqueues one tenant.lifecycle job; no input; audited." },
   "features/auth/security-actions.ts#requestEmailChangeAction":
     { member: "V2-11 11-04 (D-11, AUTH §3.7): the owner's own sign-in email change through Supabase secure change; sensitive, most-sensitive recent auth, owner role from the fresh membership; staff are refused (re-invite)." },
   "features/auth/security-actions.ts#confirmEmailChangeAction":
@@ -288,6 +333,12 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/billing/subscription.ts#getSubscriptionOverview": "clinic:manage",
   // V2-13b 13B-02 (SUB §5.1, §5.4; D-4): billing profile and the owner's trial checkout, while the clinic is incomplete (billing access).
   "features/subscriptions/commands.ts#saveBillingProfileAction": "clinic:manage",
+  // V2-13c 13C-03: the owner's export request (the RPC requires the OWNER) and the download's recent-auth pre-check.
+  "features/subscriptions/export-actions.ts#requestTenantExportAction": "clinic:manage",
+  "features/subscriptions/export-actions.ts#exportDownloadCheckAction": "clinic:manage",
+  // V2-13c 13C-04 (T12, D-11): the owner's deletion request (most-sensitive recent auth; the RPC requires the OWNER and the clinic name).
+  "features/subscriptions/export-actions.ts#requestClinicDeletionAction": "clinic:manage",
+  "features/subscriptions/export-actions.ts#cancelClinicDeletionAction": "clinic:manage",
   "features/subscriptions/commands.ts#refreshCheckoutAction": "clinic:manage",
   // clinic:manage (owner/admin) in the guard, then owner only in the action (DR7: the owner manages billing alone).
   "features/subscriptions/commands.ts#startTrialCheckoutAction": "clinic:manage",
@@ -450,6 +501,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/subscriptions/export-actions.ts#requestClinicDeletionAction":
+    "V2-13c 13C-04: a successful control needs the clinic OWNER with most-sensitive recent authentication and the exact clinic name, and would lock the shared world's clinic; covered by tests/e2e/platform/lifecycle.spec.ts (T12) and tenant_archive_purge.test.sql. The forged-id variants still run.",
   "features/subscriptions/commands.ts#cancelSubscriptionAction":
     "V2-13b 13B-05: owner only (the leg's least-privileged holder of clinic:manage is an admin, refused) behind recent authentication, and a success would cancel the shared world's subscription; covered by tests/e2e/billing/owner-billing.spec.ts and owner_billing.test.sql. The forged-id variants still run.",
   "features/subscriptions/commands.ts#startReplacementAction":
@@ -466,6 +519,10 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-13b 13B-02: the input is a whole billing profile (no id): the generic filler cannot build one; the success path, the version check, the role and the other clinic are covered by owner_onboarding.test.sql and tests/e2e/onboarding/signup-checkout.spec.ts. The forged-id variants still run (B's id as a value: refused, nothing of B written).",
   "features/auth/actions.ts#signupVerifyGateAction":
     "V2-13b 13B-02: public, no session: its only input is an email address (the filler passes ids, refused before any data access); the allowed path spends a limiter hit only and is covered by tests/auth/signup-flows.spec.ts and the J-A1 e2e. The forged variants still run.",
+  "features/platform/lifecycle.ts#approvePurgeAction":
+    "V2-13c 13C-04: a successful control needs a platform admin (aal2, two factors) and a dry-run batch; covered by supabase/tests/database/tenant_archive_purge.test.sql, tests/lifecycle/tenant-purge-db.spec.ts and tests/e2e/platform/lifecycle.spec.ts. The forged-id variants still run (refused: not an admin).",
+  "features/platform/lifecycle.ts#cancelPurgeBatchAction":
+    "V2-13c 13C-04: a successful control needs a platform admin and a dry-run batch; covered by platform_rpcs.test.sql (actor loop control). The forged-id variants still run (refused: not an admin).",
   "features/auth/security-actions.ts#verifyTotpEnrolmentAction":
     "V2-11 11-04: a successful control needs a factor just enrolled on the caller's own Auth account and a live TOTP code from its secret; the enrol/verify path is covered by tests/auth/recent-auth-db.spec.ts and tests/e2e/auth/j-a11-owner-totp.spec.ts. The forged-id variants still run (another id: GoTrue refuses, nothing of B returned).",
   "features/auth/security-actions.ts#reauthenticateAction":
@@ -474,6 +531,29 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-11 11-04: a successful control needs an owner with a fresh password (most-sensitive recent auth) and would start an email change on the shared world's account; covered by tests/e2e/auth/email-change.spec.ts and tests/auth/recent-auth-db.spec.ts. The forged-id variants still run.",
   "features/auth/security-actions.ts#confirmEmailChangeAction":
     "V2-11 11-04: a successful control needs the two emailed codes of a pending change of the caller's own address; covered by tests/e2e/auth/email-change.spec.ts. The forged-id variants still run.",
+  "features/platform/mfa.ts#platformMfaVerifyAction":
+    "V2-13c 13C-01: a successful control needs a platform admin with a verified factor and a live TOTP code; covered by tests/e2e/platform/access.spec.ts (aal1 device). The forged-id variants still run (refused: not an admin).",
+  ...Object.fromEntries(
+    [
+      ["extendTrialAction", "tests/e2e/platform/tenant-actions.spec.ts"],
+      ["setCompAction", "tests/e2e/platform/tenant-actions.spec.ts"],
+      ["grantOverrideAction", "tests/e2e/platform/tenant-actions.spec.ts"],
+      ["revokeOverrideAction", "tests/e2e/platform/tenant-actions.spec.ts"],
+      ["requestReconcileAction", "tests/e2e/platform/tenant-actions.spec.ts"],
+      ["resetMemberMfaAction", "tests/e2e/platform/tenant-actions.spec.ts"],
+      ["createPlanPriceAction", "tests/e2e/platform/plans-prices.spec.ts"],
+      ["setProductAvailabilityAction", "tests/e2e/platform/plans-prices.spec.ts (the refusal; the RPC's success path in the 000085 pgTAP)"],
+      ["setPlanTermsAction", "tests/e2e/platform/plans-prices.spec.ts"],
+      ["setPlanEntitlementAction", "supabase/tests/database/platform_config_rpcs.test.sql"],
+      ["updateSettingsAction", "supabase/tests/database/platform_config_rpcs.test.sql"],
+      ["replayDeadLetterAction", "tests/e2e/platform/plans-prices.spec.ts"],
+    ].map(([name, where]) => [
+      `features/platform/actions.ts#${name}`,
+      `V2-13c 13C-02: a successful control needs a platform admin (platform_admins row, aal2 session, two verified TOTP factors), which the guard world has no caller for; covered by ${where}. The forged-id variants still run (refused: not an admin).`,
+    ]),
+  ),
+  "features/platform/mfa.ts#platformMfaConfirmAction":
+    "V2-13c 13C-01: a successful control needs a platform admin, a factor just enrolled on the caller's own account and a live code; covered by tests/e2e/platform/access.spec.ts. The forged-id variants still run (refused: not an admin).",
   "features/auth/security-actions.ts#unenrolTotpAction":
     "V2-11 11-04: a successful control needs the caller's own verified factor and an aal2 session with a fresh code (D-11); covered by tests/auth/recent-auth-db.spec.ts and J-A11. The forged-id variants still run.",
   "features/staff/actions.ts#suspendStaffAction":
@@ -572,6 +652,9 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   "app/api/invoices/[id]/receipt-pdf/route.ts#GET": SESSION_RECEIPT,
   // V2-13b 13B-04 (SUB-05, D-13): the clinic's SaaS invoice PDF (owner/admin, billing scope; RLS read, another clinic's id 404).
   "app/api/billing/invoices/[id]/pdf/route.ts#GET": { kind: "session", permission: "clinic:manage", resource: "invoice" },
+  // V2-13c 13C-03 (D-7): the owner's export download; clinic:manage, then most-sensitive recent auth, then tenant_export_download
+  // (owner of the export's clinic) before a 15-minute signed URL is minted (the only service-role use: signing).
+  "app/api/billing/export/[id]/route.ts#GET": { kind: "session", permission: "clinic:manage", resource: "invoice" },
   // V2-10 10-05: the collections register's CSV of the current filter (billing:view; the rows of public.billing_collections, page by page).
   "app/api/billing/collections/csv/route.ts#GET": { kind: "session-csv", permission: "billing:view" },
   "app/api/patients/[id]/export/route.ts#GET": { kind: "session", permission: "exports:create", resource: "patient" },

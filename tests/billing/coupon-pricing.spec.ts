@@ -1,7 +1,7 @@
 /**
  * V2-13b 13B-06 (SUB §14.4, §14.9 "Pure unit"): the `couponPricing` case table (percent, amount, rounding half-up, the ₹1 floor,
  * per-supply-type totals and offers) and the start_at shift (`couponStartAt`, IST months), each row also run against the SQL twins
- * `billing_internal.coupon_pricing` and `billing_internal.add_ist_months` (migration 000187) on the local stack.
+ * `billing_internal.coupon_pricing` and `billing_internal.add_ist_months` (migration 000192) on the local stack.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { addIstMonths, couponPricing, couponStartAt, type CouponDiscount } from "@/lib/billing/coupon-pricing";

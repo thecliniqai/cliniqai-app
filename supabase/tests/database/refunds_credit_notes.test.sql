@@ -1,4 +1,4 @@
--- refunds_credit_notes.test.sql — V2-13b plan 13B-07 (migration 000188; SUB-COUPON-04/05; SUB §14.7, §14.10 items 3, 5; D-16; T-13B-09).
+-- refunds_credit_notes.test.sql — V2-13b plan 13B-07 (migration 000193; SUB-COUPON-04/05; SUB §14.7, §14.10 items 3, 5; D-16; T-13B-09).
 --   1. grants: no API role reads saas_refunds or reaches the refund functions; a clinic owner and an aal1 platform admin are refused;
 --   2. a full refund of an ₹884.42 invoice → credit note 74950 + 6746 + 6746 = 88442 (an exact reversal), CQ/CN/<fy>/000001;
 --   3. two partial refunds and the final remainder: the credit notes sum exactly to the invoice, line by line; a fourth is refused

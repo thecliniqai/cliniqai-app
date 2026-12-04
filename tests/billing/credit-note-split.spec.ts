@@ -1,7 +1,7 @@
 /**
  * V2-13b 13B-07 (SUB §14.7, §14.9 "Pure unit"): the credit-note split case table (full = exact reversal; partial by the invoice's own
  * ratio; final = remainder; the credit notes of an invoice sum exactly to it; CGST/SGST and IGST), each row run against `creditNoteSplit`
- * (TypeScript) and `billing_internal.credit_note_split` (SQL, migration 000188) on the local stack.
+ * (TypeScript) and `billing_internal.credit_note_split` (SQL, migration 000193) on the local stack.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { creditNoteSplit, NO_PRIOR, type TaxLines } from "@/lib/billing/credit-note";

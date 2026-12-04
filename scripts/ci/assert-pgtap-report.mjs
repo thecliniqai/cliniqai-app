@@ -231,14 +231,15 @@
  *           billing_lifecycle 37, saas_invoices 24, owner_billing 17, review_fixes_13b_i 14, billing_retention 14 (new files,
  *           required) + authz_matrix (billing_profiles, saas_payments, saas_invoices and the billing_internal tables, generated)
  *           + retention_registry and purge_execution (26 rules) = 12685 (115 database files; measured on the lane stack after the merge).
- *           (104 files; measured on the lane stack). clinic_versions (fixture versions reset after the subscription seed),
- *           today_signals (29 statement triggers) and definer_functions (one classified trigger) keep their counts.
- *  12993 — V2-13b PR 13b-ii (000187-000188): 12685 + coupons 81, refunds_credit_notes 35 (new files, required) + authz_matrix 192
- *           (8064 -> 8256: billing_internal.coupon_redemptions and saas_refunds, generated); rate_limits, platform_rpcs, alerts and
- *           billing_retention lists updated in place = 12993 (117 database files; measured on the lane stack, restore_drill_checks
- *           excluded as before).
- *  13036 — V2-13b 13B-08b (000189): 12993 + review_fixes_13b_ii 43 (new file, required); alerts list and the coupon/refund files
- *           updated in place = 13036 (118 database files; measured on the lane stack, restore_drill_checks excluded).
+ *  13384 — V2-13c (000187-000191): 12685 + platform_portal 27, platform_config_rpcs 41, tenant_export 17,
+ *           tenant_archive_purge 36 (new files, required) + platform_rpcs (the 13c RPCs in the actor loop) + authz_matrix
+ *           (tenant_exports, tenant_deletion_requests, purge_batches, deletion_certificates, ops.backup_requests, the
+ *           tenant-exports bucket; generated) + retention_registry / purge_execution (28 rules) = 13384 (119 database files; lane);
+ *           13396 after the 13C-06a fix round (tenant_archive_purge 44, platform_portal 31).
+ *  13747 — V2-13b PR 13b-ii merged onto V2-13c (000192-000194, renumbered from 000187-000189): 13396 + coupons 81,
+ *           refunds_credit_notes 35, review_fixes_13b_ii 43 (new files, required) + authz_matrix (coupon_redemptions, saas_refunds;
+ *           generated) + platform_rpcs (the coupon and refund RPCs), rate_limits, alerts and billing_retention lists updated in place
+ *           = 13747 (122 database files; measured on the lane stack after the merge, restore_drill_checks excluded).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -250,7 +251,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 13036;
+export const FLOOR = 13747;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -440,11 +441,16 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/owner_billing.test.sql",
   "supabase/tests/database/review_fixes_13b_i.test.sql",
   "supabase/tests/database/billing_retention.test.sql",
-  // V2-13b 13B-06 (000187)
+  // V2-13c
+  "supabase/tests/database/platform_portal.test.sql",
+  "supabase/tests/database/platform_config_rpcs.test.sql",
+  "supabase/tests/database/tenant_export.test.sql",
+  "supabase/tests/database/tenant_archive_purge.test.sql",
+  // V2-13b 13B-06 (000192)
   "supabase/tests/database/coupons.test.sql",
-  // V2-13b 13B-07 (000188)
+  // V2-13b 13B-07 (000193)
   "supabase/tests/database/refunds_credit_notes.test.sql",
-  // V2-13b 13B-08b (000189)
+  // V2-13b 13B-08b (000194)
   "supabase/tests/database/review_fixes_13b_ii.test.sql",
 ];
 

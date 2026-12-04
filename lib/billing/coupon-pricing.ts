@@ -1,6 +1,6 @@
 /**
  * Coupon pricing (V2-13b 13B-06; SUBSCRIPTIONS_AND_PLANS §14.2, §14.4). The TypeScript twin of `billing_internal.coupon_pricing` and the
- * start_at shift of `billing_internal.coupon_terms` (migration 000187); tests/billing/coupon-pricing.spec.ts runs one case table against
+ * start_at shift of `billing_internal.coupon_terms` (migration 000192); tests/billing/coupon-pricing.spec.ts runs one case table against
  * both. The server decides every price: the client never computes one (§14.5 step 2); this module exists for that parity and for the
  * preview copy, which formats what the database returned.
  *
