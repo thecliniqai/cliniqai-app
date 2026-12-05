@@ -45,6 +45,11 @@ export interface InvoiceSheetProps {
   canCollect: boolean;
   /** The role holds `billing:refund` (Refund, Void bill). */
   canRefund: boolean;
+  /**
+   * Called after a correction is confirmed, so the screen that opened the sheet shows the caller's own write at once (Today passes
+   * `live.refreshNow`, as the checkout drawer does) instead of waiting for the Realtime billing signal, which can arrive late.
+   */
+  onCorrected?: () => void;
 }
 
 type Action = "cancel" | "refund" | "void";
@@ -155,7 +160,7 @@ function Row({ label, value, strong, tone }: { label: string; value: string; str
   );
 }
 
-function Body({ tenantId, invoiceId, canCollect, canRefund }: Omit<InvoiceSheetProps, "invoiceId" | "onOpenChange"> & { invoiceId: string }) {
+function Body({ tenantId, invoiceId, canCollect, canRefund, onCorrected }: Omit<InvoiceSheetProps, "invoiceId" | "onOpenChange"> & { invoiceId: string }) {
   const key = queryKeys.invoiceSheet(tenantId, invoiceId);
   const { data, isLoading, refetch } = useQuery({
     queryKey: key,
@@ -187,6 +192,7 @@ function Body({ tenantId, invoiceId, canCollect, canRefund }: Omit<InvoiceSheetP
     keyOf: (c) => JSON.stringify(c),
     onValue: (value, sent, qc) => {
       qc.setQueryData<InvoiceSheetData>(key, (old) => withCorrection(old, value, sent));
+      onCorrected?.();
       setAction(null);
       setReason("");
       setAmount(null);

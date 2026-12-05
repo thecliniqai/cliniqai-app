@@ -423,6 +423,7 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
           onOpenChange={(open) => !open && setInvoiceRow(null)}
           canCollect={canCollect}
           canRefund={canRefund}
+          onCorrected={live.refreshNow}
         />
       )}
 
