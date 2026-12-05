@@ -15,6 +15,9 @@ import { axeAtWidths, platformAdmin } from "../support/coupons";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test("partial refund via the SQL RPC → credit note row and PDF for the owner; access unchanged", async ({ page, request }) => {
+  // The intra-state split below needs a Karnataka supplier; set it here rather than rely on another spec having run first (13C-05:
+  // failed on a freshly reset lane, CGST/SGST 0, IGST taken).
+  psql("update public.platform_settings set supplier_gstin = coalesce(supplier_gstin, '29AAACC1206D1ZC'), supplier_state = coalesce(supplier_state, '29')");
   const owner = await seedTenantWithOwner(`E2E Synthetic Refund ${testTag()}`);
   const tag = owner.tenantId.replace(/-/g, "").slice(0, 12);
   const sub = `sub_E2eRefund${tag}`;
@@ -51,6 +54,11 @@ test("partial refund via the SQL RPC → credit note row and PDF for the owner; 
   const row = page.getByTestId("invoice-row").filter({ hasText: "Credit note" });
   await expect(row).toContainText(note!.split("|")[0]!);
   await expect(row).toContainText("₹500");
+  // V2-13c 13C-05 (13b-ii FF-17): the refund itself is listed beside the credit note.
+  const refund = page.getByTestId("refund-row");
+  await expect(refund).toHaveCount(1);
+  await expect(refund).toContainText("₹500 · Refunded");
+  await expect(refund).toContainText(`Credit note ${note!.split("|")[0]!}`);
   await axeAtWidths(page, "plan & billing with a credit note");
 
   const href = await row.getByTestId("invoice-pdf").getAttribute("href");

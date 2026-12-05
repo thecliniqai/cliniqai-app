@@ -8,6 +8,7 @@ import { formatINR } from "@/lib/money/format";
 import { serverEnv } from "@/lib/env-server";
 import { BillingActions } from "@/components/subscription/billing-actions";
 import { InvoiceList, type InvoiceRow } from "@/components/subscription/invoice-list";
+import { parseRefunds, RefundList } from "@/components/subscription/refund-list";
 import { DeleteClinicSection, ExportSection } from "@/components/subscription/export-section";
 import { AiComingSoonRow } from "@/components/clinical/ai-coming-soon-row";
 import { couponLine } from "@/features/subscriptions/coupon-copy";
@@ -82,6 +83,9 @@ async function BillingSettingsPage() {
     .select("id, number, doc_type, issued_at, total_paise")
     .order("issued_at", { ascending: false })
     .limit(24);
+  // 13C-05 (13b-ii FF-17): the clinic's refunds beside the credit notes (a failed read shows none; the invoices still render).
+  const { data: refundData } = await supabase.rpc("my_saas_refunds");
+  const refunds = parseRefunds(refundData);
   const charge = formatINR(overview.price?.chargePaise ?? 176_882);
   const { data: me } = await supabase.auth.getClaims();
   const userId = (me?.claims as { sub?: string } | undefined)?.sub;
@@ -167,6 +171,7 @@ async function BillingSettingsPage() {
       </Card>
 
       <InvoiceList invoices={(invoices ?? []) as InvoiceRow[]} />
+      <RefundList refunds={refunds} />
       {/* V2-13c 13C-03 (SUB §6.5): the owner's whole-clinic data export. */}
       {isOwner && overview.status !== "incomplete" && overview.status !== "purged" ? <ExportSection /> : null}
       {isOwner && overview.status !== "incomplete" && overview.status !== "purged" ? <DeleteClinicSection tenantId={overview.tenantId} /> : null}

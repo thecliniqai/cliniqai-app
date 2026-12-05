@@ -295,6 +295,20 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { platform: "V2-13c 13C-02: platform.update_settings(closed key patch, reason) under the admin's JWT; GSTIN checksum in the RPC; audited." },
   "features/platform/actions.ts#replayDeadLetterAction":
     { platform: "V2-13c 13C-02 (D-13): platform.replay_dead_letter(target job, reason) wraps ops.replay_job behind the actor rule; audited." },
+  "features/platform/actions.ts#createCouponAction":
+    { platform: "V2-13c 13C-05: platform.create_coupon(spec) under the admin's JWT (13b-ii); percent/amount start paused; audited." },
+  "features/platform/actions.ts#generateCodesAction":
+    { platform: "V2-13c 13C-05: platform.generate_codes(coupon, count, prefix, single use, assigned emails): the codes are answered once (CSV in the browser), never listed by a read; audited." },
+  "features/platform/actions.ts#setCouponStatusAction":
+    { platform: "V2-13c 13C-05: platform.set_coupon_status(coupon, status, reason): activation needs both provider offers (13b-ii); audited." },
+  "features/platform/actions.ts#registerProviderOfferAction":
+    { platform: "V2-13c 13C-05: platform.register_provider_offer(coupon, price, supply type, offer, amount, redemption, cycles); amounts checked by the RPC; audited." },
+  "features/platform/actions.ts#revokeRedemptionAction":
+    { platform: "V2-13c 13C-05: platform.revoke_redemption(redemption, reason): reserved/applied only; a subscription event and audit row." },
+  "features/platform/actions.ts#applyCouponToTenantAction":
+    { platform: "V2-13c 13C-05: platform.apply_coupon_to_tenant(target clinic, code, reason): reserves the code and asks the owner to re-confirm; audited." },
+  "features/platform/actions.ts#refundPaymentAction":
+    { platform: "V2-13c 13C-05: a fresh TOTP step-up on the admin's session, then platform.refund_payment_once(payment, amount, speed, reason code, reason, request id): one refund per request id (13b-ii rules: captured, <= 6 months, <= captured); audited." },
   "features/platform/lifecycle.ts#purgeDryRunAction":
     { platform: "V2-13c 13C-04 (D-9): platform.purge_dry_run() for the clinics due now; counts stored, a backup requested; audited." },
   "features/platform/lifecycle.ts#approvePurgeAction":
@@ -547,6 +561,13 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
       ["setPlanEntitlementAction", "supabase/tests/database/platform_config_rpcs.test.sql"],
       ["updateSettingsAction", "supabase/tests/database/platform_config_rpcs.test.sql"],
       ["replayDeadLetterAction", "tests/e2e/platform/plans-prices.spec.ts"],
+      ["createCouponAction", "tests/e2e/platform/coupons.spec.ts"],
+      ["generateCodesAction", "tests/e2e/platform/coupons.spec.ts"],
+      ["setCouponStatusAction", "tests/e2e/platform/coupons.spec.ts"],
+      ["registerProviderOfferAction", "supabase/tests/database/coupons.test.sql (the RPC; the action maps its inputs only)"],
+      ["revokeRedemptionAction", "supabase/tests/database/coupons.test.sql (the RPC; the action maps its inputs only)"],
+      ["applyCouponToTenantAction", "tests/e2e/platform/coupons.spec.ts"],
+      ["refundPaymentAction", "tests/e2e/platform/refund.spec.ts"],
     ].map(([name, where]) => [
       `features/platform/actions.ts#${name}`,
       `V2-13c 13C-02: a successful control needs a platform admin (platform_admins row, aal2 session, two verified TOTP factors), which the guard world has no caller for; covered by ${where}. The forged-id variants still run (refused: not an admin).`,

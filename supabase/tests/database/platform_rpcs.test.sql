@@ -120,6 +120,7 @@ insert into c9b_calls values
   ('grant_override', $$select platform.grant_override('c9b00000-0000-4000-8000-00000000000f', 'ai.scribe', true, null, now() + interval '10 days', 'synthetic', %s)$$),
   ('create_plan_price', $$select platform.create_plan_price('ai_voice_receptionist', 'flat_recurring', 99900, 1800, false, null, now() + interval '1 day', %s)$$),
   ('set_product_availability', $$select platform.set_product_availability('ai_voice_receptionist', false, 'coming_soon', %s)$$),
+  ('coupon_list', $$select platform.coupon_list(%s)$$),
   ('purge_dry_run', $$select platform.purge_dry_run(array['c9b00000-0000-4000-8000-000000000011']::uuid[], %s)$$),
   ('approve_purge', $$select platform.approve_purge('c9b00000-0000-4000-8000-0000000000b1', 'PURGE 1 CLINICS', 'synthetic', 'synthetic override', %s)$$),
   ('cancel_purge_batch', $$select platform.cancel_purge_batch('c9b00000-0000-4000-8000-0000000000b2', 'synthetic', %s)$$),
@@ -211,6 +212,9 @@ select set_eq(
         'suspend_retention_rule:true:true:authenticated,service_role',
         -- V2-13b 13B-02: the owner new-clinic grant.
         'grant_owner_new_clinic:true:true:authenticated,service_role',
+        'coupon_list:true:true:authenticated,service_role',
+        'coupon_detail:true:true:authenticated,service_role',
+        'refund_payment_once:true:true:authenticated,service_role',
         'purge_dry_run:true:true:authenticated,service_role',
         'approve_purge:true:true:authenticated,service_role',
         'cancel_purge_batch:true:true:authenticated,service_role',

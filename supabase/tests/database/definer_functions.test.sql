@@ -391,6 +391,7 @@ insert into c2c_definer values
   ('public.retention_sweep_system', 'system', 'retention.sweep job: one sweep step at the runner''s clock; service role + no session (000177, 13-01)'),
   ('public.privacy_execute_system', 'system', 'privacy.execute job: one scheduled erasure past its cool-off; service role + no session (000179, 13-03)'),
   -- V2-13c 13C-03/13C-04: the owner's export and deletion request (owner of the active clinic), and the job / backup-task entries.
+  ('public.my_saas_refunds', 'bound', 'the active clinic of an owner/admin (authz.billing_tenant_ids), else []; no ids or provider ids (000195, 13C-05)'),
   ('public.request_tenant_export', 'bound', 'the active clinic of its active owner (authz.active_tenant_id); one live export; D-8 size guard (000189, 13C-03)'),
   ('public.tenant_export_download', 'bound', 'an export of the active clinic of its active owner, ready and unexpired; audited (000189, 13C-03)'),
   ('public.request_clinic_deletion', 'bound', 'the active clinic of its active owner; most-sensitive recent auth; typed clinic name (000190, 13C-04)'),
@@ -498,7 +499,7 @@ select set_eq(
     'public.privacy_request_create:authenticated', 'public.privacy_request_decide:authenticated', 'public.privacy_request_withdraw:authenticated',
     'public.patient_restriction_lift:authenticated', 'public.retention_settings_set:authenticated',
     'public.audit_seal_system:service_role', 'public.retention_sweep_system:service_role', 'public.privacy_execute_system:service_role',
-    'public.request_tenant_export:authenticated', 'public.tenant_export_download:authenticated', 'public.request_clinic_deletion:authenticated',
+    'public.my_saas_refunds:authenticated', 'public.request_tenant_export:authenticated', 'public.tenant_export_download:authenticated', 'public.request_clinic_deletion:authenticated',
     'public.cancel_clinic_deletion:authenticated', 'private.clear_deletion_request_on_restore:',
     'public.tenant_export_system:service_role', 'public.tenant_lifecycle_system:service_role', 'public.backup_request_report_system:service_role',
     'public.storage_deletion_claim_system:service_role', 'public.storage_deletion_finish_system:service_role',
@@ -731,7 +732,7 @@ insert into c2c_access values
   ('public.patient_restriction_lift', 'refuses'), ('public.retention_settings_set', 'refuses'),
   ('public.audit_seal_system', 'claim'), ('public.retention_sweep_system', 'claim'), ('public.privacy_execute_system', 'claim'),
   -- V2-13c: export and deletion work for the owner of a locked clinic (SUB §6.5, T12); the job entries are system paths.
-  ('public.request_tenant_export', 'neutral'), ('public.tenant_export_download', 'neutral'), ('public.request_clinic_deletion', 'neutral'),
+  ('public.my_saas_refunds', 'neutral'), ('public.request_tenant_export', 'neutral'), ('public.tenant_export_download', 'neutral'), ('public.request_clinic_deletion', 'neutral'),
   ('public.cancel_clinic_deletion', 'neutral'),
   ('public.tenant_export_system', 'claim'), ('public.tenant_lifecycle_system', 'claim'), ('public.backup_request_report_system', 'claim'),
   ('public.storage_deletion_claim_system', 'claim'), ('public.storage_deletion_finish_system', 'claim'),
