@@ -46,8 +46,8 @@ export interface InvoiceSheetProps {
   /** The role holds `billing:refund` (Refund, Void bill). */
   canRefund: boolean;
   /**
-   * Called after a correction is confirmed, so the screen that opened the sheet shows the caller's own write at once (Today passes
-   * `live.refreshNow`, as the checkout drawer does) instead of waiting for the Realtime billing signal, which can arrive late.
+   * Called after a correction is confirmed, so the screen that opened the sheet can show the caller's own write (Today re-reads its board when the
+   * sheet closes) instead of waiting for the Realtime billing signal, which can arrive late.
    */
   onCorrected?: () => void;
 }

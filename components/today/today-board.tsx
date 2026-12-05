@@ -153,6 +153,9 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
   const pathname = usePathname();
   const params = useSearchParams();
   const live = useTodayLive(tenantId);
+  // A correction made in the invoice sheet (void, cancel, refund): Today re-reads its board when the sheet closes, so the caller's own write shows at once
+  // without waiting for the Realtime billing signal (which can arrive late) and without a second read while the save is still on screen.
+  const correctedInSheet = useRef(false);
   const ownWrite = useOwnWrite();
   const queryClient = useQueryClient();
   const twoPane = useTwoPane();
@@ -420,10 +423,19 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
           tenantId={tenantId}
           invoiceId={invoiceRow.invoiceId}
           title={invoiceRow.name}
-          onOpenChange={(open) => !open && setInvoiceRow(null)}
+          onOpenChange={(open) => {
+            if (open) return;
+            setInvoiceRow(null);
+            if (correctedInSheet.current) {
+              correctedInSheet.current = false;
+              live.refreshNow();
+            }
+          }}
           canCollect={canCollect}
           canRefund={canRefund}
-          onCorrected={live.refreshNow}
+          onCorrected={() => {
+            correctedInSheet.current = true;
+          }}
         />
       )}
 
