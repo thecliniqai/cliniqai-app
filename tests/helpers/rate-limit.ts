@@ -59,8 +59,14 @@ export function publicTokenRequest(url: string, init: ConstructorParameters<type
   return new NextRequest(url, { ...init, headers });
 }
 
+/** How long {@link awaitWindowRoom} would wait now (0 when at least `seconds` remain in the window). */
+export function windowRoomWaitMs(windowSeconds: number, seconds: number): number {
+  const left = windowSeconds - ((Date.now() / 1000) % windowSeconds);
+  return left < seconds ? Math.ceil(left * 1000) + 250 : 0;
+}
+
 /** Waits until at least `seconds` remain in the current window of `windowSeconds` (so a burst does not straddle two windows). */
 export async function awaitWindowRoom(windowSeconds: number, seconds: number): Promise<void> {
-  const left = windowSeconds - ((Date.now() / 1000) % windowSeconds);
-  if (left < seconds) await new Promise((resolve) => setTimeout(resolve, Math.ceil(left * 1000) + 250));
+  const wait = windowRoomWaitMs(windowSeconds, seconds);
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 }

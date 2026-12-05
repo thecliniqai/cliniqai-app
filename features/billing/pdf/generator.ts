@@ -11,6 +11,7 @@ import { ReceiptDocument, ReceiptPdfPayload } from "./receipt-document";
 import { invoiceMoney } from "../invoice-money";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
+import { isUuid } from "@/lib/utils/filter-values";
 
 export interface GenerateReceiptPdfResult {
   signedUrl: string;
@@ -179,7 +180,11 @@ export async function compileReceiptPayload(
   tenantId: string,
   invoiceIdOrVisitId: string
 ): Promise<ReceiptPdfPayload | null> {
-  const invoiceRead = supabase
+  // V2-14 14-02 (SEC-20): the id goes into a PostgREST `.or()` filter string; the public share path passes a token's
+  // object id and the archive path a route id, so it is checked here once for both.
+  if (!isUuid(invoiceIdOrVisitId)) return null;
+
+  const invoiceRead = supabase // nosemgrep: postgrest-or-interpolation -- invoiceIdOrVisitId is isUuid-checked above
     .from("invoices")
     .select(
       "id, invoice_number, status, created_at, subtotal, discount, tax, total_amount, patient_id, visit_id," +

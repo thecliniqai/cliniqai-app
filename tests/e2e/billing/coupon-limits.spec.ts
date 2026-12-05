@@ -5,7 +5,7 @@
  * Synthetic data only. 0 retries.
  */
 import { expect, test } from "../fixtures";
-import { uniqueSyntheticIp, awaitWindowRoom } from "../../helpers/rate-limit";
+import { uniqueSyntheticIp, awaitWindowRoom, windowRoomWaitMs } from "../../helpers/rate-limit";
 import { axeClean, onboardingOwner, openSignup, redemptionStatus, runCode, seedCode, seedCoupon } from "../support/coupons";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -24,7 +24,10 @@ test("five wrong codes, then a valid one: the limiter answers the same uniform m
   const valid = runCode("TEN");
   seedCode(couponId, valid);
   const owner = await onboardingOwner(page, "Limits");
-  // The six checks stay inside one 15-minute window of the user's and the address's budgets.
+  // The six checks stay inside one 15-minute window of the user's and the address's budgets. In the last two minutes of a
+  // window this waits up to 120 s for the next one, longer than the 30 s test budget: the test gets exactly that wait on top
+  // (CI 47470811455: all three pixel-7 attempts started between hh:58 and hh:59 and timed out inside this wait).
+  test.setTimeout(test.info().timeout + windowRoomWaitMs(900, 120));
   await awaitWindowRoom(900, 120);
 
   const field = page.getByLabel(/^Offer code/);
