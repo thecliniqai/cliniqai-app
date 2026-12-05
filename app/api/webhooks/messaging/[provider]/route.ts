@@ -134,6 +134,7 @@ async function applyOptOutReply(supabase: SystemDb, event: Extract<Msg91WebhookE
     if (rpcError) throw rpcError;
     return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
   }
+  // nosemgrep: admin-query-without-tenant -- provider correlation id (12A STOP reply); the RPC acts on the matched row's tenant
   const { data: row, error } = await supabase
     .from("communication_queue")
     .select("id, recipient_phone")
@@ -209,6 +210,7 @@ async function applyDeliveryReport(
 async function resolveAppointmentByReply(supabase: any, replyMsgId: string | undefined, from: string) {
   if (!replyMsgId) return null;
 
+  // nosemgrep: admin-query-without-tenant -- provider correlation id; the tenant is read from the matched row
   const { data: queueItem } = await supabase
     .from("communication_queue")
     .select("id, tenant_id, appointment_id, recipient_phone")
