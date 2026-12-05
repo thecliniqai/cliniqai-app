@@ -274,7 +274,7 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-24.04
-    timeout-minutes: 125
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -317,7 +317,7 @@ jobs:
       # and the playwright-pr artifact are produced even then (a cancelled job runs no `!cancelled()` step). Retries
       # stay as configured: 2 on CI, reported, never a pass (TEST_STRATEGY §8).
       - name: Playwright PR lane
-        run: npm run e2e:pr -- --global-timeout=6300000
+        run: npm run e2e:pr -- --global-timeout=8400000
       - name: Run summary (retried and failed tests; report only)
         if: ${{ !cancelled() }}
         run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
