@@ -982,3 +982,23 @@ Merged 2026-11-30 under the delegated CTO authority: PR #27, merge SHA `2e630e1c
   Fails-without proofs: aal1 admin access, export without re-auth, purge without approval (`.planning/phases/13C-platform-admin-lifecycle/evidence/`).
 - Amendment for the gate: DATA_HANDLING §5 rows for `tenant_exports`, `purge_batches`, `deletion_certificates`.
 - Open: SUB-COUPON-06 (after 13b-ii); forward-fix items FF-1..FF-6 in 13C-NOTES.
+
+## HM-1 (2026-12-07): hosted migration failure at 000128 and the hosted-privilege apply check
+
+- **Finding.** The staging `migrate` job (staging at 000121) applied 000122..000127, then failed on `000128_reference_catalogues.sql`
+  (the `search_medicines` re-creation): `permission denied to set parameter "pg_trgm.similarity_threshold"` (42501). Root cause
+  (reproduced on a local lane, Postgres 17.11, `postgres` NOSUPERUSER as on hosted): PG15+ refuses a non-superuser a function
+  `SET <placeholder>` clause while the parameter is still a placeholder, i.e. the pg_trgm library is not yet loaded in the session.
+  `supabase db push` applies every pending file in one session; the local and CI stacks always ran 000001 onward in one session, where
+  earlier files load pg_trgm before 000117/000128, so it never showed. Staging's batch started at 000122, which loads nothing.
+- **Scope (cold session per file, 000002..000195 as `postgres`).** Two files depend on it: 000117 (applied on staging; passes in the
+  one-session order a fresh production `db push` uses, verified 000002..000195 in one `postgres` session) and 000128 (failed, rolled
+  back; never applied to a shared database). No other file fails.
+- **CTO decision (2026-12-07, delegated).** Migrations that failed under hosted privileges and were never applied to any shared database
+  may be corrected in place with the minimal change. 000128 now loads pg_trgm in its DO block (`<pg_trgm schema>.similarity('a','a')`)
+  before the `CREATE OR REPLACE`; the function body, snapshot and types are unchanged. The immutability gate allows exactly that file with
+  exactly that content hash (`CORRECTED_IN_PLACE` in `scripts/ci/migration-immutability.mjs`); any other edit still fails. 000117 stays
+  as applied and is the only file allowed by name in the new check.
+- **New CI check.** The `test` job's last step resets the stack to 000001 and runs `scripts/ci/hosted-privilege-apply.mjs --from 000002`:
+  every migration in its own new session as `postgres` (asserted NOSUPERUSER), one transaction per file; a failing file is reported,
+  applied as `supabase_admin` with its new objects handed back to `postgres`, and the run continues so every failing file is listed.

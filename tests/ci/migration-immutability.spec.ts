@@ -252,4 +252,44 @@ describe("migration number collisions against origin/feature/v2 (03-13b, review 
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("cannot resolve --against 'origin/no-such-branch'");
   });
+
+  // HM-1 (2026-12-07): the one in-place correction is allowed by exact path + exact content hash, nothing broader.
+  describe("corrected in place (HM-1)", () => {
+    const FILE = `${MIGRATIONS}/000128_reference_catalogues.sql`;
+    const corrected = fs.readFileSync(path.join(ROOT, FILE), "utf8");
+
+    function repoWith128(edit: string): string {
+      const repo = fixtureRepo();
+      git(repo, "checkout", "-q", "base");
+      write(repo, FILE, "-- the version staging rolled back\n");
+      commitAll(repo);
+      git(repo, "checkout", "-q", "-B", "feature");
+      write(repo, FILE, edit);
+      commitAll(repo);
+      return repo;
+    }
+
+    it("passes the exact corrected content and says so", () => {
+      const r = check(repoWith128(corrected));
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(`${FILE} corrected in place (exact content hash; HM-1`);
+      expect(r.stdout).toContain("2 applied unchanged; 1 corrected in place by exact hash");
+    });
+
+    it("fails any other edit of the same file", () => {
+      const r = check(repoWith128(`${corrected}-- one more line\n`));
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`applied migration modified (M): ${FILE}`);
+    });
+
+    it("fails the corrected content under another applied file's name", () => {
+      const repo = fixtureRepo();
+      write(repo, `${MIGRATIONS}/000001_foundation.sql`, corrected);
+      commitAll(repo);
+      const r = check(repo);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("applied migration modified (M): supabase/migrations/000001_foundation.sql");
+    });
+  });
 });

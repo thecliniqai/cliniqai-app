@@ -22,13 +22,31 @@
  * highest number on `<ref>` (two branches, or a branch that fell behind, picking the same or a lower number). A file
  * that `<ref>` already has under the same name (a stacked branch whose parent merged) is fine.
  *
- * Reads only git metadata and file names. Usage:
+ * HM-1 (2026-12-07, CTO decision, docs/v2/VERIFICATION_LOG.md HM-1): CORRECTED_IN_PLACE names the only migrations that
+ * may be modified, each by exact path AND the exact sha256 of its corrected content. They had never been applied to any
+ * shared database (staging rolled 000128 back; production does not exist yet). Any other edit of them still fails.
+ *
+ * Reads only git metadata, file names and the content of a CORRECTED_IN_PLACE file. Usage:
  *   node scripts/ci/migration-immutability.mjs --base <ref|auto> [--against <ref>] [--root <repo>] [--dir supabase/migrations]
  * Exit 0 = pass, 1 = violation, 2 = usage or git error (for example a shallow clone without the base).
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+
+/** Exact path -> sha256 of the corrected content, with the reason and decision reference. Never a pattern. */
+const CORRECTED_IN_PLACE = new Map([
+  [
+    "supabase/migrations/000128_reference_catalogues.sql",
+    {
+      sha256: "10d3718c0c95da85f3aa1ba4aa81db7c9af956c0a64227be9fd3f3df5df5809c",
+      reason:
+        "HM-1 (VERIFICATION_LOG, CTO decision 2026-12-07): load pg_trgm before the SET pg_trgm.similarity_threshold clause; " +
+        "failed on staging (rolled back) and never applied to a shared database",
+    },
+  ],
+]);
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
@@ -103,9 +121,17 @@ for (const p of lines(git("ls-files", "--others", "--exclude-standard", "--", `$
 
 const problems = [];
 const added = [];
+const corrected = [];
+const sha256 = (p) => createHash("sha256").update(readFileSync(resolve(root, p))).digest("hex");
 for (const { status, paths } of changes) {
   if (status === "A") {
     added.push(paths[0]);
+    continue;
+  }
+  const allowed = CORRECTED_IN_PLACE.get(paths[0]);
+  if (status === "M" && allowed && sha256(paths[0]) === allowed.sha256) {
+    corrected.push(paths[0]);
+    console.log(`migration-immutability: ${paths[0]} corrected in place (exact content hash; ${allowed.reason})`);
     continue;
   }
   const what = { M: "modified", D: "deleted", T: "type changed" }[status[0]];
@@ -162,6 +188,7 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `migration-immutability: PASS (base ${base} @ ${mergeBase.slice(0, 7)} [${how}]; ${baseFiles.length} applied unchanged; ` +
+  `migration-immutability: PASS (base ${base} @ ${mergeBase.slice(0, 7)} [${how}]; ${baseFiles.length - corrected.length} applied unchanged; ` +
+    `${corrected.length ? `${corrected.length} corrected in place by exact hash; ` : ""}` +
     `${added.length} new above ${highest}${againstNote})`,
 );
