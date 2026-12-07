@@ -33,8 +33,14 @@ const from = arg("--from");
 const dir = resolve(arg("--dir", "supabase/migrations"));
 const container = arg("--container", "supabase_db_clinicos");
 
-if (!from || !/^\d{6}$/.test(from) || !/^supabase_db_[A-Za-z0-9_-]+$/.test(container)) {
-  console.error("usage: hosted-privilege-apply.mjs --from NNNNNN [--container supabase_db_<project_id>] [--dir supabase/migrations]");
+if (
+  !from ||
+  !/^\d{6}$/.test(from) ||
+  !/^supabase_db_[A-Za-z0-9_-]+$/.test(container)
+) {
+  console.error(
+    "usage: hosted-privilege-apply.mjs --from NNNNNN [--container supabase_db_<project_id>] [--dir supabase/migrations]"
+  );
   process.exit(2);
 }
 
@@ -42,25 +48,53 @@ if (!from || !/^\d{6}$/.test(from) || !/^supabase_db_[A-Za-z0-9_-]+$/.test(conta
 function psql(user, sql, extra = []) {
   return spawnSync(
     "docker",
-    ["exec", "-i", "-e", "PGPASSWORD=postgres", container, "psql", "-h", "127.0.0.1", "-U", user, "-d", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1", ...extra],
-    { input: sql, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    [
+      "exec",
+      "-i",
+      "-e",
+      "PGPASSWORD=postgres",
+      container,
+      "psql",
+      "-h",
+      "127.0.0.1",
+      "-U",
+      user,
+      "-d",
+      "postgres",
+      "-X",
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      ...extra,
+    ],
+    { input: sql, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
   );
 }
 
-const probe = psql("postgres", "select rolsuper from pg_roles where rolname = current_user;", ["-At"]);
+const probe = psql(
+  "postgres",
+  "select rolsuper from pg_roles where rolname = current_user;",
+  ["-At"]
+);
 if (probe.status !== 0) {
   console.error(`cannot reach ${container} as postgres:\n${probe.stderr}`);
   process.exit(2);
 }
 if (probe.stdout.trim() !== "f") {
-  console.error(`postgres is a superuser in ${container}; the check needs the hosted-like NOSUPERUSER role`);
+  console.error(
+    `postgres is a superuser in ${container}; the check needs the hosted-like NOSUPERUSER role`
+  );
   process.exit(2);
 }
 
 const files = readdirSync(dir)
   .filter((f) => /^\d{6}_[a-z0-9_]+\.sql$/.test(f) && f.slice(0, 6) >= from)
   .sort();
-const applied = psql("postgres", "select version from supabase_migrations.schema_migrations;", ["-At"]);
+const applied = psql(
+  "postgres",
+  "select version from supabase_migrations.schema_migrations;",
+  ["-At"]
+);
 if (applied.status !== 0) {
   console.error(`cannot read the migration history:\n${applied.stderr}`);
   process.exit(2);
@@ -68,7 +102,9 @@ if (applied.status !== 0) {
 const already = new Set(applied.stdout.split("\n").filter(Boolean));
 const clash = files.filter((f) => already.has(f.slice(0, 6)));
 if (clash.length) {
-  console.error(`already applied (reset with --version ${String(Number(from) - 1).padStart(6, "0")} first): ${clash.join(", ")}`);
+  console.error(
+    `already applied (reset with --version ${String(Number(from) - 1).padStart(6, "0")} first): ${clash.join(", ")}`
+  );
   process.exit(2);
 }
 
@@ -96,7 +132,8 @@ begin
     end;
   end loop;
   for r in select oid::regtype::text as t, typtype from pg_type
-           where xmin::text = v_xid and typowner = 'supabase_admin'::regrole and typtype in ('e', 'd', 'r') loop
+           where xmin::text = v_xid and typowner = 'supabase_admin'::regrole
+             and (typtype in ('e', 'd', 'r') or (typtype = 'c' and (select relkind from pg_class where oid = typrelid) = 'c')) loop
     execute format('alter %s %s owner to postgres', case r.typtype when 'd' then 'domain' else 'type' end, r.t);
   end loop;
 end
@@ -111,8 +148,14 @@ $hand_back$;
 const ALLOWED = new Map([
   [
     "000117_rx_lines_command.sql",
-    "applied on staging before 2026-12-07 (immutable); its SET pg_trgm.similarity_threshold needs pg_trgm loaded in the session, which " +
-      "the earlier files of a fresh one-session `db push` (production, V2-15) do; verified 000002..000195 in one postgres session (HM-1)",
+    {
+      // Only this exact failure is allowed; any other error in the file fails the check.
+      error:
+        'ERROR:  permission denied to set parameter "pg_trgm.similarity_threshold"',
+      reason:
+        "applied on staging before 2026-12-07 (immutable); its SET pg_trgm.similarity_threshold needs pg_trgm loaded in the session, which " +
+        "the earlier files of a fresh one-session `db push` (production, V2-15) do; verified 000002..000195 in one postgres session (HM-1)",
+    },
   ],
 ]);
 
@@ -121,7 +164,7 @@ const allowed = [];
 for (const file of files) {
   const version = file.slice(0, 6);
   const name = file.slice(7, -4);
-  const record = `\ninsert into supabase_migrations.schema_migrations (version, name) values ('${version}', '${name}');\n`;
+  const record = `\n;\ninsert into supabase_migrations.schema_migrations (version, name) values ('${version}', '${name}');\n`;
   const body = readFileSync(join(dir, file), "utf8") + record;
   const run = psql("postgres", body, ["--single-transaction"]);
   if (run.status === 0) {
@@ -129,23 +172,27 @@ for (const file of files) {
     continue;
   }
   const error = (run.stderr.match(/ERROR:.*$/m) ?? [run.stderr.trim()])[0];
-  if (ALLOWED.has(file)) {
+  if (ALLOWED.get(file)?.error === error) {
     allowed.push({ file, error });
-    console.log(`allow ${file}  ${error}  (${ALLOWED.get(file)})`);
+    console.log(`allow ${file}  ${error}  (${ALLOWED.get(file).reason})`);
   } else {
     failed.push({ file, error });
     console.log(`FAIL  ${file}  ${error}`);
   }
-  const rescue = psql("supabase_admin", body + HAND_BACK, ["--single-transaction"]);
+  const rescue = psql("supabase_admin", body + HAND_BACK, [
+    "--single-transaction",
+  ]);
   if (rescue.status !== 0) {
-    console.error(`${file} also fails as supabase_admin; stopping:\n${rescue.stderr}`);
+    console.error(
+      `${file}: the supabase_admin rescue failed (SQL error or no connection); stopping:\n${rescue.stderr}`
+    );
     process.exit(1);
   }
 }
 
 console.log(
   `\n${files.length} file(s) from ${from}, ${failed.length} failed under hosted privileges (postgres, NOSUPERUSER, cold session per file), ` +
-    `${allowed.length} allowed by name.`,
+    `${allowed.length} allowed by name.`
 );
 for (const f of failed) console.log(`  ${f.file}: ${f.error}`);
 process.exit(failed.length ? 1 : 0);
