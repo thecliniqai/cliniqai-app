@@ -313,6 +313,9 @@ BEGIN
     IF v_schema IS NULL THEN
         RAISE EXCEPTION 'medicine search requires the pg_trgm extension';
     END IF;
+    -- HM-1 (2026-12-07): load the pg_trgm library in this session first. Hosted `postgres` is not a superuser, and PG15+ refuses a non-superuser
+    -- the SET pg_trgm.similarity_threshold clause below while that parameter is still an unloaded placeholder (42501, staging 000128).
+    EXECUTE format('SELECT %I.similarity(%L, %L)', v_schema, 'a', 'a');
 
     v_sql := $fn$
 CREATE OR REPLACE FUNCTION public.search_medicines(

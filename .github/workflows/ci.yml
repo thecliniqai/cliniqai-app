@@ -265,6 +265,14 @@ jobs:
       - name: P0-13 canary (an unguarded server action must fail the guard spec)
         if: ${{ !cancelled() }}
         run: node scripts/ci/guard-canary.mjs
+      # HM-1 (2026-12-07): hosted Supabase applies migrations as a NON-superuser `postgres`, and staging's pending batch
+      # starts mid-history, so a file must not depend on what an earlier file loaded into the session (000128 failed on
+      # staging: SET pg_trgm.similarity_threshold, 42501). Last on purpose: it resets the stack, which nothing after it reads.
+      - name: Hosted-privilege apply (each migration in a cold postgres session, NOSUPERUSER)
+        if: ${{ !cancelled() }}
+        run: |
+          npx supabase db reset --local --version 000001
+          node scripts/ci/hosted-privilege-apply.mjs --from 000002
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
