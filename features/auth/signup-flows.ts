@@ -28,6 +28,7 @@ export type SignupFlowCode =
   | "captcha_failed"
   | "rate_limited"
   | "code_invalid"
+  | "signup_closed"
   | "unknown";
 
 export type SignupFlowResult = { ok: true } | { ok: false; code: SignupFlowCode; message: string };
@@ -73,6 +74,9 @@ export async function submitSignup(
       if (code === "captcha_failed") return fail("captcha_failed", AUTH_ERROR_MESSAGES.captcha_failed);
       if (isRateLimitCode(code)) return fail("rate_limited", AUTH_ERROR_MESSAGES.over_request_rate_limit);
       if (code === "weak_password") return fail("invalid_input", AUTH_ERROR_MESSAGES.weak_password);
+      // Sign-ups switched off at Auth: the same answer for every address (global), so it is shown rather than a code step that
+      // can never succeed.
+      if (code === "signup_disabled") return fail("signup_closed", en.auth.signup.closed);
       // Anything else (an existing address, a send failure): the same code step (uniform answer).
     }
   } catch {
@@ -103,8 +107,12 @@ export async function resendSignupCode(client: AuthClient, email: string, captch
 }
 
 export interface VerifySignupDeps {
-  /** The per-account verify limiter (server action); false = refused. */
-  gate: (email: string) => Promise<{ ok: boolean }>;
+  /**
+   * The per-account verify limiter (server action). Only `reason: "limited"` (the database counted the address over its budget) is
+   * shown as a limit; a limiter fault, an unknown answer, or a call that throws or rejects (a network fault, a stale action id after a
+   * deploy) is shown as "couldn't check the code, try again".
+   */
+  gate: (email: string) => Promise<{ ok: boolean; reason?: string }>;
 }
 
 /** Step 2: limiter, then the emailed code. On success the browser holds the first (aal1, emailed-code) session. */
@@ -115,13 +123,18 @@ export async function verifySignupCode(
 ): Promise<SignupFlowResult> {
   const parsed = signupCodeSchema.safeParse(input);
   if (!parsed.success) return fail("invalid_input", parsed.error.issues[0]?.message ?? en.auth.signup.check_form);
-  let allowed = false;
+  let gate: { ok: boolean; reason?: string };
   try {
-    allowed = (await deps.gate(parsed.data.email)).ok;
+    gate = await deps.gate(parsed.data.email);
   } catch {
-    allowed = false;
+    // Nothing is logged here (browser): the address must not reach any log.
+    return fail("unknown", en.auth.signup.verify_unavailable);
   }
-  if (!allowed) return fail("rate_limited", en.auth.signup.verify_limited);
+  if (gate?.ok !== true) {
+    if (gate?.reason === "limited") return fail("rate_limited", en.auth.signup.verify_limited);
+    if (gate?.reason === "invalid") return fail("invalid_input", en.auth.signup.check_form);
+    return fail("unknown", en.auth.signup.verify_unavailable);
+  }
   try {
     const { data, error } = await client.auth.verifyOtp({ email: parsed.data.email, token: parsed.data.code, type: "email" });
     if (error) {

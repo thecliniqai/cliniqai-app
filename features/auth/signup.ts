@@ -111,13 +111,27 @@ export async function completeSignup(input: unknown, deps: CompleteSignupDeps = 
 }
 
 /**
- * Allowed when the address may try another signup code (5 per 15 minutes per address). Not an email address: refused before any
- * data access. Fails closed on a limiter fault.
+ * The gate's answer. `limited`: the database counted this address over its budget (the only answer the page shows as a limit);
+ * `unavailable`: the limiter could not answer (fails closed; `enforce` logs `ratelimit.unavailable`); `invalid`: not an email.
  */
-export async function signupVerifyGate(email: unknown, deps: { db?: AuthDb } = {}): Promise<{ ok: true } | { ok: false; message: string }> {
+export type SignupVerifyGateResult = { ok: true } | { ok: false; reason: "limited" | "unavailable" | "invalid"; message: string };
+
+/**
+ * Allowed when the address may try another signup code (5 per 15 minutes per address). Not an email address: refused before any
+ * data access. Fails closed on a limiter fault, answered as `unavailable` (a fault is never shown as a rate limit).
+ */
+export async function signupVerifyGate(email: unknown, deps: { db?: AuthDb } = {}): Promise<SignupVerifyGateResult> {
   const parsed = emailSchema.safeParse(email);
-  if (!parsed.success) return { ok: false, message: en.auth.signup.check_form };
-  const db = deps.db ?? (await createClient());
-  const decision = await enforce(db as never, "signup.verify", `signup-verify:${parsed.data}`);
-  return decision.ok ? { ok: true } : { ok: false, message: en.auth.signup.verify_limited };
+  if (!parsed.success) return { ok: false, reason: "invalid", message: en.auth.signup.check_form };
+  let decision: Awaited<ReturnType<typeof enforce>>;
+  try {
+    const db = deps.db ?? (await createClient());
+    decision = await enforce(db as never, "signup.verify", `signup-verify:${parsed.data}`);
+  } catch (err) {
+    log.warn({ event: "auth.signup.gate_failed", code: errorTag(err), requestId: await getRequestId() });
+    return { ok: false, reason: "unavailable", message: en.auth.signup.verify_unavailable };
+  }
+  if (decision.ok) return { ok: true };
+  if (decision.unavailable) return { ok: false, reason: "unavailable", message: en.auth.signup.verify_unavailable };
+  return { ok: false, reason: "limited", message: en.auth.signup.verify_limited };
 }

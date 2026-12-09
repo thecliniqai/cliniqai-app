@@ -4,7 +4,7 @@ import type { SetPasswordResult } from "./password-flows";
 import { changePassword, setNewPassword } from "./service";
 import { acceptInviteWithPassword, type AcceptInviteWithPasswordResult } from "./invite-flows";
 import { markAction } from "@/lib/observability/db-timing";
-import { completeSignup, signupVerifyGate, type CompleteSignupResult } from "./signup";
+import { completeSignup, signupVerifyGate, type CompleteSignupResult, type SignupVerifyGateResult } from "./signup";
 
 /**
  * Password server actions (V2-03 03-12a: AUTH-04b, FT-05, A00-5). Guard kind `self` (tests/security/guard-manifest.ts):
@@ -55,7 +55,7 @@ export async function completeSignupAction(input: { password: string }): Promise
  * V2-13b 13B-02: the per-address signup code limiter (5 per 15 minutes), called before each code check. Public by design (no
  * session yet): it only spends the budget of the address it names and answers allowed or not.
  */
-export async function signupVerifyGateAction(email: string): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function signupVerifyGateAction(email: string): Promise<SignupVerifyGateResult> {
   await markAction("auth.signup_verify_gate_action");
   return signupVerifyGate(email);
 }
