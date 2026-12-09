@@ -15,6 +15,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { mailCount, newestCode } from "../support/password-journeys";
 import { runPassword } from "../support/run-data";
 import { awaitHydrated } from "../support/hydrated";
+import { expectBillingDocument, markDocument } from "../support/billing-document";
 import { psql } from "../../helpers/sql";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -68,8 +69,11 @@ async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: 
   await page.waitForURL((u) => u.pathname === "/clinic/new", { timeout: 30_000 });
 
   await page.getByLabel(/Clinic Name/).fill(`E2E Synthetic Signup ${tag}`);
+  // The staging bug: router.push from /clinic/new kept /clinic/new's CSP and Razorpay was blocked. It must load a billing document.
+  await markDocument(page);
   await page.getByRole("button", { name: /Create/ }).click();
   await page.waitForURL((u) => u.pathname === "/onboarding/billing", { timeout: 30_000 });
+  await expectBillingDocument(page, "/onboarding/billing");
 
   const admin = getAdminClient();
   const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });

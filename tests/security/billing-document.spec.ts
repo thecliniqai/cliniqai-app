@@ -1,0 +1,130 @@
+/**
+ * Billing pages always load their own document (lib/security/billing-document.ts): a client-router fetch of a billing
+ * page from a non-billing page gets an empty non-RSC answer from proxy.ts, which the Next.js router turns into a full
+ * page load, so the Razorpay CSP, COOP and Permissions-Policy of the billing page apply. No database: the requests below
+ * carry no session, so the proxy decides without calling Supabase Auth.
+ *
+ * The browser half (a soft navigation lands in a document whose CSP allows Razorpay) is
+ * tests/e2e/security/billing-document.spec.ts.
+ */
+import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { proxy } from "@/proxy";
+import { documentNeedsBillingReload, isRouterFetch, mustLoadBillingDocument } from "@/lib/security/billing-document";
+
+const BILLING = ["/onboarding/billing", "/settings/billing", "/settings/plan", "/billing/locked", "/billing/locked/staff"];
+const ORIGIN = "http://127.0.0.1:3000";
+
+/** What the browser sends for an App Router navigation fetch made on `from`. */
+function routerFetch(from: string | null, extra: Record<string, string> = {}): Headers {
+  const headers = new Headers({ "sec-fetch-dest": "empty", "sec-fetch-mode": "cors", accept: "*/*", ...extra });
+  if (from !== null) headers.set("next-url", from);
+  return headers;
+}
+
+const documentLoad = () =>
+  new Headers({ "sec-fetch-dest": "document", "sec-fetch-mode": "navigate", accept: "text/html,application/xhtml+xml,*/*;q=0.8" });
+
+describe("isRouterFetch", () => {
+  it("a fetch() (Sec-Fetch-Dest: empty) or a request carrying Next-Url; never a document load or a bare client", () => {
+    expect(isRouterFetch(routerFetch("/today"))).toBe(true);
+    expect(isRouterFetch(routerFetch(null))).toBe(true);
+    // A browser without Fetch Metadata still sends Next-Url on a navigation fetch; so does the Server Action redirect fetch.
+    expect(isRouterFetch(new Headers({ "next-url": "/clinic/new" }))).toBe(true);
+    expect(isRouterFetch(documentLoad())).toBe(false);
+    expect(isRouterFetch(new Headers({ accept: "*/*" }))).toBe(false);
+    expect(isRouterFetch(new Headers({ "sec-fetch-dest": "iframe" }))).toBe(false);
+  });
+});
+
+describe("mustLoadBillingDocument", () => {
+  it("a router fetch of every billing page from a non-billing page (or from nowhere: a prefetch) must become a document load", () => {
+    for (const pathname of BILLING) {
+      for (const from of ["/clinic/new", "/signup", "/today", "/login", "/settings/clinic", "/", null]) {
+        expect(mustLoadBillingDocument({ method: "GET", pathname, headers: routerFetch(from) }), `${from} → ${pathname}`).toBe(true);
+      }
+    }
+  });
+
+  it("a router fetch made on a billing page passes (its own refresh, a move between billing pages): the document has the policy", () => {
+    for (const pathname of BILLING) {
+      for (const from of BILLING) {
+        expect(mustLoadBillingDocument({ method: "GET", pathname, headers: routerFetch(from) }), `${from} → ${pathname}`).toBe(false);
+      }
+    }
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: routerFetch("/settings/plan?tab=x") })).toBe(false);
+  });
+
+  it("never touches a document load, a non-GET (Server Action POST), a non-billing target or a bare client", () => {
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/onboarding/billing", headers: documentLoad() })).toBe(false);
+    expect(mustLoadBillingDocument({ method: "POST", pathname: "/onboarding/billing", headers: routerFetch("/clinic/new", { "next-action": "abc" }) })).toBe(false);
+    expect(mustLoadBillingDocument({ method: "HEAD", pathname: "/settings/plan", headers: routerFetch("/today") })).toBe(false);
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/today", headers: routerFetch("/settings/plan") })).toBe(false);
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/billing-export", headers: routerFetch("/today") })).toBe(false);
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: new Headers({ accept: "*/*" }) })).toBe(false);
+  });
+
+  it("a Next-Url that only looks like a billing page does not pass", () => {
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: routerFetch("/settings/planner") })).toBe(true);
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: routerFetch("") })).toBe(true);
+  });
+});
+
+describe("documentNeedsBillingReload (the client backstop)", () => {
+  it("reloads only a billing page shown in a document loaded on a non-billing page", () => {
+    expect(documentNeedsBillingReload("/onboarding/billing", `${ORIGIN}/clinic/new`)).toBe(true);
+    expect(documentNeedsBillingReload("/settings/plan", `${ORIGIN}/today?x=1`)).toBe(true);
+    expect(documentNeedsBillingReload("/settings/plan", `${ORIGIN}/settings/plan`)).toBe(false);
+    expect(documentNeedsBillingReload("/settings/plan", `${ORIGIN}/billing/locked`)).toBe(false);
+    expect(documentNeedsBillingReload("/today", `${ORIGIN}/clinic/new`)).toBe(false);
+  });
+
+  it("unknown document URL: no reload (never on a guess)", () => {
+    expect(documentNeedsBillingReload("/settings/plan", null)).toBe(false);
+    expect(documentNeedsBillingReload("/settings/plan", undefined)).toBe(false);
+    expect(documentNeedsBillingReload("/settings/plan", "")).toBe(false);
+    expect(documentNeedsBillingReload("/settings/plan", "not a url")).toBe(false);
+  });
+});
+
+describe("proxy.ts", () => {
+  it("answers a soft navigation into a billing page with an empty, uncacheable, non-RSC 200 (the router then loads the document)", async () => {
+    for (const pathname of BILLING) {
+      const response = await proxy(new NextRequest(`${ORIGIN}${pathname}`, { headers: routerFetch("/clinic/new") }));
+      expect(response.status, pathname).toBe(200);
+      expect(response.headers.get("content-type"), pathname).toBe("text/plain; charset=utf-8");
+      expect(response.headers.get("content-type"), pathname).not.toContain("text/x-component");
+      expect(response.headers.get("cache-control"), pathname).toContain("no-store");
+      expect(response.headers.get("vary"), pathname).toContain("next-url");
+      expect(response.headers.get("x-request-id"), pathname).toBeTruthy();
+      // No continuation to the page: nothing rendered, no session work.
+      expect(response.headers.get("x-middleware-next"), pathname).toBeNull();
+      expect(await response.text(), pathname).toBe("");
+    }
+  });
+
+  it("a prefetch (no Next-Url) of a billing page is refused the same way, so no cached copy can skip the document load", async () => {
+    const response = await proxy(new NextRequest(`${ORIGIN}/settings/plan`, { headers: routerFetch(null) }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  });
+
+  it("a billing page's own refresh, a document load and a Server Action POST go on as before", async () => {
+    // Signed out, so each reaches the default-deny sign-in redirect (or, for the POST, continues): never the empty answer.
+    const refresh = await proxy(new NextRequest(`${ORIGIN}/onboarding/billing`, { headers: routerFetch("/onboarding/billing") }));
+    expect(refresh.status).toBe(307);
+    const load = await proxy(new NextRequest(`${ORIGIN}/onboarding/billing`, { headers: documentLoad() }));
+    expect(load.status).toBe(307);
+    expect(load.headers.get("content-security-policy")).toContain("https://api.razorpay.com");
+    const action = await proxy(
+      new NextRequest(`${ORIGIN}/onboarding/billing`, { method: "POST", headers: routerFetch("/clinic/new", { "next-action": "abc" }) })
+    );
+    expect(action.headers.get("content-type") ?? "").not.toBe("text/plain; charset=utf-8");
+    expect(action.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("a soft navigation to a non-billing page is not touched", async () => {
+    const response = await proxy(new NextRequest(`${ORIGIN}/today`, { headers: routerFetch("/settings/plan") }));
+    expect(response.status).toBe(307);
+  });
+});
