@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useCallback, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { inputKindAttributes, type InputKind } from "@/lib/ui/input-kind";
 import { CONTROL_BASE, CONTROL_HEIGHT, CONTROL_STATE, FOCUS_RING, TRANSITION, controlState } from "@/lib/ui/variants";
@@ -51,11 +51,16 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
   const state = controlState({ invalid: field.invalid, disabled, readOnly });
   const adorned = Boolean(startAdornment || endAdornment);
   const inner = useRef<HTMLInputElement | null>(null);
-  const setRefs = (node: HTMLInputElement | null) => {
-    inner.current = node;
-    if (typeof ref === "function") ref(node);
-    else if (ref) ref.current = node;
-  };
+  // Stable across renders (CLQ-10/11): an inline callback ref is detached and re-attached on every render, which
+  // re-ran a caller's `focusOnMount` on each keystroke elsewhere in the form and pulled focus back to this field.
+  const setRefs = useCallback(
+    (node: HTMLInputElement | null) => {
+      inner.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
 
   const input = (
     <input

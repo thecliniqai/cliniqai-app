@@ -13,8 +13,11 @@ import { TokenChip } from "./token-chip";
  * 500, the row's link or button, its hit area stretched over the whole row), a meta line (12 px fg-muted: age/sex,
  * doctor, origin as text "Walk-in" / "Appt 10:15"), a flags line (vitals summary, allergy chip, "Vitals pending") ·
  * the actions. Below 1280 px (phones, tablets, the two-pane Today) the actions sit in a right-hand column beside the
- * content, vertically centred (`today_360`/`today_820` at 3a78a5d: rows of about 80 px); at 1280 px and up (the lane
- * board) they go on a line under the content with the ⋯ at the far right (06-09e, design review M2). Actions are
+ * content, vertically centred (`today_360`/`today_820` at 3a78a5d: rows of about 80 px) when the content keeps at least
+ * 7rem beside them; when they do not fit (a phone row with Collect, View bill and Book follow-up, CLQ-7) they wrap onto a
+ * line under the content, and the buttons wrap among themselves, so nothing overlaps the name or leaves the row. At
+ * 1280 px and up (the lane board) they go on a line under the content with the ⋯ at the far right (06-09e, design
+ * review M2). Actions are
  * always visible (never on hover only) and sit above the stretched name: `sm` 28 px buttons plus a ⋯ IconButton,
  * 44 px on touch. Hairline separators between rows.
  *
@@ -143,8 +146,8 @@ export function QueueRow({
         <TokenChip token={token} time={time} status={status} balanceDue={balanceDue} />
         {waitMinutes != null && <WaitTime minutes={waitMinutes} />}
       </div>
-      <div className="flex min-w-0 max-xl:flex-row max-xl:items-center max-xl:gap-2 xl:flex-col">
-        <div data-row-content="" className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 max-xl:flex-wrap max-xl:items-center max-xl:gap-2 xl:flex-col">
+        <div data-row-content="" className="flex min-w-0 flex-1 flex-col max-xl:basis-28">
           {next && (
             <span className="text-caption font-semibold tracking-caps text-status-with-doctor-fg uppercase">Next</span>
           )}
@@ -165,7 +168,7 @@ export function QueueRow({
         {actions && (
           <div
             data-row-actions=""
-            className="relative z-10 flex shrink-0 items-center gap-2 xl:mt-2 xl:[&>:last-child:not(:first-child)]:ml-auto"
+            className="relative z-10 flex max-w-full flex-wrap items-center gap-2 xl:mt-2 xl:[&>:last-child:not(:first-child)]:ml-auto"
           >
             {actions}
           </div>

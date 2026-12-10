@@ -35,7 +35,7 @@ export async function ipRateLimitKey(address: string): Promise<string> {
 
 export type RateLimitDecision =
   | { ok: true; remaining: number; resetAt: string }
-  | { ok: false; error: AppError; retryAfterSeconds: number };
+  | { ok: false; error: AppError; retryAfterSeconds: number; unavailable?: true };
 
 /** The fixed body of every 429 (route handlers); the same text the actions show. */
 export const RATE_LIMITED_BODY = Object.freeze({ error: "Too many requests. Wait a minute and try again.", code: "RATE_LIMITED" });
@@ -103,7 +103,8 @@ export async function enforce(
   }
   log.warn({ event: "ratelimit.unavailable", module: logWord(policy), code: failure, reason: spec.onError === "open" ? "fail_open" : "fail_closed" });
   if (spec.onError === "open") return { ok: true, remaining: 0, resetAt: new Date(Date.now() + spec.windowSeconds * 1000).toISOString() };
-  return limited(Math.min(spec.windowSeconds, 60));
+  // Refused as limited, marked `unavailable` so a caller can tell a limiter fault from a real limit (it is not one).
+  return { ...limited(Math.min(spec.windowSeconds, 60)), unavailable: true } as RateLimitDecision;
 }
 
 /** The 429 answer of a route handler: fixed body, `Retry-After`, `private, no-store`. */

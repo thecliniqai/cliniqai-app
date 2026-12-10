@@ -12,6 +12,7 @@ import { routePatternOfPath } from "@/lib/observability/route-patterns";
 import { isPublicTokenPagePath, limitPublicTokenPage } from "@/lib/rate-limit/page";
 import { ROUTE_HEADER, START_HEADER } from "@/lib/observability/timing-headers";
 import { CSP_HEADER, isPagePath, NONCE_HEADER, newNonce, pageSecurityHeaders } from "@/lib/security/headers";
+import { mustLoadBillingDocument, NEXT_URL_HEADER } from "@/lib/security/billing-document";
 import {
   AUTH_STATE_HEADER,
   AUTH_STATE_UNAVAILABLE,
@@ -209,6 +210,24 @@ function payloadTooLarge(requestId: string): NextResponse {
   return new NextResponse(null, { status: 413, headers: { [REQUEST_ID_HEADER]: requestId } });
 }
 
+/**
+ * A client-router fetch of a billing page from a non-billing page (`lib/security/billing-document.ts`): an empty 200 that
+ * is not `text/x-component`, which the Next.js router answers with a full page load, so the billing page gets its own
+ * document and with it the Razorpay CSP, COOP and Permissions-Policy. It carries no data, so it needs no session work.
+ * Never stored by any cache; `Vary` names the headers the decision reads.
+ */
+function loadBillingDocument(requestId: string): NextResponse {
+  return new NextResponse(null, {
+    status: 200,
+    headers: {
+      [REQUEST_ID_HEADER]: requestId,
+      "content-type": "text/plain; charset=utf-8",
+      ...NO_STORE_HEADERS,
+      vary: `sec-fetch-dest, ${NEXT_URL_HEADER}`,
+    },
+  });
+}
+
 /** Exact paths that never carry a user session: no cookie refresh, no default-deny redirect (they are `/api`). */
 // V2-13b 13B-01: the Razorpay webhook is server to server (HMAC-authenticated, never a session), so it skips the refresh too.
 const SESSIONLESS_PATHS: ReadonlySet<string> = new Set(["/api/health", "/api/ready", "/api/jobs/run", "/api/webhooks/razorpay"]);
@@ -222,6 +241,9 @@ export async function proxy(request: NextRequest) {
   // R-U: a large or unsized body is refused before any session work unless it is bound for an upload page (decided below, once the session is known).
   const largeBody = bodyMayExceedProxyLimit(request);
   if (largeBody && (!isUploadPagePath(pathname) || declaredBodyExceedsUploadLimit(request))) return payloadTooLarge(requestId);
+
+  // A soft navigation into a billing page would keep the non-billing document's policy (no Razorpay): make it a full load.
+  if (mustLoadBillingDocument({ method: request.method, pathname, headers: request.headers })) return loadBillingDocument(requestId);
 
   // PO-16: `/api/v1/**` (docs and openapi.json included) is a plain 404 unless API_V1_ENABLED is on. AR2-H2: the check
   // runs on the decoded, normalised path (Next decodes `/api/v%31/...` before matching the route), and any `/api` path

@@ -34,7 +34,8 @@ import { reportClientError } from "@/lib/log/client";
  *
  * Reasons: `user` (Sign out), `everywhere` (Sign out of all devices), `switch` (Switch user: plain `/login`, nothing
  * prefilled), `expired` and `removed` (06-06's session-status reaction), `idle` (V2-11 AUTH-09 timer), `recovery`
- * (the forgot-password page ending its recovery session: same sign-out and purge, no navigation). A second call while
+ * (the forgot-password page ending its recovery session, and since CLQ-14 the signup page ending its emailed-code session before
+ * it offers Sign in: same sign-out and purge, no navigation). A second call while
  * one runs returns the same promise; an "everywhere" call during a weaker run escalates it (global scope if the
  * server call has not been sent yet, otherwise the partial notice). A subscription lock is NOT a sign-out (D-8).
  */

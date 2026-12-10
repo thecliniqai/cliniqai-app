@@ -7,7 +7,7 @@ import {
   startTrialCheckoutAction,
   verifyCheckoutAction,
 } from "@/features/subscriptions/commands";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -15,6 +15,7 @@ import { FormMessage } from "@/components/auth/auth-form-parts";
 import { formatINR } from "@/lib/money/format";
 import { en } from "@/messages/en";
 import { CheckoutModal, type CheckoutResult } from "@/components/subscription/checkout-modal";
+import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import { CodeField } from "./code-field";
 
 /**
@@ -37,6 +38,14 @@ type Profile = {
 
 const POLL_MS = 3_000;
 const POLL_FOR_MS = 120_000;
+/** CLQ-14: a check that found no session (the payment is still applied by the webhook): sign in, then Today. */
+const SIGN_IN_PATH = `/login?next=${encodeURIComponent("/today")}`;
+/** CLQ-14: the statuses that mean the AutoPay is set up ("You're all set"). */
+const SET_UP_STATUSES: ReadonlySet<string> = new Set(["trialing", "active"]);
+
+// A hard navigation (V2-06 D-8): the clinic's pages load with the new access level and a fresh client state.
+// eslint-disable-next-line @next/next/no-location-assign-relative-destination
+const goHome = () => window.location.assign("/today");
 
 function istDate(iso: string): string {
   return new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
@@ -56,7 +65,7 @@ export function OnboardingBilling(props: {
   const t = en.subscription.checkout;
   const [profile, setProfile] = useState<Profile>(props.profile);
   const [editing, setEditing] = useState(props.profile === null);
-  const [phase, setPhase] = useState<"start" | "confirming" | "closed">(
+  const [phase, setPhase] = useState<"start" | "confirming" | "closed" | "success" | "sign_in">(
     props.checkoutPending ? "confirming" : !props.signupOpen ? "closed" : "start",
   );
   const [error, setError] = useState<string | null>(null);
@@ -66,14 +75,29 @@ export function OnboardingBilling(props: {
   const [code, setCode] = useState<string | null>(null);
   const pollUntil = useRef<number>(0);
 
-  // A hard navigation (V2-06 D-8): the clinic's pages load with the new access level and a fresh client state.
-  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  const goHome = () => window.location.assign("/today");
+  // CLQ-14: the AutoPay is confirmed (verify or the confirming poll): say so; the owner moves on with "Go to Today" (no timed
+  // redirect, WCAG 2.2.1). The session is gone: ask the owner to sign in (never a silent bounce to /login, never a claim about
+  // the payment). Any other status the clinic left `incomplete` for (e.g. past_due): Today, where the access check routes it, as
+  // the page itself does on load.
+  const settle = useCallback((result: Awaited<ReturnType<typeof verifyCheckoutAction>>): boolean => {
+    if (result.ok && SET_UP_STATUSES.has(result.status)) {
+      setPhase("success");
+      return true;
+    }
+    if (result.ok && result.status !== "incomplete") {
+      goHome();
+      return true;
+    }
+    if (!result.ok && result.code === "unauthenticated") {
+      setPhase("sign_in");
+      return true;
+    }
+    return false;
+  }, []);
 
   const poll = useCallback(async () => {
-    const result = await refreshCheckoutAction();
-    if (result.ok && result.status !== "incomplete") goHome();
-  }, []);
+    settle(await refreshCheckoutAction());
+  }, [settle]);
 
   useEffect(() => {
     if (phase !== "confirming") return;
@@ -116,7 +140,7 @@ export function OnboardingBilling(props: {
     setPhase("confirming");
     if (outcome.kind === "paid") {
       const verified = await verifyCheckoutAction(outcome.result);
-      if (verified.ok && verified.status !== "incomplete") return goHome();
+      if (settle(verified)) return;
       if (!verified.ok) setError(verified.message);
     }
   };
@@ -150,7 +174,34 @@ export function OnboardingBilling(props: {
         </section>
       )}
 
-      {profile && !editing ? (
+      {phase === "success" ? (
+        <section aria-labelledby="checkout-success-heading" className="rounded-xl border border-border bg-surface p-4 space-y-3" data-testid="checkout-success">
+          <div role="status" className="space-y-1">
+            <h2 id="checkout-success-heading" className="text-base font-semibold text-fg">
+              {t.success_title}
+            </h2>
+            <p id="checkout-success-body" className="text-fg">
+              {props.trialEligible
+                ? t.success_trial_body.replace("{date}", istDate(props.firstChargeIso)).replace("{charge}", charge)
+                : t.success_plan_body.replace("{charge}", charge)}
+            </p>
+          </div>
+          <Button variant="primary" ref={focusOnMount} onClick={goHome} aria-describedby="checkout-success-body" className="w-full h-11" data-testid="checkout-success-go-today">
+            {t.success_go_today}
+          </Button>
+        </section>
+      ) : phase === "sign_in" ? (
+        <section className="rounded-xl border border-border bg-surface p-4 space-y-3" data-testid="checkout-sign-in">
+          <p id="checkout-sign-in-body" role="status" className="text-fg">
+            {t.success_sign_in}
+          </p>
+          <a href={SIGN_IN_PATH} ref={focusOnMount} aria-describedby="checkout-sign-in-body" className={buttonClassName({ variant: "primary", className: "w-full h-11" })}>
+            {en.auth.signup.sign_in_continue}
+          </a>
+        </section>
+      ) : null}
+
+      {profile && !editing && phase !== "success" && phase !== "sign_in" ? (
         <section aria-labelledby="trial-heading" className="space-y-3" data-testid="trial-step" data-phase={phase}>
           <h2 id="trial-heading" className="text-base font-semibold text-fg">
             {phase === "closed" ? t.signup_closed_title : phase === "confirming" ? t.confirming : t.trial_title}

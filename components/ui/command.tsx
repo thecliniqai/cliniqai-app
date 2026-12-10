@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Search, X } from "lucide-react";
@@ -38,13 +38,18 @@ export const Command = React.forwardRef<React.ElementRef<typeof CommandPrimitive
   const rootRef = useRef<HTMLDivElement | null>(null);
   useActiveDescendantSync(rootRef);
   useExpandedSync(rootRef, expanded);
+  // Stable merged ref (CLQ-10/11): an inline callback is re-attached on every render.
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      rootRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
   return (
     <CommandPrimitive
-      ref={(node) => {
-        rootRef.current = node;
-        if (typeof ref === "function") ref(node);
-        else if (ref) ref.current = node;
-      }}
+      ref={setRefs}
       loop={loop}
       vimBindings={false}
       className={cn("flex min-h-0 w-full flex-col overflow-hidden bg-surface text-fg", className)}
@@ -190,12 +195,16 @@ export const CommandGroup = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Group>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Group>
 >(function CommandGroup({ className, ...props }, ref) {
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node) confineScroll(pickHeading(node));
+      assignRef(ref, node);
+    },
+    [ref],
+  );
   return (
     <CommandPrimitive.Group
-      ref={(node) => {
-        if (node) confineScroll(pickHeading(node));
-        assignRef(ref, node);
-      }}
+      ref={setRefs}
       className={cn(
         "py-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-1.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-caption [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:tracking-caps [&_[cmdk-group-heading]]:text-fg-muted [&_[cmdk-group-heading]]:uppercase",
         className,
@@ -222,12 +231,16 @@ export interface CommandItemProps extends React.ComponentPropsWithoutRef<typeof 
 
 export const CommandItem = React.forwardRef<React.ElementRef<typeof CommandPrimitive.Item>, CommandItemProps>(
   function CommandItem({ className, icon, hint, multiline = false, children, ...props }, ref) {
+    const setRefs = useCallback(
+      (node: HTMLDivElement | null) => {
+        confineScroll(node);
+        assignRef(ref, node);
+      },
+      [ref],
+    );
     return (
       <CommandPrimitive.Item
-        ref={(node) => {
-          confineScroll(node);
-          assignRef(ref, node);
-        }}
+        ref={setRefs}
         className={cn(
           "relative flex min-h-control-dense cursor-pointer items-center gap-2 rounded-sm px-2.5 text-body-sm text-fg select-none touch:min-h-control",
           "data-[selected=true]:bg-selected data-[selected=true]:shadow-[inset_2px_0_0_var(--color-accent)]",

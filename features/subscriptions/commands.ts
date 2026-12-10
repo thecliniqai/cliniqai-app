@@ -240,7 +240,11 @@ export async function startTrialCheckoutAction(input?: unknown): Promise<StartCh
   };
 }
 
-export type ConfirmCheckoutResult = { ok: true; status: string } | Msg;
+/** CLQ-14 (L-2): `code: "unauthenticated"` when the request carried no session, so the page branches on a code, not on the text. */
+export type ConfirmCheckoutResult = { ok: true; status: string } | Msg | { ok: false; message: string; code: "unauthenticated" };
+
+const refusedCheckout = (resolved: { error: string; reason: string }): ConfirmCheckoutResult =>
+  resolved.reason === "unauthenticated" ? { ok: false, code: "unauthenticated", message: resolved.error } : { ok: false, message: resolved.error };
 
 /**
  * The checkout modal's `handler` result (SUB §5.1 step 4): the server checks the signature over `payment_id|subscription_id` with the
@@ -249,7 +253,7 @@ export type ConfirmCheckoutResult = { ok: true; status: string } | Msg;
 export async function verifyCheckoutAction(input: unknown): Promise<ConfirmCheckoutResult> {
   await markAction("subscriptions.verify_checkout");
   const resolved = await resolveServiceContext("clinic:manage", "billing");
-  if (!resolved.ok) return { ok: false, message: resolved.error };
+  if (!resolved.ok) return refusedCheckout(resolved);
   const { ctx } = resolved;
   if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
   const parsed = verifyCheckoutSchema.safeParse(input);
@@ -447,7 +451,7 @@ export async function verifyReplacementAction(input: unknown): Promise<ConfirmCh
 export async function refreshCheckoutAction(): Promise<ConfirmCheckoutResult> {
   await markAction("subscriptions.refresh_checkout");
   const resolved = await resolveServiceContext("clinic:manage", "billing");
-  if (!resolved.ok) return { ok: false, message: resolved.error };
+  if (!resolved.ok) return refusedCheckout(resolved);
   const { ctx } = resolved;
   const before = await readBillingOverview(ctx.db);
   if (!before) return { ok: false, message: t().failed };

@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { fontClassNames } from "@/app/fonts/fonts";
 import { PRODUCT_NAME } from "@/lib/design/brand";
 import { themeColor } from "@/lib/design/tokens";
+import { BillingDocumentGuard } from "@/components/security/billing-document-guard";
 import "./globals.css";
 
 /**
@@ -42,6 +43,7 @@ export default async function RootLayout({
   return (
     <html lang="en-IN" className={fontClassNames} suppressHydrationWarning>
       <body className="antialiased" suppressHydrationWarning>
+        <BillingDocumentGuard />
         {children}
       </body>
     </html>

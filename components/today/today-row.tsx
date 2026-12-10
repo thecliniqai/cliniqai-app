@@ -195,9 +195,9 @@ export function TodayRowView(props: TodayRowViewProps) {
       {inQueue && (row.vitals || row.vitalsPending) && <VitalsSummary vitals={row.vitals} />}
       {row.hasAllergy && <AllergyFlag />}
       {row.balanceDue != null && row.balanceDue > 0 && (
-        <span className="font-semibold text-fg tabular-nums">{formatINR(toPaise(row.balanceDue))} due</span>
+        <span data-row-due="" className="whitespace-nowrap font-semibold text-fg tabular-nums">{formatINR(toPaise(row.balanceDue))} due</span>
       )}
-      {row.billed === false && <span className="font-semibold text-fg">Not billed</span>}
+      {row.billed === false && <span className="whitespace-nowrap font-semibold text-fg">Not billed</span>}
     </>
   );
   const buttons = rowButtons(mode, row, canConsult).filter((b) => !(next && b.kind === "start"));

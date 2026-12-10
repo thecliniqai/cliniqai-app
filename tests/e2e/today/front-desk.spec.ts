@@ -9,13 +9,17 @@
  * - keyboard: W opens the walk-in sheet, the mobile number, Enter, Enter queues the patient (three key presses besides the typing);
  *   `?` lists the shortcuts and the switch turns W and N off for the device;
  * - a new patient is registered inside the walk-in sheet in one command;
- * - axe at 360, 820 and 1280 on the walk-in sheet and on each mode.
+ * - axe at 360, 820 and 1280 on the walk-in sheet and on each mode;
+ * - CLQ-7: a "To bill" row with Collect ₹500, View bill and Book follow-up keeps every action inside the row and off the name at
+ *   360, 768 and 1280 px (and each phone's own viewport): the actions go under the name on a phone, "₹500 due" stays one line.
  * Synthetic data only; tenant A is shared, so every row is found by its own unique name.
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { appToday, patientsByName, run, seedPatient, syntheticPhoneDigits, testTag, tokenOf, visitsOf } from "../support/m0-data";
+import { getAdminClient } from "../../helpers/supabase-admin";
+import { appToday, istDate, patientsByName, run, seedPatient, seedQueueToken, seedVisit, signSeededVisit, syntheticPhoneDigits, testTag, tokenOf, visitsOf } from "../support/m0-data";
+import { expectContained, expectNoOverlap, expectNoSidewaysOverflow, expectSingleLine } from "../support/layout";
 import { storageStatePath } from "../support/run-data";
 import { settleAnimations } from "../support/settle";
 import { seedBookedToday, seedWaitingToday, todayName, tokensOfVisit, visitStatusOf, vitalsOfVisit } from "../support/today-data";
@@ -290,4 +294,93 @@ test.describe("axe: the walk-in sheet and each mode", () => {
       });
     });
   }
+});
+
+/**
+ * CLQ-7: a signed visit with an unbooked follow-up and ₹500 due sits in "To bill" with the most actions a front-desk row has
+ * (Collect ₹500, View bill, Book follow-up). Each is measured against the row and the name.
+ */
+async function seedToBillWithFollowUp(): Promise<string> {
+  const { tenantA } = run();
+  const admin = getAdminClient();
+  const name = `E2E Synthetic Desk Layout Bill ${testTag()}`;
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
+  const doctor = tenantA.users.doctor;
+  const visitId = await seedVisit({ tenantId: tenantA.id, patientId: patient.id, doctorId: doctor.id, createdBy: tenantA.users.receptionist.id, status: "waiting" });
+  await seedQueueToken(tenantA.id, visitId);
+  const notes = await admin.from("clinical_notes").update({ clinical_notes: "E2E synthetic note" }).eq("visit_id", visitId).select("visit_id");
+  if (notes.error || notes.data?.length !== 1) throw new Error(`clinical note: ${notes.error?.message ?? "no row"}`);
+  const fu = await admin
+    .from("follow_ups")
+    .insert({ tenant_id: tenantA.id, visit_id: visitId, patient_id: patient.id, doctor_id: doctor.id, follow_up_date: istDate(7) });
+  if (fu.error) throw new Error(fu.error.message);
+  await signSeededVisit(tenantA.id, visitId, doctor.email);
+  const invoice = await admin
+    .from("invoices")
+    .insert({
+      tenant_id: tenantA.id,
+      visit_id: visitId,
+      patient_id: patient.id,
+      invoice_number: `E2E-${Math.random().toString(36).slice(2, 9)}`,
+      subtotal: 500,
+      total_amount: 500,
+    })
+    .select("id")
+    .single();
+  if (invoice.error) throw new Error(invoice.error.message);
+  return name;
+}
+
+async function assertBillRow(page: Page, name: string, label: string, phone: boolean): Promise<void> {
+  await filterToday(page, name);
+  await showLane(page, "Bill");
+  const row = rowInLane(page, "to_bill", name);
+  await expect(row).toBeVisible();
+  const collect = row.locator('[data-row-action="collect"]');
+  const book = row.locator('[data-row-action="book-follow-up"]');
+  const viewBill = row.locator('[data-row-action="invoice"]');
+  await expect(collect).toHaveText("Collect ₹500");
+  await expect(book).toBeVisible();
+  await expect(viewBill).toBeVisible();
+  const nameEl = row.locator("[data-patient-name]");
+  const due = row.locator("[data-row-due]");
+  await expect(due).toHaveText("₹500 due");
+
+  await expectNoSidewaysOverflow(row, `row at ${label}`);
+  await expectContained(row.locator("[data-row-actions]"), row, `actions at ${label}`);
+  for (const [what, action] of [["Collect", collect], ["View bill", viewBill], ["Book follow-up", book]] as const) {
+    await expectContained(action, row, `${what} at ${label}`);
+    await expectNoOverlap(action, nameEl, `${what} and the name at ${label}`);
+    await expectNoOverlap(action, due, `${what} and "₹500 due" at ${label}`);
+  }
+  await expectSingleLine(due, `"₹500 due" at ${label}`);
+  if (phone) {
+    // On a phone the actions sit under the name, not squeezed beside it.
+    const nameBox = (await nameEl.boundingBox())!;
+    const collectBox = (await collect.boundingBox())!;
+    expect(collectBox.y, `Collect below the name at ${label}`).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 0.5);
+  }
+}
+
+test.describe("CLQ-7: a To bill row keeps its actions inside the row", () => {
+  test.use({ storageState: storageStatePath("receptionist") });
+
+  test("at 360, 768 and 1280 px", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-chrome", "desktop-chrome sets each width itself");
+    const name = await seedToBillWithFollowUp();
+    for (const width of [360, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openToday(page);
+      await assertBillRow(page, name, `${width}px`, width < 640);
+    }
+    expect(await blockingRules(page, "[data-today-board]"), "front desk at 1280").toEqual([]);
+  });
+
+  test("@golden on a phone", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "desktop-chrome", "phone projects only");
+    const name = await seedToBillWithFollowUp();
+    await openToday(page);
+    const width = page.viewportSize()!.width;
+    await assertBillRow(page, name, testInfo.project.name, width < 640);
+  });
 });

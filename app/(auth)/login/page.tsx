@@ -4,7 +4,6 @@ import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { en } from "@/messages/en";
-import { useRouter } from "next/navigation";
 import { LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { signIn } from "@/features/auth/password-flows";
@@ -51,7 +50,6 @@ function afterSignInPath(): string {
 }
 
 export default function LoginPage() {
-  const router = useRouter();
   const prefill = useSyncExternalStore(noSubscription, prefilledEmail, noEmailOnServer);
   const [typedEmail, setEmail] = useState<string | null>(null);
   const email = typedEmail ?? prefill;
@@ -128,9 +126,11 @@ export default function LoginPage() {
       // no storage: no prompt this time
     }
     // `/` lets the dashboard layout pick the role's page (membership checks); a safe `next` goes back where the
-    // proxy sent the user from.
-    router.replace(afterSignInPath());
-    router.refresh();
+    // proxy sent the user from. CLQ-6: a full-document navigation, not `router.replace` + `refresh`: the client router
+    // cache can still hold prefetched redirects to /login from while the session was gone, and a soft landing keeps
+    // them, so a link such as Open consult did nothing until a reload. `replace` keeps /login out of the back stack,
+    // as `router.replace` did.
+    window.location.replace(afterSignInPath());
   };
 
   const handleCode = async (e: React.FormEvent) => {

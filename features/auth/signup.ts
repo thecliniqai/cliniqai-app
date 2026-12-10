@@ -110,14 +110,57 @@ export async function completeSignup(input: unknown, deps: CompleteSignupDeps = 
   return { ok: true, otherSessionsSignedOut };
 }
 
+/** What `endOtherSessionsAfterSignup` answers (nothing about the account). */
+export type EndOtherSessionsResult = { ok: true } | { ok: false; code: "unauthenticated" | "unknown"; message: string };
+
+/**
+ * CLQ-14 (AUTH §3.1): right after the signup page signed in with the password just set, the browser holds a password session and
+ * the emailed-code session is no longer needed. On the caller's own verified session (no input), every OTHER session of the
+ * account ends (`signOut({ scope: "others" })` through `signOutOtherSessions`, the server-only module the ui-policy
+ * `signout-guard` exempts); the caller's own session stays. Best effort for the page: a failure is logged by tag and answered as
+ * `unknown`, and the emailed-code session still ends FRESH_MAILBOX_SESSION_SECONDS after the code (proxy, token hook).
+ */
+export async function endOtherSessionsAfterSignup(deps: { db?: Pick<SupabaseClient, "auth"> } = {}): Promise<EndOtherSessionsResult> {
+  const db = deps.db ?? (await createClient());
+  let userId: string | null = null;
+  try {
+    const { data, error } = await db.auth.getClaims();
+    const sub = (data?.claims as { sub?: unknown } | undefined)?.sub;
+    if (!error && typeof sub === "string" && sub !== "") userId = sub;
+  } catch {
+    userId = null;
+  }
+  if (!userId) return { ok: false, code: "unauthenticated", message: "Unauthenticated" };
+  if (!(await signOutOtherSessions(db))) {
+    log.warn({ event: "auth.signup.code_session_not_ended", userId, requestId: await getRequestId() });
+    return { ok: false, code: "unknown", message: en.auth.signup.failed };
+  }
+  log.info({ event: "auth.signup.code_session_ended", userId, requestId: await getRequestId() });
+  return { ok: true };
+}
+
+/**
+ * The gate's answer. `limited`: the database counted this address over its budget (the only answer the page shows as a limit);
+ * `unavailable`: the limiter could not answer (fails closed; `enforce` logs `ratelimit.unavailable`); `invalid`: not an email.
+ */
+export type SignupVerifyGateResult = { ok: true } | { ok: false; reason: "limited" | "unavailable" | "invalid"; message: string };
+
 /**
  * Allowed when the address may try another signup code (5 per 15 minutes per address). Not an email address: refused before any
- * data access. Fails closed on a limiter fault.
+ * data access. Fails closed on a limiter fault, answered as `unavailable` (a fault is never shown as a rate limit).
  */
-export async function signupVerifyGate(email: unknown, deps: { db?: AuthDb } = {}): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function signupVerifyGate(email: unknown, deps: { db?: AuthDb } = {}): Promise<SignupVerifyGateResult> {
   const parsed = emailSchema.safeParse(email);
-  if (!parsed.success) return { ok: false, message: en.auth.signup.check_form };
-  const db = deps.db ?? (await createClient());
-  const decision = await enforce(db as never, "signup.verify", `signup-verify:${parsed.data}`);
-  return decision.ok ? { ok: true } : { ok: false, message: en.auth.signup.verify_limited };
+  if (!parsed.success) return { ok: false, reason: "invalid", message: en.auth.signup.check_form };
+  let decision: Awaited<ReturnType<typeof enforce>>;
+  try {
+    const db = deps.db ?? (await createClient());
+    decision = await enforce(db as never, "signup.verify", `signup-verify:${parsed.data}`);
+  } catch (err) {
+    log.warn({ event: "auth.signup.gate_failed", code: errorTag(err), requestId: await getRequestId() });
+    return { ok: false, reason: "unavailable", message: en.auth.signup.verify_unavailable };
+  }
+  if (decision.ok) return { ok: true };
+  if (decision.unavailable) return { ok: false, reason: "unavailable", message: en.auth.signup.verify_unavailable };
+  return { ok: false, reason: "limited", message: en.auth.signup.verify_limited };
 }

@@ -543,16 +543,17 @@ export function CheckoutDrawer({
       {/* Slide-over Drawer Container */}
       <div data-checkout-drawer="" className="fixed inset-y-0 end-0 w-full max-w-xl bg-surface border-s border-border shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200 font-sans">
         {/* Drawer Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface-soft/80">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-accent-subtle text-accent flex items-center justify-center border border-accent/20 shadow-2xs">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border bg-surface-soft/80">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-accent-subtle text-accent flex items-center justify-center border border-accent/20 shadow-2xs">
               <Receipt className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              {/* CLQ-8: the title wraps on a phone; the token badge stays one piece beside or under it. */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <h2 className="text-base font-bold text-fg">Patient Checkout & Billing</h2>
                 {queueToken && (
-                  <span className="px-2 py-0.5 text-xs font-bold rounded-md bg-accent-subtle text-accent border border-accent/20">
+                  <span data-checkout-token="" className="shrink-0 whitespace-nowrap px-2 py-0.5 text-xs font-bold rounded-md bg-accent-subtle text-accent border border-accent/20">
                     Token #{queueToken.token_number}
                   </span>
                 )}
@@ -564,7 +565,7 @@ export function CheckoutDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted transition-colors cursor-pointer"
+            className="shrink-0 p-2 rounded-xl text-fg-subtle hover:text-fg-secondary hover:bg-surface-muted transition-colors cursor-pointer"
             aria-label="Close drawer"
           >
             <X className="w-5 h-5" />
@@ -572,7 +573,7 @@ export function CheckoutDrawer({
         </div>
 
         {/* Drawer Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {/* Error Banner */}
           {error && (
             <div className="p-4 rounded-xl bg-danger-bg border border-danger-border/30 flex items-start gap-3 text-xs text-danger-fg animate-in fade-in">
@@ -590,23 +591,24 @@ export function CheckoutDrawer({
           )}
 
           {/* Patient Card Banner */}
-          <div className="p-4 rounded-2xl bg-surface-soft/70 border border-border flex items-center justify-between">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-full bg-surface border border-border flex items-center justify-center text-fg-secondary font-bold text-sm shadow-2xs">
+          {/* CLQ-8: on a phone the visit status goes under the patient; the meta line wraps between its parts, never inside one. */}
+          <div data-checkout-patient-card="" className="p-4 rounded-2xl bg-surface-soft/70 border border-border flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="w-11 h-11 shrink-0 rounded-full bg-surface border border-border flex items-center justify-center text-fg-secondary font-bold text-sm shadow-2xs">
                 <User className="w-5 h-5 text-fg-muted" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-fg">{patient.full_name}</span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2">
+                  <span className="min-w-0 break-words font-bold text-sm text-fg">{patient.full_name}</span>
                   {patient.sex && (
-                    <span className="text-xs text-fg-subtle capitalize">({patient.sex})</span>
+                    <span className="whitespace-nowrap text-xs text-fg-subtle capitalize">({patient.sex})</span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 text-xs text-fg-muted mt-0.5">
-                  {patient.age != null && <span>{patient.age} yrs</span>}
-                  {patient.phone && <span>· {patient.phone}</span>}
+                <div data-checkout-patient-meta="" className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted mt-0.5">
+                  {patient.age != null && <span className="whitespace-nowrap">{patient.age} yrs</span>}
+                  {patient.phone && <span className="whitespace-nowrap">· {patient.phone}</span>}
                   {doctorName && (
-                    <span className="flex items-center gap-1 text-accent font-medium">
+                    <span className="flex min-w-0 items-center gap-1 text-accent font-medium">
                       · <Stethoscope className="w-3 h-3" /> {doctorName}
                     </span>
                   )}
@@ -614,13 +616,13 @@ export function CheckoutDrawer({
               </div>
             </div>
 
-            <div className="text-end">
+            <div data-checkout-visit-status="" className="flex shrink-0 items-center gap-2 sm:block sm:text-end">
               <span className="text-caption font-semibold uppercase text-fg-subtle block tracking-wider">
                 Visit Status
               </span>
               <span
                 className={cn(
-                  "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize mt-0.5",
+                  "inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize sm:mt-0.5",
                   visit.status === "completed"
                     ? "bg-success-bg text-success-fg border-success-border/30"
                     : visit.status === "in_consultation"
