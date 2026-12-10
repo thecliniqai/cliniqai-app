@@ -451,7 +451,7 @@ Each component lists anatomy, variants, sizes, states, behaviour and a11y. Size 
 | `SegmentedControl` | `role="radiogroup"`. Payment method, follow-up interval, lane switch on phone. Equal-width segments, 44 px. |
 | `ChipGroup` (multi-select) | Toggle chips with `aria-pressed`. Complaints, advice, investigations quick picks. |
 | `DateField` | Segmented `dd / mm / yyyy` typing + calendar popover (react-day-picker). Min and max dates. "Today" and "Tomorrow" quick chips in scheduling contexts. |
-| `SlotPicker` | Chips grouped Morning / Afternoon / Evening, 44 px, `role="radiogroup"`. Unavailable slots hidden unless "Show full slots". Overbooked selection shows a warning with reason. |
+| `SlotPicker` | Chips grouped Morning / Afternoon / Evening, 44 px, `role="radiogroup"`. Booked slots show inline as "N booked" and stay selectable; picking one shows the overbooking warning (CLQ-9, D5). "Show full slots" applies to capacity-full slots only. Overbooked selection shows a warning with reason. |
 | `PhoneInput` | Keep the v1 behaviour (`components/ui/phone-input.tsx`: 10-digit clean, paste normalisation, E.164 out). Replace the flag emoji with "+91". 16 px text. `autoComplete="tel-national"`. |
 | `MoneyInput` | See §7.7 |
 | `AgeOrDobInput` | Keep the v1 concept (`components/patients/age-dob-input.tsx`). Age (years, months for infants) **or** DOB, with derived display of the other. |
