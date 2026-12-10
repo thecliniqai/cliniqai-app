@@ -207,8 +207,8 @@ describe("completeSignup (pre-account hijack guard)", () => {
 });
 
 describe("finishSignup (CLQ-14): a password session after the account is complete", () => {
-  function signInClient(answer: () => Promise<unknown>) {
-    const auth = { signInWithPassword: vi.fn(answer) };
+  function signInClient(answer: () => Promise<unknown>, signOutAnswer: () => Promise<unknown> = async () => ({ error: null })) {
+    const auth = { signInWithPassword: vi.fn(answer), signOut: vi.fn(signOutAnswer) };
     return { client: { auth } as unknown as Pick<SupabaseClient, "auth">, auth };
   }
   const session = async () => ({ data: { session: { access_token: "x" }, user: { id: "u1" } }, error: null });
@@ -236,6 +236,10 @@ describe("finishSignup (CLQ-14): a password session after the account is complet
     );
     expect(result).toEqual({ kind: "signed_in", next: "/clinic/new" });
     expect(order).toEqual(["complete", "captcha", "signIn"]);
+    // The emailed-code session is revoked after the password session exists, keeping the new one (`others`).
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    expect(auth.signInWithPassword.mock.invocationCallOrder[0]).toBeLessThan(auth.signOut.mock.invocationCallOrder[0]!);
     expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: EMAIL, password: PASSWORD, options: { captchaToken: "fresh-token" } });
   });
 
@@ -246,6 +250,7 @@ describe("finishSignup (CLQ-14): a password session after the account is complet
     const result = await finishSignup(client, { email: EMAIL, password: PASSWORD }, { complete: async () => failure, captchaToken, captchaRequired: true });
     expect(result).toEqual({ kind: "incomplete", failure });
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
     expect(captchaToken).not.toHaveBeenCalled();
   });
 
@@ -257,13 +262,45 @@ describe("finishSignup (CLQ-14): a password session after the account is complet
     ["a transport failure", async () => Promise.reject(new Error("network"))],
   ];
   it.each(failures)("%s → the sign-in fallback (/login?next=/clinic/new) with a message, never silent", async (_label, answer) => {
-    const { client } = signInClient(answer);
+    const { client, auth } = signInClient(answer);
     const result = await finishSignup(
       client,
       { email: EMAIL, password: PASSWORD },
       { complete: async () => ({ ok: true as const, otherSessionsSignedOut: true }), captchaToken: async () => "t", captchaRequired: true },
     );
     expect(result).toEqual({ kind: "sign_in_needed", next: "/login?next=%2Fclinic%2Fnew", message: en.auth.signup.sign_in_needed });
+    // The emailed-code session is dropped before the owner is sent to sign in (not left to run its 600 s).
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  const signOutFaults: Array<[string, () => Promise<unknown>]> = [
+    ["answers an error", async () => ({ error: { code: "unexpected_failure", status: 500 } })],
+    ["throws", async () => Promise.reject(new Error("network"))],
+  ];
+  it.each(signOutFaults)("revoking the emailed-code session %s → the owner still continues to /clinic/new", async (_label, signOutAnswer) => {
+    const { client, auth } = signInClient(session, signOutAnswer);
+    const result = await finishSignup(
+      client,
+      { email: EMAIL, password: PASSWORD },
+      { complete: async () => ({ ok: true as const, otherSessionsSignedOut: true }), captchaToken: async () => "t", captchaRequired: true },
+    );
+    expect(result).toEqual({ kind: "signed_in", next: "/clinic/new" });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+  });
+
+  it("a failing local sign-out on the fallback still sends the owner to sign in", async () => {
+    const { client, auth } = signInClient(
+      async () => ({ data: { session: null }, error: { code: "invalid_credentials", status: 400 } }),
+      async () => Promise.reject(new Error("network")),
+    );
+    const result = await finishSignup(
+      client,
+      { email: EMAIL, password: PASSWORD },
+      { complete: async () => ({ ok: true as const, otherSessionsSignedOut: true }), captchaToken: async () => "t", captchaRequired: true },
+    );
+    expect(result.kind).toBe("sign_in_needed");
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("no CAPTCHA token while the widget is on → the fallback, without a sign-in request", async () => {
@@ -275,6 +312,7 @@ describe("finishSignup (CLQ-14): a password session after the account is complet
     );
     expect(result.kind).toBe("sign_in_needed");
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("without Turnstile configured, signs in with no CAPTCHA option", async () => {

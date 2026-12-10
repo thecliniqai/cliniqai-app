@@ -3,6 +3,7 @@ import { en } from "@/messages/en";
 import { AUTH_ERROR_MESSAGES, authErrorCodeOf, isRateLimitCode } from "./errors";
 import { signupCodeSchema, signupDetailsSchema, type SignupDetailsInput } from "./schemas";
 import { signIn, type CaptchaInput } from "./password-flows";
+import { reportClientError } from "@/lib/log/client";
 
 /**
  * Owner signup (V2-13b 13B-02; AUTH-07, AUTH_REDESIGN §3.1). Runs in the browser through the auth-page client (no device session
@@ -18,7 +19,7 @@ import { signIn, type CaptchaInput } from "./password-flows";
  *    hijack guard: an attacker who called signUp first with this address cannot keep their password) and signs out every other
  *    session (`signOut({ scope: "others" })`).
  * 4. `finishSignup` (CLQ-14): after step 3 succeeds, the browser signs in with that password, so onboarding runs on a password
- *    session rather than the short-lived emailed-code one.
+ *    session rather than the short-lived emailed-code one, and ends the emailed-code session (`signOut({ scope: "others" })`).
  * Errors are mapped by code only; Supabase's message is never shown, returned or logged (AD-7).
  */
 
@@ -198,6 +199,23 @@ export async function finishSignup<C extends CompletionResult>(
     token = null;
   }
   const signedIn = await signIn(client, credentials, { required: deps.captchaRequired, token });
-  if (signedIn.ok) return { kind: "signed_in", next: SIGNUP_CONTINUE_PATH };
+  if (signedIn.ok) {
+    // The emailed-code session is not needed any more: revoke it at Auth (`others` keeps the password session just made). A
+    // failure does not stop the owner (that session ends FRESH_MAILBOX_SESSION_SECONDS after the code anyway); tag-only report.
+    await endSession(client, "others");
+    return { kind: "signed_in", next: SIGNUP_CONTINUE_PATH };
+  }
+  // The owner signs in on /login: drop the emailed-code session now (this device and at Auth) instead of leaving it to run out.
+  await endSession(client, "local");
   return { kind: "sign_in_needed", next: SIGNUP_SIGN_IN_PATH, message: en.auth.signup.sign_in_needed };
+}
+
+/** `signOut` that never throws; a failure is reported by tag only (never the email, password or Supabase's message). */
+async function endSession(client: AuthClient, scope: "others" | "local"): Promise<void> {
+  try {
+    const { error } = await client.auth.signOut({ scope });
+    if (error) reportClientError(`auth.signup_sign_out_${scope}`, error);
+  } catch (err) {
+    reportClientError(`auth.signup_sign_out_${scope}`, err);
+  }
 }
