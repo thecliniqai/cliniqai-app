@@ -2,8 +2,8 @@
  * CLQ-5: on /consultation the Vital Signs tiles keep their status badges ("High BP", "Tachycardia", "Low Oxygen", ...)
  * inside the tile at every width. Abnormal vitals are seeded so every badge is drawn; each badge must lie inside its
  * tile, stay one line, and not overlap the tile's label; each tile lies inside the grid and the grid does not scroll
- * sideways. desktop-chrome checks 1280, 1440 and 360 px; the phone projects check their own viewport. axe (M0 tags)
- * on the vitals block.
+ * sideways. desktop-chrome checks 1280, 1440 and 360 px; the phone projects check their own viewport. On a phone (360 px
+ * and the phone projects) the tiles sit two per row. axe (M0 tags) on the vitals block.
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
@@ -58,6 +58,14 @@ async function assertTiles(page: Page, label: string): Promise<void> {
   }
 }
 
+/** Tiles per row: how many tiles share the first tile's row. */
+async function tilesPerRow(page: Page): Promise<number> {
+  const tops = await page
+    .locator("#vitals [data-vitals-grid] [data-vitals-tile]")
+    .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  return tops.filter((top) => Math.abs(top - tops[0]!) <= 1).length;
+}
+
 test("CLQ-5: every vitals badge stays inside its tile on desktop (1280, 1440) and at 360 px", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "desktop-chrome sets each width itself");
   const visitId = await seedAbnormalVitals();
@@ -68,6 +76,7 @@ test("CLQ-5: every vitals badge stays inside its tile on desktop (1280, 1440) an
     await awaitHydrated(page);
     await page.locator("#vitals").scrollIntoViewIfNeeded();
     await assertTiles(page, `${width}px`);
+    if (width === 360) expect(await tilesPerRow(page), "two vitals tiles per row at 360 px").toBe(2);
   }
   const axe = await new AxeBuilder({ page }).withTags(TAGS).include("#vitals").analyze();
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
@@ -81,4 +90,5 @@ test("@golden CLQ-5: every vitals badge stays inside its tile on a phone", async
   await awaitHydrated(page);
   await page.locator("#vitals").scrollIntoViewIfNeeded();
   await assertTiles(page, testInfo.project.name);
+  expect(await tilesPerRow(page), `two vitals tiles per row on ${testInfo.project.name}`).toBe(2);
 });

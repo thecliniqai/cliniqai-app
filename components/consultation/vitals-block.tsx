@@ -269,8 +269,9 @@ export function VitalsBlock({
       ) : (
         /* Read / Dashboard Summary Cards */
         /* CLQ-5: columns follow the space the block actually gets (the consult workspace is a narrow column on desktop), and
-           each tile lets its badge wrap under the label instead of overflowing; clinical text is never truncated. */
-        <div data-vitals-grid="" className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3">
+           each tile lets its badge wrap under the label instead of overflowing; clinical text is never truncated. The 8rem minimum
+           keeps two tiles per row on a 360 px phone. */
+        <div data-vitals-grid="" className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
           {/* BP */}
           <div data-vitals-tile="" className="min-w-0 rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-fg-muted mb-1">
