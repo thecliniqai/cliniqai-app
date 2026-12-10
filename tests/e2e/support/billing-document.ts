@@ -10,7 +10,7 @@ import { expect } from "../fixtures";
 
 const PROBE_FRAME = "https://api.razorpay.com/e2e-billing-document-probe";
 const PROBE_CONNECT = "https://lumberjack.razorpay.com/v1/track?e2e=billing-document-probe";
-const SOFT_MARKER = "__e2eSoftNavMarker";
+export const SOFT_MARKER = "__e2eSoftNavMarker";
 
 /** Marks the current document, so a later check can tell whether the browser loaded a new one. */
 export async function markDocument(page: Page): Promise<void> {
