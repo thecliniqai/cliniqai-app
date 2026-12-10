@@ -14,7 +14,7 @@
 --      one that reads tenant data refuses clinic B once B is locked, while the level-neutral ones keep working.
 -- Synthetic data only; every probe and the file roll back.
 begin;
-select plan(106);
+select plan(112);
 -- 000166 (12B, D-4) ships ai.scribe killed; the gate legs below need it on (rolled back with the file).
 update public.platform_settings set ai_features = ai_features || '{"ai.scribe": true}'::jsonb where id;
 
@@ -194,6 +194,8 @@ insert into c2c_definer values
   ('public.add_to_waitlist', 'bound', 'p_tenant_id = active clinic with appointments:edit; patient and doctor are looked up in that clinic only (000103, 08-04a, R-15)'),
   ('public.promote_waitlist_entry', 'bound', 'p_tenant_id = active clinic with appointments:edit; the entry and the doctor are looked up in that clinic only (000103, 08-04a, R-15)'),
   ('public.available_slots', 'bound', 'the session''s active full clinic with appointments:view; the doctor is looked up in that clinic only (000103, 08-04a, R-9)'),
+  ('public.slot_board', 'bound', 'the session''s active full clinic with appointments:view; the doctor is looked up in that clinic only (another clinic''s doctor: an empty board); counts only (000196, CLQ-9)'),
+  ('public.slot_check', 'bound', 'the session''s active full clinic with appointments:view; the doctor is looked up in that clinic only (DOCTOR_NOT_FOUND otherwise); counts only (000196, CLQ-9)'),
   ('public.register_patient', 'bound', 'p_tenant_id = active clinic with patients:edit; the patient is inserted in that clinic only (000101, 08-02, R-12)'),
   ('public.find_patient_duplicates', 'bound', 'the session''s active full clinic with patients:view; patients and visits are read for that clinic only, the minimal projection (000105, 08-05, AI-14)'),
   ('public.enqueue_walk_in', 'bound', 'p_tenant_id = active clinic with appointments:edit (+ patients:edit for a new patient); patient and doctor are looked up in that clinic only (000098, 07-03, R-1)'),
@@ -316,6 +318,7 @@ insert into c2c_definer values
   ('private.save_consultation_draft_core', 'internal', 'the 000116 body of save_consultation_draft, moved unchanged; called only by public.save_consultation_draft, no API grant (000166, 12B-03)'),
   ('private.step_start_consultation', 'internal', 'step: the start-consultation body (check-in, in_consultation, audit); called by start_consultation and save_consultation_draft after their guard block, no API grant (000112, 09B-01)'),
   ('private.step_check_in', 'internal', 'step: the check-in body (token, waiting status, audit); called by check_in_visit after its guard block, no API grant (000097, 07-01)'),
+  ('private.visits_outside_hours', 'internal', 'trigger: keeps visits.booked_outside_hours when a scheduled visit is created or moved (a flag-only write is ignored); definer so a service-role write can run the private schedule helpers (000196, CLQ-9)'),
   ('private.visits_status_transition_guard', 'internal', 'trigger: refuses a visits.status change the state machine does not list; definer because it calls the private transition function (000100, 08-01b, R-7)'),
   ('private.today_signal_send', 'internal', 'step: the one caller of realtime.send for the live signals {domain, version}; called by private.clinic_bump, no API grant (000123, 09E-04, R-18; replaces the 000102 sender)'),
   ('private.clinic_bump', 'internal', 'step: raises one domain version of each listed clinic once per transaction and sends one signal each; swallows every Realtime error; called by the cv_ statement triggers, no API grant (000123, 09E-04, R-18)'),
@@ -471,7 +474,7 @@ select set_eq(
     'private.step_create_invoice:', 'private.step_record_payment:',
     'public.reschedule_visit:authenticated', 'public.cancel_visit:authenticated', 'public.mark_no_show:authenticated',
     'public.confirm_appointment:authenticated', 'public.add_to_waitlist:authenticated', 'public.promote_waitlist_entry:authenticated',
-    'public.available_slots:authenticated', 'public.find_patient_duplicates:authenticated', 'public.get_reschedule_slots:service_role,anon,authenticated',
+    'public.available_slots:authenticated', 'public.slot_board:authenticated', 'public.slot_check:authenticated', 'private.visits_outside_hours:', 'public.find_patient_duplicates:authenticated', 'public.get_reschedule_slots:service_role,anon,authenticated',
     'private.step_enqueue_visit_message:', 'private.step_promote_waitlist:',
     'public.start_consultation:authenticated', 'public.complete_visit:authenticated', 'public.register_patient:authenticated', 'private.visits_status_transition_guard:', 'private.today_signal_send:', 'private.clinic_bump:', 'private.clinic_versions_seed:', 'private.cv_visits_insert:', 'private.cv_visits_update:', 'private.cv_queue_tokens:', 'private.cv_clinical_notes_update:', 'private.cv_invoices_insert:', 'private.cv_invoices_update:', 'private.cv_invoice_items:', 'private.cv_payments:', 'private.cv_schedule_blocks:', 'private.cv_waitlist_entries:', 'private.cv_memberships_change:', 'private.cv_memberships_update:', 'private.cv_tenants_update:', 'private.cv_tenant_subscriptions_update:', 'private.billing_ledger_from_subscription:', 'private.billing_lock_side_effects:', 'private.clinic_creation_verdict:', 'public.save_billing_profile:authenticated', 'public.my_billing_overview:authenticated', 'public.my_clinic_creation_eligibility:authenticated', 'public.mark_signup_completed:authenticated','private.cv_patients_update:', 'private.cv_patients_delete:', 'private.cv_follow_ups_change:', 'private.cv_follow_ups_update:', 'private.reference_catalogue_bump:',
     'public.sign_consultation:authenticated', 'public.reopen_visit_for_amendment:authenticated',
@@ -660,6 +663,21 @@ select is(pg_temp.val_as('c2c00000-0000-4000-8000-000000000302', 'c2c00000-0000-
 select is(pg_temp.val_as('c2c00000-0000-4000-8000-000000000302', 'c2c00000-0000-4000-8000-00000000000b', $$select public.ai_preflight('ai.scribe', 'c2c00000-0000-4000-8000-000000002002')$$),
   'not_opted_in', 'ai_preflight: acting in B the gate passes the clinic, access, role, kill-switch and entitlement checks (B has not opted in)');
 
+-- CLQ-9 (000196): the slot board and the slot check look the doctor up in the acting clinic only. dual is a doctor in A and a receptionist
+-- in B; the date is a Monday (the default schedule works it), so a found doctor always has shifts.
+select is(pg_temp.val_as('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000a',
+  $$select public.slot_board('c2c00000-0000-4000-8000-000000000202', (date_trunc('week', current_date) + interval '14 days')::date)::text$$),
+  '{"slots": [], "shifts": [], "day_off": false}', 'slot_board: acting in A, clinic B''s doctor gives an empty board (nothing about B''s day)');
+select is(pg_temp.val_as('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b',
+  $$select jsonb_array_length(public.slot_board('c2c00000-0000-4000-8000-000000000202', (date_trunc('week', current_date) + interval '14 days')::date) -> 'shifts')::text$$),
+  '2', 'slot_board: acting in B (receptionist) the doctor''s Monday shifts are on the board');
+select is(pg_temp.val_as('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000a',
+  $$select public.slot_check('c2c00000-0000-4000-8000-000000000202', (date_trunc('week', current_date) + interval '14 days 5 hours')::timestamptz, 15)::text$$),
+  'error:P0002:DOCTOR_NOT_FOUND', 'slot_check: acting in A, clinic B''s doctor is not found');
+select is(pg_temp.val_as('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b',
+  $$select (public.slot_check('c2c00000-0000-4000-8000-000000000202', (date_trunc('week', current_date) + interval '14 days 5 hours')::timestamptz, 15) ->> 'booked')$$),
+  '0', 'slot_check: acting in B the doctor''s time is checked');
+
 -- 6. Access level (05-10a, SUB-02) ---------------------------------------------------------------------------------
 -- How every non-internal definer function treats a clinic that is not `full`:
 --   refuses  reads or writes tenant data: the caller's clinic must be full (bound helpers or the substituted check of
@@ -678,7 +696,7 @@ insert into c2c_access values
   ('public.finalize_visit_amendment', 'refuses'), ('public.check_in_visit', 'refuses'),
   ('public.reschedule_visit', 'refuses'), ('public.cancel_visit', 'refuses'), ('public.mark_no_show', 'refuses'),
   ('public.confirm_appointment', 'refuses'), ('public.add_to_waitlist', 'refuses'), ('public.promote_waitlist_entry', 'refuses'),
-  ('public.available_slots', 'refuses'), ('public.find_patient_duplicates', 'refuses'),
+  ('public.available_slots', 'refuses'), ('public.slot_board', 'refuses'), ('public.slot_check', 'refuses'), ('public.find_patient_duplicates', 'refuses'),
   ('public.start_consultation', 'refuses'), ('public.save_consultation_draft', 'refuses'), ('public.change_prescription', 'refuses'), ('public.record_patient_allergies', 'refuses'), ('public.repeat_visit_plan', 'refuses'), ('public.complete_visit', 'refuses'),
   ('public.add_invoice_item', 'refuses'), ('public.update_invoice_item', 'refuses'), ('public.remove_invoice_item', 'refuses'), ('public.set_invoice_discount', 'refuses'), ('public.register_patient', 'refuses'),
   ('public.cancel_invoice', 'refuses'), ('public.refund_payment', 'refuses'), ('public.void_invoice', 'refuses'), ('public.void_patient_document', 'refuses'),
@@ -774,6 +792,12 @@ end;
 $f$;
 
 -- Each call is the "acting in B is allowed" call of section 5 (or its token equivalent), now with B locked.
+select is(pg_temp.locked_val('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b',
+  $$select coalesce(public.slot_board('c2c00000-0000-4000-8000-000000000202', (date_trunc('week', current_date) + interval '14 days')::date)::text, 'NULL')$$),
+  'NULL', 'locked B: slot_board answers NULL (CLQ-9)');
+select is(pg_temp.locked_val('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b',
+  $$select coalesce(public.slot_check('c2c00000-0000-4000-8000-000000000202', (date_trunc('week', current_date) + interval '14 days 5 hours')::timestamptz, 15)::text, 'NULL')$$),
+  'NULL', 'locked B: slot_check answers NULL (CLQ-9)');
 select alike(pg_temp.locked_as('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000b',
   format('select public.change_member_role(%L, %L)', (select id from public.memberships where user_id = 'c2c00000-0000-4000-8000-000000000202' and tenant_id = 'c2c00000-0000-4000-8000-00000000000b'), 'nurse')),
   'error:P0002:not_found%', 'locked B: change_member_role is refused');
