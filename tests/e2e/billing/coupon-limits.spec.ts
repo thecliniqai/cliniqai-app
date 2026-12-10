@@ -73,7 +73,8 @@ test("13B-08b ISO-1: Start sends the typed code without 'Check code'; a refused 
   await page.getByTestId("start-trial").click();
   await expect(page.getByTestId("checkout-modal")).toBeVisible();
   await page.getByTestId("checkout-approve").click();
-  // CLQ-14 / CLQ-13 D7: the ready step waits for the owner (no timed redirect); "Go to Today" has focus.
+  // CLQ-14 / CLQ-13 D7: the ready step waits for the owner (no timed redirect, WCAG 2.2.1) until "Go to Today" is chosen.
+  await expect(page.getByTestId("checkout-success").getByRole("status")).toContainText("AutoPay is set up");
   await page.getByTestId("checkout-success-go-today").click();
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
   expect(redemptionStatus(owner.tenantId)).toBe("applied");

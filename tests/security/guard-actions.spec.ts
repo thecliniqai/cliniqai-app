@@ -296,6 +296,7 @@ describe("P0-13: every server action is in the guard manifest and guarded", () =
         expect(selfCases.map((c) => c.key).sort()).toEqual([
           "features/auth/actions.ts#changePasswordAction",
           "features/auth/actions.ts#completeSignupAction",
+          "features/auth/actions.ts#endOtherSessionsAfterSignupAction",
           "features/auth/actions.ts#setNewPasswordAction",
         ]);
       });

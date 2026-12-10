@@ -4,7 +4,14 @@ import type { SetPasswordResult } from "./password-flows";
 import { changePassword, setNewPassword } from "./service";
 import { acceptInviteWithPassword, type AcceptInviteWithPasswordResult } from "./invite-flows";
 import { markAction } from "@/lib/observability/db-timing";
-import { completeSignup, signupVerifyGate, type CompleteSignupResult, type SignupVerifyGateResult } from "./signup";
+import {
+  completeSignup,
+  endOtherSessionsAfterSignup,
+  signupVerifyGate,
+  type CompleteSignupResult,
+  type EndOtherSessionsResult,
+  type SignupVerifyGateResult,
+} from "./signup";
 
 /**
  * Password server actions (V2-03 03-12a: AUTH-04b, FT-05, A00-5). Guard kind `self` (tests/security/guard-manifest.ts):
@@ -49,6 +56,15 @@ export async function acceptInviteWithPasswordAction(input: {
 export async function completeSignupAction(input: { password: string }): Promise<CompleteSignupResult> {
   await markAction("auth.complete_signup_action");
   return completeSignup(input);
+}
+
+/**
+ * CLQ-14 (AUTH §3.1): after the signup page signed in with the password just set, ends every other session of the caller's own
+ * account (the emailed-code one), keeping the caller's. No input; the verified session only (guard kind `authenticated`).
+ */
+export async function endOtherSessionsAfterSignupAction(): Promise<EndOtherSessionsResult> {
+  await markAction("auth.end_other_sessions_after_signup_action");
+  return endOtherSessionsAfterSignup();
 }
 
 /**

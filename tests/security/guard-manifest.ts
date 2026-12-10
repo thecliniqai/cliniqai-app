@@ -244,6 +244,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { publicToken: "V2-05 05-07b (AUTH-06): a new invitee sets a password from the /join link; no session exists. The invitation token (64 hex, stored as SHA-256) is the authorisation, after server-side Turnstile, the password policy and FT-05; the account is created only for the invited address." },
   "features/auth/actions.ts#completeSignupAction":
     { self: "V2-13b 13B-02 (AUTH §3.1): the owner signup's last step on the caller's own fresh emailed-code session: sets the entered password again (pre-account hijack guard), signs out the other sessions; password field only." },
+  "features/auth/actions.ts#endOtherSessionsAfterSignupAction":
+    { self: "CLQ-14 (AUTH §3.1): after the signup page's password sign-in, ends every other session of the caller's own account (the emailed-code one) through signOutOtherSessions (server-only, scope others); no input, the verified session only, keeps the caller's session, no tenant data." },
   "features/auth/actions.ts#signupVerifyGateAction":
     { publicToken: "V2-13b 13B-02 (AUTH §3.1): before each signup code check (no session yet) the address spends one hit of its own signup.verify budget (5 per 15 min, key = HMAC of the address); anything but an email is refused before any data access; answers allowed or not, nothing else." },
   "features/auth/actions.ts#changePasswordAction":

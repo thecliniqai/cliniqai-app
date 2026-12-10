@@ -3,7 +3,7 @@
  * through `NODE_OPTIONS=--require` (tests/e2e/support/app-env.ts), in the e2e lane only; nothing in the app reads it.
  *
  * While the rule file `playwright/.auth/latency.json` = `{ "ms": N, "record": "<path>" }` exists, every `fetch` to the local Supabase
- * origin (loopback, port 54321) waits N ms before it is sent, and, once the response has arrived, appends one JSON line
+ * origin (loopback, port 54321 or the lane's shifted port) waits N ms before it is sent, and, once the response has arrived, appends one JSON line
  * `{ "t0", "t1", "ms", "method", "path" }` (epoch ms; `ms` the injected wait, so a call's moment at the local stack is `t0 + ms`; the path without ids or query string) to the record file. Anything else (another
  * origin, another loopback port, any call made while no rule file exists) is untouched and unrecorded. The rule file is checked with
  * a `stat` on every Supabase call and re-read only when its mtime changes, so a spec starts and ends the injection without a restart.
@@ -19,7 +19,14 @@ const path = require("node:path");
 const { isLoopbackHost } = require("../../setup/loopback.cjs");
 
 const RULE_FILE = process.env.E2E_LATENCY_RULE_FILE || path.resolve(__dirname, "../../../playwright/.auth/latency.json");
-const SUPABASE_PORT = "54321";
+/** The local stack's API port: the app's own Supabase URL (a parallel lane, CLINICOS_LANE_PORT_OFFSET, moves it), else the default. */
+const SUPABASE_PORT = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "").port || "54321";
+  } catch {
+    return "54321";
+  }
+})();
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 let cached = { mtimeMs: -1, rule: null };

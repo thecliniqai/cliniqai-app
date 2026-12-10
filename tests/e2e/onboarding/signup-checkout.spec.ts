@@ -18,6 +18,7 @@ import { awaitHydrated } from "../support/hydrated";
 import { expectBillingDocument, markDocument } from "../support/billing-document";
 import { psql } from "../../helpers/sql";
 import { sessionAuthFrom } from "@/lib/auth/session-age";
+import { publicEnv } from "@/lib/env";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "serial" });
@@ -64,6 +65,36 @@ async function sessionAmr(page: Page): Promise<unknown> {
   return claims.amr;
 }
 
+/**
+ * CLQ-14: the refresh token of the emailed-code session, read from the browser's own `POST /auth/v1/verify` answer (the code check runs
+ * in the browser; the page signs in with the password right after, so there is no pause to read the cookie). Loopback stack only.
+ */
+function captureCodeSession(page: Page): () => string | null {
+  let refreshToken: string | null = null;
+  page.on("response", async (response) => {
+    if (response.request().method() !== "POST" || !new URL(response.url()).pathname.endsWith("/auth/v1/verify")) return;
+    try {
+      const body = (await response.json()) as { refresh_token?: unknown };
+      if (typeof body.refresh_token === "string" && body.refresh_token !== "") refreshToken = body.refresh_token;
+    } catch {
+      // Not a session answer (a refused code): nothing to capture.
+    }
+  });
+  return () => refreshToken;
+}
+
+/** GoTrue's answer to a refresh with `token` on the local stack (never a hosted project). */
+async function refreshStatus(token: string): Promise<number> {
+  const base = new URL(publicEnv.NEXT_PUBLIC_SUPABASE_URL);
+  expect(["127.0.0.1", "localhost", "[::1]"], "the local loopback stack only").toContain(base.hostname);
+  const res = await fetch(new URL("/auth/v1/token?grant_type=refresh_token", base), {
+    method: "POST",
+    headers: { apikey: publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ refresh_token: token }),
+  });
+  return res.status;
+}
+
 async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: string; tenantId: string; userId: string }> {
   const email = `e2e-13b02-owner-${tag}@example.test`;
   await page.goto("/login");
@@ -71,6 +102,7 @@ async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: 
   await page.waitForURL((u) => u.pathname === "/signup");
   await awaitHydrated(page, "[data-testid=signup-page]");
   await axeClean(page, "signup details");
+  const codeSession = captureCodeSession(page);
   await page.getByLabel(/^Full name/).fill("Synthetic Owner");
   await page.getByLabel(/^Email/).fill(email);
   await page.getByLabel(/^Password/).fill(runPassword());
@@ -87,6 +119,10 @@ async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: 
   // CLQ-14: onboarding continues on a PASSWORD session, not the emailed-code one (which the proxy ends 10 minutes after the code,
   // often before the AutoPay approval returns).
   expect(sessionAuthFrom(await sessionAmr(page)).kind, "session after signup").toBe("password");
+  // CLQ-14: the emailed-code session was ended server-side (endOtherSessionsAfterSignupAction): its refresh token is refused by GoTrue.
+  const codeRefresh = codeSession();
+  expect(codeRefresh, "the code check answered with a session").not.toBeNull();
+  expect(await refreshStatus(codeRefresh!), "the emailed-code session's refresh token after signup").toBeGreaterThanOrEqual(400);
 
   // CLQ-13: step 1 of 4, one h1, "Email verified" shown.
   await expectStep(page, 1, "Clinic");

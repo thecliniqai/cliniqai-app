@@ -177,7 +177,9 @@ export function selfParamViolations(c: ActionCase): Violation[] {
 /**
  * `self` leg, runtime half: a signed-in caller with forged ids (tenant B's, in every id-shaped field the forger knows)
  * is answered without any data access beyond `auth`, and nothing of tenant B comes back. The forged object carries no
- * password fields, so the call is refused by validation and never reaches `updateUser`.
+ * password fields, so the call is refused by validation and never reaches `updateUser`. An action with no parameter at all
+ * (CLQ-14 `endOtherSessionsAfterSignupAction`) has no input to forge: the extra arguments are ignored and it acts on the caller's own
+ * session, so it may succeed; it must still touch nothing beyond `auth` and return nothing of tenant B.
  */
 export async function selfActionLeg(
   slot: RequestSlot,
@@ -190,7 +192,7 @@ export async function selfActionLeg(
   const out: Violation[] = [];
   const leg = "self";
   if (o.access.length > 0) out.push({ key: c.key, leg, detail: `data access beyond auth: ${o.access.join(", ")}` });
-  if (!o.threw && !isFailureShape(o.value)) out.push({ key: c.key, leg, detail: `forged input accepted: ${brief(serialise(o.value))}` });
+  if (c.params.length > 0 && !o.threw && !isFailureShape(o.value)) out.push({ key: c.key, leg, detail: `forged input accepted: ${brief(serialise(o.value))}` });
   const text = o.threw ? messageOf(o) ?? "" : serialise(o.value);
   const leaked = world.bSecrets.filter((s) => text.includes(s));
   if (leaked.length > 0) out.push({ key: c.key, leg, detail: `returned tenant B data (${leaked.length} B values)` });

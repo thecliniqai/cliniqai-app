@@ -140,7 +140,9 @@ const SKELETON_PAGES = [
   { name: "Visits", path: "/visits", from: "/today", kind: "list" },
   { name: "Billing reports", path: "/billing/reports", from: "/today", kind: "list" },
   { name: "Settings, clinic", path: "/settings/clinic", from: "/today", kind: "settings" },
-  { name: "Settings, subscription", path: "/settings/plan", from: "/today", kind: "settings" },
+  // A billing page (CSP for Razorpay): a router navigation from a non-billing page becomes a full document load (proxy.ts, BillingDocumentGuard), so
+  // its loading state is the streamed one: the settings fallback, then the plan's own, revealed as the server's calls answer.
+  { name: "Settings, subscription", path: "/settings/plan", from: "/today", kind: "settings", document: true },
   { name: "Settings, developer", path: "/settings/integrations", from: "/today", kind: "settings" },
   { name: "Settings, privacy", path: "/settings/privacy", from: "/today", kind: "settings" },
   { name: "Team", path: "/settings/team", from: "/today", kind: "list" },
@@ -172,15 +174,22 @@ test.describe("every main screen shows its own skeleton while its calls are pend
         // 09E-14a (flake, full lane: "No elements found for include" on Referrals at 1,280 px): at 0.7 s a one-call page keeps its skeleton for about 0.7 s, which the
         // visibility wait and the axe run can outlast on a loaded machine. A longer delay widens the window; the checks are the same.
         await setSupabaseLatency(context, 1_500);
+        const fullDocument = "document" in def && def.document === true;
+        const origin = await page.evaluate(() => performance.timeOrigin);
         await page.evaluate((href) => (window as unknown as { next: { router: { push(h: string): void } } }).next.router.push(href), path);
         const skeleton = page.locator(`[data-route-skeleton="${def.kind}"]`);
-        await expect(skeleton).toBeVisible({ timeout: 10_000 });
+        // A streamed document holds a revealed boundary's content in a hidden template until React swaps it in (both skeletons are in the DOM for that
+        // moment); the one on screen is the loading state the user sees. A client navigation has exactly one.
+        await expect(fullDocument ? skeleton.filter({ visible: true }).first() : skeleton).toBeVisible({ timeout: 10_000 });
         // The skeleton's own region (the shell around it has its own axe specs).
         const axe = await new AxeBuilder({ page }).include('[role="status"][aria-label="Loading"]').analyze();
         expect(axe.violations.map((v) => `${v.id}: ${v.nodes.length}`), "axe on the skeleton").toEqual([]);
         await page.waitForURL((url) => url.pathname === path);
         await expect(skeleton).toHaveCount(0, { timeout: 30_000 });
         await expect(page.getByRole("status", { name: /^Loading/ })).toHaveCount(0);
+        // A billing page came in a document of its own; every other screen stayed in the same document (a client navigation).
+        const loadedAs = (await page.evaluate(() => performance.timeOrigin)) === origin ? "same document" : "new document";
+        expect(loadedAs).toBe(fullDocument ? "new document" : "same document");
       });
     }
   }
