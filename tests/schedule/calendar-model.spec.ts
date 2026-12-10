@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildMonthDays, buildWeekGrid, MONTH_GRID_DAYS, rangeOfMonth, shiftMonth } from "@/features/schedule/calendar";
-import { buildScheduleData, isRangeOk, parseScheduleRange, rangeOfDate, rangesFor, type ScheduleRange } from "@/features/schedule/range";
+import { buildScheduleData, isRangeOk, parseScheduleRange, rangeOfDate, rangesFor, slotLoadOf, type ScheduleRange } from "@/features/schedule/range";
 import type { ScheduleAppointment } from "@/features/schedule/schema";
 
 const A = "00000000-0000-4000-8000-0000000000b1";
@@ -182,3 +182,56 @@ describe("the week time grid", () => {
     expect(buildScheduleData(parseScheduleRange(noSlots, "2031-03-03", "2031-03-09")!, { ...opts, week: false, month: true }).month).toHaveLength(42);
   });
 });
+
+describe("CLQ-9: the range's slot load, the outside-hours marker and booking order", () => {
+  const schedule = {
+    monday: { enabled: true, shifts: [{ start: "10:00", end: "13:00" }, { start: "17:00", end: "21:00" }] },
+    tuesday: { enabled: true, shifts: [{ start: "10:00", end: "13:00" }] },
+    sunday: { enabled: false, shifts: [] },
+  };
+  const raw = {
+    zone: "Asia/Kolkata",
+    server_now: "2031-03-03T02:30:00Z",
+    versions: { schedule: 1, queue: 1 },
+    clinicians: [{ id: A, full_name: "Synthetic A", specialty: null, slot_minutes: 15, schedule }],
+    blocks: [],
+    visits: [
+      { ...visit("second", A, "2031-03-04T05:30:00Z"), is_overbooked: true, created_at: "2031-03-02T10:00:00Z" },
+      { ...visit("first", A, "2031-03-04T05:30:00Z"), created_at: "2031-03-01T10:00:00Z", patient_name: "Zz Synthetic" },
+      { ...visit("out", A, "2031-03-04T09:30:00Z"), booked_outside_hours: true, created_at: "2031-03-01T10:00:00Z" },
+    ],
+    waitlist: [],
+    slots: [{ doctor_id: A, date: "2031-03-04", slots: [[600, 15]] }],
+    slot_load: [
+      { doctor_id: A, date: "2031-03-04", day_off: false, slots: [[600, 15, 0, 0], [660, 15, 2, 1]] },
+      { doctor_id: A, date: "2031-03-09", day_off: true, slots: [] },
+    ],
+  };
+  const now = new Date("2031-03-03T02:30:00Z");
+
+  it("slotLoadOf gives the counts and the weekday's shifts, the day off, and null when the range has no slot load", () => {
+    const range = parseScheduleRange(raw, "2031-03-03", "2031-03-09")!;
+    const tue = slotLoadOf(range, A, "2031-03-04", "Asia/Kolkata", now)!;
+    expect(tue.dayOff).toBe(false);
+    expect(tue.shifts).toEqual([{ start: "10:00", end: "13:00" }]);
+    expect(Object.fromEntries(tue.byTime)).toEqual({ "10:00": { booked: 0, held: false, minutes: 15 }, "11:00": { booked: 2, held: true, minutes: 15 } });
+    expect(slotLoadOf(range, A, "2031-03-09", "Asia/Kolkata", now)).toEqual({ dayOff: true, shifts: [], byTime: new Map() });
+    // A date with no entry has no grid and is not a day off; a slot that has started is left out.
+    expect(slotLoadOf(range, A, "2031-03-05", "Asia/Kolkata", now)!.byTime.size).toBe(0);
+    expect(slotLoadOf(range, A, "2031-03-04", "Asia/Kolkata", new Date("2031-03-04T05:00:00Z"))!.byTime.has("10:00")).toBe(false);
+    expect(slotLoadOf(parseScheduleRange({ ...raw, slot_load: undefined }, "2031-03-03", "2031-03-09")!, A, "2031-03-04", "Asia/Kolkata", now)).toBeNull();
+  });
+
+  it("maps the marker and orders same-time cards by booking order on the day grid and the agenda", () => {
+    const opts = { date: "2031-03-04", doctor: A, week: true, role: "receptionist" as const, userId: B, now };
+    const data = buildScheduleData(parseScheduleRange(raw, "2031-03-03", "2031-03-09")!, opts);
+    const byId = Object.fromEntries(data.appointments.map((a) => [a.visitId, a]));
+    expect(byId.out!.outsideHours).toBe(true);
+    expect(byId.first!.outsideHours).toBe(false);
+    expect(byId.second!.overbooked).toBe(true);
+    const day = data.week!.grid!.days.find((d) => d.date === "2031-03-04")!;
+    expect(day.appointments.map((a) => a.appointment.visitId)).toEqual(["first", "second", "out"]);
+    expect(day.appointments.find((a) => a.appointment.visitId === "first")!.lane).toBe(0);
+  });
+});
+

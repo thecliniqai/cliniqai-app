@@ -24,6 +24,8 @@ const appt = (over: Partial<ScheduleAppointment>): ScheduleAppointment => ({
   minutes: 15,
   status: "booked",
   overbooked: false,
+  outsideHours: false,
+  bookedAt: null,
   confirmed: false,
   actions: [],
   canConfirm: false,
@@ -95,3 +97,30 @@ describe("the row menu offers what the state machine lists", () => {
     expect(rowMenuItems(rowActions([], { status: "booked", scheduledAt: "2026-11-23T09:00:00Z" }, now))).toEqual([]);
   });
 });
+
+describe("sortAgenda (CLQ-9: booking order inside one time)", () => {
+  it("orders same-time, same-doctor cards by booking order, then name", () => {
+    const list = sortAgenda([
+      appt({ visitId: "b", name: "A", time: "11:00", bookedAt: "2031-03-02T00:00:00Z" }),
+      appt({ visitId: "a", name: "Z", time: "11:00", bookedAt: "2031-03-01T00:00:00Z" }),
+      appt({ visitId: "c", name: "B", time: "11:00", bookedAt: null }),
+      appt({ visitId: "x", name: "Q", time: "10:00", bookedAt: "2031-03-05T00:00:00Z" }),
+    ]);
+    expect(list.map((a) => a.visitId)).toEqual(["x", "a", "b", "c"]);
+  });
+});
+
+describe("columnEntries (CLQ-9: booking order inside one time)", () => {
+  it("lists two appointments at one time in booking order, whatever their order in the read", () => {
+    const entries = columnEntries("d1", {
+      appointments: [
+        appt({ visitId: "later", name: "A", time: "11:00", bookedAt: "2031-03-02T00:00:00Z" }),
+        appt({ visitId: "earlier", name: "Z", time: "11:00", bookedAt: "2031-03-01T00:00:00Z" }),
+      ],
+      blocks: [],
+      free: [],
+    });
+    expect(entries.map((e) => (e.kind === "appointment" ? e.appointment.visitId : e.kind))).toEqual(["earlier", "later"]);
+  });
+});
+

@@ -34,6 +34,10 @@ export interface ScheduleAppointment {
   minutes: number;
   status: VisitStatus;
   overbooked: boolean;
+  /** CLQ-9 (000196): booked, or last moved, outside the doctor's weekly hours (stored with the visit; the "Outside hours" marker). */
+  outsideHours: boolean;
+  /** When the visit was booked (ISO); null when not read. Two visits at one time are shown in booking order (CLQ-9). */
+  bookedAt: string | null;
   /** The clinic or the patient confirmed it (status `confirmed`, or the confirmation flags on a booked visit). */
   confirmed: boolean;
   /** The state machine's actions for the caller's role now (`rowActions`). */
@@ -125,7 +129,13 @@ export function columnEntries(doctorId: string, data: Pick<ScheduleData, "appoin
   for (const a of data.appointments) if (a.doctorId === doctorId) entries.push({ kind: "appointment", time: a.time, appointment: a });
   for (const b of data.blocks) if (b.doctorId === null || b.doctorId === doctorId) entries.push({ kind: "block", time: b.allDay ? "00:00" : b.time, block: b });
   const sorted = (list: ColumnEntry[]) =>
-    [...list].sort((x, y) => x.time.localeCompare(y.time) || kindRank[x.kind] - kindRank[y.kind]);
+    [...list].sort(
+      (x, y) =>
+        x.time.localeCompare(y.time) ||
+        kindRank[x.kind] - kindRank[y.kind] ||
+        // CLQ-9: two appointments at one time in booking order.
+        (x.kind === "appointment" && y.kind === "appointment" ? byBookedAt(x.appointment, y.appointment) : 0),
+    );
   const busy = sorted(entries);
   const free = data.free.filter((f) => f.doctorId === doctorId).sort((x, y) => x.time.localeCompare(y.time));
   // A run of free slots is cut by the next busy entry that starts after the run's first slot.
@@ -157,7 +167,16 @@ export function weekStart(date: string): string {
 
 /** A one-line summary of a day's appointments for the agenda: they are listed by time, then by doctor. */
 export function sortAgenda(appointments: readonly ScheduleAppointment[]): ScheduleAppointment[] {
-  return [...appointments].sort((a, b) => a.time.localeCompare(b.time) || a.doctorName.localeCompare(b.doctorName) || a.name.localeCompare(b.name));
+  return [...appointments].sort(
+    (a, b) => a.time.localeCompare(b.time) || a.doctorName.localeCompare(b.doctorName) || byBookedAt(a, b) || a.name.localeCompare(b.name),
+  );
+}
+
+/** Booking order (CLQ-9): the earlier booking first; one with no booking instant after the ones that have one. */
+export function byBookedAt(a: Pick<ScheduleAppointment, "bookedAt">, b: Pick<ScheduleAppointment, "bookedAt">): number {
+  const x = a.bookedAt ? Date.parse(a.bookedAt) : Number.POSITIVE_INFINITY;
+  const y = b.bookedAt ? Date.parse(b.bookedAt) : Number.POSITIVE_INFINITY;
+  return x === y ? 0 : x < y ? -1 : 1;
 }
 
 /** The query string of a Schedule address; unset values are left out so URLs stay short and shareable. */

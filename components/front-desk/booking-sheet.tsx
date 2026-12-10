@@ -21,7 +21,9 @@ import type { PatientHit } from "@/features/patients/search";
 import { quickRegisterToPatientInput } from "@/features/patients/register-input";
 import { getSlotAssist, registerAndBook } from "@/features/visits/scheduling";
 import type { SlotAssist } from "@/features/visits/scheduling";
-import { isSlotConflictReason } from "@/features/visits/slot-conflicts";
+import { isSlotConflictReason, warningFlags, type SlotWarning } from "@/features/visits/slot-conflicts";
+import { DEFAULT_VISIT_DURATION_MINUTES } from "@/features/visits/duration";
+import { en } from "@/messages/en";
 import { saveStatusProps } from "@/lib/commands/save-state";
 import { appError } from "@/lib/errors/app-error";
 import { useConfirmedCall } from "@/lib/query/mutations";
@@ -30,9 +32,10 @@ import { useClinicTimeZone, useClinicToday } from "@/lib/datetime/client";
 import { formatClinicDateWithWeekday, formatClinicTime } from "@/lib/datetime/format";
 import { formatAgeToday } from "@/lib/ui/age";
 import { PatientSearch, splitTypedQuery } from "./patient-search";
-import { slotInstant } from "./slot-adapter";
-import { SlotConflictDialog } from "./slot-conflict-dialog";
-import { SlotSection, type SlotPlan } from "./slot-section";
+import { formatShifts, slotInstant } from "./slot-adapter";
+import { SlotWarningDialog } from "./slot-conflict-dialog";
+import { SlotSection, type SlotBoardView, type SlotPlan } from "./slot-section";
+import { useSlotWarning, warningFromReason } from "./use-slot-warning";
 import { useClinicDoctors } from "./use-doctors";
 import { useDuplicateLookup } from "./use-duplicate-lookup";
 
@@ -44,9 +47,12 @@ import { useDuplicateLookup } from "./use-duplicate-lookup";
  * Existing patient: `PatientSearch` (a link may name the patient, then the sheet opens on the plan), the doctor (clinicians
  * only), the day strip and the free slots from the database in the clinic's time (the earliest is preselected), an optional
  * reason, Book. New patient: "Register as new patient" opens `QuickRegisterForm` under the same slot choice; its submit
- * registers and books in the one command. A slot that is taken, off duty or blocked writes nothing and opens
- * `SlotConflictDialog`; confirming sends the same booking again flagged overbooked (with the matching override), so a refused
- * slot never leaves a patient behind.
+ * registers and books in the one command.
+ * CLQ-9: Book (and "Register and book") first assesses the time (`useSlotWarning`: the slot board, or `slot_check` for a typed time). A free
+ * slot is sent at once; a booked slot, a time outside the doctor's hours or a blocked time opens `SlotWarningDialog` BEFORE anything is
+ * sent, naming every cause; confirming sends the booking with the matching flags (`warningFlags`: overbook for a booked slot, the off-duty
+ * and block overrides). On the doctor's day off Book is disabled (D1). A slot refusal that still comes back (another desk booked it after
+ * the check) re-checks the time and opens the dialog with the fresh count, so a refused slot never leaves a patient behind.
  */
 type Stage = { kind: "find" } | { kind: "plan"; patient: PatientHit } | { kind: "register"; phone?: string; name?: string };
 
@@ -77,7 +83,9 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
   });
   const [reason, setReason] = useState("");
   const [assistRead, setAssistRead] = useState<{ key: string; value: SlotAssist | null } | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [board, setBoard] = useState<SlotBoardView | null>(null);
+  const [warning, setWarning] = useState<SlotWarning | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const lastWho = useRef<{ who: Who; name: string } | null>(null);
 
   // The patient a link named (`?patient=<id>`): read once through the existing guarded action.
@@ -134,7 +142,13 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
   const assistPending = doctorId !== "" && assistRead?.key !== assistKey;
   const assist = assistRead?.key === assistKey ? assistRead.value : null;
 
-  const edited = () => command.reset();
+  const doctorName = doctorList.find((d) => d.id === doctorId)?.label ?? "The doctor";
+  const assess = useSlotWarning({ board, doctorName, timeZone });
+
+  const edited = () => {
+    command.reset();
+    setNotice(null);
+  };
   const changePlan = (next: SlotPlan) => {
     setPlan(next);
     edited();
@@ -192,23 +206,46 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
       return result;
     }
     if (isSlotConflictReason(result.error.reason)) {
-      // Nothing was written: a definite refusal, so the next send is a new request (with the overbook flag).
+      // Nothing was written: a definite refusal (another desk took the slot after the check). The time is checked again and the dialog shows the
+      // fresh causes; confirming sends a new request with the flags.
       command.reset();
-      setConflict(result.error.reason ?? "SLOT_TAKEN");
+      const plannedTime = time;
+      const fresh = await assess(effectivePlan, plan.minutes ?? DEFAULT_VISIT_DURATION_MINUTES, { force: true });
+      setWarning(
+        fresh.kind === "warn"
+          ? fresh.warning
+          : warningFromReason(result.error.reason, { doctor: doctorName, time: plannedTime, date: plan.date, hours: formatShifts(board?.shifts ?? []) }),
+      );
       return undefined;
     }
     return result;
   };
 
-  const confirmConflict = () => {
-    const reasonCode = conflict;
-    const last = lastWho.current;
-    setConflict(null);
-    if (!last || !reasonCode) return;
-    void send(last.who, last.name, { overbook: true, offDuty: reasonCode === "SLOT_OFF_DUTY", block: reasonCode === "SLOT_BLOCKED" });
+  /** Book: warn before sending when the time is not a free slot (CLQ-9); a free slot is sent at once. */
+  const book = async (who: Who, name: string) => {
+    if (!doctorId || !plan.time) return undefined;
+    setNotice(null);
+    const a = await assess(effectivePlan, plan.minutes ?? DEFAULT_VISIT_DURATION_MINUTES);
+    if (a.kind === "free") return send(who, name);
+    if (a.kind === "warn") {
+      lastWho.current = { who, name };
+      setWarning(a.warning);
+      return undefined;
+    }
+    const message = a.kind === "day_off" ? en.scheduling.day_off_short : a.error.message;
+    setNotice(message);
+    return { ok: false as const, error: appError("CONFLICT", { message }) };
   };
 
-  const ready = doctors !== null && doctorId !== "" && plan.time !== null;
+  const confirmWarning = () => {
+    const w = warning;
+    const last = lastWho.current;
+    setWarning(null);
+    if (!last || !w) return;
+    void send(last.who, last.name, warningFlags(w));
+  };
+
+  const ready = doctors !== null && doctorId !== "" && plan.time !== null && !board?.dayOff;
   const noDoctor = doctors !== null && doctors.length === 0;
 
   const slots = doctors !== null && doctorId !== "" && (
@@ -216,6 +253,7 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
       doctors={doctorList}
       plan={effectivePlan}
       onPlanChange={changePlan}
+      onBoard={setBoard}
       preselect={!defaults.time}
       assist={assist ? { avgConsultMinutes: assist.avgConsultMinutes, preferredBand: assist.preferredBand } : null}
       assistPending={assistPending}
@@ -263,6 +301,11 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
           {slots}
           {reasonField}
           <ReminderConsentControl patientId={stage.patient.id} onlyWhenUnrecorded />
+          {notice && !command.error && (
+            <Alert tone="danger" data-slot-notice="">
+              {notice}
+            </Alert>
+          )}
           {command.error && (
             <Alert tone="danger">
               {command.error.message}
@@ -292,7 +335,7 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
                 requiresNetwork
                 disabled={!ready}
                 loading={command.pending}
-                onClick={() => void send({ patient_id: stage.patient.id }, stage.patient.name)}
+                onClick={() => void book({ patient_id: stage.patient.id }, stage.patient.name)}
               >
                 Book
               </Button>
@@ -323,8 +366,9 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
             onEdit={edited}
             saveStatus={saveStatus}
             onSubmit={(values: QuickRegisterValues) => {
+              if (board?.dayOff) return { ok: false, error: appError("CONFLICT", { message: en.scheduling.day_off_short }) };
               if (!ready) return { ok: false, error: appError("VALIDATION_FAILED", { message: "Choose a time for the appointment." }) };
-              return send({ new_patient: quickRegisterToPatientInput(values) }, values.name);
+              return book({ new_patient: quickRegisterToPatientInput(values) }, values.name);
             }}
           />
           <Button type="button" variant="ghost" onClick={() => setStage({ kind: "find" })} className="self-start">
@@ -332,7 +376,7 @@ function BookingBody({ defaults, onDone }: { defaults: BookingDefaults; onDone: 
           </Button>
         </>
       )}
-      <SlotConflictDialog reason={conflict} date={plan.date} time={plan.time} verb="Book" onConfirm={confirmConflict} onCancel={() => setConflict(null)} />
+      <SlotWarningDialog warning={warning} verb="Book" onConfirm={confirmWarning} onCancel={() => setWarning(null)} />
     </div>
   );
 }

@@ -29,6 +29,8 @@ function row(over: Partial<TodayRow>): TodayRow {
     time: "10:30",
     origin: "scheduled",
     overbooked: false,
+    outsideHours: false,
+    bookedAt: null,
     doctorId: "d1",
     doctorName: "Dr A Rao",
     arrivedAt: null,
@@ -85,6 +87,28 @@ describe("lanes", () => {
     expect(lanes.booked.map((r) => r.visitId)).toEqual(["b1", "b2"]);
     expect(lanes.waiting.map((r) => r.visitId)).toEqual(["w5", "w4", "w3"]);
     expect(lanes.done.map((r) => r.visitId)).toEqual(["d2", "d1"]);
+  });
+});
+
+describe("CLQ-9: two visits in one slot", () => {
+  it("the booked lane orders same-time rows by booking order, then by name (a row with no booking instant last)", () => {
+    const rows = [
+      row({ visitId: "late", name: "Aa", time: "11:00", bookedAt: "2031-03-04T03:00:00.000Z" }),
+      row({ visitId: "none", name: "Ab", time: "11:00", bookedAt: null }),
+      row({ visitId: "early", name: "Zz", time: "11:00", bookedAt: "2031-03-03T09:00:00.000Z" }),
+      row({ visitId: "same-b", name: "B", time: "11:00", bookedAt: "2031-03-04T03:00:00.000Z" }),
+      row({ visitId: "first", name: "Zz", time: "10:45", bookedAt: "2031-03-04T05:00:00.000Z" }),
+    ];
+    expect(groupIntoLanes(rows).booked.map((r) => r.visitId)).toEqual(["first", "early", "late", "same-b", "none"]);
+  });
+
+  it("the waiting lane still orders by priority, then token (booking order does not apply)", () => {
+    const rows = [
+      row({ visitId: "t2", status: "waiting", token: 2, priority: "normal", bookedAt: "2031-03-03T00:00:00.000Z" }),
+      row({ visitId: "t1", status: "waiting", token: 1, priority: "normal", bookedAt: "2031-03-04T00:00:00.000Z" }),
+      row({ visitId: "t3", status: "waiting", token: 3, priority: "urgent", bookedAt: "2031-03-05T00:00:00.000Z" }),
+    ];
+    expect(groupIntoLanes(rows).waiting.map((r) => r.visitId)).toEqual(["t3", "t1", "t2"]);
   });
 });
 

@@ -11,13 +11,18 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ChipGroup } from "@/components/ui/chip-group";
 import { SlotPicker, type Slot } from "@/components/ui/slot-picker";
 import { SmartAssistLabel } from "@/components/clinical/smart-assist-label";
-import { getAvailableSlots } from "@/features/visits/scheduling";
-import { freeSlotsOf as rangeFreeSlots, serverNowOf, type ScheduleRange } from "@/features/schedule/range";
+import { getSlotBoard } from "@/features/visits/scheduling";
+import { fill } from "@/features/visits/slot-conflicts";
+import { serverNowOf, slotLoadOf, type ScheduleRange, type SlotBoardView } from "@/features/schedule/range";
 import { suggestSlots, type FreeSlot, type TimeBand } from "@/features/visits/suggest-slots";
 import { useClinicTimeZone, useClinicToday } from "@/lib/datetime/client";
 import { formatClinicTime } from "@/lib/datetime/format";
+import { weekdayOfYmd } from "@/lib/datetime";
+import { en } from "@/messages/en";
 import type { DoctorChoice } from "./use-doctors";
-import { earliestSlot, slotLengths, toPickerSlots } from "./slot-adapter";
+import { toBoardView, viewFreeSlots, viewPickerSlots } from "./slot-adapter";
+
+export type { SlotBoardView } from "@/features/schedule/range";
 
 /**
  * SlotSection (V2-08 08-04b, R-15, R-16): the doctor, the day and the time of a booking, a move or a waitlist promotion,
@@ -25,7 +30,7 @@ import { earliestSlot, slotLengths, toPickerSlots } from "./slot-adapter";
  * the commands check again) and are shown in the clinic's wall-clock time through the slot adapter. In booking the earliest
  * free slot is preselected (`preselect`); in a move nothing is preselected. "Pick another time" takes any quarter hour: the
  * command refuses it when the doctor is off duty, blocked or booked, and the caller then asks for the overbooking or the
- * override (`SlotConflictDialog`).
+ * override (`SlotWarningDialog`, CLQ-9: warned before sending).
  *
  * Smart Assist (V2-08 08-05, AI-13, R-18): with `assist` (the clinic holds `assist.slots`) the top three free starts that cover the
  * doctor's average consult, ranked by the patient's usual time of day and then the earliest, show above the picker as chips
@@ -37,6 +42,10 @@ import { earliestSlot, slotLengths, toPickerSlots } from "./slot-adapter";
  * PR 2 review I-3: only a range a screen is showing counts (an ACTIVE query: the Schedule is mounted, so the live layer and its heartbeat keep it current).
  * A range held in the cache that no screen shows (the user left the Schedule; it may be minutes behind when a signal was lost) is never used: the sheet
  * asks the server. The section subscribes to that range, so a booking or a block made elsewhere while the sheet is open updates the picker.
+ * CLQ-9: the section reads the slot BOARD (`getSlotBoard` -> `slot_board`, or the range's `slot_load` with no call): the whole grid with the visits
+ * booked in each slot, the weekday's shifts and whether the date is the doctor's day off. A booked slot shows inline as "11:00 am · 1 booked" (D5) and
+ * stays selectable; preselection and Smart Assist offer only slots nobody is booked in. On a day off the picker is replaced by an alert (D1: appointments
+ * cannot be booked; a walk-in can). `onBoard` hands the loaded board to the sheet, which warns before it sends (`useSlotWarning`) with no second read.
  */
 export interface SlotPlan {
   doctorId: string;
@@ -62,12 +71,13 @@ export interface SlotSectionProps {
   assist?: { avgConsultMinutes: number | null; preferredBand: TimeBand | null } | null;
   /** The assist inputs are still being read: do not preselect yet. */
   assistPending?: boolean;
+  /** Called with the loaded slot board of the chosen doctor and date whenever it changes (null while loading or after a failed read). */
+  onBoard?: (board: SlotBoardView | null) => void;
 }
 
 interface Loaded {
   key: string;
-  slots: Slot[] | null;
-  minutes: Map<string, number>;
+  board: SlotBoardView | null;
   error: string | null;
 }
 
@@ -81,10 +91,10 @@ function shownRange(queryClient: QueryClient, doctorId: string, date: string): {
 }
 
 /**
- * The free slots of (doctor, date) from the range a screen is showing, or null when none shows them. Subscribed to the query cache: a re-read of that range
- * (a live signal or the heartbeat) or the Schedule leaving the screen gives a new answer while the sheet is open.
+ * The slot board of (doctor, date) from the range a screen is showing, or null when none shows it (or the range carries no `slot_load`). Subscribed to the
+ * query cache: a re-read of that range (a live signal or the heartbeat) or the Schedule leaving the screen gives a new answer while the sheet is open.
  */
-function useShownRangeSlots(doctorId: string, date: string, enabled: boolean, timeZone: string): { slots: Slot[]; minutes: Map<string, number> } | null {
+function useShownRangeBoard(doctorId: string, date: string, enabled: boolean, timeZone: string): SlotBoardView | null {
   const queryClient = useQueryClient();
   const subscribe = useCallback((onChange: () => void) => queryClient.getQueryCache().subscribe(onChange), [queryClient]);
   // A primitive snapshot (stable between renders): which range, and when its data last changed.
@@ -101,14 +111,14 @@ function useShownRangeSlots(doctorId: string, date: string, enabled: boolean, ti
     if (!snapshot) return null;
     const range = shownRange(queryClient, doctorId, date)?.range;
     if (!range) return null;
-    const free = rangeFreeSlots(range, doctorId, date, timeZone, serverNowOf(range));
-    return { slots: free.map((f) => ({ time: f.time })), minutes: new Map(free.map((f) => [f.time, f.minutes])) };
+    return slotLoadOf(range, doctorId, date, timeZone, serverNowOf(range));
   }, [snapshot, queryClient, doctorId, date, timeZone]);
 }
 
-/** Free grid slots (clinic `HH:mm` and length) for the suggestions. */
-function freeSlotsOf(minutes: ReadonlyMap<string, number>): FreeSlot[] {
-  return [...minutes].map(([time, length]) => ({ time, minutes: length }));
+/** The weekday of a clinic date as the day-off alert says it ("Sunday"). */
+function weekdayText(date: string): string {
+  const day = weekdayOfYmd(date);
+  return day.charAt(0).toUpperCase() + day.slice(1);
 }
 
 export function SlotSection({
@@ -120,6 +130,7 @@ export function SlotSection({
   days = 21,
   assist = null,
   assistPending = false,
+  onBoard,
 }: SlotSectionProps) {
   const timeZone = useClinicTimeZone();
   const today = useClinicToday();
@@ -132,24 +143,20 @@ export function SlotSection({
 
   // The Schedule on screen holds this day (a booking, not a move): no call, and the picker follows its live updates. The first try only: "Try again"
   // always asks the server.
-  const held = useShownRangeSlots(plan.doctorId, plan.date, !excludeVisitId && attempt === 0, timeZone);
+  const held = useShownRangeBoard(plan.doctorId, plan.date, !excludeVisitId && attempt === 0, timeZone);
   useEffect(() => {
     if (!plan.doctorId || held) return;
     let live = true;
-    void getAvailableSlots(plan.doctorId, plan.date, excludeVisitId)
+    void getSlotBoard(plan.doctorId, plan.date, excludeVisitId)
       .then((result) => {
         if (!live) return;
         if (!result.ok) {
-          setLoaded({ key, slots: null, minutes: new Map(), error: result.error.message });
+          setLoaded({ key, board: null, error: result.error.message });
           return;
         }
-        // A slot that has started is not offered: the command refuses a time that has passed (SLOT_IN_PAST).
-        const upcoming = result.value.filter((s) => Date.parse(s.start) >= Date.now());
-        const slots = toPickerSlots(upcoming, timeZone);
-        const minutes = slotLengths(upcoming, timeZone);
-        setLoaded({ key, slots, minutes, error: null });
+        setLoaded({ key, board: toBoardView(result.value, timeZone, Date.now()), error: null });
       })
-      .catch(() => live && setLoaded({ key, slots: null, minutes: new Map(), error: "Couldn't load the free slots." }));
+      .catch(() => live && setLoaded({ key, board: null, error: "Couldn't load the slots." }));
     return () => {
       live = false;
     };
@@ -158,27 +165,33 @@ export function SlotSection({
   }, [key, timeZone, held]);
 
   const current = useMemo<Loaded | null>(
-    () => (held ? { key, slots: held.slots, minutes: held.minutes, error: null } : loaded?.key === key ? loaded : null),
+    () => (held ? { key, board: held, error: null } : loaded?.key === key ? loaded : null),
     [held, key, loaded],
   );
-  const slots = current?.slots ?? [];
+  const board = current?.board ?? null;
+  const slots: Slot[] = useMemo(() => (board ? viewPickerSlots(board) : []), [board]);
+  const free: FreeSlot[] = useMemo(() => (board ? viewFreeSlots(board) : []), [board]);
+  const minutesOf = (time: string) => board?.byTime.get(time)?.minutes ?? null;
+
+  // The sheet warns from the same board (no second read).
+  useEffect(() => {
+    onBoard?.(board);
+  }, [board, onBoard]);
+
   const suggestions = useMemo(
-    () =>
-      assist && current?.slots
-        ? suggestSlots({ slots: freeSlotsOf(current.minutes), avgConsultMinutes: assist.avgConsultMinutes, preferredBand: assist.preferredBand })
-        : null,
-    [assist, current],
+    () => (assist && board && !board.dayOff ? suggestSlots({ slots: free, avgConsultMinutes: assist.avgConsultMinutes, preferredBand: assist.preferredBand }) : null),
+    [assist, board, free],
   );
 
-  // Preselect once per list: the first suggestion (Smart Assist), else the earliest free slot; never over a chosen time.
+  // Preselect once per list: the first suggestion (Smart Assist), else the earliest slot nobody is booked in; never over a chosen time, never on a day off.
   useEffect(() => {
-    if (!preselect || assistPending || !current?.slots || plan.time !== null || preselected.current === key) return;
-    const pick = suggestions?.top[0]?.time ?? earliestSlot(current.slots);
+    if (!preselect || assistPending || !board || board.dayOff || plan.time !== null || preselected.current === key) return;
+    const pick = suggestions?.top[0]?.time ?? free[0]?.time ?? null;
     preselected.current = key;
-    if (pick) onPlanChange({ ...plan, time: pick, minutes: current.minutes.get(pick) ?? null });
-  }, [preselect, assistPending, current, plan, key, suggestions, onPlanChange]);
+    if (pick) onPlanChange({ ...plan, time: pick, minutes: board.byTime.get(pick)?.minutes ?? null });
+  }, [preselect, assistPending, board, free, plan, key, suggestions, onPlanChange]);
 
-  const handPicked = plan.time !== null && current?.slots != null && !slots.some((s) => s.time === plan.time);
+  const handPicked = plan.time !== null && board !== null && !board.byTime.has(plan.time);
   const doctorName = doctors.find((d) => d.id === plan.doctorId)?.label ?? "The doctor";
 
   return (
@@ -212,7 +225,7 @@ export function SlotSection({
           }}
         />
       </div>
-      {!current && <p className="text-body-sm text-fg-muted">Loading free slots…</p>}
+      {!current && <p className="text-body-sm text-fg-muted">Loading slots…</p>}
       {current?.error && (
         <Alert
           tone="danger"
@@ -225,12 +238,16 @@ export function SlotSection({
           {current.error}
         </Alert>
       )}
-      {current && !current.error && (
+      {board?.dayOff && (
+        <div data-day-off="">
+          <Alert tone="warning">{fill(en.scheduling.day_off, { doctor: doctorName, weekday: weekdayText(plan.date) })}</Alert>
+        </div>
+      )}
+      {board && !board.dayOff && (
         <>
-          {slots.length === 0 && (
+          {free.length === 0 && (
             <p className="text-body-sm text-fg-muted" data-no-free-slots="">
-              {doctorName} has no free slot on this day: they may be off duty, blocked or fully booked. Pick another day, or choose
-              another time below.
+              {fill(en.scheduling.no_free_slot, { doctor: doctorName })}
             </p>
           )}
           {suggestions && suggestions.top.length > 0 && (
@@ -247,7 +264,7 @@ export function SlotSection({
                 value={suggestions.top.some((s) => s.time === plan.time) ? (plan.time ?? "") : ""}
                 onValueChange={(time) => {
                   setOtherTime(false);
-                  onPlanChange({ ...plan, time, minutes: current.minutes.get(time) ?? null });
+                  onPlanChange({ ...plan, time, minutes: minutesOf(time) });
                 }}
                 items={suggestions.top.map((s) => ({
                   value: s.time,
@@ -261,7 +278,7 @@ export function SlotSection({
                   size="sm"
                   variant="ghost"
                   className="self-start"
-                  onClick={() => onPlanChange({ ...plan, time: suggestions.nextFree!.time, minutes: current.minutes.get(suggestions.nextFree!.time) ?? null })}
+                  onClick={() => onPlanChange({ ...plan, time: suggestions.nextFree!.time, minutes: minutesOf(suggestions.nextFree!.time) })}
                 >
                   Next free: {formatClinicTime(suggestions.nextFree.time)}
                 </Button>
@@ -273,11 +290,11 @@ export function SlotSection({
             value={handPicked ? null : plan.time}
             onValueChange={(time) => {
               setOtherTime(false);
-              onPlanChange({ ...plan, time, minutes: current.minutes.get(time) ?? null });
+              onPlanChange({ ...plan, time, minutes: minutesOf(time) });
             }}
           />
           {otherTime || handPicked ? (
-            <Field label="Other time" hint="Any time of the day. The doctor's shifts and bookings are checked when you save.">
+            <Field label="Other time" hint={en.scheduling.other_time_hint}>
               <Input
                 type="time"
                 step={900}

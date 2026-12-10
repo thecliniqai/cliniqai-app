@@ -5,7 +5,7 @@
  */
 import { addDaysYmd, startOfMonthYmd, ymdOf, zonedDateTimeToUtcIso } from "@/lib/datetime";
 import type { ScheduleRange } from "./range";
-import { weekStart, type FreeSlot, type ScheduleAppointment, type ScheduleBlockView } from "./schema";
+import { byBookedAt, weekStart, type FreeSlot, type ScheduleAppointment, type ScheduleBlockView } from "./schema";
 
 /** Days in the month grid: six Monday-to-Sunday weeks, which hold every month, and exactly the range cap (42 days). */
 export const MONTH_GRID_DAYS = 42;
@@ -107,7 +107,7 @@ function layOut(appointments: ScheduleAppointment[], rowMinutes: number): GridAp
       const end = Math.max(start + 5, minuteOf(appointment.endTime) <= start ? DAY_END : minuteOf(appointment.endTime));
       return { appointment, start, end, lane: 0, lanes: 1 };
     })
-    .sort((a, b) => a.start - b.start || a.end - b.end || a.appointment.name.localeCompare(b.appointment.name));
+    .sort((a, b) => a.start - b.start || a.end - b.end || byBookedAt(a.appointment, b.appointment) || a.appointment.name.localeCompare(b.appointment.name));
   const drawnEnd = (item: (typeof items)[number]) => Math.max(item.end, item.start + rowMinutes);
   let group: typeof items = [];
   let groupEnd = -1;

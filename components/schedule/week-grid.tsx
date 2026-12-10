@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CalendarClock, X } from "lucide-react";
+import { CalendarClock, Clock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { STATUS_CHIP_TONE } from "@/components/clinical/status-chip";
@@ -243,7 +243,7 @@ function AppointmentBlock({
         <PopoverTrigger asChild>
           <button
             type="button"
-            aria-label={`${a.name}, ${formatClinicTime(a.time)} to ${formatClinicTime(a.endTime)}, ${status.label}${a.overbooked ? ", overbooked" : ""}`}
+            aria-label={`${a.name}, ${formatClinicTime(a.time)} to ${formatClinicTime(a.endTime)}, ${status.label}${a.overbooked ? ", overbooked" : ""}${a.outsideHours ? ", outside hours" : ""}`}
             data-appointment-block=""
             className={cn(
               "flex h-full w-full flex-col items-start overflow-hidden rounded-sm border-l-4 px-1.5 py-0.5 text-left text-caption focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
@@ -252,7 +252,10 @@ function AppointmentBlock({
             )}
             style={{ borderLeftColor: `var(--color-status-${status.tone}-border, currentColor)` }}
           >
-            <span className="font-semibold tabular-nums">{formatClinicTime(a.time)}</span>
+            <span className="inline-flex items-center gap-0.5 font-semibold tabular-nums">
+              {formatClinicTime(a.time)}
+              {a.outsideHours && <Clock aria-hidden="true" data-outside-hours-icon="" className="size-3 shrink-0" strokeWidth={2} />}
+            </span>
             <span className="w-full truncate">{a.name}</span>
           </button>
         </PopoverTrigger>

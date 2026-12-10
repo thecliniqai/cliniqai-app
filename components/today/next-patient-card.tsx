@@ -1,5 +1,6 @@
 "use client";
 
+import { OutsideHoursFlag } from "@/components/clinical/outside-hours-flag";
 import { TokenChip } from "@/components/clinical/token-chip";
 import { AllergyFlag, PriorityFlag, RowButtons, type TodayRowViewProps } from "./today-row";
 import { chipBalance, type TodayRow } from "@/features/today/schema";
@@ -27,6 +28,7 @@ export function NextPatientCard({ row, ...handlers }: NextPatientCardProps) {
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-fg-muted">
           {[row.age, row.sex].filter(Boolean).join(" · ")}
           <PriorityFlag priority={row.priority} />
+          {row.outsideHours && <OutsideHoursFlag />}
           {row.hasAllergy && <AllergyFlag />}
         </p>
       </div>

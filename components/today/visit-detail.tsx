@@ -77,6 +77,14 @@ export function VisitDetail({ row, headingLevel = 2 }: { row: TodayRow; headingL
               <dd className="text-fg">Overbooked</dd>
             </>
           )}
+          {row.outsideHours && (
+            <>
+              <dt className="text-fg-muted">Hours</dt>
+              <dd className="text-fg" data-outside-hours-detail="">
+                Outside the doctor&apos;s hours
+              </dd>
+            </>
+          )}
           {row.phone && (
             <>
               <dt className="text-fg-muted">Mobile</dt>
