@@ -16,13 +16,16 @@ import {
 import { notify } from "@/components/ui/toast";
 import { SaveStatus } from "@/components/clinical/save-status";
 import { PatientSearch, registerHref } from "@/components/front-desk/patient-search";
-import { SlotConflictDialog } from "@/components/front-desk/slot-conflict-dialog";
-import { SlotSection, type SlotPlan } from "@/components/front-desk/slot-section";
-import { slotInstant } from "@/components/front-desk/slot-adapter";
+import { SlotWarningDialog } from "@/components/front-desk/slot-conflict-dialog";
+import { SlotSection, type SlotBoardView, type SlotPlan } from "@/components/front-desk/slot-section";
+import { formatShifts, slotInstant } from "@/components/front-desk/slot-adapter";
+import { useSlotWarning, warningFromReason } from "@/components/front-desk/use-slot-warning";
 import { useClinicDoctors, type DoctorChoice } from "@/components/front-desk/use-doctors";
 import type { PatientHit } from "@/features/patients/search";
 import type { ScheduleData, WaitlistView } from "@/features/schedule/schema";
-import { isSlotConflictReason } from "@/features/visits/slot-conflicts";
+import { isSlotConflictReason, type SlotWarning } from "@/features/visits/slot-conflicts";
+import { DEFAULT_VISIT_DURATION_MINUTES } from "@/features/visits/duration";
+import { en } from "@/messages/en";
 import { addToWaitlist, promoteWaitlistEntry } from "@/features/waitlist/actions";
 import { saveStatusProps } from "@/lib/commands/save-state";
 import { useConfirmedCall } from "@/lib/query/mutations";
@@ -34,8 +37,9 @@ import { formatClinicDateWithWeekday, formatClinicTime } from "@/lib/datetime/fo
  * WaitlistSheet (V2-08 08-04b, D-08, R-15; the v1 waitlist drawer): the day's waitlist, "Add to waitlist" and "Book a slot" for an
  * entry. Adding is one command (`add_to_waitlist`) for a patient found with `PatientSearch` (a new patient is registered first
  * from the Patients register link: a waitlist entry needs a patient). Promoting is one command (`promote_waitlist_entry`): the
- * same slot choice as booking, the slot is checked like a booking, and a refused slot opens `SlotConflictDialog` before the
- * entry is booked flagged overbooked. A cancelled appointment promotes the next waiting entry by itself (`cancel_visit`).
+ * same slot choice as booking; CLQ-9: the time is assessed before it is sent, and a booked slot, a time outside the doctor's hours or a
+ * blocked time opens `SlotWarningDialog` first. The command has one flag (`p_overbook`: staff confirmed the warning); the server sets
+ * `is_overbooked` only when the slot is really taken. A day off disables the promotion (D1). A cancelled appointment promotes the next waiting entry by itself (`cancel_visit`).
  */
 const PRIORITIES = [
   { value: "0", label: "Normal" },
@@ -143,7 +147,11 @@ function PromoteForm({ entry, data, doctors, onDone }: { entry: WaitlistView; da
     time: null,
     minutes: null,
   });
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [board, setBoard] = useState<SlotBoardView | null>(null);
+  const [warning, setWarning] = useState<SlotWarning | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const doctorName = doctors.find((d) => d.id === plan.doctorId)?.label ?? "The doctor";
+  const assess = useSlotWarning({ board, doctorName, timeZone });
   const lastSend = useRef<(() => Promise<unknown>) | null>(null);
   const saveStatus = { ...saveStatusProps(command), onRetry: command.saveState === "error" ? () => void lastSend.current?.() : undefined };
 
@@ -171,30 +179,45 @@ function PromoteForm({ entry, data, doctors, onDone }: { entry: WaitlistView; da
     }
     if (isSlotConflictReason(result.error.reason)) {
       command.reset();
-      setConflict(result.error.reason ?? "SLOT_TAKEN");
+      const fresh = await assess(plan, plan.minutes ?? DEFAULT_VISIT_DURATION_MINUTES, { force: true });
+      setWarning(
+        fresh.kind === "warn"
+          ? fresh.warning
+          : warningFromReason(result.error.reason, { doctor: doctorName, time, date: plan.date, hours: formatShifts(board?.shifts ?? []) }),
+      );
     }
+  };
+
+  /** Book this slot: warn before sending when the time is not a free slot (CLQ-9). */
+  const promote = async () => {
+    if (!plan.time) return;
+    setNotice(null);
+    const a = await assess(plan, plan.minutes ?? DEFAULT_VISIT_DURATION_MINUTES);
+    if (a.kind === "free") return send();
+    if (a.kind === "warn") return setWarning(a.warning);
+    setNotice(a.kind === "day_off" ? en.scheduling.day_off_short : a.error.message);
   };
 
   return (
     <div className="flex flex-col gap-3 rounded-md border border-border bg-surface-soft p-3" data-waitlist-promote={entry.id}>
-      <SlotSection doctors={doctors} plan={plan} onPlanChange={(next) => { setPlan(next); command.reset(); }} preselect />
+      <SlotSection doctors={doctors} plan={plan} onPlanChange={(next) => { setPlan(next); command.reset(); setNotice(null); }} onBoard={setBoard} preselect />
+      {notice && !command.error && <Alert tone="danger">{notice}</Alert>}
       {command.error && <Alert tone="danger">{command.error.message}</Alert>}
       <div className="flex items-center justify-end gap-3">
         <SaveStatus {...saveStatus} />
-        <Button type="button" requiresNetwork disabled={plan.time === null} loading={command.pending} onClick={() => void send()}>
+        <Button type="button" requiresNetwork disabled={plan.time === null || board?.dayOff === true} loading={command.pending} onClick={() => void promote()}>
           Book this slot
         </Button>
       </div>
-      <SlotConflictDialog
-        reason={conflict}
-        date={plan.date}
-        time={plan.time}
+      <SlotWarningDialog
+        warning={warning}
         verb="Book"
         onConfirm={() => {
-          setConflict(null);
+          setWarning(null);
+          // Any warning confirmed: the one flag; the server marks the visit overbooked only when the slot is really taken (000196, 6.4).
           void send(true);
         }}
-        onCancel={() => setConflict(null)}
+        onCancel={() => setWarning(null)}
       />
     </div>
   );

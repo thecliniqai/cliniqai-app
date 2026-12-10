@@ -52,6 +52,9 @@ const visitSchema = z.object({
   status: z.enum(VISIT_STATUSES),
   scheduled_at: z.string().nullable(),
   is_overbooked: z.boolean(),
+  // CLQ-9 (000196): the stored "outside hours" marker and the booking instant; optional so an answer from an older database still parses.
+  booked_outside_hours: z.boolean().optional().default(false),
+  created_at: z.string().optional(),
   signed_at: z.string().nullable(),
   row_version: z.number().int().nonnegative(),
   patient: z
@@ -153,6 +156,8 @@ export function buildTodayBoard(raw: unknown, role: UserRole, options: { now?: D
       time: clock ? hhmm(clock) : null,
       origin: v.origin_type,
       overbooked: v.is_overbooked,
+      outsideHours: v.origin_type === "scheduled" && v.booked_outside_hours,
+      bookedAt: v.created_at ?? null,
       doctorId: v.doctor_id,
       doctorName: doctors[v.doctor_id] ?? "Doctor",
       arrivedAt: token ? hhmm(clockOf(token.created_at, timeZone)) : null,

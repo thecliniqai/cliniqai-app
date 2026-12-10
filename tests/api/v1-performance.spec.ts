@@ -4,6 +4,7 @@ import { getAdminClient } from "../helpers/supabase-admin";
 import { seedTenantWithOwner, addMemberToTenant } from "../helpers/tenants";
 import { getPatient } from "@/features/patients/service";
 import { ctxFor } from "../helpers/context";
+import { notOnSunday } from "../helpers/front-desk-commands";
 import { registerAndBook } from "@/features/visits/scheduling-service";
 
 describe("Phase 06-05 Task 3: Performance Benchmarks for Core Clinical Actions (Roadmap Success Criterion 3)", () => {
@@ -75,7 +76,8 @@ describe("Phase 06-05 Task 3: Performance Benchmarks for Core Clinical Actions (
     it("creates an appointment with conflict detection and outbox enqueue in < 800ms (SLA: < 2000ms)", async () => {
       const admin = getAdminClient();
 
-      const scheduledAt = new Date(Date.now() + 86400000).toISOString();
+      // CLQ-9 (000196, D1): never on the default schedule's Sunday (a day off refuses even with the off-duty override).
+      const scheduledAt = notOnSunday(new Date(Date.now() + 86400000).toISOString());
 
       // The clinic user's booking path (slot/conflict check + visit insert + outbox), on the owner's own client.
       const t0 = performance.now();

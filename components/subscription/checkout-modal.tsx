@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { PRODUCT_NAME } from "@/lib/design/brand";
 
 /**
  * The mandate checkout (V2-13b 13B-02, D-19; SUB §5.4): Razorpay Standard Checkout as an in-page modal (`handler`, no
@@ -63,7 +64,8 @@ function RazorpayCheckout({ keyId, subscriptionId, onDone }: { keyId: string | n
       new Razorpay({
         key: keyId,
         subscription_id: subscriptionId,
-        name: "ClinicOS",
+        // CLQ-13 D10: the sheet carries the product name (lib/design/brand.ts).
+        name: PRODUCT_NAME,
         description: "Standard plan",
         handler: (response: RazorpayResponse) => onDone(toResult(response)),
         modal: { ondismiss: () => onDone({ kind: "dismissed" }), confirm_close: true },

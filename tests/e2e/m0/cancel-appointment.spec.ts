@@ -63,7 +63,7 @@ test("cancel a booked visit → cancelled, slot free again for a booking without
   await setSlot(sheet, ux, "10:00", doctorId);
   await ux.click(sheet.getByRole("button", { name: "Book", exact: true }), "Book");
   await expect(sheet).toHaveCount(0);
-  await expect(conflictDialog(page, "Slot Already Booked")).toHaveCount(0);
+  await expect(conflictDialog(page, "Slot already booked")).toHaveCount(0);
   await expect(appointmentOf(page, nextName)).toBeVisible();
 
   const rebooked = await visitsOf(tenantA.id, next.id);

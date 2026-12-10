@@ -90,6 +90,8 @@ describe("reschedule_visit: one transaction", () => {
           old_status: "booked",
           new_status: "booked",
           is_overbooked: false,
+          // CLQ-9 (000196, L-2): the move records whether the new time is outside the doctor's hours.
+          booked_outside_hours: false,
           old_scheduled_at: "2031-03-03T05:30:00Z",
           new_scheduled_at: "2031-03-04T06:00:00Z",
         },
@@ -224,34 +226,67 @@ describe("reschedule_visit: the slot", () => {
     expect(new Date((await schedRow(mine)).scheduled_at as string).toISOString()).toBe(ist(week, 0, 11, 10));
   });
 
-  it("outside the doctor's hours is SLOT_OFF_DUTY; the override books it flagged overbooked; a clinic-wide block is SLOT_BLOCKED", async () => {
+  it("outside the doctor's hours is SLOT_OFF_DUTY (a day off SLOT_DAY_OFF); the override moves it marked outside hours, not overbooked; a clinic-wide block is SLOT_BLOCKED", async () => {
     const week = 8;
     const visitId = await booked(ist(week, 0, 11, 0));
     const between = ist(week, 1, 14, 0); // between the two shifts
     const off = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, between));
     expect(off.error).toMatchObject({ code: "P0001", message: "SLOT_OFF_DUTY" });
     const sunday = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, ist(week, 6, 11, 0)));
-    expect(sunday.error).toMatchObject({ message: "SLOT_OFF_DUTY" });
+    expect(sunday.error).toMatchObject({ message: "SLOT_DAY_OFF" }); // CLQ-9 D1: the default schedule's Sunday
     const forced = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, between, { p_override_off_duty: true }));
     expect(forced.error).toBeNull();
-    expect(forced.data).toMatchObject({ is_overbooked: true });
-    expect(await schedRow(visitId)).toMatchObject({ is_overbooked: true });
+    expect(forced.data).toMatchObject({ is_overbooked: false });
+    expect(await schedRow(visitId)).toMatchObject({ is_overbooked: false, booked_outside_hours: true });
 
     await seedBlock(tenantA, ist(week, 2, 11, 0), ist(week, 2, 12, 0), null);
     const blocked = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, ist(week, 2, 11, 30)));
     expect(blocked.error).toMatchObject({ message: "SLOT_BLOCKED" });
     const through = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, ist(week, 2, 11, 30), { p_override_block: true }));
     expect(through.error).toBeNull();
-    expect(await schedRow(visitId)).toMatchObject({ is_overbooked: false }); // into a block only: not overbooked
+    // Into a block only: not overbooked, and back inside the shifts the marker is cleared.
+    expect(await schedRow(visitId)).toMatchObject({ is_overbooked: false, booked_outside_hours: false });
   });
 
-  it("p_overbook skips every check and flags the visit", async () => {
+  it("p_overbook skips off-duty, blocked and taken (not the day off): flagged only when the new slot is really taken", async () => {
     const week = 9;
     await booked(ist(week, 1, 11, 0));
     const visitId = await booked(ist(week, 0, 11, 0));
     const res = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, ist(week, 1, 11, 0), { p_overbook: true }));
     expect(res.error).toBeNull();
     expect(await schedRow(visitId)).toMatchObject({ is_overbooked: true });
+    // Moved on with p_overbook into a free slot: not overbooked any more (it holds that slot).
+    const free = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, ist(week, 2, 11, 0), { p_overbook: true }));
+    expect(free.error).toBeNull();
+    expect(free.data).toMatchObject({ is_overbooked: false });
+    expect(await schedRow(visitId)).toMatchObject({ is_overbooked: false });
+  });
+
+  it("CLQ-9 D1: moving onto a day off is SLOT_DAY_OFF with every flag combination, and the visit stays", async () => {
+    const week = nextWeek();
+    const visitId = await booked(ist(week, 0, 11, 0));
+    const before = await schedRow(visitId);
+    const blockId = await seedBlock(tenantA, ist(week, 2, 0, 0), ist(week, 3, 0, 0), null); // Wednesday: an all-day clinic block (D3)
+    expect((await getAdminClient().from("schedule_blocks").update({ all_day: true }).eq("id", blockId)).error).toBeNull();
+    for (const to of [ist(week, 6, 11, 0), ist(week, 2, 11, 0)]) {
+      for (const p_overbook of [false, true]) for (const p_override_off_duty of [false, true]) for (const p_override_block of [false, true]) {
+        const res = await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, to, { p_overbook, p_override_off_duty, p_override_block }));
+        expect(res.error, `${to} ${p_overbook}/${p_override_off_duty}/${p_override_block}`).toMatchObject({ code: "P0001", message: "SLOT_DAY_OFF" });
+      }
+    }
+    expect(await schedRow(visitId)).toEqual(before);
+    expect(await auditRows(tenantA.tenantId, "visit.reschedule", visitId)).toEqual([]);
+  });
+
+  it("CLQ-9: the marker follows the move: into off duty with the override sets it, back into the shifts clears it; one row_version bump per move", async () => {
+    const week = nextWeek();
+    const visitId = await booked(ist(week, 0, 11, 0));
+    const v0 = (await schedRow(visitId)).row_version as number;
+    expect((await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, ist(week, 0, 15, 0), { p_override_off_duty: true }))).error).toBeNull();
+    const out = await schedRow(visitId);
+    expect(out).toMatchObject({ booked_outside_hours: true, is_overbooked: false, row_version: v0 + 1 });
+    expect((await callReschedule(tenantA.client, rescheduleArgs(tenantA, visitId, ist(week, 0, 11, 30)))).error).toBeNull();
+    expect(await schedRow(visitId)).toMatchObject({ booked_outside_hours: false, is_overbooked: false, row_version: v0 + 2 });
   });
 
   it("a NULL schedule is the default hours (R-9): 03:00 is off duty, 11:00 is not", async () => {

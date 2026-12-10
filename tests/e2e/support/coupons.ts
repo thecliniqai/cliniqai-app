@@ -74,6 +74,16 @@ export async function onboardingOwner(page: Page, label: string): Promise<Seeded
   return owner;
 }
 
+/** CLQ-13: the onboarding offer-code field is folded behind "Have an offer code?"; opens it (after hydration). */
+export async function openOfferCode(page: Page): Promise<void> {
+  const toggle = page.getByRole("button", { name: "Have an offer code?" });
+  await expect(toggle).toBeVisible();
+  await expect(async () => {
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await expect(page.getByLabel(/^Offer code/)).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+}
+
 /** A platform admin for the SQL actor rule (§8.1), created once per call; returns its user id. */
 export function platformAdmin(userId: string): string {
   psql(`insert into public.platform_admins (user_id, granted_by) values ('${userId}', '${userId}') on conflict do nothing`);

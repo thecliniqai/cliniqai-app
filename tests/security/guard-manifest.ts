@@ -245,7 +245,7 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/auth/actions.ts#completeSignupAction":
     { self: "V2-13b 13B-02 (AUTH §3.1): the owner signup's last step on the caller's own fresh emailed-code session: sets the entered password again (pre-account hijack guard), signs out the other sessions; password field only." },
   "features/auth/actions.ts#endOtherSessionsAfterSignupAction":
-    { authenticated: "CLQ-14 (AUTH §3.1): after the signup page's password sign-in, ends every other session of the caller's own account (the emailed-code one) through signOutOtherSessions (server-only, scope others); no input, the verified session only, keeps the caller's session, no tenant data." },
+    { self: "CLQ-14 (AUTH §3.1): after the signup page's password sign-in, ends every other session of the caller's own account (the emailed-code one) through signOutOtherSessions (server-only, scope others); no input, the verified session only, keeps the caller's session, no tenant data." },
   "features/auth/actions.ts#signupVerifyGateAction":
     { publicToken: "V2-13b 13B-02 (AUTH §3.1): before each signup code check (no session yet) the address spends one hit of its own signup.verify budget (5 per 15 min, key = HMAC of the address); anything but an email is refused before any data access; answers allowed or not, nothing else." },
   "features/auth/actions.ts#changePasswordAction":
@@ -493,6 +493,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/visits/scheduling.ts#markNoShow": "appointments:edit",
   "features/visits/scheduling.ts#confirmAppointment": "appointments:edit",
   "features/visits/scheduling.ts#getAvailableSlots": "appointments:view",
+  "features/visits/scheduling.ts#getSlotBoard": "appointments:view",
+  "features/visits/scheduling.ts#checkSlot": "appointments:view",
   "features/visits/scheduling.ts#getSlotAssist": "appointments:view",
   "features/visits/scheduling.ts#getRescheduleTarget": "appointments:view",
   "features/visits/scheduling.ts#createScheduleBlock": "appointments:edit",
@@ -693,10 +695,11 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     keys: ["rows", "generatedAt", "today", "timeZone"],
   },
   // V2-09e 09E-12 (R-10, T-09E-02): the Schedule's range read for the client data layer; the same legs as the board, on the current week.
+  // CLQ-9 (000196): slot_load, per-slot booked counts and held flags for the session's own clinic (counts only, no patient data).
   "app/api/schedule/range/route.ts#GET": {
     kind: "session-board",
     permission: "appointments:view",
-    keys: ["from", "to", "zone", "server_now", "versions", "clinicians", "blocks", "visits", "waitlist", "slots"],
+    keys: ["from", "to", "zone", "server_now", "versions", "clinicians", "blocks", "visits", "waitlist", "slots", "slot_load"],
     currentWeek: true,
   },
   "app/api/prescriptions/medicines/route.ts#GET": {

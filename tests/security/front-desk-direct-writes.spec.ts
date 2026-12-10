@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { createVisit } from "../helpers/seed-visit";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
-import { callWalkIn, callRegisterAndBook, registerAndBookArgs, seedPatient, walkInArgs } from "../helpers/front-desk-commands";
+import { callWalkIn, callRegisterAndBook, notOnSunday, registerAndBookArgs, seedPatient, walkInArgs } from "../helpers/front-desk-commands";
 import { addToWaitlistArgs, callAddToWaitlist } from "../helpers/scheduling-commands";
 
 const admin = getAdminClient();
@@ -67,7 +67,8 @@ describe("S-1: no member inserts a visit", () => {
 
     const booked = await callRegisterAndBook(
       receptionist.client,
-      registerAndBookArgs(receptionist, new Date(Date.now() + 40 * 86_400_000).toISOString(), {
+      // CLQ-9 (000196, D1): never on the default schedule's Sunday (a day off refuses even an overbooking).
+      registerAndBookArgs(receptionist, notOnSunday(new Date(Date.now() + 40 * 86_400_000).toISOString()), {
         p_patient_id: patientId,
         p_doctor_id: doctor.userId,
         p_overbook: true,

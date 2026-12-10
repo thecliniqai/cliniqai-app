@@ -14,7 +14,7 @@
 -- Concurrent producers (one row per window) are proven in tests/jobs/reminder-scan-db.spec.ts (two sessions; pgTAP runs in one).
 -- The file rolls back. Synthetic data only (reserved 900001xxxx mobile numbers).
 begin;
-select plan(50);
+select plan(52);
 
 -- Fixtures ------------------------------------------------------------------------------------------------------------------------------------
 -- A: full clinic, Asia/Kolkata, default windows {24,2} and quiet hours 21:00-08:00. W: full clinic, windows {4,2}. L: locked. O: reminders off.
@@ -300,6 +300,21 @@ select is((select j.schedule || '|' || j.command from cron.job j where j.jobname
 select is(ops.enqueue_reminder_scan(), ops.enqueue_reminder_scan(), 'two ticks in one 5-minute slot are one job (dedupe key)');
 select matches((select j.dedupe_key from ops.jobs j where j.kind = 'reminder.scan' order by j.created_at desc limit 1),
   '^reminder-scan:[0-9]{8}T[0-9]{2}[0-5][05]$', 'the dedupe key names the 5-minute slot');
+
+
+-- 7. CLQ-9 (000196): an outside-hours visit (not overbooked, its own marker) and an overbooked visit in the same slot get their reminders
+--    exactly as a regular booking (the producer reads neither flag). 15:00 IST is outside the owner's default shifts on every day.
+insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, status, scheduled_at, is_overbooked, created_by) values
+  ('c1624000-0000-4000-8000-00000000c901', 'c1624000-0000-4000-8000-00000000000a', 'c1624000-0000-4000-8000-000000001001',
+   'c1624000-0000-4000-8000-000000000101', 'scheduled', 'booked', pg_temp.t('29 hours'), false, 'c1624000-0000-4000-8000-000000000101');
+select pg_temp.visit('c1624000-0000-4000-8000-00000000c902', 'c1624000-0000-4000-8000-00000000000a', 'c1624000-0000-4000-8000-000000001006',
+                     'c1624000-0000-4000-8000-000000000101', pg_temp.t('29 hours'));
+select is((select string_agg(right(id::text, 4) || ':' || booked_outside_hours || ':' || is_overbooked, ',' order by id) from public.visits
+            where id in ('c1624000-0000-4000-8000-00000000c901', 'c1624000-0000-4000-8000-00000000c902')),
+  'c901:true:false,c902:true:true', 'CLQ-9 fixtures: both visits are outside the shifts; one holds the slot, one is overbooked');
+select pg_temp.produce(pg_temp.t('5 hours'));
+select is(array[pg_temp.rows('c1624000-0000-4000-8000-00000000c901'), pg_temp.rows('c1624000-0000-4000-8000-00000000c902')],
+  array[array['24|queued|-'], array['24|queued|-']], 'CLQ-9: the outside-hours visit and the overbooked visit each get their own 24 h reminder, queued');
 
 select * from finish();
 rollback;

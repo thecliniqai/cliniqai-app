@@ -3848,6 +3848,7 @@ export type Database = {
       };
       visits: {
         Row: {
+          booked_outside_hours: boolean;
           created_at: string;
           created_by: string;
           current_revision: number;
@@ -3871,6 +3872,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          booked_outside_hours?: boolean;
           created_at?: string;
           created_by: string;
           current_revision?: number;
@@ -3893,6 +3895,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          booked_outside_hours?: boolean;
           created_at?: string;
           created_by?: string;
           current_revision?: number;
@@ -5564,6 +5567,23 @@ export type Database = {
           p_client_request_id: string;
           p_tenant_id: string;
           p_visit_id: string;
+        };
+        Returns: Json;
+      };
+      slot_board: {
+        Args: {
+          p_date: string;
+          p_doctor_id: string;
+          p_exclude_visit_id?: string;
+        };
+        Returns: Json;
+      };
+      slot_check: {
+        Args: {
+          p_doctor_id: string;
+          p_duration_minutes: number;
+          p_exclude_visit_id?: string;
+          p_start: string;
         };
         Returns: Json;
       };

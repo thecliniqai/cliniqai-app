@@ -104,7 +104,7 @@ export async function visitsOfPatient(patientId: string) {
   const { data, error } = await getAdminClient()
     .from("visits")
     .select(
-      "id, tenant_id, status, origin_type, doctor_id, scheduled_at, estimated_duration_minutes, reason_for_visit, is_overbooked, created_by, location_id"
+      "id, tenant_id, status, origin_type, doctor_id, scheduled_at, estimated_duration_minutes, reason_for_visit, is_overbooked, booked_outside_hours, created_by, location_id"
     )
     .eq("patient_id", patientId);
   if (error) throw new Error(error.message);
@@ -119,6 +119,17 @@ export async function messagesOfVisit(visitId: string) {
     .eq("appointment_id", visitId);
   if (error) throw new Error(error.message);
   return data ?? [];
+}
+
+/**
+ * CLQ-9 (migration 000196, D1): a booking on the doctor's day off is refused whatever the overrides, and the default schedule's day
+ * off is Sunday. A spec that books `Date.now()`-relative instants for a default-schedule doctor moves the instant one day on when it
+ * falls on a Sunday in the clinic zone (IST by default), so the spec does not depend on the weekday it runs.
+ */
+export function notOnSunday(iso: string, offsetMinutes = 330): string {
+  const at = new Date(iso);
+  const dow = new Date(at.getTime() + offsetMinutes * 60_000).getUTCDay();
+  return (dow === 0 ? new Date(at.getTime() + 86_400_000) : at).toISOString();
 }
 
 /** A weekly schedule with the same shifts every day (or none when `shifts` is empty). */

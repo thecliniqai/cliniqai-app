@@ -18,6 +18,7 @@ import { awaitHydrated } from "../support/hydrated";
 import { expectBillingDocument, markDocument } from "../support/billing-document";
 import { psql } from "../../helpers/sql";
 import { sessionAuthFrom } from "@/lib/auth/session-age";
+import { publicEnv } from "@/lib/env";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "serial" });
@@ -64,6 +65,36 @@ async function sessionAmr(page: Page): Promise<unknown> {
   return claims.amr;
 }
 
+/**
+ * CLQ-14: the refresh token of the emailed-code session, read from the browser's own `POST /auth/v1/verify` answer (the code check runs
+ * in the browser; the page signs in with the password right after, so there is no pause to read the cookie). Loopback stack only.
+ */
+function captureCodeSession(page: Page): () => string | null {
+  let refreshToken: string | null = null;
+  page.on("response", async (response) => {
+    if (response.request().method() !== "POST" || !new URL(response.url()).pathname.endsWith("/auth/v1/verify")) return;
+    try {
+      const body = (await response.json()) as { refresh_token?: unknown };
+      if (typeof body.refresh_token === "string" && body.refresh_token !== "") refreshToken = body.refresh_token;
+    } catch {
+      // Not a session answer (a refused code): nothing to capture.
+    }
+  });
+  return () => refreshToken;
+}
+
+/** GoTrue's answer to a refresh with `token` on the local stack (never a hosted project). */
+async function refreshStatus(token: string): Promise<number> {
+  const base = new URL(publicEnv.NEXT_PUBLIC_SUPABASE_URL);
+  expect(["127.0.0.1", "localhost", "[::1]"], "the local loopback stack only").toContain(base.hostname);
+  const res = await fetch(new URL("/auth/v1/token?grant_type=refresh_token", base), {
+    method: "POST",
+    headers: { apikey: publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ refresh_token: token }),
+  });
+  return res.status;
+}
+
 async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: string; tenantId: string; userId: string }> {
   const email = `e2e-13b02-owner-${tag}@example.test`;
   await page.goto("/login");
@@ -71,6 +102,7 @@ async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: 
   await page.waitForURL((u) => u.pathname === "/signup");
   await awaitHydrated(page, "[data-testid=signup-page]");
   await axeClean(page, "signup details");
+  const codeSession = captureCodeSession(page);
   await page.getByLabel(/^Full name/).fill("Synthetic Owner");
   await page.getByLabel(/^Email/).fill(email);
   await page.getByLabel(/^Password/).fill(runPassword());
@@ -87,8 +119,17 @@ async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: 
   // CLQ-14: onboarding continues on a PASSWORD session, not the emailed-code one (which the proxy ends 10 minutes after the code,
   // often before the AutoPay approval returns).
   expect(sessionAuthFrom(await sessionAmr(page)).kind, "session after signup").toBe("password");
+  // CLQ-14: the emailed-code session was ended server-side (endOtherSessionsAfterSignupAction): its refresh token is refused by GoTrue.
+  const codeRefresh = codeSession();
+  expect(codeRefresh, "the code check answered with a session").not.toBeNull();
+  expect(await refreshStatus(codeRefresh!), "the emailed-code session's refresh token after signup").toBeGreaterThanOrEqual(400);
 
-  await page.getByLabel(/Clinic Name/).fill(`E2E Synthetic Signup ${tag}`);
+  // CLQ-13: step 1 of 4, one h1, "Email verified" shown.
+  await expectStep(page, 1, "Clinic");
+  await expect(page.getByText("Email verified")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Name your clinic" })).toBeVisible();
+  await expect(page.getByText(/^Welcome, Synthetic Owner\./)).toBeVisible();
+  await page.getByLabel(/^Clinic name/).fill(`E2E Synthetic Signup ${tag}`);
   // The staging bug: router.push from /clinic/new kept /clinic/new's CSP and Razorpay was blocked. It must load a billing document.
   await markDocument(page);
   await page.getByRole("button", { name: /Create/ }).click();
@@ -104,14 +145,46 @@ async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: 
   return { email, tenantId: (m as { tenant_id: string }).tenant_id, userId: user!.id };
 }
 
+/**
+ * CLQ-13 (plan §2.4, §5.3 item 1): the progress at a step. One nav "Setup progress" with exactly four items; exactly one
+ * `aria-current="step"` whose text is the step's label, the earlier ones "Completed:"; "Step n of 4" shown; one h1. At the ready
+ * step no item is current and "Setup complete" is shown.
+ */
+async function expectStep(page: Page, n: 1 | 2 | 3 | "complete", label?: string): Promise<void> {
+  const nav = page.getByRole("navigation", { name: "Setup progress" });
+  const items = nav.getByRole("listitem");
+  await expect(items).toHaveCount(4);
+  if (n === "complete") {
+    await expect(nav.locator('[aria-current="step"]')).toHaveCount(0);
+    await expect(nav.getByText("Setup complete")).toBeVisible();
+    for (let i = 0; i < 4; i += 1) await expect(items.nth(i)).toContainText("Completed:");
+  } else {
+    await expect(nav.locator('[aria-current="step"]')).toHaveCount(1);
+    await expect(nav.locator('[aria-current="step"]')).toContainText(label!);
+    await expect(nav.getByText(`Step ${n} of 4`)).toBeVisible();
+    for (let i = 0; i < 4; i += 1) {
+      if (i < n - 1) await expect(items.nth(i)).toContainText("Completed:");
+      else await expect(items.nth(i)).not.toContainText("Completed:");
+    }
+  }
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+}
+
 async function saveProfile(page: Page): Promise<void> {
   await awaitHydrated(page, "[data-testid=billing-profile-form]");
+  await expectStep(page, 2, "Billing details");
+  await expect(page.getByRole("heading", { level: 1, name: "Billing details" })).toBeVisible();
   await axeClean(page, "billing profile");
   await page.getByLabel(/^Legal name/).fill("Synthetic Clinic Private Limited");
   await page.getByLabel(/^State/).selectOption("29");
   await page.getByTestId("bp-branches").check();
   await page.getByTestId("billing-profile-save").click();
   await expect(page.getByTestId("billing-profile-summary")).toContainText("Synthetic Clinic Private Limited");
+  // CLQ-13 (plan §2.4): a client step change moves focus to the new h1 and the document title follows it.
+  await expectStep(page, 3, "Plan and AutoPay");
+  const h1 = page.getByRole("heading", { level: 1 });
+  await expect(h1).toBeFocused();
+  await expect.poll(() => page.title()).toBe(`${await h1.innerText()} · CliniQ AI`);
 }
 
 async function subscriptionOf(tenantId: string) {
@@ -133,9 +206,26 @@ test("J-A1: signup → code → clinic → profile → AutoPay checkout → tria
   const { tenantId } = await signUpAndCreateClinic(page, tag);
   await saveProfile(page);
 
+  // CLQ-13 (PO D9 iv): the short lead; the amounts and the date are in the plan slip, the rows and the timeline.
+  await expect(page.getByRole("heading", { level: 1, name: "Start your 14-day free trial" })).toBeFocused();
   const copy = page.getByTestId("trial-copy");
-  await expect(copy).toContainText("₹1,499 + GST (₹1,768.82)");
-  await expect(copy).toContainText("₹5 is verified and refunded");
+  await expect(copy).toContainText("Set up AutoPay once. Nothing is charged before");
+  const plan = page.getByTestId("plan-summary");
+  await expect(plan).toContainText("₹1,499 + GST / month");
+  await expect(plan).toContainText("₹1,768.82 per month incl. 18% GST");
+  await expect(plan).toContainText("AutoPay verification, refunded");
+  await expect(plan).toContainText("AI features: Coming soon");
+  await expect(page.getByRole("list", { name: "What happens and when" }).getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByTestId("trust-notes")).toContainText("₹5 is refunded automatically.");
+  await expect(page.getByTestId("trust-notes")).toContainText("CliniQ AI never sees your card number or UPI PIN.");
+
+  // "Edit" on "Billed to" goes back to step 2 (focus on its h1); saving returns to step 3.
+  await page.getByTestId("billing-profile-edit").click();
+  await expectStep(page, 2, "Billing details");
+  await expect(page.getByRole("heading", { level: 1, name: "Billing details" })).toBeFocused();
+  await expect(page.getByLabel(/^Legal name/)).toHaveValue("Synthetic Clinic Private Limited");
+  await page.getByTestId("billing-profile-save").click();
+  await expectStep(page, 3, "Plan and AutoPay");
   await axeClean(page, "start trial");
   await page.getByTestId("start-trial").click();
   await expect(page.getByTestId("checkout-modal")).toBeVisible();
@@ -150,6 +240,10 @@ test("J-A1: signup → code → clinic → profile → AutoPay checkout → tria
   await expect(success.getByRole("status")).toContainText("Free trial until");
   const go = page.getByTestId("checkout-success-go-today");
   await expect(go).toBeFocused();
+  // CLQ-13: step 4, every step completed; the h1 names the clinic.
+  await expectStep(page, "complete");
+  await expect(page.getByRole("heading", { level: 1, name: `E2E Synthetic Signup ${tag} is ready` })).toBeVisible();
+  await expect(success).toContainText("Refunded automatically");
   await axeClean(page, "checkout success");
   expect(new URL(page.url()).pathname, "the success status stays until the owner moves on").toBe("/onboarding/billing");
   await go.click();
@@ -243,7 +337,7 @@ test("a repeat owner gets no second trial: the clinic needs a platform grant and
   );
 
   await page.goto("/clinic/new");
-  await page.getByLabel(/Clinic Name/).fill(`E2E Synthetic Repeat ${tag}`);
+  await page.getByLabel(/^Clinic name/).fill(`E2E Synthetic Repeat ${tag}`);
   await page.getByRole("button", { name: /Create/ }).click();
   await page.waitForURL((u) => u.pathname === "/onboarding/billing", { timeout: 30_000 });
   await saveProfile(page);

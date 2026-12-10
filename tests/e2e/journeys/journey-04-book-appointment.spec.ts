@@ -4,7 +4,7 @@
  *
  * As the receptionist: on the Schedule, "Book appointment" opens the booking sheet; an existing patient is found by name, a free slot
  * is chosen from the doctor's day and Book creates the visit (`booked`, at that instant, not overbooked); the patient is on the
- * Schedule. A second patient for the same slot is refused: the "Slot Already Booked" question opens, "Choose another time" leaves
+ * Schedule. A second patient for the same slot is refused: the "Slot already booked" question opens, "Choose another time" leaves
  * nothing written (no visit, no overbooking). The sheet is axe-clean (0 serious or critical) at the project's width (phone, tablet
  * and desktop projects run the same journey); the interaction counts of the booking are written by the `ux` counter
  * (`test-results/m0/counts/journey-04-book-appointment.json`, desktop-chrome) for the evidence. Synthetic data only.
@@ -58,7 +58,7 @@ test("@golden journey 4: book into a free slot, the patient is on the Schedule; 
   await chooseExistingPatient(again, ux, secondName);
   await setSlot(again, ux, "10:00", doctorId);
   await again.getByRole("button", { name: "Book", exact: true }).click();
-  const refused = conflictDialog(page, "Slot Already Booked");
+  const refused = conflictDialog(page, "Slot already booked");
   await expect(refused).toBeVisible();
   await refused.getByRole("button", { name: "Choose another time" }).click();
   await expect(refused).toHaveCount(0);

@@ -44,7 +44,8 @@ const SOME_ID = "00000000-0000-4000-8000-0000000010b0";
 const HEADINGS: Record<AccessUser, string> = {
   "locked-owner": "Your clinic's access is paused",
   "locked-receptionist": "Your clinic's subscription is inactive",
-  "onboarding-owner": "Finish setting up your clinic",
+  // CLQ-13: the onboarding owner without a billing profile is on step 2 of the onboarding shell.
+  "onboarding-owner": "Billing details",
 };
 
 /** The deep links each user opens (dashboard pages of every kind: list, detail, guard-backed, settings). */
@@ -117,8 +118,16 @@ for (const user of ["locked-owner", "locked-receptionist", "onboarding-owner"] a
       const run = readRunData();
       await expectLandsOn(page, DEEP_LINKS[user], ACCESS_LANDING[user]);
       await expect(page.getByRole("heading", { level: 1, name: HEADINGS[user] })).toBeVisible();
-      const clinic = user === "onboarding-owner" ? run.access.onboarding.name : run.access.locked.name;
-      await expect(page.getByText(clinic, { exact: true })).toBeVisible();
+      if (user === "onboarding-owner") {
+        // CLQ-13: the onboarding shell's only navigation landmark is the step progress (no links); step 2 of 4 is current.
+        const progress = page.getByRole("navigation", { name: "Setup progress" });
+        await expect(progress.locator('[aria-current="step"]')).toContainText("Billing details");
+        await expect(page.getByRole("navigation")).toHaveCount(1);
+        await expect(progress.getByRole("link")).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+        return;
+      }
+      await expect(page.getByText(run.access.locked.name, { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
       // No dashboard chrome and no link into it.
       await expect(page.getByRole("navigation")).toHaveCount(0);

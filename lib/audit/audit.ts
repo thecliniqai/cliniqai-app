@@ -172,6 +172,8 @@ export const AUDIT_METADATA_KEYS = [
   "promoted_visit_id",
   "target_date",
   "is_overbooked",
+  // CLQ-9 (migration 000196, L-2): the booking and move audit rows record an outside-hours booking.
+  "booked_outside_hours",
   "specialty",
   "revision_number",
   "amendment_reason",

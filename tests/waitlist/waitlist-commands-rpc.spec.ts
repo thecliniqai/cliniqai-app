@@ -13,7 +13,7 @@ import { publicEnv } from "@/lib/env";
 import { mapDbError } from "@/lib/db/errors";
 import { hasPerm } from "@/lib/permissions";
 import type { UserRole } from "@/lib/db/types";
-import { addToWaitlist, promoteWaitlistEntry } from "@/features/waitlist/service";
+import { WAITLIST_COMMAND_MESSAGES, addToWaitlist, promoteWaitlistEntry } from "@/features/waitlist/service";
 import { addMemberToTenant, createDualMembershipUser, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
 import type { TestDb } from "../helpers/db";
@@ -234,7 +234,10 @@ describe("promote_waitlist_entry", () => {
       expect.objectContaining({ actor_id: members.receptionist.userId, entity_type: "waitlist", metadata: { promoted_visit_id: visit_id } }),
     ]);
     expect(await auditRows(tenantA.tenantId, "visit.auto_promoted_from_waitlist", visit_id)).toEqual([
-      expect.objectContaining({ metadata: { promoted_from_waitlist_id: entry, promoted_visit_id: visit_id } }),
+      // CLQ-9 (000196, L-2): the override outcome (an in-hours, free slot: neither).
+      expect.objectContaining({
+        metadata: { promoted_from_waitlist_id: entry, promoted_visit_id: visit_id, is_overbooked: false, booked_outside_hours: false },
+      }),
     ]);
     expect(commandResultRows(tenantA.tenantId, args.p_client_request_id)).toEqual(["public.promote_waitlist_entry|true"]);
     expectDataOnlyStoredResult(tenantA.tenantId, args.p_client_request_id);
@@ -270,7 +273,22 @@ describe("promote_waitlist_entry", () => {
     const forced = await callPromote(tenantA.client, promoteArgs(tenantA, entry, ist(week, 0, 11, 0), { p_overbook: true }));
     expect(forced.error).toBeNull();
     const row = await getAdminClient().from("visits").select("is_overbooked").eq("id", (forced.data as { visit_id: string }).visit_id).single();
-    expect(row.data?.is_overbooked).toBe(true);
+    expect(row.data?.is_overbooked).toBe(true); // into a taken slot: really shared
+  });
+
+  it("CLQ-9: outside hours with p_overbook is marked outside hours and not overbooked; a day off is SLOT_DAY_OFF with or without p_overbook", async () => {
+    const week = nextWeek();
+    const entry = await seedWaitlistEntry(tenantA, await seedPatient(tenantA), date());
+    for (const p_overbook of [false, true]) {
+      const res = await callPromote(tenantA.client, promoteArgs(tenantA, entry, ist(week, 6, 11, 0), { p_overbook }));
+      expect(res.error, String(p_overbook)).toMatchObject({ code: "P0001", message: "SLOT_DAY_OFF" });
+      expect(mapDbError(res.error, WAITLIST_COMMAND_MESSAGES)).toMatchObject({ code: "CONFLICT", reason: "SLOT_DAY_OFF", message: WAITLIST_COMMAND_MESSAGES.SLOT_DAY_OFF });
+    }
+    expect(await waitlistRow(entry)).toMatchObject({ status: "waiting", promoted_visit_id: null });
+    const outside = await callPromote(tenantA.client, promoteArgs(tenantA, entry, ist(week, 1, 14, 0), { p_overbook: true }));
+    expect(outside.error).toBeNull();
+    const row = await getAdminClient().from("visits").select("is_overbooked, booked_outside_hours").eq("id", (outside.data as { visit_id: string }).visit_id).single();
+    expect(row.data).toEqual({ is_overbooked: false, booked_outside_hours: true });
   });
 
   it("a closed entry is WAITLIST_ENTRY_CLOSED, a past slot SLOT_IN_PAST, an unknown entry WAITLIST_ENTRY_NOT_FOUND", async () => {

@@ -3,13 +3,23 @@
 import { focusOnMount } from "@/lib/ui/focus-on-mount";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 import { createClinic } from "@/features/clinics/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
-import { Building2, ArrowRight } from "lucide-react";
+import { OnboardingShell, VerifiedChip } from "@/components/onboarding/onboarding-shell";
+import { fill } from "@/components/onboarding/steps";
+import { en } from "@/messages/en";
 
-export function NewClinicForm() {
+/**
+ * Step 1 of 4 (CLQ-13; PO D8: the clinic name only, the one thing `create_clinic_with_owner` takes). Same `createClinic` call and
+ * the same `router.push("/onboarding/billing")`, which the proxy turns into a full document load (the billing page is its own
+ * document so the Razorpay policy applies; `BillingDocumentGuard`). The server's fixed error text shows under the field, which
+ * takes focus again.
+ */
+export function NewClinicForm({ fullName, email }: { fullName: string | null; email: string | null }) {
+  const t = en.onboarding.clinic;
   const router = useRouter();
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
@@ -28,6 +38,7 @@ export function NewClinicForm() {
     if (!res.success) {
       setError(res.error);
       setLoading(false);
+      document.getElementById("clinic-name")?.focus();
       return;
     }
 
@@ -36,60 +47,33 @@ export function NewClinicForm() {
   };
 
   return (
-    <main className="min-h-app bg-surface-soft/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-surface p-8 sm:p-10 rounded-2xl border border-border shadow-theme-sm">
-        <div className="mb-8 text-center flex flex-col items-center">
-          <div className="w-12 h-12 rounded-2xl bg-accent text-fg-on-accent flex items-center justify-center mb-4 shadow-theme-xs">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-caption font-semibold bg-accent-subtle text-accent-fg border border-accent-border mb-2">
-            Step 1 of 2
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-fg">
-            Setup your clinic
-          </h1>
-          <p className="text-sm text-fg-muted mt-1.5 max-w-xs">
-            Name your clinic workspace to initialize your patient roster
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <Field
-            label="Clinic Name"
-            htmlFor="clinic-name"
-            error={error || undefined}
-            help="e.g. Apollo Family Health Clinic"
-            required
-          >
-            <Input
-              id="clinic-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Enter clinic name"
-              required
-              ref={focusOnMount}
-            />
-          </Field>
-
-          <Button
-            type="submit"
-            variant="primary"
-            loading={loading}
-            className="w-full h-11 text-sm font-semibold gap-2 shadow-theme-xs"
-          >
-            <span>Create Clinic</span>
-            <ArrowRight className="w-4 h-4" />
-          </Button>
-        </form>
-
-        <div className="mt-8 pt-6 border-t border-border-subtle text-center">
-          <p className="text-xs text-fg-subtle">
-            You will be assigned as the founding Clinic Owner
-          </p>
-        </div>
-      </div>
-    </main>
+    <OnboardingShell
+      step={1}
+      testId="clinic-new"
+      title={t.title}
+      eyebrow={<VerifiedChip>{t.eyebrow}</VerifiedChip>}
+      lead={fullName ? `${fill(t.greeting, { name: fullName })} ${t.lead}` : t.lead}
+      aside={{ title: t.aside_title, items: t.aside }}
+      signedInAs={email}
+    >
+      <form onSubmit={handleSubmit} className="mt-6 grid gap-4 lg:mt-8" noValidate>
+        <Field label={t.label} htmlFor="clinic-name" error={error || undefined} hint={t.hint}>
+          <Input
+            id="clinic-name"
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoComplete="organization"
+            enterKeyHint="go"
+            ref={focusOnMount}
+          />
+        </Field>
+        <Button type="submit" variant="primary" loading={loading} className="w-full min-h-control">
+          {loading ? t.busy : t.submit}
+          {loading ? null : <ArrowRight aria-hidden="true" className="size-4" />}
+        </Button>
+      </form>
+      <p className="mt-4 text-body-sm text-fg-muted">{t.foot}</p>
+    </OnboardingShell>
   );
 }
-

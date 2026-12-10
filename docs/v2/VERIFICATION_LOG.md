@@ -1002,3 +1002,15 @@ Merged 2026-11-30 under the delegated CTO authority: PR #27, merge SHA `2e630e1c
 - **New CI check.** The `test` job's last step resets the stack to 000001 and runs `scripts/ci/hosted-privilege-apply.mjs --from 000002`:
   every migration in its own new session as `postgres` (asserted NOSUPERUSER), one transaction per file; a failing file is reported,
   applied as `supabase_admin` with its new objects handed back to `postgres`, and the run continues so every failing file is listed.
+
+## CLQ-9 (2026-12-10): book outside the doctor's hours, and overbook a taken slot
+
+PO ruling, verbatim: "CLQ-9 I approve everything". D1 to D7 approved as recommended in the CLQ-9 plan:
+- D1: a day off refuses a booking even when staff confirm (`SLOT_DAY_OFF`); this reverses "p_overbook skips every check" (07-03) for day off only. Walk-ins stay allowed.
+- D2: `is_overbooked` means "this visit really shares its slot"; an outside-hours booking is marked by the new `visits.booked_outside_hours`, not by `is_overbooked`, and holds its own time.
+- D3: an all-day schedule block (doctor or whole clinic) counts as a day off; partial-day blocks keep "Book into the blocked time anyway".
+- D4: back-fill the marker for upcoming booked/confirmed visits only, against the doctor's current hours.
+- D5: `SlotPicker` shows booked slots inline as "N booked" (selectable, warned); DESIGN_SYSTEM §6.2 updated.
+- D6: the marker is fixed when the visit is booked or moved (stored, kept by a trigger).
+- D7: the warning uses the design-system time format ("9:00 am to 1:00 pm").
+

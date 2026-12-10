@@ -13,24 +13,28 @@ import {
 import { notify } from "@/components/ui/toast";
 import { SaveStatus } from "@/components/clinical/save-status";
 import { getRescheduleTarget, rescheduleVisit, type RescheduleTarget } from "@/features/visits/scheduling";
-import { isSlotConflictReason } from "@/features/visits/slot-conflicts";
+import { isSlotConflictReason, warningFlags, type SlotWarning } from "@/features/visits/slot-conflicts";
+import { en } from "@/messages/en";
 import { saveStatusProps } from "@/lib/commands/save-state";
 import { useConfirmedCall } from "@/lib/query/mutations";
 import { useAfterSave } from "@/lib/query/after-save";
 import { useRowChanged } from "@/lib/live/use-row-changed";
 import { useClinicTimeZone, useClinicToday } from "@/lib/datetime/client";
 import { formatClinicDateWithWeekday, formatClinicTime } from "@/lib/datetime/format";
-import { slotInstant } from "./slot-adapter";
-import { SlotConflictDialog } from "./slot-conflict-dialog";
-import { SlotSection, type SlotPlan } from "./slot-section";
+import { formatShifts, slotInstant } from "./slot-adapter";
+import { SlotWarningDialog } from "./slot-conflict-dialog";
+import { SlotSection, type SlotBoardView, type SlotPlan } from "./slot-section";
+import { useSlotWarning, warningFromReason } from "./use-slot-warning";
 import { useClinicDoctors } from "./use-doctors";
 
 /**
  * RescheduleSheet (V2-08 08-04b, P1-31, R-13, R-15; `?reschedule=<visitId>`, from the row menu of Today and Schedule): moves a
  * booked, confirmed or missed appointment with `reschedule_visit`, through `useCommand` (SaveStatus with Retry). The same
  * slot choice as booking (`SlotSection`), in "move" mode: the visit's own slot is listed again, nothing is preselected, the
- * doctor may change. "Tell the patient" (on by default) queues the patient's message in the same transaction. A slot that is
- * taken, off duty or blocked writes nothing and opens `SlotConflictDialog`; confirming sends the move flagged overbooked.
+ * doctor may change. "Tell the patient" (on by default) queues the patient's message in the same transaction.
+ * CLQ-9: the move is assessed before it is sent (`useSlotWarning`, the visit's own duration, its own slot excluded); a booked slot, a time
+ * outside the doctor's hours or a blocked time opens `SlotWarningDialog` first, and confirming sends the move with the matching flags. A day
+ * off disables the move (D1). A refusal that still comes back re-checks the time and opens the dialog.
  */
 const MOVABLE = ["booked", "confirmed", "no_show"];
 
@@ -45,7 +49,11 @@ function RescheduleBody({ visitId, onDone, defaults }: { visitId: string; onDone
   const [failed, setFailed] = useState<string | null>(null);
   const [plan, setPlan] = useState<SlotPlan | null>(null);
   const [notifyPatient, setNotifyPatient] = useState(true);
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [board, setBoard] = useState<SlotBoardView | null>(null);
+  const [warning, setWarning] = useState<SlotWarning | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const doctorName = (doctors ?? []).find((d) => d.id === plan?.doctorId)?.label ?? "The doctor";
+  const assess = useSlotWarning({ board, doctorName, excludeVisitId: target?.visitId, timeZone });
 
   useEffect(() => {
     let live = true;
@@ -108,8 +116,23 @@ function RescheduleBody({ visitId, onDone, defaults }: { visitId: string; onDone
     }
     if (isSlotConflictReason(result.error.reason)) {
       command.reset();
-      setConflict(result.error.reason ?? "SLOT_TAKEN");
+      const fresh = await assess(plan, target.durationMinutes, { force: true });
+      setWarning(
+        fresh.kind === "warn"
+          ? fresh.warning
+          : warningFromReason(result.error.reason, { doctor: doctorName, time, date: plan.date, hours: formatShifts(board?.shifts ?? []) }),
+      );
     }
+  };
+
+  /** Move: warn before sending when the time is not a free slot (CLQ-9). */
+  const move = async () => {
+    if (!target || !plan?.time) return;
+    setNotice(null);
+    const a = await assess(plan, target.durationMinutes);
+    if (a.kind === "free") return send();
+    if (a.kind === "warn") return setWarning(a.warning);
+    setNotice(a.kind === "day_off" ? en.scheduling.day_off_short : a.error.message);
   };
 
   if (failed) return <Alert tone="danger">{failed}</Alert>;
@@ -120,6 +143,7 @@ function RescheduleBody({ visitId, onDone, defaults }: { visitId: string; onDone
   const changePlan = (next: SlotPlan) => {
     setPlan(next);
     command.reset();
+    setNotice(null);
   };
 
   return (
@@ -130,8 +154,13 @@ function RescheduleBody({ visitId, onDone, defaults }: { visitId: string; onDone
           Now {formatClinicDateWithWeekday(target.date)}, {formatClinicTime(target.time)}
         </p>
       </div>
-      <SlotSection doctors={doctors} plan={plan} onPlanChange={changePlan} excludeVisitId={target.visitId} />
+      <SlotSection doctors={doctors} plan={plan} onPlanChange={changePlan} excludeVisitId={target.visitId} onBoard={setBoard} />
       <Checkbox checked={notifyPatient} onCheckedChange={(next) => setNotifyPatient(next === true)} label="Tell the patient" />
+      {notice && !command.error && (
+        <Alert tone="danger" data-slot-notice="">
+          {notice}
+        </Alert>
+      )}
       {command.error && (
         <Alert tone="danger">
           {command.error.message}
@@ -144,15 +173,20 @@ function RescheduleBody({ visitId, onDone, defaults }: { visitId: string; onDone
       )}
       <div className="flex flex-wrap items-center justify-end gap-3">
         <SaveStatus {...saveStatus} />
-        <Button type="button" requiresNetwork disabled={plan.time === null} loading={command.pending} onClick={() => void send()}>
+        <Button type="button" requiresNetwork disabled={plan.time === null || board?.dayOff === true} loading={command.pending} onClick={() => void move()}>
           Move appointment
         </Button>
       </div>
-      <SlotConflictDialog reason={conflict} date={plan.date} time={plan.time} verb="Move" onConfirm={() => {
-        const reason = conflict;
-        setConflict(null);
-        void send({ overbook: true, offDuty: reason === "SLOT_OFF_DUTY", block: reason === "SLOT_BLOCKED" });
-      }} onCancel={() => setConflict(null)} />
+      <SlotWarningDialog
+        warning={warning}
+        verb="Move"
+        onConfirm={() => {
+          const w = warning;
+          setWarning(null);
+          if (w) void send(warningFlags(w));
+        }}
+        onCancel={() => setWarning(null)}
+      />
     </div>
   );
 }

@@ -6,7 +6,7 @@
  */
 import { expect, test } from "../fixtures";
 import { uniqueSyntheticIp, awaitWindowRoom, windowRoomWaitMs } from "../../helpers/rate-limit";
-import { axeClean, onboardingOwner, openSignup, redemptionStatus, runCode, seedCode, seedCoupon } from "../support/coupons";
+import { axeClean, onboardingOwner, openOfferCode, openSignup, redemptionStatus, runCode, seedCode, seedCoupon } from "../support/coupons";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -30,6 +30,7 @@ test("five wrong codes, then a valid one: the limiter answers the same uniform m
   test.setTimeout(test.info().timeout + windowRoomWaitMs(900, 120));
   await awaitWindowRoom(900, 120);
 
+  await openOfferCode(page);
   const field = page.getByLabel(/^Offer code/);
   for (let i = 0; i < 5; i += 1) {
     await field.fill(runCode("BAD"));
@@ -56,6 +57,7 @@ test("13B-08b ISO-1: Start sends the typed code without 'Check code'; a refused 
   const valid = runCode("TYPE");
   seedCode(couponId, valid);
   const owner = await onboardingOwner(page, "Typed");
+  await openOfferCode(page);
   const field = page.getByLabel(/^Offer code/);
 
   await field.fill(runCode("NOPE"));
@@ -71,7 +73,7 @@ test("13B-08b ISO-1: Start sends the typed code without 'Check code'; a refused 
   await page.getByTestId("start-trial").click();
   await expect(page.getByTestId("checkout-modal")).toBeVisible();
   await page.getByTestId("checkout-approve").click();
-  // CLQ-14: the success status stays (no timed redirect, WCAG 2.2.1) until the owner chooses "Go to Today".
+  // CLQ-14 / CLQ-13 D7: the ready step waits for the owner (no timed redirect, WCAG 2.2.1) until "Go to Today" is chosen.
   await expect(page.getByTestId("checkout-success").getByRole("status")).toContainText("AutoPay is set up");
   await page.getByTestId("checkout-success-go-today").click();
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });

@@ -11,6 +11,7 @@ import { chipBalance, rowButtons, waitNow, type RowButton, type TodayMode, type 
 import { formatINR, toPaise } from "@/lib/money";
 import { RowMenu, rowMenuItems } from "@/components/front-desk/row-menu";
 import { startLabel, useCheckIn, useStart, type CheckInHooks } from "./use-row-commands";
+import { OutsideHoursFlag } from "@/components/clinical/outside-hours-flag";
 
 /**
  * One Today row (V2-08 08-03a, 08-03b; 06-UI-SPEC §7): the V2-06 `QueueRow` fed from a {@link TodayRow}. The buttons come
@@ -192,6 +193,7 @@ export function TodayRowView(props: TodayRowViewProps) {
     <>
       {(row.status === "no_show" || row.status === "cancelled") && <StatusChip status={row.status} />}
       <PriorityFlag priority={row.priority} />
+      {row.outsideHours && <OutsideHoursFlag />}
       {inQueue && (row.vitals || row.vitalsPending) && <VitalsSummary vitals={row.vitals} />}
       {row.hasAllergy && <AllergyFlag />}
       {row.balanceDue != null && row.balanceDue > 0 && (

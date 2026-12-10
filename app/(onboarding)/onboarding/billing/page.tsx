@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireAccessDestination } from "@/lib/auth/access-page";
 import { ONBOARDING_BILLING_PATH } from "@/lib/auth/access-redirect";
-import { AccessFact, AccessPageShell } from "@/components/subscription/access-page-shell";
+import { getSessionClaims } from "@/lib/auth/tenant";
+import { AccessFact } from "@/components/subscription/access-page-shell";
+import { OnboardingShell } from "@/components/onboarding/onboarding-shell";
+import { fill } from "@/components/onboarding/steps";
 import { readBillingOverview } from "@/features/subscriptions/queries";
 import { refreshCheckoutAction } from "@/features/subscriptions/commands";
 import { trialFirstChargeAt } from "@/lib/billing/anchor";
@@ -19,6 +22,8 @@ export const dynamic = "force-dynamic";
  * here. The owner enters the billing profile (owner/admin may edit it), then starts the trial with a mandate checkout. On every load
  * with a stored provider subscription the server fetches it from the provider and applies it (an interrupted checkout, e.g. an iOS
  * standalone return, recovers by itself); a clinic that is no longer incomplete goes to its home.
+ * CLQ-13: steps 2-4 of the onboarding shell (the owner); members who are not the owner see the shell without steps. The loader
+ * (access rule, refresh, redirect) is unchanged. Prices and dates are the server's (`overview.price`, the IST anchor).
  */
 export default async function OnboardingBillingPage() {
   const { membership } = await requireAccessDestination(ONBOARDING_BILLING_PATH);
@@ -40,38 +45,55 @@ export default async function OnboardingBillingPage() {
   }
   if (overview && overview.status !== "incomplete") redirect("/today");
 
+  const email = await signedInEmail();
+
   if (!overview) {
+    const m = en.onboarding.member;
     return (
-      <AccessPageShell testId="onboarding-billing" title={t.title}>
-        <p>{managesBilling ? t.owner_body : t.staff_body}</p>
+      <OnboardingShell
+        step={null}
+        testId="onboarding-billing"
+        title={managesBilling ? t.title : m.title}
+        lead={managesBilling ? t.owner_body : tenant?.name ? fill(m.body, { clinic: tenant.name }) : m.body_no_name}
+        signedInAs={email}
+      >
         {tenant?.name ? (
-          <dl>
+          <dl className="mt-6 border-y border-border text-body">
             <AccessFact label={t.clinic}>{tenant.name}</AccessFact>
           </dl>
         ) : null}
-      </AccessPageShell>
+      </OnboardingShell>
     );
   }
 
-  const firstCharge = trialFirstChargeAt(billingNow(), overview.price?.trialDays ?? 14);
+  const now = billingNow();
+  const trialDays = overview.price?.trialDays ?? 14;
+  const firstCharge = trialFirstChargeAt(now, trialDays);
   return (
-    <AccessPageShell testId="onboarding-billing" title={t.title}>
-      {tenant?.name ? (
-        <dl>
-          <AccessFact label={t.clinic}>{tenant.name}</AccessFact>
-        </dl>
-      ) : null}
-      <OnboardingBilling
-        isOwner={isOwner}
-        provider={serverEnv().BILLING_PROVIDER === "fake" ? "fake" : "razorpay"}
-        states={GST_STATES}
-        profile={overview.profile}
-        chargePaise={overview.price?.chargePaise ?? null}
-        trialEligible={overview.trialEligible}
-        firstChargeIso={firstCharge.toISOString()}
-        checkoutPending={overview.checkoutPending}
-        signupOpen={overview.signupOpen}
-      />
-    </AccessPageShell>
+    <OnboardingBilling
+      isOwner={isOwner}
+      provider={serverEnv().BILLING_PROVIDER === "fake" ? "fake" : "razorpay"}
+      states={GST_STATES}
+      profile={overview.profile}
+      basePaise={overview.price?.basePaise ?? null}
+      chargePaise={overview.price?.chargePaise ?? null}
+      trialDays={trialDays}
+      trialEligible={overview.trialEligible}
+      todayIso={now.toISOString()}
+      firstChargeIso={firstCharge.toISOString()}
+      checkoutPending={overview.checkoutPending}
+      signupOpen={overview.signupOpen}
+      tenantName={tenant?.name ?? null}
+      signedInAs={email}
+    />
   );
+}
+
+/** The signed-in user's own email for "Signed in as" (verified claims; null when absent). */
+async function signedInEmail(): Promise<string | null> {
+  try {
+    return (await getSessionClaims()).email;
+  } catch {
+    return null;
+  }
 }

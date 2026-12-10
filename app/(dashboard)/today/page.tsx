@@ -9,6 +9,8 @@ import { activeEntitlements } from "@/lib/entitlements/require-entitlement";
 import type { SnapshotPanelData } from "@/components/today/patient-snapshot-panel";
 import { TodayBoardView } from "@/components/today/today-board";
 import { InstallCard } from "@/components/shell/install-card";
+import { FinishSetupCard } from "@/components/today/finish-setup-card";
+import { readSetupChecklist } from "@/features/onboarding/queries";
 import { HydrationBoundary } from "@tanstack/react-query";
 import { createRequestQueryClient, dehydrateRequest } from "@/lib/query/server";
 import { queryKeys } from "@/lib/query/keys";
@@ -35,6 +37,9 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
   }
 
   const mode = resolveMode(ctx.role, requested);
+  // CLQ-13 B1: the "Finish setup" list for owner and admin (`readSetupChecklist` checks `clinic:manage` itself; null otherwise).
+  // Started beside the board read, so it adds no round trip of its own.
+  const setupChecklistRead = hasPerm(ctx.role, "clinic:manage") ? readSetupChecklist(ctx).catch(() => null) : Promise.resolve(null);
   // 09E-06 (R-9, R-12): one SQL read (`today_board`) answers the board and the clinic versions it reflects in the same snapshot, so the versions are the
   // exact basis of the live core (no lower bound, no second call). A read whose versions could not be given hands the screen no basis (one extra re-read).
   const result = await getTodayBoard(ctx, { mode, doctorId: mode === "doctor" ? ctx.userId : undefined });
@@ -60,11 +65,14 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
     }
   }
 
+  const setupChecklist = await setupChecklistRead;
+
   const queryClient = createRequestQueryClient();
   queryClient.setQueryData(queryKeys.today(ctx.tenantId, mode), board);
   return (
     <HydrationBoundary state={dehydrateRequest(queryClient)}>
       <div className="flex flex-col gap-3">
+        {setupChecklist ? <FinishSetupCard checklist={setupChecklist} tenantId={ctx.tenantId} /> : null}
         <InstallCard />
         <TodayBoardView
           key={mode}

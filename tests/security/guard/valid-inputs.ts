@@ -38,6 +38,16 @@ const SLOT_BASE_MINUTE = Math.floor(Math.random() * 600);
 let slotCounter = 0;
 const futureIso = (days: number) =>
   new Date(Date.now() + days * day + (SLOT_BASE_MINUTE + 60 * slotCounter++) * 60_000).toISOString();
+/**
+ * CLQ-9 (migration 000196, D1): a booking on the doctor's day off is refused whatever the overrides, and the world's doctor (the owner)
+ * keeps the default schedule (Sunday off). A booking control's instant therefore moves one day on when it falls on a Sunday in the
+ * clinic zone (IST), so the control never depends on the weekday the run starts.
+ */
+const bookableIso = (days: number) => {
+  const at = new Date(futureIso(days));
+  const istDow = new Date(at.getTime() + 330 * 60_000).getUTCDay();
+  return (istDow === 0 ? new Date(at.getTime() + day) : at).toISOString();
+};
 const dateAhead = (days: number) => new Date(Date.now() + days * day).toISOString().slice(0, 10);
 const syntheticEmail = () => `guard-invite-${randomUUID().slice(0, 12)}@example.com`;
 const syntheticPhone = () => `+9198${Math.floor(10_000_000 + Math.random() * 89_999_999)}`;
@@ -353,7 +363,7 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   // Each of the four staff scheduling commands gets a fresh booked visit from the world (a control may change it); the move is
   // an overbooking (no slot to collide with) and the cancel is "other" without a message (V2-08 08-04a).
   "features/visits/scheduling.ts#rescheduleVisit": {
-    args: (a) => [{ visit_id: a.visit, new_scheduled_at: futureIso(40), is_overbooked: true, expected_version: 0, ...acting(a) }, randomUUID()],
+    args: (a) => [{ visit_id: a.visit, new_scheduled_at: bookableIso(40), is_overbooked: true, expected_version: 0, ...acting(a) }, randomUUID()],
   },
   "features/visits/scheduling.ts#cancelVisit": {
     args: (a) => [{ visit_id: a.visit, reason_code: "other", reason_note: "Synthetic note", expected_version: 0, ...acting(a) }, randomUUID()],
@@ -364,7 +374,7 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
     args: (a) => [{
       patient_id: a.patient,
       doctor_id: a.ownerUser,
-      scheduled_at: futureIso(40),
+      scheduled_at: bookableIso(40),
       estimated_duration_minutes: 15,
       reason_for_visit: "Synthetic reason",
       is_overbooked: false,
@@ -390,11 +400,16 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/visits/scheduling.ts#getScheduleBlocksForDate": { args: (a) => [dateAhead(5), a.callerUser] },
   // The slot list (V2-08 08-04b): a clinic doctor, a date ahead and a visit whose own slot is listed again.
   "features/visits/scheduling.ts#getAvailableSlots": { args: (a) => [a.ownerUser, dateAhead(6), a.visit] },
+  // CLQ-9: the slot board (a clinic doctor, a date ahead, the visit being moved) and the slot check of a future time.
+  "features/visits/scheduling.ts#getSlotBoard": { args: (a) => [a.ownerUser, dateAhead(6), a.visit] },
+  "features/visits/scheduling.ts#checkSlot": {
+    args: (a) => [{ doctor_id: a.ownerUser, scheduled_at: futureIso(50), duration_minutes: 15, exclude_visit_id: a.visit }],
+  },
   "features/visits/scheduling.ts#getSlotAssist": { args: (a) => [a.ownerUser, a.patient] },
   "features/visits/scheduling.ts#getRescheduleTarget": { args: (a) => [a.visit] },
   "features/settings/actions.ts#getDoctorScheduleBlocks": { args: (a) => [a.callerUser] },
   "features/waitlist/actions.ts#promoteWaitlistEntry": {
-    args: (a) => [{ entry_id: a.waitlist, scheduled_at: futureIso(50), is_overbooked: true, ...acting(a) }, randomUUID()],
+    args: (a) => [{ entry_id: a.waitlist, scheduled_at: bookableIso(50), is_overbooked: true, ...acting(a) }, randomUUID()],
   },
   "features/waitlist/actions.ts#addToWaitlist": {
     args: (a) => [{ patient_id: a.patient, doctor_id: a.ownerUser, target_date: dateAhead(4), priority: 0, notes: "Synthetic note", ...acting(a) }, randomUUID()],
