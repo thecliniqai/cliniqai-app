@@ -105,15 +105,22 @@ export function recordingProvider(
 /**
  * Sends to `phone` through `provider` and every other recipient through a silent recording provider, so a runner pass
  * that also claims another spec's leftover job never hands it to the provider under test.
+ *
+ * The synthetic range has only 100 numbers, so a concurrently running spec often has a due row to the SAME number (another
+ * patient, another tenant). A spec that asserts "the provider was never called" must therefore also pass `params`: a
+ * template parameter value unique to its own rows (e.g. `{ patient_name: "Synthetic <random>" }`); only a call carrying
+ * every one of those values reaches `provider`.
  */
-export function onlyFor(phone: string, provider: MessagingProvider): MessagingProvider {
+export function onlyFor(phone: string, provider: MessagingProvider, params: Record<string, string> = {}): MessagingProvider {
   const others = recordingProvider();
+  const mine = (to: string, sent: Record<string, string>) =>
+    to === phone && Object.entries(params).every(([k, v]) => sent[k] === v);
   return {
     name: provider.name,
-    sendSms: (to, templateId, params, options) =>
-      (to === phone ? provider : others).sendSms(to, templateId, params, options),
-    sendWhatsApp: (to, templateId, params, buttons, options) =>
-      (to === phone ? provider : others).sendWhatsApp(to, templateId, params, buttons, options),
+    sendSms: (to, templateId, sent, options) =>
+      (mine(to, sent) ? provider : others).sendSms(to, templateId, sent, options),
+    sendWhatsApp: (to, templateId, sent, buttons, options) =>
+      (mine(to, sent) ? provider : others).sendWhatsApp(to, templateId, sent, buttons, options),
   };
 }
 

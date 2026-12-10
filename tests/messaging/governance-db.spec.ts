@@ -54,6 +54,11 @@ async function sendRxLink(patientId: string): Promise<{ id: string | null; statu
   return data as { id: string | null; status: string; reason?: string };
 }
 
+function paramOf(queueId: string, name: string): string {
+  if (!/^[0-9a-f-]{36}$/.test(queueId) || !/^[a-z_]+$/.test(name)) throw new Error("paramOf: bad input");
+  return psql(`select template_params ->> '${name}' from public.communication_queue where id = '${queueId}'`)[0];
+}
+
 function rowsFor(patientId: string): number {
   return Number(psql(`select count(*) from public.communication_queue where patient_id = '${patientId}'`)[0]);
 }
@@ -69,13 +74,17 @@ describe("message governance at enqueue and at send (12A-03)", () => {
     const before = await sendRxLink(patient.patientId);
     expect(before).toMatchObject({ status: "pending" });
     const queuedBefore = before.id as string;
+    // The synthetic range has 100 numbers, so a parallel spec's due row may go to this same number: the provider under test
+    // only sees calls carrying this row's own patient_name (enqueue fills it from the seeded patient's unique full name).
+    const mine = { patient_name: paramOf(queuedBefore, "patient_name") };
+    expect(mine.patient_name).toMatch(/^Synthetic Patient [a-z]{6}$/);
 
     await optOut(patient.patientId);
     expect(await sendRxLink(patient.patientId)).toEqual({ id: null, status: "blocked", reason: "OPTED_OUT", deduped: false });
     expect(rowsFor(patient.patientId)).toBe(1);
 
     const provider = recordingProvider();
-    await runMessages(onlyFor(patient.phone, provider), `${WORKER}-tracer`);
+    await runMessages(onlyFor(patient.phone, provider, mine), `${WORKER}-tracer`);
 
     expect(provider.calls).toHaveLength(0);
     expect(queueState(queuedBefore)).toMatchObject({ status: "cancelled", error: "governance:OPTED_OUT" });
@@ -86,6 +95,7 @@ describe("message governance at enqueue and at send (12A-03)", () => {
     useWebhookSecret();
     try {
       const c = await seedConversation("stop", owner);
+      const mine = { patient_name: `Synthetic ${letters(10)}` };
       const { data: pending } = await getAdminClient()
         .from("communication_queue")
         .insert({
@@ -94,6 +104,7 @@ describe("message governance at enqueue and at send (12A-03)", () => {
           channel: "whatsapp",
           message_type: "appointment_booked",
           template_id: "appointment_booked",
+          template_params: mine,
           recipient_phone: c.phone,
           status: "pending",
           next_retry_at: new Date(Date.now() - 1000).toISOString(),
@@ -114,7 +125,7 @@ describe("message governance at enqueue and at send (12A-03)", () => {
       ).toEqual(["withdrawn|patient_reply|null"]);
 
       const provider = recordingProvider();
-      await runMessages(onlyFor(c.phone, provider), `${WORKER}-stop`);
+      await runMessages(onlyFor(c.phone, provider, mine), `${WORKER}-stop`);
       expect(provider.calls).toHaveLength(0);
       expect(queueState((pending as { id: string }).id)).toMatchObject({ status: "cancelled", error: "governance:OPTED_OUT" });
     } finally {
