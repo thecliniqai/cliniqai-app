@@ -8,12 +8,14 @@ import { fill } from "@/components/onboarding/steps";
 import { cn } from "@/lib/utils";
 import { en } from "@/messages/en";
 import type { SetupChecklist } from "@/features/onboarding/queries";
+import { isHiddenFor, withHidden } from "./finish-setup-pref";
 
 /**
  * CLQ-13 B1 (plan §2.6, PO D8): the Today "Finish setting up {clinic}" list for owner and admin, rendered by the Today page from
  * `readSetupChecklist()` (data, never a guess). Rows link to the existing Settings pages, which keep their own permission and
  * recent-sign-in checks. It disappears when every item is done; "Hide" is a device preference (like the install card: read after
- * hydration, so the server render and hydration show nothing). Hairline card, no shadow.
+ * hydration, so the server render and hydration show nothing), kept per clinic: hiding one clinic's list does not hide another's on the
+ * same device. Hairline card, no shadow.
  */
 const HIDDEN_KEY = "clinicos.pref.finishSetupHidden" as const;
 const listeners = new Set<() => void>();
@@ -30,16 +32,16 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function useHidden(): boolean {
+function useHidden(tenantId: string): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => readDevicePref(HIDDEN_KEY) === "1",
+    () => isHiddenFor(readDevicePref(HIDDEN_KEY), tenantId),
     () => true,
   );
 }
 
-export function FinishSetupCard({ checklist }: { checklist: SetupChecklist }) {
-  const hidden = useHidden();
+export function FinishSetupCard({ checklist, tenantId }: { checklist: SetupChecklist; tenantId: string }) {
+  const hidden = useHidden(tenantId);
   const t = en.onboarding.finish_setup;
   const total = checklist.items.length;
   const done = checklist.items.filter((i) => i.done).length;
@@ -67,7 +69,7 @@ export function FinishSetupCard({ checklist }: { checklist: SetupChecklist }) {
         <button
           type="button"
           onClick={() => {
-            writeDevicePref(HIDDEN_KEY, "1");
+            writeDevicePref(HIDDEN_KEY, withHidden(readDevicePref(HIDDEN_KEY), tenantId));
             listeners.forEach((l) => l());
           }}
           className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-sm px-1 text-body-sm font-medium text-fg-secondary hover:text-fg hover:underline focus-visible:focus-ring"

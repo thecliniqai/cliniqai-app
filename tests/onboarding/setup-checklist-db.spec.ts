@@ -62,18 +62,31 @@ describe("readSetupChecklist (CLQ-13 B1)", () => {
     expect(await readSetupChecklist(ctxFor(doctor))).toBeNull();
   });
 
-  it("an invitation alone counts as inviting the team", async () => {
+  it("a receptionist gets no list (the role gate is on the read, not only the card)", async () => {
+    const receptionist = await addMemberToTenant(a.tenantId, "receptionist");
+    expect(await readSetupChecklist(ctxFor(receptionist))).toBeNull();
+  });
+
+  it("only an open invitation counts as inviting the team: an expired, revoked or accepted one does not", async () => {
     const c = await seedTenantWithOwner(`Synthetic Setup C ${Date.now()}`);
     expect(done(await readSetupChecklist(ctxFor(c))).team).toBe(false);
-    const { error } = await admin.from("invitations").insert({
-      tenant_id: c.tenantId,
-      role: "receptionist",
-      invited_address: `invitee-${Date.now()}@example.test`,
-      token_hash: `synthetic-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      expires_at: new Date(Date.now() + 86_400_000).toISOString(),
-      created_by: c.userId,
-    });
-    expect(error).toBeNull();
+    const invite = async (over: Record<string, string>) => {
+      const { error } = await admin.from("invitations").insert({
+        tenant_id: c.tenantId,
+        role: "receptionist",
+        invited_address: `invitee-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`,
+        token_hash: `synthetic-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+        created_by: c.userId,
+        ...over,
+      });
+      expect(error).toBeNull();
+    };
+    await invite({ expires_at: new Date(Date.now() - 60_000).toISOString() });
+    await invite({ revoked_at: new Date().toISOString(), revoked_by: c.userId });
+    await invite({ consumed_at: new Date().toISOString() });
+    expect(done(await readSetupChecklist(ctxFor(c))).team, "expired, revoked and accepted invitations are not an open invitation").toBe(false);
+    await invite({});
     expect(done(await readSetupChecklist(ctxFor(c))).team).toBe(true);
   });
 });

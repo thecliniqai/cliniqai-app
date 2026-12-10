@@ -234,7 +234,10 @@ describe("promote_waitlist_entry", () => {
       expect.objectContaining({ actor_id: members.receptionist.userId, entity_type: "waitlist", metadata: { promoted_visit_id: visit_id } }),
     ]);
     expect(await auditRows(tenantA.tenantId, "visit.auto_promoted_from_waitlist", visit_id)).toEqual([
-      expect.objectContaining({ metadata: { promoted_from_waitlist_id: entry, promoted_visit_id: visit_id } }),
+      // CLQ-9 (000196, L-2): the override outcome (an in-hours, free slot: neither).
+      expect.objectContaining({
+        metadata: { promoted_from_waitlist_id: entry, promoted_visit_id: visit_id, is_overbooked: false, booked_outside_hours: false },
+      }),
     ]);
     expect(commandResultRows(tenantA.tenantId, args.p_client_request_id)).toEqual(["public.promote_waitlist_entry|true"]);
     expectDataOnlyStoredResult(tenantA.tenantId, args.p_client_request_id);

@@ -4,7 +4,7 @@
  * database, not only on the screen.
  *
  * - move (reschedule): ⋯, Move appointment, a slot (the visit's own slot is listed again), Move: the visit is `booked` at the new
- *   instant, one visit, and its `ux` count is recorded; a slot taken by someone else asks "Slot Already Booked" and moves nothing
+ *   instant, one visit, and its `ux` count is recorded; a slot taken by someone else asks "Slot already booked" and moves nothing
  *   until confirmed;
  * - cancel with a waitlist: the cancelled visit's slot goes to the waiting entry and the screen says so;
  * - no-show: only for an appointment whose time has passed; confirm: one action;
@@ -98,7 +98,7 @@ test("moving into a slot someone else holds asks first and moves nothing until c
   await sheet.getByLabel("Other time").fill("10:30");
   await sheet.getByRole("button", { name: "Move appointment" }).click();
 
-  const question = conflictDialog(page, "Slot Already Booked");
+  const question = conflictDialog(page, "Slot already booked");
   await expect(question).toBeVisible();
   expect(new Date((await visitById(mover.visitId))!.scheduled_at!).toISOString(), "nothing moved before the confirmation").toBe(istInstant(date, "10:00"));
   await question.getByRole("button", { name: "Confirm overbooking" }).click();

@@ -32,21 +32,21 @@ export interface OverbookCauseText {
 
 const CAUSE_TEXT: Record<string, OverbookCauseText> = {
   SLOT_TAKEN: {
-    title: "Slot Already Booked",
+    title: "Slot already booked",
     description: "Double-booking conflict detected (D-06)",
     headline: "Another appointment is already scheduled",
     detail: (time) => `A booking exists at ${time}`,
     question: "Would you like to intentionally overbook this doctor's slot? Overbooked appointments will be flagged on the schedule and marked for special triage.",
   },
   SLOT_OFF_DUTY: {
-    title: "Outside Doctor's Hours",
+    title: "Outside doctor's hours",
     description: "The doctor is not on duty at this time",
     headline: "This time is outside the doctor's working hours",
     detail: (time) => `The doctor has no shift at ${time}`,
     question: "Would you like to book it anyway? The appointment will be flagged on the schedule as outside the doctor's hours.",
   },
   SLOT_BLOCKED: {
-    title: "Doctor Unavailable",
+    title: "Doctor unavailable",
     description: "The doctor has blocked this time",
     headline: "This time is blocked on the doctor's schedule",
     detail: (time) => `A schedule block covers ${time}`,
@@ -74,6 +74,8 @@ export interface SlotWarning {
   blocked: boolean;
   booked: number;
   hours: string;
+  /** The doctor's hours were not known when the warning was built (a refusal with no board loaded): `hours` is empty for that reason, not a day without hours. */
+  hoursUnknown?: boolean;
   doctor: string;
   time: string;
   date: string;
@@ -92,7 +94,15 @@ export function warningText(w: SlotWarning, verb: "Book" | "Move"): SlotWarningT
   const s = en.scheduling;
   const time = formatClinicTime(w.time);
   const lines: string[] = [];
-  if (w.outside) lines.push(w.hours ? fill(s.warn_outside, { doctor: w.doctor, hours: w.hours }) : fill(s.warn_outside_none, { doctor: w.doctor }));
+  if (w.outside) {
+    lines.push(
+      w.hours
+        ? fill(s.warn_outside, { doctor: w.doctor, hours: w.hours })
+        : w.hoursUnknown
+          ? fill(s.warn_outside_unknown, { doctor: w.doctor })
+          : fill(s.warn_outside_none, { doctor: w.doctor }),
+    );
+  }
   if (w.booked > 0) lines.push(w.booked === 1 ? fill(s.warn_taken_one, { time }) : fill(s.warn_taken_many, { count: w.booked, time }));
   if (w.blocked) lines.push(fill(s.warn_blocked, { time }));
   return {

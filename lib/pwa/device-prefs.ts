@@ -16,7 +16,10 @@ export const DEVICE_PREF_KEYS = [
   "clinicos.pref.lastLane",
   /** Single-key shortcuts of the front desk (W walk-in, N new patient, ?): "on" or "off"; absent means the default (V2-08 R-13). */
   "clinicos.pref.shortcuts",
-  /** The Today "Finish setup" list hidden on this device: "1" (CLQ-13 B1; a preference like the install card's, never an id). */
+  /**
+   * The Today "Finish setup" list hidden on this device, per clinic (CLQ-13 B1): comma-separated 8-hex hashes of the clinic ids
+   * (`clinicMark`, components/today/finish-setup-card.tsx), at most 20; never an id itself.
+   */
   "clinicos.pref.finishSetupHidden",
 ] as const;
 

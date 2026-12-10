@@ -4,7 +4,7 @@
  *
  * 1. Booking a free, on-duty slot (default availability Mon–Sat 10:00–13:00, 17:00–21:00) creates one `visits` row
  *    `booked` at that instant for that doctor, not overbooked, shown on the Schedule for that day.
- * 2. Overbook path: booking a slot the doctor already has asks for confirmation ("Slot Already Booked"); confirming
+ * 2. Overbook path: booking a slot the doctor already has asks for confirmation ("Slot already booked"); confirming
  *    creates the booking flagged `is_overbooked`.
  * 3. Overbook path with a NEW patient: one patient row for that person, however many attempts the booking took. This was
  *    known v1 bug F-04 (the drawer called `createPatient` again on confirm, creating a duplicate); since V2-07 07-03 the
@@ -61,7 +61,7 @@ test("book a free slot → booked visit at that time, visible on the Schedule", 
 
   // No overbook question for a free slot; the sheet closes and the appointment is on the Schedule.
   await expect(sheet).toHaveCount(0);
-  await expect(conflictDialog(page, "Slot Already Booked")).toHaveCount(0);
+  await expect(conflictDialog(page, "Slot already booked")).toHaveCount(0);
   await expect(appointmentOf(page, patientName)).toBeVisible();
   ux.done();
 
@@ -96,7 +96,7 @@ test("overbook path: a taken slot asks for confirmation; confirming books it fla
   await setSlot(sheet, ux, "11:00", doctorId);
   await ux.click(sheet.getByRole("button", { name: "Book", exact: true }), "Book");
 
-  const confirm = conflictDialog(page, "Slot Already Booked");
+  const confirm = conflictDialog(page, "Slot already booked");
   await expect(confirm).toBeVisible();
   // Nothing is booked until the conflict is confirmed.
   expect(await visitsOf(tenantA.id, patient.id)).toHaveLength(0);
@@ -144,7 +144,7 @@ test.describe("owner", () => {
     await ux.click(sheet.getByRole("radio", { name: "Male", exact: true }), "Sex");
     await ux.click(sheet.getByRole("button", { name: "Register and book" }), "Register and book");
 
-    const confirm = conflictDialog(page, "Slot Already Booked");
+    const confirm = conflictDialog(page, "Slot already booked");
     await expect(confirm).toBeVisible();
     await ux.click(confirm.getByRole("button", { name: "Confirm overbooking" }), "Confirm overbooking");
     await expect(confirm).toHaveCount(0);
@@ -229,7 +229,7 @@ test("CLQ-9 booked chip: listed inline with its count, warned before any write, 
   await expect(sheet.getByText("11:00 am already has 1 appointment. Booking it overbooks the slot.")).toBeVisible();
   await ux.click(sheet.getByRole("button", { name: "Book", exact: true }), "Book");
 
-  const confirm = conflictDialog(page, "Slot Already Booked");
+  const confirm = conflictDialog(page, "Slot already booked");
   await expect(confirm).toBeVisible();
   await expect(confirm).toContainText("1 appointment is already booked at 11:00 am.");
   // The warning comes before the booking: nothing is written while the dialog is open.
@@ -294,7 +294,7 @@ test("CLQ-9 outside hours: warned with the doctor's hours before any write; Book
   await setSlot(sheet, ux, "15:00", doctorId);
   await ux.click(sheet.getByRole("button", { name: "Book", exact: true }), "Book");
 
-  const confirm = conflictDialog(page, "Outside Doctor's Hours");
+  const confirm = conflictDialog(page, "Outside doctor's hours");
   await expect(confirm).toBeVisible();
   await expect(confirm).toContainText(/Outside .+'s hours \(10:00 am to 1:00 pm and 5:00 pm to 9:00 pm\)\./);
   expect(await visitsOf(tenantA.id, patient.id)).toHaveLength(0);

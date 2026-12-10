@@ -90,6 +90,8 @@ describe("reschedule_visit: one transaction", () => {
           old_status: "booked",
           new_status: "booked",
           is_overbooked: false,
+          // CLQ-9 (000196, L-2): the move records whether the new time is outside the doctor's hours.
+          booked_outside_hours: false,
           old_scheduled_at: "2031-03-03T05:30:00Z",
           new_scheduled_at: "2031-03-04T06:00:00Z",
         },

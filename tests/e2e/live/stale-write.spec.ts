@@ -18,6 +18,7 @@ import { seedBookedToday, todayName, visitStatusOf } from "../support/today-data
 import { dropBroadcastFrames, openBill, openToday, rowOf, showLane } from "../support/today-page";
 import { addMemberToTenant, seededUserPassword, seedTenantWithOwner } from "../../helpers/tenants";
 import { callReschedule, rescheduleArgs } from "../../helpers/scheduling-commands";
+import { setSchedule, weekSchedule } from "../../helpers/front-desk-commands";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { formatClinicTime } from "@/lib/datetime/format";
 import { ROW_CHANGED_MESSAGE } from "@/lib/errors/row-changed";
@@ -55,6 +56,9 @@ test("@golden cancel from a stale screen: refused with the fixed text, the visit
   await expect(rowOf(page, name)).toContainText(formatClinicTime("10:00"));
 
   // B moves the visit to a later time today (ten minutes from now: always in the future; when that falls past the clinic's midnight the row leaves today's board).
+  // CLQ-9 (000196, D1): a day off refuses even an overbooked move, and the owner's default schedule is off on Sundays, so the owner works
+  // every day here (the move lands on a working day whatever the weekday the spec runs; the visit stays on today's board).
+  await setSchedule(a.clinic.tenantId, a.clinic.doctorId, weekSchedule([{ start: "10:00", end: "13:00" }, { start: "17:00", end: "21:00" }]));
   const at = new Date(Date.now() + 10 * 60_000);
   const sameDay = istDate(0) === new Intl.DateTimeFormat("en-CA", { timeZone: IST, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
   const moved = await callReschedule(a.owner.client, rescheduleArgs(a.owner, visitId, at.toISOString(), { p_overbook: true }));

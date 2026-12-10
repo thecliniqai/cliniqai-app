@@ -14,7 +14,7 @@ import { getRequestId } from "@/lib/log/request-id";
  * - plan: always done here (Today needs full access); the label says "Free trial started" while `trialing`, else "Plan active";
  * - address: `tenants.address` is set (Settings → Clinic; the clinic has no phone field there, so phone is not an item);
  * - doctor: an active member has a medical council registration number (Settings → Clinic, doctor details);
- * - team: the clinic has another active member or any invitation (Settings → Team).
+ * - team: the clinic has another active member, or an open invitation (not accepted, revoked or expired) (Settings → Team).
  * Working hours are not an item: every doctor membership starts with a default weekly schedule (migration 000012), so "set"
  * cannot be told apart from "never touched".
  * Counts use `head: true` (no row data leaves the database: only whether something exists).
@@ -47,7 +47,14 @@ export async function readSetupChecklist(ctx: ServiceContext): Promise<SetupChec
       .not("medical_council_reg_no", "is", null)
       .neq("medical_council_reg_no", ""),
     db.from("memberships").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenantId).eq("status", "active"),
-    db.from("invitations").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenantId),
+    // Only an invitation still open counts: not accepted (an accepted one is a member above), not revoked, not expired.
+    db
+      .from("invitations")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", ctx.tenantId)
+      .is("consumed_at", null)
+      .is("revoked_at", null)
+      .gt("expires_at", new Date().toISOString()),
   ]);
   const failed = [tenant, subscription, doctors, members, invitations].find((r) => r.error);
   if (failed) {

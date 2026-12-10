@@ -72,7 +72,7 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
   return (
     <HydrationBoundary state={dehydrateRequest(queryClient)}>
       <div className="flex flex-col gap-3">
-        {setupChecklist ? <FinishSetupCard checklist={setupChecklist} /> : null}
+        {setupChecklist ? <FinishSetupCard checklist={setupChecklist} tenantId={ctx.tenantId} /> : null}
         <InstallCard />
         <TodayBoardView
           key={mode}

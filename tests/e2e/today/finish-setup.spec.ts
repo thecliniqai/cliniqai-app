@@ -1,7 +1,8 @@
 /**
  * CLQ-13 B1 (plan §2.6, §5.3 item 9; PO D8): the Today "Finish setting up {clinic}" list. The owner of a fresh trialing clinic sees
  * "1 of 4 done" with links to the Settings pages; the clinic address saved (as Settings → Clinic stores it) turns it into "2 of 4";
- * "Hide" removes it and it stays hidden after a reload (a device preference). A receptionist never sees it. axe on the card.
+ * "Hide" removes it and it stays hidden after a reload (a device preference, per clinic). A receptionist never sees it (checked after
+ * hydration; the role gate of the read itself is in tests/onboarding/setup-checklist-db.spec.ts). axe on the card.
  * Synthetic clinics and users only. 0 retries.
  */
 import AxeBuilder from "@axe-core/playwright";
@@ -11,6 +12,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { addMemberToTenant, seedTenantWithOwner, seededUserPassword } from "../../helpers/tenants";
 import { settleAnimations } from "../support/settle";
 import { testTag } from "../support/m0-data";
+import { boardHydrated } from "../support/today-page";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -60,5 +62,9 @@ test("a receptionist of a clinic with open setup items sees no list", async ({ p
   await getAdminClient().from("tenants").update({ address: null }).eq("id", owner.tenantId);
   const receptionist = await addMemberToTenant(owner.tenantId, "receptionist");
   await signIn(page, receptionist.userEmail);
+  // The card renders only after hydration (its "Hide" preference is read on the client), so "no card" proves nothing before it:
+  // wait for the board (the same React tree) to hydrate and for React to flush the post-hydration render, then look.
+  await boardHydrated(page);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))));
   await expect(page.getByTestId("finish-setup")).toHaveCount(0);
 });

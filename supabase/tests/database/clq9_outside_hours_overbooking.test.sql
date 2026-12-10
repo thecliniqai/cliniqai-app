@@ -16,7 +16,7 @@
 --   9. The staff commands (D2): an outside-hours override is not overbooked and holds its time; an overbook into a taken slot is.
 -- The file rolls back. Synthetic data only.
 begin;
-select plan(71);
+select plan(85);
 
 -- Fixtures -----------------------------------------------------------------------------------------------------------------------------
 -- Clinic A (Asia/Kolkata): owner 101; D1 102 works Mon-Fri 10:00-13:00 and 17:00-21:00, Saturday enabled with no shifts, Sunday off;
@@ -446,6 +446,96 @@ select is(pg_temp.val_as('105', format('select public.reschedule_visit(%L, %L, %
             'c1960000-0000-4000-8000-00000000000a', pg_temp.vid('3001'), pg_temp.at(pg_temp.d(3), '05:00')),
           format('select is_overbooked || '':'' || booked_outside_hours from public.visits where id = %L', pg_temp.vid('3001'))),
   'false:true', 'reschedule_visit with the off-duty override: not overbooked, marked outside hours');
+
+-- 10. The back-fill (D4 + D2 clear, 000196 section 4) --------------------------------------------------------------------------------
+-- Legacy rows as 07-04a wrote them: an outside-hours override was stored overbooked and unmarked. The trigger is disabled while the
+-- fixtures are written and the back-fill runs (as in the migration, where it runs before the trigger exists); all rolled back.
+alter table public.visits disable trigger visits_outside_hours;
+-- D2 (NULL schedule) on Friday M+4: 7001 15:00 alone (clear); 7002 + 7003 16:00 overlapping each other only (both keep the flag);
+-- 7004 12:50 overbooked overlapping the held in-hours 7005 12:45 (keeps the flag); 7006 15:30 overlapping only a cancelled 7007
+-- (clear); 7008 in the shift, overbooked with a held 7009 (not marked, keeps the flag); 7010 a past outside-hours visit (untouched).
+insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, status, created_by, scheduled_at, is_overbooked, estimated_duration_minutes)
+select pg_temp.vid(v.id), 'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001001', pg_temp.uid('103'), 'scheduled', v.st,
+       pg_temp.uid('101'), v.t, v.ob, 15
+  from (values ('7001', pg_temp.at(pg_temp.d(4), '15:00'), true, 'booked'), ('7002', pg_temp.at(pg_temp.d(4), '16:00'), true, 'confirmed'),
+               ('7003', pg_temp.at(pg_temp.d(4), '16:05'), true, 'booked'), ('7004', pg_temp.at(pg_temp.d(4), '12:50'), true, 'booked'),
+               ('7005', pg_temp.at(pg_temp.d(4), '12:45'), false, 'booked'), ('7006', pg_temp.at(pg_temp.d(4), '15:30'), true, 'booked'),
+               ('7007', pg_temp.at(pg_temp.d(4), '15:35'), false, 'cancelled'), ('7008', pg_temp.at(pg_temp.d(4), '11:00'), true, 'booked'),
+               ('7009', pg_temp.at(pg_temp.d(4), '11:00'), false, 'booked'),
+               ('7010', now() - interval '3 days', true, 'booked')) v(id, t, ob, st);
+update public.visits set booked_outside_hours = false where id::text like 'c1960000-0000-4000-8000-0000000070%';
+select is((select (r ->> 'marked')::int >= 5 and (r ->> 'cleared')::int >= 2 from (select private.clq9_backfill_outside_hours() r) x), true,
+  'the back-fill reports what it marked and cleared');
+select is((select string_agg(right(id::text, 4) || ':' || booked_outside_hours || ':' || is_overbooked, ',' order by id)
+             from public.visits where id::text like 'c1960000-0000-4000-8000-0000000070%'),
+  '7001:true:false,7002:true:true,7003:true:true,7004:true:true,7005:false:false,7006:true:false,7007:false:false,7008:false:true,7009:false:false,7010:false:true',
+  'back-fill: marks upcoming outside-hours visits; clears is_overbooked only where the visit overlaps no other live scheduled visit (a cancelled one does not count); a past visit is untouched');
+select is((select string_agg(right(v.id::text, 4), ',' order by v.id) from public.visits v
+            where v.id::text like 'c1960000-0000-4000-8000-0000000070%' and not v.is_overbooked and v.status not in ('cancelled', 'no_show')
+              and exists (select 1 from public.visits o where o.tenant_id = v.tenant_id and o.doctor_id = v.doctor_id and o.id <> v.id
+                            and not o.is_overbooked and o.status not in ('cancelled', 'no_show') and o.origin_type = 'scheduled'
+                            and public.visit_slot(o.scheduled_at, o.estimated_duration_minutes) && public.visit_slot(v.scheduled_at, v.estimated_duration_minutes))),
+  null, 'after the clear no two non-overbooked live visits overlap (visits_no_double_booking holds)');
+alter table public.visits enable trigger visits_outside_hours;
+select ok(not has_function_privilege('authenticated', 'private.clq9_backfill_outside_hours()', 'EXECUTE')
+          and not has_function_privilege('service_role', 'private.clq9_backfill_outside_hours()', 'EXECUTE'),
+  'the back-fill function has no API grant');
+
+-- 11. Audit (L-2): the booking rows record the override outcome ------------------------------------------------------------------------
+select is(pg_temp.val_as('105', format('select public.register_and_book(%L, %L, null, %L, %L, 15, false, gen_random_uuid(), null, true, false) ->> ''visit_id''',
+            'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001001', pg_temp.uid('102'), pg_temp.at(pg_temp.d(4), '18:00') + interval '3 hours'),
+          format($q$select a.metadata ->> 'booked_outside_hours' || ':' || (a.metadata ->> 'is_overbooked') from public.audit_logs a
+                     join public.visits v on v.id = a.entity_id
+                    where a.action = 'visit.create' and v.doctor_id = %L and v.scheduled_at = %L$q$,
+                 pg_temp.uid('102'), pg_temp.at(pg_temp.d(4), '18:00') + interval '3 hours')),
+  'true:false', 'register_and_book with the off-duty override: the visit.create audit row carries booked_outside_hours and is_overbooked');
+select is(pg_temp.val_as('105', format('select public.reschedule_visit(%L, %L, %L, gen_random_uuid(), null, null, false, true, false) ->> ''visit_id''',
+            'c1960000-0000-4000-8000-00000000000a', pg_temp.vid('3001'), pg_temp.at(pg_temp.d(3), '06:00')),
+          format($q$select string_agg(a.metadata ->> 'booked_outside_hours', ',') from public.audit_logs a
+                    where a.action = 'visit.reschedule' and a.entity_id = %L$q$, pg_temp.vid('3001'))),
+  'true', 'reschedule_visit with the off-duty override: the visit.reschedule audit row carries booked_outside_hours');
+insert into public.waitlist_entries (id, tenant_id, patient_id, doctor_id, target_date, status, priority, created_by) values
+  (pg_temp.vid('6002'), 'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001002', pg_temp.uid('102'), pg_temp.d(4), 'waiting', 0, pg_temp.uid('101'));
+select is(pg_temp.val_as('105', format('select public.promote_waitlist_entry(%L, %L, %L, gen_random_uuid(), null, 15, true) ->> ''visit_id''',
+            'c1960000-0000-4000-8000-00000000000a', pg_temp.vid('6002'), pg_temp.at(pg_temp.d(4), '14:00')),
+          format($q$select a.metadata ->> 'booked_outside_hours' || ':' || (a.metadata ->> 'is_overbooked') from public.audit_logs a
+                    where a.action = 'visit.auto_promoted_from_waitlist' and a.metadata ->> 'promoted_from_waitlist_id' = %L$q$, pg_temp.vid('6002'))),
+  'true:false', 'promote_waitlist_entry with p_overbook outside the hours: the audit row carries booked_outside_hours (true) and is_overbooked (false)');
+select ok('booked_outside_hours' = any (private.audit_metadata_keys()), 'booked_outside_hours is an allowed audit metadata key');
+
+-- 12. schedule_range attaches slot data only for the session's active clinic (L-3) ------------------------------------------------------
+insert into public.memberships (user_id, tenant_id, role, full_name) values
+  ('c1960000-0000-4000-8000-000000000201', 'c1960000-0000-4000-8000-00000000000a', 'receptionist', 'Synthetic Owner B at A');
+select is(pg_temp.val_as('201', format($q$select coalesce((public.schedule_range(%L, %L, %L) -> 'slot_load')::text, 'none')$q$,
+            'c1960000-0000-4000-8000-00000000000a', pg_temp.d(0), pg_temp.d(0)), null, 'b'), 'none',
+  'schedule_range for a clinic that is not the session''s active clinic carries no slot data (the active clinic B''s board is never attached)');
+select ok(pg_temp.val_as('201', format($q$select jsonb_array_length(public.schedule_range(%L, %L, %L) -> 'slot_load')::text$q$,
+            'c1960000-0000-4000-8000-00000000000a', pg_temp.d(0), pg_temp.d(0)), null, 'a')::int > 0,
+  'the same member with A active gets A''s slot data');
+
+-- 13. M-1: the overlap counts read only the visits near the slot (idx_visits_tenant_doctor_sched range), not the doctor's whole history
+-- 3000 contiguous 15-minute visits of D2 from M+7 (a month of them); the board of M+8 and one slot check are measured with the
+-- transaction's own table counters (heap tuples fetched by index scans + read by sequential scans on public.visits).
+insert into public.visits (tenant_id, patient_id, doctor_id, origin_type, status, created_by, scheduled_at, estimated_duration_minutes)
+select 'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001001', pg_temp.uid('103'), 'scheduled', 'booked', pg_temp.uid('101'),
+       pg_temp.at(pg_temp.d(7), '00:00') + n * interval '15 minutes', 15
+  from generate_series(0, 2999) n;
+analyze public.visits;
+create function pg_temp.visits_read() returns bigint language sql volatile as $f$
+  select coalesce(t.idx_tup_fetch, 0) + coalesce(t.seq_tup_read, 0) from pg_stat_xact_user_tables t where t.relid = 'public.visits'::regclass
+$f$;
+create temp table m1 (k text primary key, n bigint) on commit drop;
+insert into m1 values ('board0', pg_temp.visits_read());
+select is((select count(*)::int from private.slot_board_core('c1960000-0000-4000-8000-00000000000a', pg_temp.uid('103'), pg_temp.d(8)) c where c.booked = 1), 28,
+  'fixture: every one of D2''s 28 slots on M+8 overlaps one visit');
+insert into m1 values ('board1', pg_temp.visits_read());
+select cmp_ok((select (select n from m1 where k = 'board1') - (select n from m1 where k = 'board0')), '<', 3000::bigint,
+  'slot_board_core reads fewer visit rows for a day than the doctor has visits (unbounded: 28 slots x 3000 rows)');
+insert into m1 values ('check0', pg_temp.visits_read());
+select is(pg_temp.check('103', pg_temp.at(pg_temp.d(8), '11:00'))::jsonb ->> 'booked', '1', 'fixture: the slot check counts the one overlapping visit');
+insert into m1 values ('check1', pg_temp.visits_read());
+select cmp_ok((select (select n from m1 where k = 'check1') - (select n from m1 where k = 'check0')), '<', 300::bigint,
+  'slot_check reads only the visits near the slot (unbounded: the 3000-row history of the doctor)');
 
 select * from finish();
 rollback;

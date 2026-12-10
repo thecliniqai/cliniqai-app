@@ -225,7 +225,7 @@ test("a slot the screen still shows that someone else has just booked is refused
   await chooseExistingPatient(sheet, ux, patientName);
   await sheet.getByRole("button", { name: "Book", exact: true }).click();
   // The command refused the taken slot: the existing conflict question; nothing is booked until it is answered.
-  await expect(conflictDialog(page, "Slot Already Booked")).toBeVisible({ timeout: 15_000 });
+  await expect(conflictDialog(page, "Slot already booked")).toBeVisible({ timeout: 15_000 });
   const { data } = await getAdminClient().from("visits").select("id").eq("tenant_id", clinic.tenantId).eq("scheduled_at", istInstant(date, "11:00")).neq("status", "cancelled");
   expect((data ?? []).map((v) => v.id)).toEqual([other.visitId]);
 });

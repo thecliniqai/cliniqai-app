@@ -20,7 +20,11 @@
 -- 3. private.doctor_day_off (invoker): a disabled weekday, an enabled day with no shifts, or an all-day block (D3).
 -- 4. Back-fill (D4), before the trigger exists. Unsigned, upcoming booked/confirmed scheduled visits only; a restricted patient's visit
 --    is skipped (the restricted-write guard would refuse it; the marker is display only). No row-version column changes, so no version
---    bump and no live signal.
+--    bump and no live signal. 4b (D2): a back-filled visit that was overbooked only for being outside the hours and overlaps no other
+--    live scheduled visit of the doctor has is_overbooked cleared (it holds its own time under visits_no_double_booking; this one does
+--    bump row_version). Both run in private.clq9_backfill_outside_hours (no API grant, kept for pgTAP).
+-- 5b. Audit (L-2): booked_outside_hours joins private.audit_metadata_keys; private.step_create_visit (000106 body) adds is_overbooked and
+--    booked_outside_hours to the visit.create row of a scheduled visit; visit.reschedule and visit.auto_promoted_from_waitlist carry them.
 -- 5. private.visits_outside_hours trigger (BEFORE INSERT OR UPDATE OF the time columns and the flag): keeps the marker on every path
 --    (staff commands, the patient link, api_v1, walk-ins -> false, seeds); a write of the flag alone is ignored. SECURITY DEFINER (an
 --    internal trigger, no API grant) because a service-role insert must be able to run the private schedule helpers.
@@ -34,11 +38,18 @@
 -- 9. public.slot_board / 10. public.slot_check: SECURITY DEFINER reads bound to the session's active full clinic (NULL when locked),
 --    appointments:view; counts only, no patient or visit id.
 -- 11. public.today_board, 12. public.schedule_range: the visit objects gain booked_outside_hours and created_at; schedule_range's slots
---    come from slot_board (unchanged shape and content) and it gains slot_load.
--- Per-migration checklist: 1 column, 1 trigger (definer trigger function, internal), 3 private invoker helpers, 2 public SECURITY DEFINER
--- reads (authenticated only), 5 public function bodies replaced with the same signatures, 1 private map replaced, back-fill of upcoming
--- visits. No policy, index or grant change on any table. Expand-safe: the previous app build keeps working; a day-off booking shows its
--- generic conflict text (SLOT_DAY_OFF is not in its overbook reasons).
+--    come from slot_board (unchanged shape and content) and it gains slot_load. slot_board reads the session's active clinic, so
+--    schedule_range attaches slot data only when p_tenant_id is that clinic (otherwise slots and slot_load are []: L-3).
+--    slot_board_core and slot_check bound the visit scan by scheduled_at (a visit is at most 480 minutes) so the overlap count uses
+--    idx_visits_tenant_doctor_sched (M-1).
+-- Per-migration checklist: 1 column, 1 trigger (definer trigger function, internal), 4 private invoker functions (3 helpers and the
+-- back-fill), 2 public SECURITY DEFINER reads (authenticated only), 5 public function bodies replaced with the same signatures, 3 private
+-- functions replaced with the same signatures (api_v1_refusal, audit_metadata_keys, step_create_visit), back-fill of upcoming visits.
+-- No policy, index or grant change on any table.
+-- Rollout order: this migration first, then the app deploy. The previous app build keeps working for every other path, but it does not
+-- know SLOT_DAY_OFF: lib/db/errors.ts of that build has no mapping for it, so a day-off refusal reaches its staff as the generic
+-- "something went wrong" error (INTERNAL), not a conflict text. The app deploy that ships with this migration brings the mapping
+-- (SLOT_DAY_OFF -> CONFLICT) and the day-off texts, so the window is the gap between the migration and the deploy.
 
 SET lock_timeout = '5s';
 
@@ -140,14 +151,59 @@ COMMENT ON FUNCTION private.doctor_day_off(uuid, uuid, date) IS
     'CLQ-9 (000196, D1, D3): the doctor''s day off on a clinic-local date: a weekly day off (disabled, or no shifts; a NULL schedule is the default hours) or an all-day block of the doctor or the whole clinic. Bookings are refused on it (SLOT_DAY_OFF); walk-ins are not affected. false for a doctor who is not an active clinician. No API grant.';
 
 -- 4. Back-fill (D4), before the trigger -----------------------------------------------------------------------------------------------
-UPDATE public.visits v
-   SET booked_outside_hours = true
- WHERE v.origin_type = 'scheduled'
-   AND v.scheduled_at >= now()
-   AND v.status IN ('booked', 'confirmed')
-   AND v.signed_at IS NULL
-   AND NOT private.restricted_lookup(v.tenant_id, v.patient_id, NULL)
-   AND private.visit_outside_hours(v.tenant_id, v.doctor_id, v.scheduled_at, coalesce(v.estimated_duration_minutes, 15));
+-- A private function (no API grant) so pgTAP can run the same statements on fixtures; the migration calls it once, before the
+-- visits_outside_hours trigger exists (afterwards the trigger ignores a flag-only write, so a later call only clears is_overbooked).
+CREATE FUNCTION private.clq9_backfill_outside_hours()
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SET search_path = ''
+AS $$
+DECLARE
+    v_marked integer;
+    v_cleared integer;
+BEGIN
+    -- 4a (D4): unsigned, upcoming booked/confirmed scheduled visits against the doctor's current hours; a restricted patient's visit is
+    --     skipped (the restricted-write guard would refuse it; the marker is display only).
+    UPDATE public.visits v
+       SET booked_outside_hours = true
+     WHERE v.origin_type = 'scheduled'
+       AND v.scheduled_at >= now()
+       AND v.status IN ('booked', 'confirmed')
+       AND v.signed_at IS NULL
+       AND NOT v.booked_outside_hours
+       AND NOT private.restricted_lookup(v.tenant_id, v.patient_id, NULL)
+       AND private.visit_outside_hours(v.tenant_id, v.doctor_id, v.scheduled_at, coalesce(v.estimated_duration_minutes, 15));
+    GET DIAGNOSTICS v_marked = ROW_COUNT;
+
+    -- 4b (D2): a marked upcoming visit that was overbooked only for being outside the hours (07-04a G-1) and overlaps no other live
+    --     scheduled visit of the doctor does not share its slot, so is_overbooked is cleared. The visit then joins visits_no_double_booking
+    --     and overlaps no row that constraint covers: the NOT EXISTS reads every live scheduled visit of the doctor, overbooked or not, so
+    --     two overbooked visits that overlap only each other both keep the flag. Same filters as 4a. This bumps row_version and the
+    --     schedule version through their triggers (the visit really changed).
+    UPDATE public.visits v
+       SET is_overbooked = false
+     WHERE v.booked_outside_hours
+       AND v.is_overbooked
+       AND v.origin_type = 'scheduled'
+       AND v.scheduled_at >= now()
+       AND v.status IN ('booked', 'confirmed')
+       AND v.signed_at IS NULL
+       AND NOT private.restricted_lookup(v.tenant_id, v.patient_id, NULL)
+       AND NOT EXISTS (
+           SELECT 1 FROM public.visits o
+            WHERE o.tenant_id = v.tenant_id AND o.doctor_id = v.doctor_id AND o.id <> v.id
+              AND o.origin_type = 'scheduled' AND o.scheduled_at IS NOT NULL AND o.status NOT IN ('cancelled', 'no_show')
+              AND public.visit_slot(o.scheduled_at, o.estimated_duration_minutes)
+                  && public.visit_slot(v.scheduled_at, v.estimated_duration_minutes));
+    GET DIAGNOSTICS v_cleared = ROW_COUNT;
+    RETURN jsonb_build_object('marked', v_marked, 'cleared', v_cleared);
+END;
+$$;
+REVOKE ALL ON FUNCTION private.clq9_backfill_outside_hours() FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON FUNCTION private.clq9_backfill_outside_hours() IS
+    'CLQ-9 (000196, D4, D2): the one-off back-fill: marks booked_outside_hours on unsigned upcoming booked/confirmed scheduled visits outside the doctor''s current hours, then clears is_overbooked on those that overlap no other live scheduled visit of the doctor (restricted patients skipped). Called once by the migration before the visits_outside_hours trigger exists; kept for pgTAP (clq9_outside_hours_overbooking.test.sql). Returns {marked, cleared}. No API grant.';
+SELECT private.clq9_backfill_outside_hours();
 
 -- 5. Trigger ---------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION private.visits_outside_hours()
@@ -180,6 +236,106 @@ CREATE TRIGGER visits_outside_hours
     BEFORE INSERT OR UPDATE OF scheduled_at, doctor_id, estimated_duration_minutes, origin_type, booked_outside_hours
     ON public.visits
     FOR EACH ROW EXECUTE FUNCTION private.visits_outside_hours();
+
+-- 5b. Audit (L-2): the booking audit rows record the outcome of the overrides ----------------------------------------------------------
+-- booked_outside_hours joins the audit metadata allow-list (000145 list + this key; parity lib/audit/audit.ts AUDIT_METADATA_KEYS).
+CREATE OR REPLACE FUNCTION private.audit_metadata_keys()
+RETURNS TEXT[]
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+    SELECT ARRAY[
+        'added', 'allergies_count', 'allergy_overrides', 'amendment_reason', 'amount', 'booked_outside_hours', 'conflict_overwrite', 'coded_count',
+        'consent_type', 'correlation_id',
+        'date_from', 'date_to', 'diagnoses_added', 'discount', 'dose_form', 'draft_version', 'erased_at',
+        'fields_changed', 'filter_keys',
+        'follow_up_date', 'format', 'invoice_id', 'invoice_number', 'is_chronic', 'is_custom', 'is_initial_grant',
+        'is_overbooked', 'item_id', 'items_count', 'late_arrival', 'letterhead_mode', 'line_total', 'new_scheduled_at', 'new_status',
+        'old_scheduled_at', 'old_status', 'origin_type',
+        'patient_consents_history_sharing', 'payment_method', 'priority', 'promoted_from_waitlist_id',
+        'promoted_visit_id', 'reason', 'referral_type', 'refund_id', 'removed', 'retention_policy', 'revision_number', 'row_count', 'sha256', 'skipped',
+        'specialty', 'status',
+        'storage_path', 'target_date', 'target_tenant_id', 'template_name', 'token_number', 'total_amount', 'updated', 'urgency',
+        'version', 'view_context'
+    ]::TEXT[];
+$$;
+COMMENT ON FUNCTION private.audit_metadata_keys() IS
+    'The metadata keys an audit row may carry (public.log_audit, private.log_command_audit; parity: lib/audit/audit.ts AUDIT_METADATA_KEYS). V2-10 000142: item_id, line_total, discount (the invoice line commands); 000143: amount, refund_id; 000145: date_from, date_to, row_count, filter_keys (the collections export: the range, the row count and the names of the filters, no PHI). CLQ-9 000196: booked_outside_hours (the booking and move audit rows record an outside-hours booking).';
+
+-- private.step_create_visit (000106 body): the visit.create audit row of a scheduled visit gains is_overbooked and booked_outside_hours
+-- (the stored values after the visits_outside_hours trigger), so an outside-hours or overbooked booking is visible in the audit trail.
+-- A walk-in's row is unchanged.
+CREATE OR REPLACE FUNCTION private.step_create_visit(
+    p_tenant_id uuid,
+    p_patient_id uuid,
+    p_doctor_id uuid,
+    p_origin text,
+    p_scheduled_at timestamptz,
+    p_duration_minutes integer,
+    p_reason text,
+    p_overbooked boolean
+)
+RETURNS uuid
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+SET lock_timeout = '2s'
+AS $$
+DECLARE
+    v_uid uuid := auth.uid();
+    v_reason text := NULLIF(btrim(p_reason), '');
+    v_id uuid;
+    v_overbooked boolean;
+    v_outside boolean;
+    v_meta jsonb;
+BEGIN
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'ACTOR_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+    IF p_origin IS NULL OR p_origin NOT IN ('scheduled', 'walk_in')
+       OR (p_origin = 'scheduled' AND p_scheduled_at IS NULL)
+       OR p_duration_minutes IS NULL OR p_duration_minutes NOT BETWEEN 5 AND 480
+       OR char_length(v_reason) > 500 THEN
+        RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+
+    -- The patient and the doctor must belong to the clinic (the FKs and RLS do not check this: P0-13). A removed or
+    -- suspended member cannot be given new work; a soft-deleted or erased patient gets no new visit (AR-L6).
+    PERFORM 1 FROM public.patients p
+     WHERE p.id = p_patient_id AND p.tenant_id = p_tenant_id AND NOT p.is_deleted AND p.erased_at IS NULL;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'PATIENT_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    -- 000099 (G-9): the doctor is an active clinician (a role that holds consultations:edit: owner, doctor), not any member.
+    PERFORM 1 FROM public.memberships m
+     WHERE m.tenant_id = p_tenant_id AND m.user_id = p_doctor_id AND m.status = 'active'
+       AND authz.role_has_permission(m.role, 'consultations:edit');
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'DOCTOR_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+
+    INSERT INTO public.visits (tenant_id, patient_id, doctor_id, origin_type, status, scheduled_at,
+                               estimated_duration_minutes, reason_for_visit, is_overbooked, created_by)
+    VALUES (
+        p_tenant_id, p_patient_id, p_doctor_id, p_origin,
+        CASE WHEN p_origin = 'walk_in' THEN 'waiting' ELSE 'booked' END,
+        CASE WHEN p_origin = 'walk_in' THEN NULL ELSE p_scheduled_at END,
+        p_duration_minutes, v_reason, coalesce(p_overbooked, false), v_uid
+    )
+    RETURNING id, is_overbooked, booked_outside_hours INTO v_id, v_overbooked, v_outside;
+
+    v_meta := jsonb_build_object('origin_type', p_origin, 'fields_changed', jsonb_build_array('created'));
+    IF p_origin = 'scheduled' THEN
+        -- 000196 (L-2): the override outcome of the booking.
+        v_meta := v_meta || jsonb_build_object('is_overbooked', v_overbooked, 'booked_outside_hours', v_outside);
+    END IF;
+    PERFORM private.log_command_audit(p_tenant_id, 'visit.create', 'visit', v_id, v_meta);
+    RETURN v_id;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.step_create_visit(uuid, uuid, uuid, text, timestamptz, integer, text, boolean) FROM PUBLIC, anon, authenticated, service_role;
 
 -- 6. The staff booking commands (bodies of 000099 / 000126 / 000103, changes marked 000196) --------------------------------------------
 CREATE OR REPLACE FUNCTION public.register_and_book(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_overbook boolean, p_client_request_id uuid, p_reason text DEFAULT NULL::text, p_override_off_duty boolean DEFAULT false, p_override_block boolean DEFAULT false)
@@ -345,6 +501,7 @@ DECLARE
     v_conflicts text[] := ARRAY[]::text[];
     v_off_duty boolean := false;
     v_overbooked boolean;
+    v_outside boolean;
     v_attempt integer := 0;
     v_message jsonb := jsonb_build_object('enqueued', false);
     v_patient record;
@@ -444,7 +601,8 @@ BEGIN
                    metadata = coalesce(metadata, '{}'::jsonb) - 'clinic_confirmed' - 'confirmed_at' - 'confirmed_by'
                               - 'confirmed_via' - 'patient_confirmed',
                    updated_at = now()
-             WHERE id = p_visit_id AND tenant_id = p_tenant_id;
+             WHERE id = p_visit_id AND tenant_id = p_tenant_id
+            RETURNING booked_outside_hours INTO v_outside;
             EXIT;
         EXCEPTION
             WHEN exclusion_violation THEN
@@ -465,6 +623,7 @@ BEGIN
     PERFORM private.log_command_audit(p_tenant_id, 'visit.reschedule', 'visit', p_visit_id,
         jsonb_build_object(
             'old_status', v_visit.status, 'new_status', 'booked', 'is_overbooked', v_overbooked,
+            'booked_outside_hours', v_outside,
             'old_scheduled_at', to_char(v_visit.scheduled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
             'new_scheduled_at', to_char(p_new_scheduled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
 
@@ -605,8 +764,12 @@ BEGIN
      WHERE id = p_entry_id AND tenant_id = p_tenant_id;
     PERFORM private.log_command_audit(p_tenant_id, 'waitlist.promote', 'waitlist', p_entry_id,
                                       jsonb_build_object('promoted_visit_id', v_visit_id));
+    -- 000196 (L-2): the override outcome (the stored values; visit.create carries them too).
     PERFORM private.log_command_audit(p_tenant_id, 'visit.auto_promoted_from_waitlist', 'visit', v_visit_id,
-                                      jsonb_build_object('promoted_from_waitlist_id', p_entry_id, 'promoted_visit_id', v_visit_id));
+                                      jsonb_build_object('promoted_from_waitlist_id', p_entry_id, 'promoted_visit_id', v_visit_id,
+                                                         'is_overbooked', v_overbooked,
+                                                         'booked_outside_hours', (SELECT v.booked_outside_hours FROM public.visits v
+                                                                                   WHERE v.id = v_visit_id)));
 
     v_result := jsonb_build_object('entry_id', p_entry_id, 'visit_id', v_visit_id, 'replayed', false);
     RETURN private.command_complete(p_tenant_id, p_client_request_id, v_result);
@@ -702,6 +865,9 @@ BEGIN
             WHERE v.tenant_id = p_tenant_id AND v.doctor_id = p_doctor_id AND v.origin_type = 'scheduled'
               AND v.scheduled_at IS NOT NULL AND v.status NOT IN ('cancelled', 'no_show')
               AND (p_exclude_visit_id IS NULL OR v.id <> p_exclude_visit_id)
+              -- 000196 (M-1): a sargable bound on idx_visits_tenant_doctor_sched before the exact overlap; visits_duration_range
+              -- caps a visit at 480 minutes, so a visit that overlaps the slot starts in (g_start - 480 min, g_end).
+              AND v.scheduled_at < g.g_end AND v.scheduled_at > g.g_start - interval '480 minutes'
               AND public.visit_slot(v.scheduled_at, v.estimated_duration_minutes) && g.g_range) ld
      WHERE g.g_start >= now()
        AND NOT EXISTS (SELECT 1 FROM public.schedule_blocks b
@@ -809,6 +975,9 @@ BEGIN
      WHERE v.tenant_id = v_tenant AND v.doctor_id = p_doctor_id AND v.origin_type = 'scheduled'
        AND v.scheduled_at IS NOT NULL AND v.status NOT IN ('cancelled', 'no_show')
        AND (p_exclude_visit_id IS NULL OR v.id <> p_exclude_visit_id)
+       -- M-1: the sargable bound (a visit is at most 480 minutes, visits_duration_range), then the exact overlap.
+       AND v.scheduled_at < p_start + make_interval(mins => p_duration_minutes)
+       AND v.scheduled_at > p_start - interval '480 minutes'
        AND public.visit_slot(v.scheduled_at, v.estimated_duration_minutes)
            && tstzrange(p_start, p_start + make_interval(mins => p_duration_minutes), '[)');
     RETURN jsonb_build_object(
@@ -1069,7 +1238,11 @@ BEGIN
     v_out := jsonb_build_object('zone', v_tz, 'server_now', now(), 'versions', v_versions, 'clinicians', v_clinicians, 'blocks', v_blocks,
                                 'visits', v_visits, 'waitlist', v_waitlist);
 
-    IF p_include_slots THEN
+    IF p_include_slots AND p_tenant_id IS DISTINCT FROM (SELECT authz.full_tenant_ids() LIMIT 1) THEN
+        -- 000196 (L-3): public.slot_board reads the session's active full clinic, not p_tenant_id. For any other clinic (a member's
+        -- second clinic, a locked clinic) no slot data is attached rather than another clinic's grid.
+        v_out := v_out || jsonb_build_object('slots', '[]'::jsonb, 'slot_load', '[]'::jsonb);
+    ELSIF p_include_slots THEN
         -- 000196 (CLQ-9): one public.slot_board per clinician and date (the definer read of the same grid; an INVOKER function cannot
         -- call the private core). `slots` keeps its shape and content: the entries that are not held, which equal
         -- public.available_slots (pgTAP parity). `slot_load` adds every grid slot with its booked count and held flag, and the day off.
@@ -1111,4 +1284,4 @@ END;
 $function$
 ;
 COMMENT ON FUNCTION public.schedule_range(uuid, date, date, boolean) IS
-    'V2-09e 09E-12 (R-10), CLQ-9 (000196): the Schedule of a range of clinic dates (at most 42) in one read, INVOKER. appointments:view in p_tenant_id; NULL for another clinic, a forged tenant, no session, a NULL argument, a reversed range or more than 42 days. Returns zone, server_now, versions {schedule, queue} (same snapshot), clinicians (id, full_name, specialty, slot_minutes, effective weekly schedule), blocks, the range''s non-cancelled scheduled visits with the fields the cards and sheets use plus row_version, booked_outside_hours and created_at, the waiting waitlist entries, and (unless p_include_slots is false) from one public.slot_board per clinician and date: slots, the free slots as [start minute from local midnight, length] (unchanged: equal to public.available_slots), and slot_load, [{doctor_id, date, day_off, slots: [[start minute, length, booked, held 1/0], ...]}] for the dates with a grid or a day off. SECURITY INVOKER: RLS applies to every table it reads.';
+    'V2-09e 09E-12 (R-10), CLQ-9 (000196): the Schedule of a range of clinic dates (at most 42) in one read, INVOKER. appointments:view in p_tenant_id; NULL for another clinic, a forged tenant, no session, a NULL argument, a reversed range or more than 42 days. Returns zone, server_now, versions {schedule, queue} (same snapshot), clinicians (id, full_name, specialty, slot_minutes, effective weekly schedule), blocks, the range''s non-cancelled scheduled visits with the fields the cards and sheets use plus row_version, booked_outside_hours and created_at, the waiting waitlist entries, and (unless p_include_slots is false) from one public.slot_board per clinician and date: slots, the free slots as [start minute from local midnight, length] (unchanged: equal to public.available_slots), and slot_load, [{doctor_id, date, day_off, slots: [[start minute, length, booked, held 1/0], ...]}] for the dates with a grid or a day off. slots and slot_load are [] when p_tenant_id is not the session''s active full clinic (slot_board reads only that clinic). SECURITY INVOKER: RLS applies to every table it reads.';

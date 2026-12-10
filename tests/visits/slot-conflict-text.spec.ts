@@ -16,7 +16,7 @@ describe("overbookCauseText", () => {
   });
 
   it("names the cause: taken, outside the doctor's hours, blocked", () => {
-    expect(overbookCauseText("SLOT_TAKEN").title).toBe("Slot Already Booked");
+    expect(overbookCauseText("SLOT_TAKEN").title).toBe("Slot already booked");
     expect(overbookCauseText("SLOT_OFF_DUTY").headline).toMatch(/outside the doctor's working hours/);
     expect(overbookCauseText("SLOT_OFF_DUTY").detail("11:00")).toContain("11:00");
     expect(overbookCauseText("SLOT_BLOCKED").headline).toMatch(/blocked/);
@@ -35,7 +35,7 @@ describe("warningText (CLQ-9: one combined warning before the confirm)", () => {
 
   it("outside hours only: names the doctor and the day's hours, Book anyway / Move anyway", () => {
     const t = warningText({ ...base, ...none, outside: true, time: "15:00" }, "Book");
-    expect(t.title).toBe("Outside Doctor's Hours");
+    expect(t.title).toBe("Outside doctor's hours");
     expect(t.lines).toEqual(["Outside Dr. Synthetic's hours (10:00 am to 1:00 pm and 5:00 pm to 9:00 pm)."]);
     expect(t.question).toBe("Book anyway?");
     expect(t.confirmLabel).toBe("Book anyway");
@@ -44,7 +44,7 @@ describe("warningText (CLQ-9: one combined warning before the confirm)", () => {
 
   it("taken only: the count and the time, Confirm overbooking", () => {
     const t = warningText({ ...base, ...none, booked: 2 }, "Book");
-    expect(t.title).toBe("Slot Already Booked");
+    expect(t.title).toBe("Slot already booked");
     expect(t.lines).toEqual(["2 appointments are already booked at 11:00 am."]);
     expect(t.confirmLabel).toBe("Confirm overbooking");
     expect(warningText({ ...base, ...none, booked: 1 }, "Book").lines).toEqual(["1 appointment is already booked at 11:00 am."]);
@@ -52,15 +52,15 @@ describe("warningText (CLQ-9: one combined warning before the confirm)", () => {
 
   it("outside hours and taken: two lines (outside first), the taken title", () => {
     const t = warningText({ ...base, ...none, outside: true, booked: 1 }, "Book");
-    expect(t.title).toBe("Slot Already Booked");
+    expect(t.title).toBe("Slot already booked");
     expect(t.lines).toHaveLength(2);
     expect(t.lines[0]).toContain("Outside Dr. Synthetic's hours");
     expect(t.lines[1]).toBe("1 appointment is already booked at 11:00 am.");
   });
 
-  it("blocked only: Doctor Unavailable, Book anyway / Move anyway", () => {
+  it("blocked only: Doctor unavailable, Book anyway / Move anyway", () => {
     const t = warningText({ ...base, ...none, blocked: true }, "Move");
-    expect(t.title).toBe("Doctor Unavailable");
+    expect(t.title).toBe("Doctor unavailable");
     expect(t.lines).toEqual(["A schedule block covers 11:00 am."]);
     expect(t.question).toBe("Move anyway?");
     expect(t.confirmLabel).toBe("Move anyway");

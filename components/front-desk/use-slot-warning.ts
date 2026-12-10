@@ -48,7 +48,9 @@ export async function assessSlot(
   if (!plan.time || !plan.doctorId) return { kind: "error", error: appError("VALIDATION_FAILED", { message: "Choose a time for the appointment." }) };
   if (board?.dayOff) return { kind: "day_off" };
   const base = { doctor: deps.doctorName, time: plan.time, date: plan.date };
-  const grid = options.force ? undefined : board?.byTime.get(plan.time);
+  // The grid fast path answers only for a visit that fits in the grid slot: a longer one can reach the next slot (or past the shift), so it is checked.
+  const gridSlot = options.force ? undefined : board?.byTime.get(plan.time);
+  const grid = gridSlot && durationMinutes <= gridSlot.minutes ? gridSlot : undefined;
   if (board && grid) {
     if (grid.booked === 0) return { kind: "free" };
     return { kind: "warn", warning: { ...base, outside: false, blocked: false, booked: grid.booked, hours: formatShifts(board.shifts) } };
@@ -91,6 +93,8 @@ export function useSlotWarning(opts: { board: SlotBoardView | null; doctorName: 
 export function warningFromReason(reason: string | undefined, base: { doctor: string; time: string; date: string; hours: string }): SlotWarning {
   return {
     ...base,
+    // With no board loaded the doctor's hours are unknown here: the text then says "outside the hours" without claiming the day has none.
+    ...(reason === "SLOT_OFF_DUTY" && !base.hours ? { hoursUnknown: true } : {}),
     outside: reason === "SLOT_OFF_DUTY",
     blocked: reason === "SLOT_BLOCKED",
     booked: reason === "SLOT_OFF_DUTY" || reason === "SLOT_BLOCKED" ? 0 : 1,

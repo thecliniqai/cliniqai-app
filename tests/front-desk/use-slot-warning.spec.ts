@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/features/visits/scheduling", () => ({ checkSlot: vi.fn() }));
 
 import { assessSlot, warningFromReason, type SlotWarningDeps } from "@/components/front-desk/use-slot-warning";
-import { warningFlags } from "@/features/visits/slot-conflicts";
+import { warningFlags, warningText } from "@/features/visits/slot-conflicts";
 import type { SlotBoardView } from "@/features/schedule/range";
 import type { SlotCheck } from "@/features/visits/scheduling";
 
@@ -95,5 +95,26 @@ describe("assessSlot", () => {
     expect(warningFlags(warningFromReason("SLOT_TAKEN", base))).toEqual({ overbook: true, offDuty: false, block: false });
     expect(warningFlags(warningFromReason("SLOT_OFF_DUTY", base))).toEqual({ overbook: false, offDuty: true, block: false });
     expect(warningFlags(warningFromReason("SLOT_BLOCKED", base))).toEqual({ overbook: false, offDuty: false, block: true });
+  });
+
+  it("a late SLOT_OFF_DUTY with no board loaded does not claim the day has no hours", () => {
+    const unknown = warningText(warningFromReason("SLOT_OFF_DUTY", { doctor: "Dr. Synthetic", time: "15:00", date: "2031-03-04", hours: "" }), "Book");
+    expect(unknown.lines).toEqual(["This time is outside Dr. Synthetic's hours."]);
+    expect(unknown.title).toBe("Outside doctor's hours");
+    const known = warningText(
+      warningFromReason("SLOT_OFF_DUTY", { doctor: "Dr. Synthetic", time: "15:00", date: "2031-03-04", hours: "10:00 am to 1:00 pm" }),
+      "Book",
+    );
+    expect(known.lines).toEqual(["Outside Dr. Synthetic's hours (10:00 am to 1:00 pm)."]);
+  });
+
+  it("the grid fast path answers only for a visit that fits the grid slot; a longer one is checked", async () => {
+    const free = check({});
+    expect(await assessSlot(deps(board(), free), plan("10:00"), 15)).toEqual({ kind: "free" });
+    expect(free).not.toHaveBeenCalled();
+    const longer = check({ booked: 1 });
+    const a = await assessSlot(deps(board(), longer), plan("10:00"), 30);
+    expect(longer).toHaveBeenCalledTimes(1);
+    expect(a).toMatchObject({ kind: "warn", warning: { booked: 1 } });
   });
 });
