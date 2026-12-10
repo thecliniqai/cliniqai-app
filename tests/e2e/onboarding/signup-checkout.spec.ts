@@ -17,6 +17,7 @@ import { runPassword } from "../support/run-data";
 import { awaitHydrated } from "../support/hydrated";
 import { expectBillingDocument, markDocument } from "../support/billing-document";
 import { psql } from "../../helpers/sql";
+import { sessionAuthFrom } from "@/lib/auth/session-age";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "serial" });
@@ -47,6 +48,22 @@ test.beforeAll(async () => {
 // Not restored: the billing specs run in parallel and all need code-less checkout open (the e2e lane's own stack).
 void previous;
 
+const AUTH_COOKIE = /^(sb-[a-z0-9-]+-auth-token)(?:\.(\d+))?$/;
+
+/** The `amr` claim of the session in the page's Supabase session cookie (whole or chunked). */
+async function sessionAmr(page: Page): Promise<unknown> {
+  const chunks = (await page.context().cookies())
+    .map((c) => ({ c, m: AUTH_COOKIE.exec(c.name) }))
+    .filter((x): x is { c: (typeof x)["c"]; m: RegExpExecArray } => x.m !== null && x.c.value !== "")
+    .sort((a, b) => Number(a.m[2] ?? -1) - Number(b.m[2] ?? -1));
+  expect(chunks.length, "a session cookie").toBeGreaterThan(0);
+  let raw = decodeURIComponent(chunks.map((x) => x.c.value).join(""));
+  if (raw.startsWith("base64-")) raw = Buffer.from(raw.slice("base64-".length), "base64url").toString("utf8");
+  const accessToken = (JSON.parse(raw) as { access_token: string }).access_token;
+  const claims = JSON.parse(Buffer.from(accessToken.split(".")[1], "base64url").toString("utf8")) as { amr?: unknown };
+  return claims.amr;
+}
+
 async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: string; tenantId: string; userId: string }> {
   const email = `e2e-13b02-owner-${tag}@example.test`;
   await page.goto("/login");
@@ -67,6 +84,9 @@ async function signUpAndCreateClinic(page: Page, tag: string): Promise<{ email: 
   await page.getByLabel(/8-digit code/).fill(code);
   await page.getByRole("button", { name: "Verify and continue" }).click();
   await page.waitForURL((u) => u.pathname === "/clinic/new", { timeout: 30_000 });
+  // CLQ-14: onboarding continues on a PASSWORD session, not the emailed-code one (which the proxy ends 10 minutes after the code,
+  // often before the AutoPay approval returns).
+  expect(sessionAuthFrom(await sessionAmr(page)).kind, "session after signup").toBe("password");
 
   await page.getByLabel(/Clinic Name/).fill(`E2E Synthetic Signup ${tag}`);
   // The staging bug: router.push from /clinic/new kept /clinic/new's CSP and Razorpay was blocked. It must load a billing document.
@@ -119,8 +139,21 @@ test("J-A1: signup → code → clinic → profile → AutoPay checkout → tria
   await axeClean(page, "start trial");
   await page.getByTestId("start-trial").click();
   await expect(page.getByTestId("checkout-modal")).toBeVisible();
+  const visited: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+  });
   await page.getByTestId("checkout-approve").click();
+  // CLQ-14: our own success status, then Today on its own (never /login).
+  const success = page.getByTestId("checkout-success");
+  await expect(success.getByRole("status")).toContainText("AutoPay is set up");
+  await expect(success.getByRole("status")).toContainText("Free trial until");
+  await expect(page.getByTestId("checkout-success-go-today")).toBeFocused();
+  await axeClean(page, "checkout success");
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
+  await expect(page.locator("[data-today-board]").filter({ visible: true }).first()).toBeVisible();
+  expect(visited, "never sent to /login").not.toContain("/login");
+  expect(new URL(page.url()).pathname).toBe("/today");
 
   const sub = await subscriptionOf(tenantId);
   expect(sub.status).toBe("trialing");
@@ -130,6 +163,23 @@ test("J-A1: signup → code → clinic → profile → AutoPay checkout → tria
   const days = (Date.parse(sub.trial_end!) - Date.parse(sub.trial_start!)) / 86_400_000;
   expect(days).toBeGreaterThan(13);
   expect(days).toBeLessThanOrEqual(15);
+});
+
+test("CLQ-14: 'Go to Today' on the success status opens Today at once", async ({ page }) => {
+  const tag = randomBytes(4).toString("hex");
+  const { tenantId } = await signUpAndCreateClinic(page, tag);
+  await saveProfile(page);
+  await page.getByTestId("start-trial").click();
+  await expect(page.getByTestId("checkout-modal")).toBeVisible();
+  await page.getByTestId("checkout-approve").click();
+  const go = page.getByTestId("checkout-success-go-today");
+  await expect(go).toBeVisible();
+  const clickedAt = Date.now();
+  await go.click();
+  await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
+  // The click navigated (the automatic move waits about 3 s after the status appears).
+  expect(Date.now() - clickedAt).toBeLessThan(15_000);
+  expect((await subscriptionOf(tenantId)).status).toBe("trialing");
 });
 
 test("checkout closed without a result: 'Confirming your AutoPay…', then trialing from the provider on the next load", async ({ page, request }) => {

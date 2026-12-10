@@ -93,6 +93,9 @@ export const en = {
         "Your name, email and phone are used to run your ClinicOS account and to send you service and billing notices. See the Privacy notice for how long we keep them and your rights.",
       have_account: "Already have an account?",
       new_clinic: "New clinic? Create an account",
+      // CLQ-14 (AUTH §3.1, PO 2026-12-10): the password sign-in after the code did not go through.
+      sign_in_needed: "Your account is ready. Sign in with your new password to continue setting up your clinic.",
+      sign_in_continue: "Sign in to continue",
     },
   },
   // V2-05 05-10b (SUB-02, SUB §7.2 item 3): the functional locked and onboarding pages (styled in V2-13b, SUB-08).
@@ -154,6 +157,13 @@ export const en = {
       cancel_unavailable: "This subscription can't be cancelled now. Reload the page and try again.",
       cancelled: "Cancelled. You will not be charged again; access continues until the date shown.",
       mode_unavailable: "This change is not available for the current plan state. Reload the page and try again.",
+      // CLQ-14: after the AutoPay approval (SUB §5.1 step 4).
+      success_title: "You're all set",
+      success_trial_body: "AutoPay is set up. Free trial until {date}, then {charge}/month.",
+      success_plan_body: "AutoPay is set up. Your plan is active at {charge}/month.",
+      success_redirecting: "Taking you to Today…",
+      success_go_today: "Go to Today",
+      success_sign_in: "Payment received — please sign in.",
     },
     // V2-13b 13B-06 (SUB §14.5, §14.6; SUB-COUPON-07): the code field and the coupon lines. Never the code itself.
     coupon: {

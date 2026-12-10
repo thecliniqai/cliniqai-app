@@ -9,7 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { resendSignupCode, submitSignup, verifySignupCode } from "@/features/auth/signup-flows";
+import { finishSignup, resendSignupCode, submitSignup, verifySignupCode } from "@/features/auth/signup-flows";
 import { completeSignup, signupVerifyGate } from "@/features/auth/signup";
 import { en } from "@/messages/en";
 
@@ -203,5 +203,90 @@ describe("completeSignup (pre-account hijack guard)", () => {
       expect(auth.updateUser).not.toHaveBeenCalled();
       expect(auth.signOut).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("finishSignup (CLQ-14): a password session after the account is complete", () => {
+  function signInClient(answer: () => Promise<unknown>) {
+    const auth = { signInWithPassword: vi.fn(answer) };
+    return { client: { auth } as unknown as Pick<SupabaseClient, "auth">, auth };
+  }
+  const session = async () => ({ data: { session: { access_token: "x" }, user: { id: "u1" } }, error: null });
+
+  it("signs in with the password and a fresh CAPTCHA token only after the server step succeeded, then continues to /clinic/new", async () => {
+    const order: string[] = [];
+    const { client, auth } = signInClient(async () => {
+      order.push("signIn");
+      return session();
+    });
+    const result = await finishSignup(
+      client,
+      { email: EMAIL, password: PASSWORD },
+      {
+        complete: async () => {
+          order.push("complete");
+          return { ok: true as const, otherSessionsSignedOut: true };
+        },
+        captchaToken: async () => {
+          order.push("captcha");
+          return "fresh-token";
+        },
+        captchaRequired: true,
+      },
+    );
+    expect(result).toEqual({ kind: "signed_in", next: "/clinic/new" });
+    expect(order).toEqual(["complete", "captcha", "signIn"]);
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: EMAIL, password: PASSWORD, options: { captchaToken: "fresh-token" } });
+  });
+
+  it("never signs in when the server step failed, and hands its failure back", async () => {
+    const { client, auth } = signInClient(session);
+    const captchaToken = vi.fn(async () => "t");
+    const failure = { ok: false as const, code: "reauth_required" as const, message: en.auth.signup.session_lost };
+    const result = await finishSignup(client, { email: EMAIL, password: PASSWORD }, { complete: async () => failure, captchaToken, captchaRequired: true });
+    expect(result).toEqual({ kind: "incomplete", failure });
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(captchaToken).not.toHaveBeenCalled();
+  });
+
+  const failures: Array<[string, () => Promise<unknown>]> = [
+    ["refused credentials", async () => ({ data: { session: null }, error: { code: "invalid_credentials", status: 400 } })],
+    ["a failed CAPTCHA", async () => ({ data: { session: null }, error: { code: "captcha_failed", status: 400 } })],
+    ["the rate limit", async () => ({ data: { session: null }, error: { code: "over_request_rate_limit", status: 429 } })],
+    ["no session in the answer", async () => ({ data: { session: null }, error: null })],
+    ["a transport failure", async () => Promise.reject(new Error("network"))],
+  ];
+  it.each(failures)("%s → the sign-in fallback (/login?next=/clinic/new) with a message, never silent", async (_label, answer) => {
+    const { client } = signInClient(answer);
+    const result = await finishSignup(
+      client,
+      { email: EMAIL, password: PASSWORD },
+      { complete: async () => ({ ok: true as const, otherSessionsSignedOut: true }), captchaToken: async () => "t", captchaRequired: true },
+    );
+    expect(result).toEqual({ kind: "sign_in_needed", next: "/login?next=%2Fclinic%2Fnew", message: en.auth.signup.sign_in_needed });
+  });
+
+  it("no CAPTCHA token while the widget is on → the fallback, without a sign-in request", async () => {
+    const { client, auth } = signInClient(session);
+    const result = await finishSignup(
+      client,
+      { email: EMAIL, password: PASSWORD },
+      { complete: async () => ({ ok: true as const, otherSessionsSignedOut: true }), captchaToken: async () => null, captchaRequired: true },
+    );
+    expect(result.kind).toBe("sign_in_needed");
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("without Turnstile configured, signs in with no CAPTCHA option", async () => {
+    const { client, auth } = signInClient(session);
+    const captchaToken = vi.fn(async () => "unused");
+    const result = await finishSignup(
+      client,
+      { email: EMAIL, password: PASSWORD },
+      { complete: async () => ({ ok: true as const, otherSessionsSignedOut: false }), captchaToken, captchaRequired: false },
+    );
+    expect(result.kind).toBe("signed_in");
+    expect(captchaToken).not.toHaveBeenCalled();
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: EMAIL, password: PASSWORD });
   });
 });

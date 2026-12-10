@@ -6,13 +6,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { UserPlus } from "lucide-react";
 import { createAuthPageClient } from "@/lib/supabase/client";
-import { resendSignupCode, submitSignup, verifySignupCode } from "@/features/auth/signup-flows";
+import { SIGNUP_SIGN_IN_PATH, finishSignup, resendSignupCode, submitSignup, verifySignupCode } from "@/features/auth/signup-flows";
 import { completeSignupAction, signupVerifyGateAction } from "@/features/auth/actions";
 import { PASSWORDS_DO_NOT_MATCH_MESSAGE, RECOVERY_CODE_LENGTH } from "@/features/auth/schemas";
 import { ClinicShowcasePanel } from "@/components/auth/clinic-showcase-panel";
 import { TurnstileField, type TurnstileFieldHandle } from "@/components/auth/turnstile-field";
 import { AuthMobileBrand, FormMessage, PasswordInput } from "@/components/auth/auth-form-parts";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
@@ -50,6 +50,9 @@ export default function SignupPage() {
   const siteKey = publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const detailsTurnstile = useRef<TurnstileFieldHandle>(null);
   const resendTurnstile = useRef<TurnstileFieldHandle>(null);
+  const signInTurnstile = useRef<TurnstileFieldHandle>(null);
+  // CLQ-14: the account is complete but the password sign-in failed: the owner signs in to continue.
+  const [signInNeeded, setSignInNeeded] = useState<string | null>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -118,8 +121,20 @@ export default function SignupPage() {
       }
       setCodeAccepted(true);
     }
-    const done = await completeSignupAction({ password });
-    if (!done.ok) {
+    // CLQ-14 (AUTH §3.1): complete the account, then sign in with the password just set (fresh CAPTCHA token), so onboarding runs
+    // on a password session; the emailed-code session ends 10 minutes after the code.
+    const finished = await finishSignup(
+      supabase(),
+      { email, password },
+      {
+        complete: () => completeSignupAction({ password }),
+        captchaToken: async () => (await signInTurnstile.current?.token()) ?? null,
+        captchaRequired: Boolean(siteKey),
+      },
+    );
+    if (siteKey) signInTurnstile.current?.reset();
+    if (finished.kind === "incomplete") {
+      const done = finished.failure;
       setLoading(false);
       if (done.code === "reauth_required" || done.code === "session_not_found") {
         // The emailed-code session is gone: start again from the details step (a new code).
@@ -129,7 +144,13 @@ export default function SignupPage() {
       setError(done.message);
       return;
     }
-    router.replace("/clinic/new");
+    if (finished.kind === "sign_in_needed") {
+      setLoading(false);
+      setNotice(null);
+      setSignInNeeded(finished.message);
+      return;
+    }
+    router.replace(finished.next);
   };
 
   return (
@@ -224,7 +245,20 @@ export default function SignupPage() {
             </form>
           )}
 
-          {step === "code" && (
+          {signInNeeded ? (
+            <div className="space-y-4" data-testid="signup-sign-in-needed">
+              <FormMessage id="signup-sign-in-needed-message" tone="info" message={signInNeeded} />
+              <Link
+                href={SIGNUP_SIGN_IN_PATH}
+                ref={focusOnMount}
+                className={buttonClassName({ variant: "primary", className: "w-full h-11 text-sm font-semibold" })}
+              >
+                {t.sign_in_continue}
+              </Link>
+            </div>
+          ) : null}
+
+          {step === "code" && !signInNeeded && (
             <form method="post" onSubmit={handleCode} className="space-y-4" noValidate aria-describedby="signup-error signup-notice">
               <Field label={`${RECOVERY_CODE_LENGTH}-digit code`} htmlFor="code" required>
                 <Input
@@ -251,6 +285,8 @@ export default function SignupPage() {
                 Verify and continue
               </Button>
               <TurnstileField ref={resendTurnstile} siteKey={siteKey} id="signup-resend-turnstile" action="sign-up-resend" appearance="interaction-only" />
+              {/* CLQ-14: the password sign-in after the code (its own single-use token). */}
+              <TurnstileField ref={signInTurnstile} siteKey={siteKey} id="signup-sign-in-turnstile" action="sign-up-sign-in" appearance="interaction-only" />
               <div className="flex items-center justify-between gap-3 text-sm">
                 <button
                   type="button"

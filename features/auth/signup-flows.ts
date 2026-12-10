@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { en } from "@/messages/en";
 import { AUTH_ERROR_MESSAGES, authErrorCodeOf, isRateLimitCode } from "./errors";
 import { signupCodeSchema, signupDetailsSchema, type SignupDetailsInput } from "./schemas";
-import type { CaptchaInput } from "./password-flows";
+import { signIn, type CaptchaInput } from "./password-flows";
 
 /**
  * Owner signup (V2-13b 13B-02; AUTH-07, AUTH_REDESIGN §3.1). Runs in the browser through the auth-page client (no device session
@@ -17,6 +17,8 @@ import type { CaptchaInput } from "./password-flows";
  * 3. The server action `completeSignupAction` (features/auth/signup.ts) then sets the password just entered again (pre-account
  *    hijack guard: an attacker who called signUp first with this address cannot keep their password) and signs out every other
  *    session (`signOut({ scope: "others" })`).
+ * 4. `finishSignup` (CLQ-14): after step 3 succeeds, the browser signs in with that password, so onboarding runs on a password
+ *    session rather than the short-lived emailed-code one.
  * Errors are mapped by code only; Supabase's message is never shown, returned or logged (AD-7).
  */
 
@@ -147,4 +149,55 @@ export async function verifySignupCode(
   } catch {
     return fail("unknown", en.auth.signup.failed);
   }
+}
+
+/** Where a finished signup continues: clinic creation (AUTH §3.1). */
+export const SIGNUP_CONTINUE_PATH = "/clinic/new";
+/** The fallback when the password sign-in after the code fails: sign in, then clinic creation. */
+export const SIGNUP_SIGN_IN_PATH = `/login?next=${encodeURIComponent(SIGNUP_CONTINUE_PATH)}`;
+
+/** What `completeSignupAction` answers, as far as this flow needs it. */
+type CompletionResult = { ok: true } | { ok: false; code: string; message: string };
+
+export type FinishSignupResult<C extends CompletionResult = CompletionResult> =
+  /** The account is complete and the device now holds a PASSWORD session: continue to clinic creation. */
+  | { kind: "signed_in"; next: typeof SIGNUP_CONTINUE_PATH }
+  /** The server step failed (nothing was signed in): the page shows the failure as before. */
+  | { kind: "incomplete"; failure: Extract<C, { ok: false }> }
+  /** The account is complete but the password sign-in failed: the page says so and links to `/login?next=/clinic/new`. */
+  | { kind: "sign_in_needed"; next: typeof SIGNUP_SIGN_IN_PATH; message: string };
+
+export interface FinishSignupDeps<C extends CompletionResult> {
+  /** The server step (`completeSignupAction`): sets the password again and signs out other sessions. */
+  complete: () => Promise<C>;
+  /** A FRESH Turnstile token, asked for only after the server step succeeded (tokens are single-use). */
+  captchaToken: () => Promise<string | null>;
+  /** True when the page shows Turnstile (a site key is configured). */
+  captchaRequired: boolean;
+}
+
+/**
+ * CLQ-14 (AUTH §3.1, PO approved 2026-12-10): the last signup step. The emailed-code session lives only
+ * FRESH_MAILBOX_SESSION_SECONDS (lib/auth/session-age.ts; the proxy ends it and the token hook refuses to refresh it), which the
+ * clinic, billing profile and AutoPay approval often outlast. So once the server step has succeeded, the browser signs in with the
+ * password just set (`signInWithPassword` with a fresh CAPTCHA token, in the browser so Supabase's per-IP limits see the user, AUTH
+ * §2 rule 4), and onboarding continues on that password session. A failed sign-in is never silent: the page sends the owner to
+ * sign in. The email and password are never logged.
+ */
+export async function finishSignup<C extends CompletionResult>(
+  client: AuthClient,
+  credentials: { email: string; password: string },
+  deps: FinishSignupDeps<C>,
+): Promise<FinishSignupResult<C>> {
+  const done = await deps.complete();
+  if (!done.ok) return { kind: "incomplete", failure: done as Extract<C, { ok: false }> };
+  let token: string | null = null;
+  try {
+    token = deps.captchaRequired ? await deps.captchaToken() : null;
+  } catch {
+    token = null;
+  }
+  const signedIn = await signIn(client, credentials, { required: deps.captchaRequired, token });
+  if (signedIn.ok) return { kind: "signed_in", next: SIGNUP_CONTINUE_PATH };
+  return { kind: "sign_in_needed", next: SIGNUP_SIGN_IN_PATH, message: en.auth.signup.sign_in_needed };
 }
