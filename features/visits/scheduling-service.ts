@@ -410,6 +410,7 @@ export const BOOKING_COMMAND_MESSAGES = {
   SLOT_TAKEN: SLOT_TAKEN_MESSAGE,
   SLOT_OFF_DUTY: "Selected time is outside doctor shift hours. Confirmation required to book off-duty slot.",
   SLOT_BLOCKED: "The doctor is unavailable at this time. Confirmation required to book a blocked slot.",
+  SLOT_DAY_OFF: "The doctor is off on this day. Appointments can't be booked on a day off; add a walk-in instead.",
   LOCK_TIMEOUT: "The calendar is busy. Try again.",
   IDEMPOTENCY_MISMATCH: "This was already submitted with different details. Refresh and try again.",
   INTERNAL: "Failed to book appointment.",
@@ -587,6 +588,179 @@ export async function getAvailableSlots(
   };
 }
 
+/** Fixed texts for the slot board and the slot check (CLQ-9; reads: no client_request_id). */
+export const SLOT_BOARD_MESSAGES = {
+  FORBIDDEN: "You do not have permission to view appointment slots.",
+  VALIDATION_FAILED: "Pick a doctor, a date and a time.",
+  NOT_FOUND: "Doctor not found in this clinic.",
+  INTERNAL: "Failed to load the doctor's slots.",
+} as const satisfies DbErrorMessages;
+
+/** A weekday shift in clinic-local "HH:MM" (data for the warning text, not a rule). */
+export interface SlotShift {
+  start: string;
+  end: string;
+}
+
+/**
+ * The doctor's slot grid on a clinic-local date with per-slot load (CLQ-9, `public.slot_board`, migration 000196). `booked` counts
+ * the doctor's scheduled, not cancelled / no-show visits overlapping the slot (overbooked ones included); `held` is true when one
+ * of them is not overbooked (exactly the slots `available_slots` leaves out). Counts only: no patient or visit id.
+ */
+export interface SlotBoard {
+  dayOff: boolean;
+  shifts: SlotShift[];
+  slots: { start: string; end: string; booked: number; held: boolean }[];
+}
+
+/** What a time would conflict with (CLQ-9, `public.slot_check`): the command's own rule, read before the confirm. */
+export interface SlotCheck {
+  dayOff: boolean;
+  outsideHours: boolean;
+  blocked: boolean;
+  held: boolean;
+  booked: number;
+  inPast: boolean;
+  shifts: SlotShift[];
+}
+
+const shiftsSchema = z.array(z.object({ start: z.string(), end: z.string() }));
+
+const slotBoardRpcSchema = z.object({
+  day_off: z.boolean(),
+  shifts: shiftsSchema,
+  slots: z.array(
+    z.object({ start: z.string(), end: z.string(), booked: z.number().int().nonnegative(), held: z.boolean() })
+  ),
+});
+
+const slotCheckRpcSchema = z.object({
+  day_off: z.boolean(),
+  outside_hours: z.boolean(),
+  blocked: z.boolean(),
+  held: z.boolean(),
+  booked: z.number().int().nonnegative(),
+  in_past: z.boolean(),
+  shifts: shiftsSchema,
+});
+
+const slotCheckInputSchema = z.object({
+  doctor_id: z.string().guid(),
+  scheduled_at: z.string().datetime({ offset: true }),
+  duration_minutes: z.number().int().min(5).max(480),
+  exclude_visit_id: z.string().guid().optional(),
+});
+
+export type SlotCheckInput = z.input<typeof slotCheckInputSchema>;
+
+async function slotReadFailed(
+  ctx: ServiceContext,
+  event: "visits.slot_board.failed" | "visits.slot_check.failed",
+  code: string
+): Promise<void> {
+  log.error({ event, code, requestId: await getRequestId(), tenantId: ctx.tenantId });
+}
+
+/**
+ * The doctor's slot board on a clinic-local date (CLQ-9): every grid slot with its booked count, plus the day-off flag and that
+ * weekday's shifts. The clinic comes from the session inside the RPC (never from an argument); another clinic's doctor gives an
+ * empty board. `excludeVisitId` leaves a visit being moved out of the counts. `appointments:view`.
+ */
+export async function getSlotBoard(
+  ctx: ServiceContext,
+  doctorId: string,
+  date: string,
+  excludeVisitId?: string
+): Promise<Result<SlotBoard>> {
+  if (!hasPerm(ctx.role, "appointments:view")) {
+    return { ok: false, error: appError("FORBIDDEN", { message: SLOT_BOARD_MESSAGES.FORBIDDEN }) };
+  }
+  if (!isUuid(doctorId) || !isDateOnly(date) || (excludeVisitId !== undefined && !isUuid(excludeVisitId))) {
+    return { ok: false, error: appError("VALIDATION_FAILED", { message: SLOT_BOARD_MESSAGES.VALIDATION_FAILED }) };
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (ctx.db as any).rpc("slot_board", {
+    p_doctor_id: doctorId,
+    p_date: date,
+    ...(excludeVisitId ? { p_exclude_visit_id: excludeVisitId } : {}),
+  });
+  if (error) {
+    const mapped = mapDbError(error, SLOT_BOARD_MESSAGES);
+    if (mapped.code === "INTERNAL") await slotReadFailed(ctx, "visits.slot_board.failed", errorTag(error));
+    return { ok: false, error: mapped };
+  }
+  // A locked clinic: the RPC answers NULL (no full-access tenant).
+  if (data === null || data === undefined) {
+    return { ok: false, error: appError("FORBIDDEN", { message: SLOT_BOARD_MESSAGES.FORBIDDEN }) };
+  }
+  const parsed = slotBoardRpcSchema.safeParse(data);
+  if (!parsed.success) {
+    await slotReadFailed(ctx, "visits.slot_board.failed", "result_shape");
+    return { ok: false, error: appError("INTERNAL", { message: SLOT_BOARD_MESSAGES.INTERNAL }) };
+  }
+  return {
+    ok: true,
+    value: {
+      dayOff: parsed.data.day_off,
+      shifts: parsed.data.shifts,
+      slots: parsed.data.slots.map((s) => ({
+        start: new Date(s.start).toISOString(),
+        end: new Date(s.end).toISOString(),
+        booked: s.booked,
+        held: s.held,
+      })),
+    },
+  };
+}
+
+/**
+ * What booking `doctor_id` at `scheduled_at` for `duration_minutes` would conflict with (CLQ-9, `public.slot_check`): day off,
+ * outside the shifts, inside a block, held by a regular booking, the booked count and whether the time has passed. A display aid
+ * before the confirm; the booking command decides again. Another clinic's doctor is NOT_FOUND. `appointments:view`.
+ */
+export async function checkSlot(ctx: ServiceContext, input: SlotCheckInput): Promise<Result<SlotCheck>> {
+  if (!hasPerm(ctx.role, "appointments:view")) {
+    return { ok: false, error: appError("FORBIDDEN", { message: SLOT_BOARD_MESSAGES.FORBIDDEN }) };
+  }
+  const valid = slotCheckInputSchema.safeParse(input);
+  if (!valid.success) {
+    return { ok: false, error: appError("VALIDATION_FAILED", { message: SLOT_BOARD_MESSAGES.VALIDATION_FAILED }) };
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (ctx.db as any).rpc("slot_check", {
+    p_doctor_id: valid.data.doctor_id,
+    p_start: valid.data.scheduled_at,
+    p_duration_minutes: valid.data.duration_minutes,
+    ...(valid.data.exclude_visit_id ? { p_exclude_visit_id: valid.data.exclude_visit_id } : {}),
+  });
+  if (error) {
+    const mapped = mapDbError(error, SLOT_BOARD_MESSAGES);
+    if (mapped.code === "INTERNAL") await slotReadFailed(ctx, "visits.slot_check.failed", errorTag(error));
+    return { ok: false, error: mapped };
+  }
+  if (data === null || data === undefined) {
+    return { ok: false, error: appError("FORBIDDEN", { message: SLOT_BOARD_MESSAGES.FORBIDDEN }) };
+  }
+  const parsed = slotCheckRpcSchema.safeParse(data);
+  if (!parsed.success) {
+    await slotReadFailed(ctx, "visits.slot_check.failed", "result_shape");
+    return { ok: false, error: appError("INTERNAL", { message: SLOT_BOARD_MESSAGES.INTERNAL }) };
+  }
+  const d = parsed.data;
+  return {
+    ok: true,
+    value: {
+      dayOff: d.day_off,
+      outsideHours: d.outside_hours,
+      blocked: d.blocked,
+      held: d.held,
+      booked: d.booked,
+      inPast: d.in_past,
+      shifts: d.shifts,
+    },
+  };
+}
+
 /**
  * What the booking sheet's Smart Assist needs to rank free slots (V2-08 08-05, AI-13): `entitled` is the clinic's
  * `assist.slots` entitlement (decided by the caller; false means the basic earliest-slot rule). Counts and a band only.
@@ -700,6 +874,7 @@ export const SCHEDULING_COMMAND_MESSAGES = {
   SLOT_TAKEN: SLOT_TAKEN_MESSAGE,
   SLOT_OFF_DUTY: "Selected time is outside doctor shift hours. Confirmation required to book off-duty slot.",
   SLOT_BLOCKED: "The doctor is unavailable at this time. Confirmation required to book a blocked slot.",
+  SLOT_DAY_OFF: "The doctor is off on this day. Appointments can't be booked on a day off; add a walk-in instead.",
   SLOT_IN_PAST: "Pick a time that has not passed.",
   VISIT_NOT_RESCHEDULABLE: "Only a booked, confirmed or missed appointment can be moved.",
   VISIT_NOT_CANCELLABLE: "This appointment can no longer be cancelled.",

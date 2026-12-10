@@ -35,6 +35,7 @@ export const WAITLIST_COMMAND_MESSAGES = {
   SLOT_TAKEN: "This slot was just booked for the doctor. Pick another time, or confirm the overbooking.",
   SLOT_OFF_DUTY: "Selected time is outside doctor shift hours. Confirmation required to book off-duty slot.",
   SLOT_BLOCKED: "The doctor is unavailable at this time. Confirmation required to book a blocked slot.",
+  SLOT_DAY_OFF: "The doctor is off on this day. Appointments can't be booked on a day off; add a walk-in instead.",
   SLOT_IN_PAST: "Pick a time that has not passed.",
   WAITLIST_ENTRY_CLOSED: "This waitlist entry is no longer waiting.",
   LOCK_TIMEOUT: "The calendar is busy. Try again.",
