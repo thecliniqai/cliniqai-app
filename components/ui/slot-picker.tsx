@@ -4,6 +4,8 @@ import React, { useId, useState } from "react";
 import { CalendarX2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatClinicTime } from "@/lib/datetime/format";
+import { fill } from "@/features/visits/slot-conflicts";
+import { en } from "@/messages/en";
 import { Alert } from "./alert";
 import { Checkbox } from "./checkbox";
 import { ChipGroup } from "./chip-group";
@@ -14,9 +16,12 @@ import { ChipGroup } from "./chip-group";
  * Slots are `chip`s, min-width 92, tabular ("11:30 am"). Each group is a `radiogroup` (one choice across the day:
  * picking in one group clears the others); roving focus inside a group, Tab moves between groups.
  *
- * Full slots are hidden unless "Show full slots" is on; a full slot then reads "11:30 am · Full", and picking it is an
- * overbooking, so a warning Alert says so with the reason ("3 of 3 booked"). With no free slot (and full ones
- * hidden) it says "No free slots on this day".
+ * CLQ-9 (D5): a slot that already has bookings (`booked > 0`, not `full`) is always shown, inline, as "11:00 am · 2 booked" (its
+ * accessible name "11:00 am, 2 booked") and stays selectable; picking it shows a warning Alert that booking it overbooks the slot.
+ * The booking sheet confirms the overbooking before it sends.
+ * Capacity-full slots (`full`) are hidden unless "Show full slots" is on; a full slot then reads "11:30 am · Full", and picking it is
+ * an overbooking, so a warning Alert says so with the reason ("3 of 3 booked"). With no slot to show (and full ones hidden) it says
+ * "No free slots on this day".
  *
  * Presentational: slots arrive as props and the value is the slot's `HH:mm`; booking (V2-08) owns the data.
  */
@@ -80,11 +85,18 @@ export function SlotPicker({ slots, value, onValueChange, defaultShowFull = fals
               onValueChange={onValueChange}
               items={group.slots.map((slot) => {
                 const time = formatClinicTime(slot.time);
+                const booked = !slot.full && (slot.booked ?? 0) > 0 ? fill(en.scheduling.booked_count, { count: slot.booked ?? 0 }) : null;
                 return {
                   value: slot.time,
                   label: <span className="inline-block min-w-[4.75rem] text-center tabular-nums">{time}</span>,
-                  meta: slot.full ? "Full" : undefined,
-                  "aria-label": slot.full ? `${time}, full` : time,
+                  meta: slot.full ? (
+                    "Full"
+                  ) : booked ? (
+                    <span data-slot-booked={slot.booked} className="font-medium text-warning-fg group-data-[state=on]:text-current">
+                      {booked}
+                    </span>
+                  ) : undefined,
+                  "aria-label": slot.full ? `${time}, full` : booked ? `${time}, ${booked}` : time,
                 };
               })}
             />
@@ -93,6 +105,14 @@ export function SlotPicker({ slots, value, onValueChange, defaultShowFull = fals
       )}
       {anyFull && (
         <Checkbox checked={showFull} onCheckedChange={(next) => setShowFull(next === true)} label="Show full slots" />
+      )}
+      {picked && !picked.full && (picked.booked ?? 0) > 0 && (
+        <Alert tone="warning" title={en.scheduling.booked_slot_title}>
+          {fill(picked.booked === 1 ? en.scheduling.booked_slot_one : en.scheduling.booked_slot_many, {
+            time: formatClinicTime(picked.time),
+            count: picked.booked ?? 0,
+          })}
+        </Alert>
       )}
       {picked?.full && (
         <Alert tone="warning" title="This slot is full">

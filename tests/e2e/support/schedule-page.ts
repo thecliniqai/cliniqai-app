@@ -66,7 +66,7 @@ export async function chooseExistingPatient(sheet: Locator, ux: UxCounter, patie
 
 /** Waits for the sheet's free-slot list to load. */
 export async function slotsLoaded(sheet: Locator): Promise<void> {
-  await expect(sheet.getByText("Loading free slots…")).toHaveCount(0);
+  await expect(sheet.getByText("Loading slots…")).toHaveCount(0);
   await expect(sheet.locator("[data-slot-section]")).toBeVisible();
 }
 

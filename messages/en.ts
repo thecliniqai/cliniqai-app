@@ -560,6 +560,8 @@ export const en = {
     hours_range: "{start} to {end}",
     other_time_hint: "Any time of the day. You'll be warned before booking outside the doctor's hours or into a booked slot.",
     no_free_slot: "{doctor} has no free slot on this day. Booked slots are listed below; pick one to overbook, or choose another time.",
+    in_past: "Pick a time that has not passed.",
+    day_off_short: "The doctor is off on this day. Appointments can't be booked on a day off; add a walk-in instead.",
     booked_slot_title: "This slot is booked",
     booked_slot_one: "{time} already has 1 appointment. Booking it overbooks the slot.",
     booked_slot_many: "{time} already has {count} appointments. Booking it overbooks the slot.",

@@ -90,6 +90,28 @@ describe("lanes", () => {
   });
 });
 
+describe("CLQ-9: two visits in one slot", () => {
+  it("the booked lane orders same-time rows by booking order, then by name (a row with no booking instant last)", () => {
+    const rows = [
+      row({ visitId: "late", name: "Aa", time: "11:00", bookedAt: "2031-03-04T03:00:00.000Z" }),
+      row({ visitId: "none", name: "Ab", time: "11:00", bookedAt: null }),
+      row({ visitId: "early", name: "Zz", time: "11:00", bookedAt: "2031-03-03T09:00:00.000Z" }),
+      row({ visitId: "same-b", name: "B", time: "11:00", bookedAt: "2031-03-04T03:00:00.000Z" }),
+      row({ visitId: "first", name: "Zz", time: "10:45", bookedAt: "2031-03-04T05:00:00.000Z" }),
+    ];
+    expect(groupIntoLanes(rows).booked.map((r) => r.visitId)).toEqual(["first", "early", "late", "same-b", "none"]);
+  });
+
+  it("the waiting lane still orders by priority, then token (booking order does not apply)", () => {
+    const rows = [
+      row({ visitId: "t2", status: "waiting", token: 2, priority: "normal", bookedAt: "2031-03-03T00:00:00.000Z" }),
+      row({ visitId: "t1", status: "waiting", token: 1, priority: "normal", bookedAt: "2031-03-04T00:00:00.000Z" }),
+      row({ visitId: "t3", status: "waiting", token: 3, priority: "urgent", bookedAt: "2031-03-05T00:00:00.000Z" }),
+    ];
+    expect(groupIntoLanes(rows).waiting.map((r) => r.visitId)).toEqual(["t3", "t1", "t2"]);
+  });
+});
+
 describe("the filter box", () => {
   const r = row({ token: 14, name: "Ramesh Kumar", phone: "+919876543210" });
   it("matches a token of up to three digits exactly (not a fragment of it)", () => {
