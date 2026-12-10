@@ -6,7 +6,7 @@
  * or taken slot themselves).
  */
 import type { UserRole, VisitStatus } from "@/lib/db/types";
-import { addDaysYmd, clockOf, isYmd, resolveTimeZone, todayInTz, ymdOf, zonedDateTimeToUtcIso } from "@/lib/datetime";
+import { addDaysYmd, clockOf, isYmd, resolveTimeZone, todayInTz, weekdayOfYmd, ymdOf, zonedDateTimeToUtcIso } from "@/lib/datetime";
 import { emptyVersions, type Versions } from "@/lib/live/domains";
 import { hasPerm, ROLE_PERMISSIONS } from "@/lib/permissions";
 import { formatDoctorDisplayName } from "@/features/staff/formatters";
@@ -45,6 +45,10 @@ export interface RangeVisit {
   clinic_confirmed: string | null;
   patient_confirmed: string | null;
   patient_name: string | null;
+  /** CLQ-9 (000196): the stored "outside the doctor's hours" marker; absent from an older database. */
+  booked_outside_hours?: boolean;
+  /** CLQ-9: when the visit was booked (ISO); two visits at one time are shown in booking order. */
+  created_at?: string;
 }
 export interface RangeWaitlistEntry {
   id: string;
@@ -61,6 +65,17 @@ export interface RangeSlots {
   /** [start minute from the clinic's local midnight, length in minutes], by start. */
   slots: [number, number][];
 }
+/**
+ * CLQ-9 (000196): the grid of one clinician on one date with its load, from `public.slot_board` inside `schedule_range` (no slot rule restated here): each
+ * slot is [start minute from the clinic's local midnight, length in minutes, visits booked in it (overbooked ones included), 1 when a regular booking holds
+ * it else 0]. A date with no slot and no day off is left out.
+ */
+export interface RangeSlotLoad {
+  doctor_id: string;
+  date: string;
+  day_off: boolean;
+  slots: [number, number, number, number][];
+}
 export interface ScheduleRange {
   /** The clinic dates the range covers (set by the reader: the SQL answer does not repeat them). */
   from: string;
@@ -74,6 +89,8 @@ export interface ScheduleRange {
   waitlist: RangeWaitlistEntry[];
   /** Absent when the range was read without slots. */
   slots?: RangeSlots[];
+  /** CLQ-9: absent when the range was read without slots, or from a database before 000196. */
+  slot_load?: RangeSlotLoad[];
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -81,9 +98,10 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 /** The SQL answer with the range it was asked for, or null when it is not a range answer (a NULL: refused or out of bounds). */
 export function parseScheduleRange(raw: unknown, from: string, to: string): ScheduleRange | null {
   if (!isObj(raw)) return null;
-  const { zone, server_now, versions, clinicians, blocks, visits, waitlist, slots } = raw;
+  const { zone, server_now, versions, clinicians, blocks, visits, waitlist, slots, slot_load } = raw;
   if (typeof server_now !== "string" || !Array.isArray(clinicians) || !Array.isArray(blocks) || !Array.isArray(visits) || !Array.isArray(waitlist)) return null;
   if (slots !== undefined && !Array.isArray(slots)) return null;
+  if (slot_load !== undefined && !Array.isArray(slot_load)) return null;
   return {
     from,
     to,
@@ -95,6 +113,7 @@ export function parseScheduleRange(raw: unknown, from: string, to: string): Sche
     visits: visits as RangeVisit[],
     waitlist: waitlist as RangeWaitlistEntry[],
     ...(slots !== undefined ? { slots: slots as RangeSlots[] } : {}),
+    ...(slot_load !== undefined ? { slot_load: slot_load as RangeSlotLoad[] } : {}),
   };
 }
 
@@ -189,6 +208,52 @@ export function freeSlotsOf(range: ScheduleRange, doctorId: string, date: string
   return out;
 }
 
+/** A doctor's working shift of one weekday, clinic wall-clock `HH:mm` (data for the warning text, not a rule). */
+export interface ShiftText {
+  start: string;
+  end: string;
+}
+
+/**
+ * The slot load of one (doctor, date) as the booking sheets use it (CLQ-9): whether the date is the doctor's day off, that weekday's shifts, and each
+ * upcoming grid slot by its clinic `HH:mm` with the visits booked in it, whether a regular booking holds it, and its length. From `slot_board` (a call) or
+ * from a range's `slot_load` (`slotLoadOf`, no call).
+ */
+export interface SlotBoardView {
+  dayOff: boolean;
+  shifts: ShiftText[];
+  byTime: Map<string, { booked: number; held: boolean; minutes: number }>;
+}
+
+/** The enabled shifts of a weekday in a (stored or default) weekly schedule; [] when the day is off or the shape is not a schedule. */
+export function shiftsOfDay(schedule: unknown, date: string): ShiftText[] {
+  if (!isObj(schedule)) return [];
+  const day = schedule[weekdayOfYmd(date)];
+  if (!isObj(day) || day.enabled !== true || !Array.isArray(day.shifts)) return [];
+  return day.shifts
+    .filter((s): s is { start: string; end: string } => isObj(s) && typeof s.start === "string" && typeof s.end === "string")
+    .map((s) => ({ start: s.start.slice(0, 5), end: s.end.slice(0, 5) }));
+}
+
+/**
+ * The slot load of (doctor, date) from a range read with slots, or null when the range does not carry it (read without slots, or from a database before
+ * 000196): the sheet then asks `slot_board`. A date the range lists nothing for has no grid and is not a day off. A slot that has started at `now` is left
+ * out, as in `freeSlotsOf`.
+ */
+export function slotLoadOf(range: ScheduleRange, doctorId: string, date: string, timeZone: string, now: Date): SlotBoardView | null {
+  if (!range.slot_load) return null;
+  const clinician = range.clinicians.find((c) => c.id === doctorId);
+  if (!clinician) return null;
+  const entry = range.slot_load.find((s) => s.doctor_id === doctorId && s.date === date);
+  const byTime: SlotBoardView["byTime"] = new Map();
+  for (const [start, minutes, booked, held] of entry?.slots ?? []) {
+    const time = minuteText(start);
+    if (Date.parse(zonedDateTimeToUtcIso(date, time, timeZone)) < now.getTime()) continue;
+    byTime.set(time, { booked, held: held === 1, minutes });
+  }
+  return { dayOff: entry?.day_off ?? false, shifts: shiftsOfDay(clinician.schedule, date), byTime };
+}
+
 interface DayContext {
   timeZone: string;
   nameOf: Map<string, string>;
@@ -222,6 +287,8 @@ function dayParts(
         minutes,
         status: v.status,
         overbooked: v.is_overbooked,
+        outsideHours: v.booked_outside_hours === true,
+        bookedAt: v.created_at ?? null,
         confirmed,
         actions: rowActions(ctx.permissions, { status: v.status, scheduledAt: v.scheduled_at, signed: v.signed_at != null }, ctx.now, timeZone),
         canConfirm: canEdit && v.status === "booked" && !confirmed,

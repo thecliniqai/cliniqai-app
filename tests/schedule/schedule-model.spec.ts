@@ -24,6 +24,8 @@ const appt = (over: Partial<ScheduleAppointment>): ScheduleAppointment => ({
   minutes: 15,
   status: "booked",
   overbooked: false,
+  outsideHours: false,
+  bookedAt: null,
   confirmed: false,
   actions: [],
   canConfirm: false,

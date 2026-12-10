@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Check, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
+import { OutsideHoursFlag } from "@/components/clinical/outside-hours-flag";
 import { StatusChip } from "@/components/clinical/status-chip";
 import { RowMenu } from "@/components/front-desk/row-menu";
 import { confirmAppointment } from "@/features/visits/scheduling";
@@ -15,7 +16,7 @@ import { formatClinicTime } from "@/lib/datetime/format";
 
 /**
  * One appointment on the Schedule (V2-08 08-04b): the time range, the patient (a link to the record), the doctor (agenda
- * only), the status chip, "Overbooked" and "Confirmed" flags, Confirm (one command, `confirm_appointment`) for a booked visit and the ⋯ menu
+ * only), the status chip, "Overbooked", "Outside hours" (CLQ-9) and "Confirmed" flags, Confirm (one command, `confirm_appointment`) for a booked visit and the ⋯ menu
  * (Move, Mark as no-show, Cancel). There is no consult action here: a consultation starts from Today. Used by the day grid
  * and the agenda.
  */
@@ -61,6 +62,7 @@ export function AppointmentCard({ appointment: a, showDoctor = false }: { appoin
             Overbooked
           </span>
         )}
+        {a.outsideHours && <OutsideHoursFlag />}
         {a.status === "booked" && a.confirmed && (
           <span className="inline-flex h-pill items-center gap-1 rounded-pill bg-success-bg px-1.75 text-caption font-semibold text-success-fg">
             <Check aria-hidden="true" className="size-3" strokeWidth={2} />

@@ -88,6 +88,13 @@ export interface TodayRow {
   time: string | null;
   origin: "walk_in" | "scheduled";
   overbooked: boolean;
+  /**
+   * CLQ-9 (000196 `visits.booked_outside_hours`): a scheduled visit booked (or last moved) outside the doctor's weekly hours. Stored when the visit is
+   * booked or moved (a trigger keeps it), so the "Outside hours" marker never changes with a later edit of the doctor's hours. False for a walk-in.
+   */
+  outsideHours: boolean;
+  /** When the visit was booked (ISO instant, `visits.created_at`): the booked lane orders two visits at one time by it (CLQ-9). Null when not read. */
+  bookedAt: string | null;
   doctorId: string;
   doctorName: string;
   /** The clinic wall-clock time `HH:mm` the visit was checked in (its token was issued); null when it has no token. */
@@ -133,6 +140,7 @@ export const TODAY_ROW_KEYS = [
   "arrivedAt",
   "balanceDue",
   "billed",
+  "bookedAt",
   "doctorId",
   "doctorName",
   "followUp",
@@ -141,6 +149,7 @@ export const TODAY_ROW_KEYS = [
   "invoiceVersion",
   "name",
   "origin",
+  "outsideHours",
   "overbooked",
   "patientId",
   "phone",
@@ -202,11 +211,21 @@ export function chipBalance(row: Pick<TodayRow, "balanceDue" | "billed">): numbe
 
 const PRIORITY_RANK: Record<TodayPriority, number> = { urgent: 0, vip: 1, normal: 2 };
 
-/** Lane order: booked by appointment time; waiting urgent first, then by token; the rest by token. */
+/**
+ * Lane order: booked by appointment time, then booking order (CLQ-9: two visits in one slot keep the order they were booked in), then name; waiting urgent
+ * first, then by token; the rest by token.
+ */
 function compareInLane(lane: TodayLaneId, mode: TodayMode): (a: TodayRow, b: TodayRow) => number {
   const byToken = (a: TodayRow, b: TodayRow) => (a.token ?? 1e9) - (b.token ?? 1e9);
   const byName = (a: TodayRow, b: TodayRow) => a.name.localeCompare(b.name);
-  if (lane === "booked") return (a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99") || byName(a, b);
+  // A row with no booking instant sorts after the ones that have one at the same time.
+  const bookedMs = (r: TodayRow) => (r.bookedAt ? Date.parse(r.bookedAt) : Number.POSITIVE_INFINITY);
+  const byBookedAt = (a: TodayRow, b: TodayRow) => {
+    const x = bookedMs(a);
+    const y = bookedMs(b);
+    return x === y ? 0 : x < y ? -1 : 1;
+  };
+  if (lane === "booked") return (a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99") || byBookedAt(a, b) || byName(a, b);
   if (lane === "waiting") {
     // Triage: the people whose vitals are still to be taken come first (a nurse's work list).
     const pending = (r: TodayRow) => (mode === "triage" && r.vitalsPending ? 0 : 1);

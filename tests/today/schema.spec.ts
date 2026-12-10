@@ -29,6 +29,8 @@ function row(over: Partial<TodayRow>): TodayRow {
     time: "10:30",
     origin: "scheduled",
     overbooked: false,
+    outsideHours: false,
+    bookedAt: null,
     doctorId: "d1",
     doctorName: "Dr A Rao",
     arrivedAt: null,

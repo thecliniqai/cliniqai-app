@@ -67,6 +67,7 @@ interface VisitRowResult {
   status: VisitStatus;
   scheduled_at: string | null;
   is_overbooked: boolean;
+  booked_outside_hours: boolean;
   created_at: string;
   signed_at: string | null;
   patients: PatientEmbed | PatientEmbed[] | null;
@@ -118,7 +119,7 @@ export async function legacyTodayBoard(
 
   const patientColumns = ["full_name", "phone", "sex", "age", "date_of_birth", ...(sees.allergies ? ["allergies"] : [])].join(", ");
   const columns = [
-    "id, patient_id, doctor_id, origin_type, status, scheduled_at, is_overbooked, created_at, signed_at",
+    "id, patient_id, doctor_id, origin_type, status, scheduled_at, is_overbooked, booked_outside_hours, created_at, signed_at",
     `patients(${patientColumns})`,
     "queue_tokens(token_number, priority, created_at)",
     ...(sees.vitals ? [clinicalNotesEmbed(["vitals"])] : []),
@@ -199,6 +200,9 @@ export async function legacyTodayBoard(
       time: clock ? hhmm(clock) : null,
       origin: v.origin_type,
       overbooked: v.is_overbooked,
+      // CLQ-9: the stored marker and the booking instant, read straight from the row (the oracle for today_board's two new keys).
+      outsideHours: v.origin_type === "scheduled" && v.booked_outside_hours,
+      bookedAt: v.created_at,
       doctorId: v.doctor_id,
       doctorName: doctors[v.doctor_id] ?? "Doctor",
       arrivedAt: token ? hhmm(clockOf(token.created_at, timeZone)) : null,
