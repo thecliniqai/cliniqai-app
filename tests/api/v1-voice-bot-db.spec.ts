@@ -240,6 +240,32 @@ describe("appointments", () => {
   });
 });
 
+describe("CLQ-9: the API stays strict (no override, no 500)", () => {
+  it("a day off (an all-day block) and a time outside the hours answer 409 SLOT_UNAVAILABLE and book nothing", async () => {
+    const offDay = istDate(9);
+    const { error } = await getAdminClient().from("schedule_blocks").insert({
+      tenant_id: owner.tenantId,
+      doctor_id: doctorId,
+      start_time: new Date(`${offDay}T00:00:00+05:30`).toISOString(),
+      end_time: new Date(new Date(`${offDay}T00:00:00+05:30`).getTime() + 86_400_000).toISOString(),
+      all_day: true,
+      created_by: owner.userId,
+    });
+    expect(error).toBeNull();
+    for (const scheduled_at of [`${offDay}T10:00:00+05:30`, at("18:00")]) {
+      const res = await bookAppointment(req("/appointments", { method: "POST", idem: randomUUID(), body: { doctor_id: doctorId, scheduled_at, patient_id: patientId } }));
+      expect(res.status, scheduled_at).toBe(409);
+      expect(((await expectSpecResponse(res, "/api/v1/appointments", "post")) as { error: { code: string } }).error.code, scheduled_at).toBe("SLOT_UNAVAILABLE");
+    }
+    const { count } = await getAdminClient()
+      .from("visits")
+      .select("id", { count: "exact", head: true })
+      .eq("doctor_id", doctorId)
+      .in("scheduled_at", [new Date(`${offDay}T10:00:00+05:30`).toISOString(), new Date(at("18:00")).toISOString()]);
+    expect(count).toBe(0);
+  });
+});
+
 describe("patient lookup (D-12)", () => {
   it("answers id, first name, last initial and year of birth only", async () => {
     const res = await lookupPatients(req("/patients/lookup", { method: "POST", body: { mobile: "+91 90000 16401" } }));

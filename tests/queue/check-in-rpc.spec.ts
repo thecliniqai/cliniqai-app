@@ -22,7 +22,8 @@ import { leftoverFaults, withFault } from "../helpers/fault";
 import { expectCommandCatalog } from "../helpers/command-catalog";
 import { psql } from "../helpers/sql";
 import { auditRows, commandResultRows, seedVisit, expectDataOnlyStoredResult } from "../helpers/billing-commands";
-import { callCheckIn, checkInArgs, tokensOfVisit, visitFlags, visitRow } from "../helpers/clinical-commands";
+import { callCheckIn, callStartConsultation, checkInArgs, seedClinicalVisit, startConsultationArgs, tokensOfVisit, visitFlags, visitRow } from "../helpers/clinical-commands";
+import { callCompleteAndBill, completeAndBillArgs, setSchedule, weekSchedule } from "../helpers/front-desk-commands";
 import { clearOfClinicMidnight, earlierToday } from "../helpers/clinic-day";
 
 const ROLES: UserRole[] = ["owner", "admin", "doctor", "nurse", "receptionist"];
@@ -402,5 +403,55 @@ describe("checkInVisit (service)", () => {
       code: "NOT_FOUND",
     });
     expect(await tokensOfVisit(visitB.visitId)).toEqual([]);
+  });
+});
+
+describe("CLQ-9: overbooked and outside-hours visits flow through the queue like any other", () => {
+  let tenantOut: SeededTenant;
+  beforeAll(async () => {
+    tenantOut = await seedTenantWithOwner("CI CheckIn Outside Hours Clinic");
+    // The owner (the doctor of every visit here) works no day, so every booked time is outside the hours (CLQ-9 000196).
+    await setSchedule(tenantOut.tenantId, tenantOut.userId, weekSchedule([]));
+  });
+
+  it("two visits in one slot (one overbooked) check in and get distinct, consecutive tokens; nothing is overwritten", async () => {
+    await clearOfClinicMidnight();
+    const slot = earlierToday(0);
+    const doc = await addMemberToTenant(tenantA.tenantId, "doctor");
+    const first = await seedVisit(tenantA, doc.userId, { scheduledAt: slot, status: "booked" });
+    const second = await seedVisit(tenantA, doc.userId, { scheduledAt: slot, status: "booked", overbooked: true });
+    const a = await callCheckIn(members.receptionist.client, checkInArgs(tenantA, first.visitId));
+    const b = await callCheckIn(members.receptionist.client, checkInArgs(tenantA, second.visitId));
+    expect(a.error).toBeNull();
+    expect(b.error).toBeNull();
+    const ta = (a.data as { token_number: number }).token_number;
+    const tb = (b.data as { token_number: number }).token_number;
+    expect(tb).toBe(ta + 1);
+    expect((await tokensOfVisit(first.visitId)).map((t) => t.token_number)).toEqual([ta]);
+    expect((await tokensOfVisit(second.visitId)).map((t) => t.token_number)).toEqual([tb]);
+    expect((await visitRow(first.visitId)).status).toBe("waiting");
+    expect((await visitRow(second.visitId)).status).toBe("waiting");
+  });
+
+  it("an outside-hours visit checks in, starts, and is signed, billed and paid through the same commands with the usual results", async () => {
+    await clearOfClinicMidnight();
+    const v = await seedClinicalVisit(tenantOut, { status: "booked", scheduledAt: earlierToday(0), diagnosis: true });
+    const { data: marked } = await getAdminClient().from("visits").select("booked_outside_hours, is_overbooked").eq("id", v.visitId).single();
+    expect(marked).toEqual({ booked_outside_hours: true, is_overbooked: false });
+
+    const checkIn = await callCheckIn(tenantOut.client, checkInArgs(tenantOut, v.visitId));
+    expect(checkIn.error).toBeNull();
+    expect(checkIn.data).toMatchObject({ visit_id: v.visitId, reused: false, replayed: false });
+    expect(await tokensOfVisit(v.visitId)).toHaveLength(1);
+    const start = await callStartConsultation(tenantOut.client, startConsultationArgs(tenantOut, v.visitId));
+    expect(start.error).toBeNull();
+    expect((await visitRow(v.visitId)).status).toBe("in_consultation");
+    const bill = await callCompleteAndBill(tenantOut.client, completeAndBillArgs(tenantOut, v.visitId));
+    expect(bill.error).toBeNull();
+    expect(bill.data).toMatchObject({ visit_id: v.visitId, total_amount: 650, invoice_status: "paid", paid_total: 650, already_billed: false, replayed: false });
+    expect(await visitRow(v.visitId)).toMatchObject({ status: "completed", signed_by: tenantOut.userId });
+    // The marker is a display flag: the flow did not touch it.
+    const { data: after } = await getAdminClient().from("visits").select("booked_outside_hours").eq("id", v.visitId).single();
+    expect(after?.booked_outside_hours).toBe(true);
   });
 });

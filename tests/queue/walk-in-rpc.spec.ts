@@ -29,9 +29,11 @@ import {
   newPatient,
   patientsMarked,
   seedPatient,
+  setSchedule,
   syntheticMobile,
   visitsOfPatient,
   walkInArgs,
+  weekSchedule,
 } from "../helpers/front-desk-commands";
 
 const ROLES: UserRole[] = ["owner", "admin", "doctor", "nurse", "receptionist"];
@@ -425,5 +427,19 @@ describe("enqueueWalkIn (service)", () => {
       expect(denied).toMatchObject({ ok: false, error: { code: "FORBIDDEN", message: WALK_IN_COMMAND_MESSAGES.FORBIDDEN } });
       expect(await patientsMarked(tenantA.tenantId, m2)).toEqual([]);
     }
+  });
+});
+
+describe("CLQ-9 (D1): a walk-in on the doctor's day off", () => {
+  it("is registered and queued: the day-off rule refuses bookings only; the walk-in carries no outside-hours marker", async () => {
+    const doc = await addMemberToTenant(tenantA.tenantId, "doctor");
+    // A doctor who works no day at all (every day is a day off), so the case does not depend on today's weekday.
+    await setSchedule(tenantA.tenantId, doc.userId, weekSchedule([]));
+    const patientId = await seedPatient(tenantA);
+    const res = await callWalkIn(members.receptionist.client, walkInArgs(tenantA, { p_patient_id: patientId, p_doctor_id: doc.userId }));
+    expect(res.error).toBeNull();
+    const [visit] = await visitsOfPatient(patientId);
+    expect(visit).toMatchObject({ origin_type: "walk_in", status: "waiting", doctor_id: doc.userId, is_overbooked: false, booked_outside_hours: false });
+    expect(await tokensOfVisit(visit.id)).toHaveLength(1);
   });
 });

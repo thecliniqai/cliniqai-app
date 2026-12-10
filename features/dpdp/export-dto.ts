@@ -7,7 +7,7 @@
  *
  * Never exported: storage paths and keys (`storage_path`, `pdf_storage_path`), token hashes, staff/user ids
  * (`created_by`, `recorded_by`, `uploaded_by`, `doctor_id`, `signed_by`), tenant ids on rows, idempotency and command
- * ids, internal flags and bookkeeping (`metadata`, `current_revision`, `is_overbooked`, `is_deleted`, erasure fields,
+ * ids, internal flags and bookkeeping (`metadata`, `current_revision`, `is_overbooked`, `booked_outside_hours`, `is_deleted`, erasure fields,
  * catalogue ids). Other clinics' rows are excluded by the queries (every read is filtered by the acting clinic).
  *
  * Isomorphic and dependency-free (unit-tested without a database).
