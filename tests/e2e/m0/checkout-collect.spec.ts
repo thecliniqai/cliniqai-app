@@ -5,11 +5,15 @@
  * balance by UPI. Outcomes asserted: one invoice for ₹600 that ends `paid`, exactly two `payments` rows (cash 200,
  * UPI 400 with its reference), the receipt PDF route returns a PDF (`%PDF-`), and a double-submit of the final
  * payment records no second payment (01-10 AR3-N2 behaviour: one live invoice, no duplicate collection).
+ *
+ * CLQ-8: after a payment, the drawer's patient card keeps the visit status pill inside the card, "40 yrs" and the phone on one
+ * line each, and the header's "Token #n" badge on one line inside the header, at 360, 768 and 1280 px and on each phone.
  */
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { invoicesOf, run, seedPatient, seedQueueToken, seedVisit, testTag } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";
+import { expectContained, expectNoSidewaysOverflow, expectSingleLine } from "../support/layout";
 import { openBill, openToday } from "../support/today-page";
 
 test.use({ storageState: storageStatePath("receptionist") });
@@ -84,4 +88,59 @@ test("bill a completed visit, collect cash then UPI balance → invoice paid, tw
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()["content-type"]).toContain("application/pdf");
   expect((await pdf.body()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+});
+
+async function assertPaidDrawer(page: Page, label: string): Promise<void> {
+  const drawer = page.locator("[data-checkout-drawer]");
+  const card = drawer.locator("[data-checkout-patient-card]");
+  const status = card.locator("[data-checkout-visit-status]");
+  const pill = status.locator("span").last();
+  const meta = card.locator("[data-checkout-patient-meta]");
+  const token = drawer.locator("[data-checkout-token]");
+  await expect(pill).toHaveText(/completed/i);
+  await expectNoSidewaysOverflow(drawer, `drawer at ${label}`);
+  await card.scrollIntoViewIfNeeded();
+  await expectContained(card, drawer, `patient card at ${label}`, "x");
+  await expectNoSidewaysOverflow(card, `patient card at ${label}`);
+  await expectContained(status, card, `visit status at ${label}`);
+  await expectContained(pill, card, `status pill at ${label}`);
+  await expectSingleLine(pill, `status pill at ${label}`);
+  await expectContained(meta, card, `age, phone and doctor at ${label}`);
+  await expectSingleLine(meta.getByText("40 yrs", { exact: true }), `"40 yrs" at ${label}`);
+  await expectSingleLine(meta.locator("span").nth(1), `phone at ${label}`);
+  await expectSingleLine(token, `token badge at ${label}`);
+  await expectContained(token, drawer, `token badge at ${label}`);
+}
+
+test("@golden CLQ-8: after a payment the checkout drawer's patient card and token badge fit at 360, 768 and 1280 px and on a phone", async ({ page }, testInfo) => {
+  const { tenantA } = run();
+  const patientName = `E2E Synthetic Checkout Layout ${testTag()}`;
+  const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, patientName);
+  const visitId = await seedVisit({
+    tenantId: tenantA.id,
+    patientId: patient.id,
+    doctorId: tenantA.users.doctor.id,
+    createdBy: tenantA.users.receptionist.id,
+    status: "completed",
+    signedAt: new Date().toISOString(),
+  });
+  await seedQueueToken(tenantA.id, visitId);
+  const desktop = testInfo.project.name === "desktop-chrome";
+  if (desktop) await page.setViewportSize({ width: 360, height: 800 });
+  await openToday(page);
+  await openBill(page, patientName);
+  const drawer = checkoutDrawer(page);
+  await expect(drawer).toBeVisible();
+  await drawer.getByLabel(/^OPD Consultation Fee/).fill("500");
+  await drawer.getByLabel(/^Amount to Collect/).fill("500");
+  await drawer.getByRole("button", { name: "Collect ₹500 & Checkout" }).click();
+  await expect(drawer.getByRole("heading", { name: "Patient Checkout Complete" })).toBeVisible();
+  if (desktop) {
+    for (const width of [360, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await assertPaidDrawer(page, `${width}px`);
+    }
+  } else {
+    await assertPaidDrawer(page, testInfo.project.name);
+  }
 });
