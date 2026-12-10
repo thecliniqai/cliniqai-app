@@ -491,6 +491,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/visits/scheduling.ts#markNoShow": "appointments:edit",
   "features/visits/scheduling.ts#confirmAppointment": "appointments:edit",
   "features/visits/scheduling.ts#getAvailableSlots": "appointments:view",
+  "features/visits/scheduling.ts#getSlotBoard": "appointments:view",
+  "features/visits/scheduling.ts#checkSlot": "appointments:view",
   "features/visits/scheduling.ts#getSlotAssist": "appointments:view",
   "features/visits/scheduling.ts#getRescheduleTarget": "appointments:view",
   "features/visits/scheduling.ts#createScheduleBlock": "appointments:edit",

@@ -21,7 +21,7 @@ import * as billingActions from "@/features/billing/actions";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { ctxFor } from "../helpers/context";
 import { seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
-import { seedBookedVisit, seedPatient } from "../helpers/front-desk-commands";
+import { notOnSunday, seedBookedVisit, seedPatient } from "../helpers/front-desk-commands";
 import { seedVisit } from "../helpers/billing-commands";
 import { schedRow } from "../helpers/scheduling-commands";
 
@@ -106,7 +106,8 @@ describe("the visit services send the version", () => {
     const visitId = await bookedAt(ahead());
     const before = (await schedRow(visitId)).scheduled_at;
     await moveOn(visitId);
-    const to = new Date(Date.now() + 5 * DAY).toISOString();
+    // CLQ-9 (000196, D1): never on the default schedule's Sunday (a day off refuses even an overbooking).
+    const to = notOnSunday(new Date(Date.now() + 5 * DAY).toISOString());
     expect(await rescheduleVisit(ctxFor(tenant), { visit_id: visitId, new_scheduled_at: to, is_overbooked: true, expected_version: 0 }, randomUUID())).toMatchObject(refused);
     expect((await schedRow(visitId)).scheduled_at).toBe(before);
     const moved = await rescheduleVisit(ctxFor(tenant), { visit_id: visitId, new_scheduled_at: to, is_overbooked: true, expected_version: await versionOf(visitId) }, randomUUID());

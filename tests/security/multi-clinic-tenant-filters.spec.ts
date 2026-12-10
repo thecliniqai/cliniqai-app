@@ -27,6 +27,7 @@ import { insertReturningId, rowById, type IdTable } from "../helpers/db";
 import { listInReferralDirectory } from "../helpers/referral-directory";
 import type { Tables, TablesInsert } from "@/types/database";
 import { seedSlotIso } from "../helpers/seed-slots";
+import { notOnSunday } from "../helpers/front-desk-commands";
 
 const admin = getAdminClient();
 
@@ -176,7 +177,8 @@ describe("AR-M2b: a member of clinics A and C, acting in A, cannot reach C's row
 
   it("promoteWaitlistEntry: C's entry refused and unchanged, no A visit for C's patient", async () => {
     const before = await rowOf("waitlist_entries", C.waitlist);
-    const at = new Date(Date.now() + 6 * 86_400_000).toISOString();
+    // CLQ-9 (000196, D1): never on the default schedule's Sunday (a day off refuses even an overbooking).
+    const at = notOnSunday(new Date(Date.now() + 6 * 86_400_000).toISOString());
     expect((await promoteWaitlistEntry(ctxA, { entry_id: C.waitlist, scheduled_at: at, is_overbooked: true }, randomUUID())).ok).toBe(false);
     expect(await rowOf("waitlist_entries", C.waitlist)).toEqual(before);
     expect((await promoteWaitlistEntry(ctxA, { entry_id: A.waitlist, scheduled_at: at, is_overbooked: true }, randomUUID())).ok).toBe(true);

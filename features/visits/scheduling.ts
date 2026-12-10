@@ -10,6 +10,10 @@ import * as schedulingService from "./scheduling-service";
 import type {
   AvailableSlot,
   SlotAssist,
+  SlotBoard,
+  SlotCheck,
+  SlotCheckInput,
+  SlotShift,
   RescheduleTarget,
   RegisterAndBookInput,
   RegisterAndBookValue,
@@ -28,6 +32,10 @@ import { expectedVersionError } from "@/lib/errors/expected-version";
 export type {
   AvailableSlot,
   SlotAssist,
+  SlotBoard,
+  SlotCheck,
+  SlotCheckInput,
+  SlotShift,
   RescheduleTarget,
   RegisterAndBookInput,
   RegisterAndBookValue,
@@ -101,6 +109,32 @@ export async function getAvailableSlots(
   const resolved = await resolveServiceContext("appointments:view");
   if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
   return schedulingService.getAvailableSlots(resolved.ctx, doctorId, date, excludeVisitId);
+}
+
+/**
+ * The doctor's slot board on a clinic-local date (CLQ-9): every grid slot with its booked count, the day-off flag and the weekday's
+ * shifts. The clinic comes from the session; `excludeVisitId` leaves a visit being moved out of the counts.
+ */
+export async function getSlotBoard(
+  doctorId: string,
+  date: string,
+  excludeVisitId?: string
+): Promise<CommandResult<SlotBoard>> {
+  await markAction("visits_scheduling.get_slot_board");
+  const resolved = await resolveServiceContext("appointments:view");
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  return schedulingService.getSlotBoard(resolved.ctx, doctorId, date, excludeVisitId);
+}
+
+/**
+ * What a time would conflict with before the confirm (CLQ-9): day off, outside hours, blocked, booked count, in the past. A display
+ * aid; the booking command checks again. The clinic comes from the session.
+ */
+export async function checkSlot(input: SlotCheckInput): Promise<CommandResult<SlotCheck>> {
+  await markAction("visits_scheduling.check_slot");
+  const resolved = await resolveServiceContext("appointments:view");
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  return schedulingService.checkSlot(resolved.ctx, input);
 }
 
 /**

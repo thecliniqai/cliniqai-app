@@ -11,7 +11,7 @@
 --   6. the slots equal public.available_slots for each (doctor, date) of a 25-case table: one rule, asserted.
 -- Every call runs under the real principal. The file rolls back. Synthetic data only.
 begin;
-select plan(78);
+select plan(87);
 
 insert into auth.users (id, email) values
   ('c1300000-0000-4000-8000-000000000101', 'c130-owner-a@example.test'),
@@ -167,12 +167,12 @@ select is((select string_agg(r, ',' order by r) from unnest(array['101', '102', 
 
 -- 3. Exact key sets -------------------------------------------------------------------------------------------------------------
 create temp table w on commit drop as select pg_temp.range('105', pg_temp.d(0), pg_temp.d(6))::jsonb as j;
-select is((select string_agg(k, ',' order by k) from w, jsonb_object_keys(j) k), 'blocks,clinicians,server_now,slots,versions,visits,waitlist,zone', 'the answer''s keys');
+select is((select string_agg(k, ',' order by k) from w, jsonb_object_keys(j) k), 'blocks,clinicians,server_now,slot_load,slots,versions,visits,waitlist,zone', 'the answer''s keys (CLQ-9 000196: slot_load)');
 select is((select string_agg(k, ',' order by k) from w, jsonb_object_keys(pg_temp.range('105', pg_temp.d(0), pg_temp.d(6), false)::jsonb) k),
   'blocks,clinicians,server_now,versions,visits,waitlist,zone', 'p_include_slots false: no slots key');
 select is((select string_agg(distinct k, ',' order by k) from w, jsonb_array_elements(j -> 'clinicians') c, jsonb_object_keys(c) k), 'full_name,id,schedule,slot_minutes,specialty', 'a clinician''s keys');
 select is((select string_agg(distinct k, ',' order by k) from w, jsonb_array_elements(j -> 'visits') v, jsonb_object_keys(v) k),
-  'clinic_confirmed,doctor_id,estimated_duration_minutes,id,is_overbooked,patient_confirmed,patient_id,patient_name,row_version,scheduled_at,signed_at,status', 'a visit''s keys: the card''s fields and row_version, nothing more');
+  'booked_outside_hours,clinic_confirmed,created_at,doctor_id,estimated_duration_minutes,id,is_overbooked,patient_confirmed,patient_id,patient_name,row_version,scheduled_at,signed_at,status', 'a visit''s keys: the card''s fields, row_version, and (CLQ-9) booked_outside_hours and created_at, nothing more');
 select is((select string_agg(distinct k, ',' order by k) from w, jsonb_array_elements(j -> 'blocks') b, jsonb_object_keys(b) k), 'all_day,doctor_id,end_time,id,reason,start_time', 'a block''s keys');
 select is((select string_agg(distinct k, ',' order by k) from w, jsonb_array_elements(j -> 'waitlist') e, jsonb_object_keys(e) k), 'created_at,doctor_id,id,patient_name,priority,target_date,time_window', 'a waitlist entry''s keys');
 select is((select string_agg(distinct k, ',' order by k) from w, jsonb_array_elements(j -> 'slots') e, jsonb_object_keys(e) k), 'date,doctor_id,slots', 'a slot entry''s keys');
@@ -209,6 +209,30 @@ select is((select count(*)::int from jsonb_array_elements(pg_temp.range('105', p
             where e ->> 'date' not between pg_temp.d(0)::text and pg_temp.d(6)::text or e ->> 'doctor_id' not in (select c ->> 'id' from w, jsonb_array_elements(j -> 'clinicians') c)), 0,
   'slot entries are only for the range''s dates and the clinicians');
 select is((select count(*)::int from w, jsonb_array_elements(j -> 'slots') e where jsonb_array_length(e -> 'slots') = 0), 0, 'a (doctor, date) with no free slot is left out');
+
+-- 5b. CLQ-9 (000196): slot_load, every grid slot with its booked count and held flag, and the day off --------------------------------
+-- The load of one (doctor, date) as {day_off, slots} ('null' when the range lists none).
+create function pg_temp.load_of(p_doctor text, p_day date) returns jsonb language sql as $f$
+  select (select e - 'doctor_id' - 'date' from w, jsonb_array_elements(j -> 'slot_load') e
+           where e ->> 'doctor_id' = pg_temp.uid(p_doctor)::text and e ->> 'date' = p_day::text)
+$f$;
+select is((select string_agg(distinct k, ',' order by k) from w, jsonb_array_elements(j -> 'slot_load') e, jsonb_object_keys(e) k), 'date,day_off,doctor_id,slots', 'a slot_load entry''s keys');
+select is((select string_agg((s ->> 0) || ':' || (s ->> 2) || ':' || (s ->> 3), ',' order by (s ->> 0)::int) from jsonb_array_elements(pg_temp.load_of('101', pg_temp.d(4)) -> 'slots') s
+            where (s ->> 0)::int between 600 and 660),
+  '600:1:0,615:1:1,630:0:0,645:0:0,660:1:1',
+  'the owner on Friday: 10:00 holds only the overbooked visit (1 booked, not held), 10:15 and 11:00 are held, the cancelled and the no-show count nothing');
+select is((select count(*)::int from w, jsonb_array_elements(j -> 'slot_load') e
+            where coalesce((select jsonb_agg(jsonb_build_array(s -> 0, s -> 1) order by (s ->> 0)::int) from jsonb_array_elements(e -> 'slots') s where (s ->> 3)::int = 0), '[]'::jsonb)
+                  is distinct from coalesce((select f -> 'slots' from w w2, jsonb_array_elements(w2.j -> 'slots') f
+                                              where f ->> 'doctor_id' = e ->> 'doctor_id' and f ->> 'date' = e ->> 'date'), '[]'::jsonb)),
+  0, 'parity: for every (doctor, date) of the week, the slot_load entries that are not held are exactly the slots list (public.available_slots)');
+select is(pg_temp.load_of('101', pg_temp.d(6)), '{"day_off": true, "slots": []}'::jsonb, 'the owner on Sunday (the default schedule''s day off): listed as a day off with no slot');
+select is(pg_temp.load_of('104', pg_temp.d(5)), '{"day_off": true, "slots": []}'::jsonb, 'doctor 3 on the Saturday blocked all day: a day off (D3)');
+select is(pg_temp.load_of('102', pg_temp.d(1)) -> 'day_off', 'true'::jsonb, 'doctor 1 on Tuesday (disabled, with shifts listed): a day off');
+select is(pg_temp.load_of('101', pg_temp.d(3)) -> 'day_off', 'false'::jsonb, 'the owner on Thursday with a partial clinic block: not a day off');
+select is((select count(*)::int from jsonb_array_elements(pg_temp.load_of('101', pg_temp.d(3)) -> 'slots') s where (s ->> 0)::int between 600 and 645), 0,
+  'the partial block''s slots are not on the board (a partial block stays hidden from the picker)');
+select is(jsonb_array_length(pg_temp.range('105', pg_temp.d(0), pg_temp.d(6), false)::jsonb -> 'slot_load'), null, 'p_include_slots false: no slot_load');
 
 -- 6. Slots equal public.available_slots: 25 cases -------------------------------------------------------------------------------
 select is(pg_temp.range_slots('105', '101', pg_temp.d(0)), pg_temp.slots_of('105', '101', pg_temp.d(0)), 'slots 1: the owner, default hours, Monday (doctor 2''s booking is not the owner''s)');

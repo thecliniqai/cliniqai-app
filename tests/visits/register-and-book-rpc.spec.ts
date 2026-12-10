@@ -264,7 +264,7 @@ describe("register_and_book: the slot", () => {
     }
   });
 
-  it("an overbooking into a taken slot is stored, flagged, and skips the shift check", async () => {
+  it("an overbooking into a taken slot is stored, flagged, and skips the shift check (not the day off)", async () => {
     const week = 2;
     const at = ist(week, 2, 11, 0);
     expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, at, { p_patient_id: await seedPatient(tenantA) }))).error).toBeNull();
@@ -278,10 +278,10 @@ describe("register_and_book: the slot", () => {
     expect(night.error).toBeNull();
   });
 
-  it("outside the doctor's shifts (and on a day off) is SLOT_OFF_DUTY; the override books it as an overbooking", async () => {
+  it("outside the doctor's shifts on a working day is SLOT_OFF_DUTY; the override books it marked outside hours, not overbooked, and it holds its time (CLQ-9 D2)", async () => {
     const week = 2;
-    for (const [dow, h, mm] of [[3, 14, 0], [3, 9, 50], [3, 12, 50], [6, 11, 0]] as const) {
-      // 14:00 between the shifts; 09:50 before; 12:50 + 15 min runs past 13:00; Sunday is a day off.
+    for (const [dow, h, mm] of [[3, 14, 0], [3, 9, 50], [3, 12, 50]] as const) {
+      // 14:00 between the shifts; 09:50 before; 12:50 + 15 min runs past 13:00.
       const m = marker();
       const res = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(week, dow, h, mm), { p_new_patient: newPatient(m) }));
       expect(res.error, `${dow} ${h}:${mm}`).toMatchObject({ code: "P0001", message: "SLOT_OFF_DUTY" });
@@ -291,7 +291,16 @@ describe("register_and_book: the slot", () => {
     const forced = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(week, 3, 14, 0), { p_new_patient: newPatient(m), p_override_off_duty: true }));
     expect(forced.error).toBeNull();
     const [patient] = await patientsMarked(tenantA.tenantId, m);
-    expect((await visitsOfPatient(patient.id))[0].is_overbooked).toBe(true);
+    expect((await visitsOfPatient(patient.id))[0]).toMatchObject({ is_overbooked: false, booked_outside_hours: true });
+    // The booking message is queued exactly as for a booking inside the shifts.
+    expect(await messagesOfVisit((forced.data as { visit_id: string }).visit_id)).toHaveLength(1);
+    // It holds its time: a plain booking is still SLOT_OFF_DUTY (checked first) and another off-duty override is SLOT_TAKEN.
+    expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(week, 3, 14, 0), { p_patient_id: await seedPatient(tenantA) }))).error).toMatchObject({
+      message: "SLOT_OFF_DUTY",
+    });
+    expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(week, 3, 14, 0), { p_patient_id: await seedPatient(tenantA), p_override_off_duty: true }))).error).toMatchObject({
+      message: "SLOT_TAKEN",
+    });
     // The last minute of a shift is bookable: 12:45-13:00.
     expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(week, 3, 12, 45), { p_patient_id: await seedPatient(tenantA) }))).error).toBeNull();
   });
@@ -338,7 +347,7 @@ describe("register_and_book: the slot", () => {
     const night = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(3, 0, 3, 0), { p_patient_id: await seedPatient(tenantA), p_doctor_id: free.userId }));
     expect(night.error).toMatchObject({ message: "SLOT_OFF_DUTY" });
     const sunday = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(3, 6, 11, 0), { p_patient_id: await seedPatient(tenantA), p_doctor_id: free.userId }));
-    expect(sunday.error).toMatchObject({ message: "SLOT_OFF_DUTY" });
+    expect(sunday.error).toMatchObject({ message: "SLOT_DAY_OFF" }); // the default schedule's Sunday is a day off (CLQ-9 D1)
     // 20:45 is inside the default evening shift (ends 21:00) and 11:00 inside the morning one.
     expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(3, 0, 11, 0), { p_patient_id: await seedPatient(tenantA), p_doctor_id: free.userId }))).error).toBeNull();
     expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(3, 0, 20, 45), { p_patient_id: await seedPatient(tenantA), p_doctor_id: free.userId }))).error).toBeNull();
@@ -346,7 +355,7 @@ describe("register_and_book: the slot", () => {
     const off = await addMemberToTenant(tenantA.tenantId, "doctor");
     await setSchedule(tenantA.tenantId, off.userId, weekSchedule([]));
     const refused = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(3, 0, 11, 0), { p_patient_id: await seedPatient(tenantA), p_doctor_id: off.userId }));
-    expect(refused.error).toMatchObject({ message: "SLOT_OFF_DUTY" });
+    expect(refused.error).toMatchObject({ message: "SLOT_DAY_OFF" });
   });
 });
 
@@ -355,7 +364,7 @@ describe("register_and_book: each override clears only its own conflict (G-1)", 
   const offDuty = (dow: number) => ist(week, dow, 14, 0); // between the two shifts
   const inShift = (dow: number) => ist(week, dow, 11, 0);
 
-  it("an off-duty override does not hide a block: SLOT_BLOCKED until the block is overridden too; then it books, flagged overbooked", async () => {
+  it("an off-duty override does not hide a block: SLOT_BLOCKED until the block is overridden too; then it books, marked outside hours", async () => {
     await seedBlock(tenantA, offDuty(0), ist(week, 0, 15, 0), tenantA.userId);
     const m = marker();
     const res = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, offDuty(0), { p_new_patient: newPatient(m), p_override_off_duty: true }));
@@ -364,7 +373,7 @@ describe("register_and_book: each override clears only its own conflict (G-1)", 
 
     const both = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, offDuty(0), { p_patient_id: await seedPatient(tenantA), p_override_off_duty: true, p_override_block: true }));
     expect(both.error).toBeNull();
-    expect((await visitsOfPatient((both.data as { patient_id: string }).patient_id))[0].is_overbooked).toBe(true);
+    expect((await visitsOfPatient((both.data as { patient_id: string }).patient_id))[0]).toMatchObject({ is_overbooked: false, booked_outside_hours: true });
   });
 
   it("an off-duty override does not hide a taken slot: SLOT_TAKEN, and nothing is registered", async () => {
@@ -400,20 +409,61 @@ describe("register_and_book: each override clears only its own conflict (G-1)", 
     expect(again.error).toMatchObject({ message: "SLOT_TAKEN" });
   });
 
-  it("an off-duty override on a slot that really is off duty books flagged overbooked, and that visit does not hold the slot", async () => {
-    for (let i = 0; i < 2; i++) {
-      const res = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, offDuty(4), { p_patient_id: await seedPatient(tenantA), p_override_off_duty: true }));
-      expect(res.error).toBeNull();
-      expect((await visitsOfPatient((res.data as { patient_id: string }).patient_id))[0].is_overbooked).toBe(true);
-    }
+  it("an off-duty override on a slot that really is off duty books it marked outside hours and not overbooked; that visit holds the slot (CLQ-9 D2)", async () => {
+    const first = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, offDuty(4), { p_patient_id: await seedPatient(tenantA), p_override_off_duty: true }));
+    expect(first.error).toBeNull();
+    expect((await visitsOfPatient((first.data as { patient_id: string }).patient_id))[0]).toMatchObject({ is_overbooked: false, booked_outside_hours: true });
+    const second = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, offDuty(4), { p_patient_id: await seedPatient(tenantA), p_override_off_duty: true }));
+    expect(second.error).toMatchObject({ message: "SLOT_TAKEN" });
   });
 
-  it("p_overbook still skips every check and flags the visit", async () => {
+  it("p_overbook skips off-duty, blocked and taken (not the day off); is_overbooked only when the slot is really taken", async () => {
+    // Into a taken slot (off duty and blocked too): flagged overbooked, marked outside hours.
     await seedBlock(tenantA, offDuty(5), ist(week, 5, 15, 0), tenantA.userId);
     await seedBookedVisit(tenantA, await seedPatient(tenantA), tenantA.userId, offDuty(5));
     const res = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, offDuty(5), { p_patient_id: await seedPatient(tenantA), p_overbook: true }));
     expect(res.error).toBeNull();
-    expect((await visitsOfPatient((res.data as { patient_id: string }).patient_id))[0].is_overbooked).toBe(true);
+    const [overbooked] = await visitsOfPatient((res.data as { patient_id: string }).patient_id);
+    expect(overbooked).toMatchObject({ is_overbooked: true, booked_outside_hours: true });
+    expect(await messagesOfVisit(overbooked.id)).toHaveLength(1);
+    // Into a free slot: not overbooked, and it holds the slot (a plain booking after it is SLOT_TAKEN).
+    const free = await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, inShift(5), { p_patient_id: await seedPatient(tenantA), p_overbook: true }));
+    expect(free.error).toBeNull();
+    expect((await visitsOfPatient((free.data as { patient_id: string }).patient_id))[0]).toMatchObject({ is_overbooked: false, booked_outside_hours: false });
+    expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, inShift(5), { p_patient_id: await seedPatient(tenantA) }))).error).toMatchObject({ message: "SLOT_TAKEN" });
+  });
+});
+
+describe("register_and_book: the doctor's day off (CLQ-9 D1, D3)", () => {
+  const week = 11;
+  it("a disabled day, a day with no shifts and an all-day block refuse with every flag combination: SLOT_DAY_OFF, no patient, no visit, no message, no claim", async () => {
+    const doc = await addMemberToTenant(tenantA.tenantId, "doctor");
+    // Monday-Friday 10:00-13:00; Saturday enabled with no shifts; Sunday disabled.
+    const day = { enabled: true, shifts: [{ start: "10:00", end: "13:00" }] };
+    await setSchedule(tenantA.tenantId, doc.userId, {
+      monday: day, tuesday: day, wednesday: day, thursday: day, friday: day,
+      saturday: { enabled: true, shifts: [] }, sunday: { enabled: false, shifts: [] },
+    });
+    // Tuesday: the doctor's own all-day block.
+    await getAdminClient().from("schedule_blocks").insert({
+      tenant_id: tenantA.tenantId, doctor_id: doc.userId, start_time: ist(week, 1, 0, 0), end_time: ist(week, 2, 0, 0), all_day: true, created_by: tenantA.userId,
+    });
+    for (const dow of [1, 5, 6]) {
+      for (const p_overbook of [false, true]) for (const p_override_off_duty of [false, true]) for (const p_override_block of [false, true]) {
+        const m = marker();
+        const args = registerAndBookArgs(tenantA, ist(week, dow, 11, 0), { p_new_patient: newPatient(m), p_doctor_id: doc.userId, p_overbook, p_override_off_duty, p_override_block });
+        const res = await callRegisterAndBook(tenantA.client, args);
+        const label = `dow ${dow} ${p_overbook}/${p_override_off_duty}/${p_override_block}`;
+        expect(res.error, label).toMatchObject({ code: "P0001", message: "SLOT_DAY_OFF" });
+        expect(mapDbError(res.error, BOOKING_COMMAND_MESSAGES), label).toMatchObject({ code: "CONFLICT", reason: "SLOT_DAY_OFF", message: BOOKING_COMMAND_MESSAGES.SLOT_DAY_OFF });
+        expect(await patientsMarked(tenantA.tenantId, m), label).toEqual([]);
+        expect(commandResultRows(tenantA.tenantId, args.p_client_request_id), label).toEqual([]);
+      }
+    }
+    const { count } = await getAdminClient().from("visits").select("id", { count: "exact", head: true }).eq("doctor_id", doc.userId);
+    expect(count).toBe(0);
+    // The same doctor on a working day books normally.
+    expect((await callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, ist(week, 0, 11, 0), { p_patient_id: await seedPatient(tenantA), p_doctor_id: doc.userId }))).error).toBeNull();
   });
 });
 
@@ -489,6 +539,50 @@ describe("register_and_book: concurrency", () => {
     expect(res.error).toMatchObject({ code: "P0001", message: "SLOT_TAKEN" });
     expect(await patientsMarked(tenantA.tenantId, m)).toEqual([]);
     expect(await visitsOfPatient(holderPatient)).toHaveLength(1);
+  });
+
+  it("CLQ-9 6.5: a confirmed overbooking that meets a booking written after its check is retried as overbooked: both visits, exactly one flagged", async () => {
+    const at = ist(4, 2, 11, 0);
+    const holder = `HOLD-${randomUUID().slice(0, 8)}`;
+    const holderPatient = await seedPatient(tenantA);
+    const held = psqlAsync(
+      `/* ${holder} */ begin; insert into public.visits (tenant_id, patient_id, doctor_id, origin_type, status, scheduled_at, estimated_duration_minutes, created_by) ` +
+        `values ('${tenantA.tenantId}', '${holderPatient}', '${tenantA.userId}', 'scheduled', 'booked', '${at}', 15, '${tenantA.userId}'); select pg_sleep(1.6); commit;`
+    );
+    const deadline = Date.now() + 8_000;
+    for (;;) {
+      const rows = psql(
+        `select count(*) from pg_stat_activity a join pg_locks l on l.pid = a.pid ` +
+          `where a.query like '%${holder}%' and a.pid <> pg_backend_pid() and l.locktype = 'transactionid' and l.granted`
+      );
+      if (rows[0] !== "0") break;
+      if (Date.now() > deadline) throw new Error("the holding session never wrote");
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    // The check runs while the holder's row is uncommitted (the slot looks free, so the visit would hold it); the insert then waits on
+    // the exclusion, meets 23P01 once the holder commits, and is written again as overbooked.
+    const patientId = await seedPatient(tenantA);
+    const [res] = await Promise.all([callRegisterAndBook(tenantA.client, registerAndBookArgs(tenantA, at, { p_patient_id: patientId, p_overbook: true })), held]);
+    expect(res.error).toBeNull();
+    expect((await visitsOfPatient(patientId))[0]).toMatchObject({ is_overbooked: true });
+    expect((await visitsOfPatient(holderPatient))[0]).toMatchObject({ is_overbooked: false });
+    expect(await messagesOfVisit((res.data as { visit_id: string }).visit_id)).toHaveLength(1);
+  });
+
+  it("CLQ-9: four desks overbook one taken slot at once: four visits, all overbooked, no error, four booking messages (no per-slot cap)", async () => {
+    const at = ist(4, 3, 11, 0);
+    await seedBookedVisit(tenantA, await seedPatient(tenantA), tenantA.userId, at);
+    const desks = await Promise.all(Array.from({ length: 4 }, () => addMemberToTenant(tenantA.tenantId, "receptionist")));
+    const barrier = createBarrier(4);
+    const patients = await Promise.all(desks.map(() => seedPatient(tenantA)));
+    const results = await Promise.all(
+      desks.map((desk, i) =>
+        callRegisterAndBook(gateClient(desk.client, { rpc: { register_and_book: barrier } }), registerAndBookArgs(tenantA, at, { p_patient_id: patients[i], p_overbook: true }))
+      )
+    );
+    for (const r of results) expect(r.error).toBeNull();
+    for (const p of patients) expect((await visitsOfPatient(p))[0]).toMatchObject({ is_overbooked: true });
+    for (const r of results) expect(await messagesOfVisit((r.data as { visit_id: string }).visit_id)).toHaveLength(1);
   });
 });
 

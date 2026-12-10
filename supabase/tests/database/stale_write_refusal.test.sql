@@ -35,6 +35,12 @@ insert into public.memberships (user_id, tenant_id, role, full_name) values
   ('c1260000-0000-4000-8000-000000000104', 'c1260000-0000-4000-8000-00000000000a', 'nurse', null),
   ('c1260000-0000-4000-8000-000000000105', 'c1260000-0000-4000-8000-00000000000a', 'receptionist', null),
   ('c1260000-0000-4000-8000-000000000201', 'c1260000-0000-4000-8000-00000000000b', 'owner', null);
+-- CLQ-9 (000196, D1): a day off refuses a booking even when overbooked. The reschedule cases move visits to now() + 3 / 4 days, so the doctor
+-- works every day (the default schedule's Sunday off would make the file depend on the weekday it runs).
+update public.memberships set availability_schedule = (
+    select jsonb_object_agg(d, '{"enabled": true, "shifts": [{"start": "00:00", "end": "23:59"}]}'::jsonb)
+      from unnest(array['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']) d)
+ where user_id = 'c1260000-0000-4000-8000-000000000102';
 insert into public.patients (id, tenant_id, full_name, phone, created_by) values
   ('c1260000-0000-4000-8000-000000001001', 'c1260000-0000-4000-8000-00000000000a', 'Synthetic Stale Patient', '+919000012601', 'c1260000-0000-4000-8000-000000000101');
 

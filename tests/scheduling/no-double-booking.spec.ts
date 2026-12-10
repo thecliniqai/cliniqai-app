@@ -122,16 +122,33 @@ describe("no double booking under concurrency (05-08, acceptance 6)", () => {
     expect(results.map((r) => r.ok)).toEqual([true, true]);
   });
 
-  it("an intentional overbooking in parallel is stored next to the regular booking", async () => {
+  // CLQ-9 (000196, D2): is_overbooked means "really shares its slot". The confirmed overbooking always succeeds; which visit holds
+  // the slot depends on the interleaving: when the overbooking meets the regular booking's row it is retried as overbooked (both stored,
+  // exactly one flagged); when it reaches the free slot first it holds it, and the regular booking is SLOT_TAKEN (its desk then sees
+  // "1 booked" and confirms). Never two holders, never a lost overbooking. The deterministic retry is proven in register-and-book-rpc.spec.ts.
+  it("an intentional overbooking in parallel is always stored; the slot never gets two holders", async () => {
     const at = "2031-03-03T07:00:00.000Z";
     const [a, b] = racingDesks();
 
-    const results = await Promise.all([
+    const [regular, overbooking] = await Promise.all([
       book(a, booking(at)),
       book(b, booking(at, { is_overbooked: true })),
     ]);
 
-    expect(results.map((r) => r.ok)).toEqual([true, true]);
-    expect(await bookedAt(at)).toBe(2);
+    expect(overbooking.ok).toBe(true);
+    const { data, error } = await admin
+      .from("visits")
+      .select("is_overbooked")
+      .eq("tenant_id", owner.tenantId)
+      .eq("doctor_id", doctor.userId)
+      .eq("scheduled_at", at);
+    if (error) throw new Error(error.message);
+    const flags = (data ?? []).map((v) => v.is_overbooked).sort();
+    if (regular.ok) {
+      expect(flags).toEqual([false, true]);
+    } else {
+      expect(regular.error).toMatchObject({ code: "CONFLICT", reason: "SLOT_TAKEN" });
+      expect(flags).toEqual([false]);
+    }
   });
 });

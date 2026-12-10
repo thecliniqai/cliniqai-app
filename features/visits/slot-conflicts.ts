@@ -6,6 +6,12 @@
  */
 export const SLOT_CONFLICT_REASONS: readonly string[] = ["SLOT_TAKEN", "SLOT_OFF_DUTY", "SLOT_BLOCKED"];
 
+/**
+ * CLQ-9 (migration 000196, D1): the doctor's day off refuses a booking whatever the overrides. It is not a conflict the dialog
+ * offers to override; the sheet shows the command's text instead.
+ */
+export const SLOT_DAY_OFF = "SLOT_DAY_OFF";
+
 export function isSlotConflictReason(reason: string | undefined): boolean {
   return reason !== undefined && SLOT_CONFLICT_REASONS.includes(reason);
 }

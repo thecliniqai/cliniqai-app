@@ -193,6 +193,22 @@ describe("the link moves the visit by the same rules", () => {
     expect((await post(other.token, at(DAY, 11, 0))).status).toBe(409);
   });
 
+  it("CLQ-9: the link stays strict on a day off (a disabled day and an all-day block: 409), and moving an outside-hours visit into the shifts clears its marker", async () => {
+    const doctor = await doctorWith(weekSchedule([{ start: "10:00", end: "12:00" }], { sunday: false }));
+    const { token, visitId } = await linkFor(tenantA, doctor, at(DAY, 15, 0));
+    const { data: before } = await admin.from("visits").select("booked_outside_hours").eq("id", visitId).single();
+    expect(before?.booked_outside_hours).toBe(true);
+    expect((await post(token, at(SUNDAY, 11, 0))).status).toBe(409); // the doctor's disabled Sunday
+    const wednesday = addDaysYmd(DAY, 1);
+    const blockId = await seedBlock(tenantA, at(wednesday, 0, 0), at(addDaysYmd(wednesday, 1), 0, 0), doctor);
+    expect((await admin.from("schedule_blocks").update({ all_day: true }).eq("id", blockId)).error).toBeNull();
+    expect((await post(token, at(wednesday, 11, 0))).status).toBe(409); // an all-day block
+    expect((await post(token, at(DAY, 11, 0))).status).toBe(200);
+    const { data: row } = await admin.from("visits").select("scheduled_at, booked_outside_hours, is_overbooked").eq("id", visitId).single();
+    expect(new Date(row!.scheduled_at as string).toISOString()).toBe(at(DAY, 11, 0));
+    expect(row).toMatchObject({ booked_outside_hours: false, is_overbooked: false });
+  });
+
   it("two patients taking the same slot at once: one 200, one 409 or 410; the doctor ends with one visit there", async () => {
     const doctor = await doctorWith(weekSchedule([{ start: "10:00", end: "12:00" }]));
     const one = await linkFor(tenantA, doctor, at(DAY, 10, 0));

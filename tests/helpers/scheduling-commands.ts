@@ -59,7 +59,7 @@ export const callPromote = (db: TestDb, args: PromoteArgs) => db.rpc("promote_wa
 export async function schedRow(visitId: string) {
   const { data, error } = await getAdminClient()
     .from("visits")
-    .select("status, scheduled_at, doctor_id, estimated_duration_minutes, is_overbooked, metadata, patient_id")
+    .select("status, scheduled_at, doctor_id, estimated_duration_minutes, is_overbooked, booked_outside_hours, row_version, metadata, patient_id")
     .eq("id", visitId)
     .single();
   if (error) throw new Error(error.message);

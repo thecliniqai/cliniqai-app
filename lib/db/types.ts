@@ -187,6 +187,8 @@ export interface Visit {
   estimated_duration_minutes: number;
   reason_for_visit: string | null;
   is_overbooked: boolean;
+  /** CLQ-9 (migration 000196): booked or last moved outside the doctor's weekly shifts. Kept by a trigger; display only. */
+  booked_outside_hours: boolean;
   specialty?: ClinicalSpecialty;
   current_revision?: number;
   signed_at?: string | null;
