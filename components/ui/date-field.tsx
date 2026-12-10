@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId, useRef, useState } from "react";
+import React, { useCallback, useId, useRef, useState } from "react";
 import { CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { addDaysYmd, isYmd } from "@/lib/datetime";
@@ -119,11 +119,16 @@ export const DateField = React.forwardRef<HTMLInputElement, DateFieldProps>(func
     setError(null);
   }
 
-  const setRefs = (node: HTMLInputElement | null) => {
-    inputRef.current = node;
-    if (typeof ref === "function") ref(node);
-    else if (ref) ref.current = node;
-  };
+  // Stable across renders (CLQ-10/11): an inline callback ref is detached and re-attached on every render, which
+  // re-ran a caller's `focusOnMount` on each keystroke elsewhere in the form and pulled focus back to this field.
+  const setRefs = useCallback(
+    (node: HTMLInputElement | null) => {
+      inputRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
 
   /** The text no longer shows the picked date: the value goes (06-09c M-DATE). */
   const dropValue = () => {
