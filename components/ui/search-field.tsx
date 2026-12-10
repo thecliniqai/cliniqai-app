@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./icon-button";
@@ -42,11 +42,16 @@ export const SearchField = React.forwardRef<HTMLInputElement, SearchFieldProps>(
     if (timer.current) clearTimeout(timer.current);
   }, []);
 
-  const setRefs = (node: HTMLInputElement | null) => {
-    inner.current = node;
-    if (typeof ref === "function") ref(node);
-    else if (ref) ref.current = node;
-  };
+  // Stable across renders (CLQ-10/11): an inline callback ref is detached and re-attached on every render, which
+  // re-ran a caller's `focusOnMount` on each keystroke elsewhere in the form and pulled focus back to this field.
+  const setRefs = useCallback(
+    (node: HTMLInputElement | null) => {
+      inner.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
 
   const schedule = (query: string, immediate: boolean) => {
     if (timer.current) clearTimeout(timer.current);
