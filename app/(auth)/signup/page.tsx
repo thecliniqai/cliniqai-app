@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { UserPlus } from "lucide-react";
 import { createAuthPageClient } from "@/lib/supabase/client";
 import { SIGNUP_SIGN_IN_PATH, finishSignup, resendSignupCode, submitSignup, verifySignupCode } from "@/features/auth/signup-flows";
-import { completeSignupAction, signupVerifyGateAction } from "@/features/auth/actions";
+import { completeSignupAction, endOtherSessionsAfterSignupAction, signupVerifyGateAction } from "@/features/auth/actions";
+import { hardSignOut } from "@/lib/auth/hard-sign-out";
 import { PASSWORDS_DO_NOT_MATCH_MESSAGE, RECOVERY_CODE_LENGTH } from "@/features/auth/schemas";
 import { ClinicShowcasePanel } from "@/components/auth/clinic-showcase-panel";
 import { TurnstileField, type TurnstileFieldHandle } from "@/components/auth/turnstile-field";
@@ -130,6 +131,9 @@ export default function SignupPage() {
         complete: () => completeSignupAction({ password }),
         captchaToken: async () => (await signInTurnstile.current?.token()) ?? null,
         captchaRequired: Boolean(siteKey),
+        endOtherSessions: () => endOtherSessionsAfterSignupAction(),
+        // The sanctioned exit (signout-guard): server sign-out of this session, device purge, no navigation.
+        endThisSession: () => hardSignOut("recovery"),
       },
     );
     if (siteKey) signInTurnstile.current?.reset();
