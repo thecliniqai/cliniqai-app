@@ -10,7 +10,15 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { proxy } from "@/proxy";
-import { documentNeedsBillingReload, isRouterFetch, mustLoadBillingDocument } from "@/lib/security/billing-document";
+import {
+  BILLING_RELOAD_KEY,
+  claimBillingReload,
+  clearBillingReload,
+  documentNeedsBillingReload,
+  isRouterFetch,
+  mustLoadBillingDocument,
+  type ReloadMarkStore,
+} from "@/lib/security/billing-document";
 
 const BILLING = ["/onboarding/billing", "/settings/billing", "/settings/plan", "/billing/locked", "/billing/locked/staff"];
 const ORIGIN = "http://127.0.0.1:3000";
@@ -126,5 +134,64 @@ describe("proxy.ts", () => {
   it("a soft navigation to a non-billing page is not touched", async () => {
     const response = await proxy(new NextRequest(`${ORIGIN}/today`, { headers: routerFetch("/settings/plan") }));
     expect(response.status).toBe(307);
+  });
+});
+
+describe("claimBillingReload (one backstop reload per path)", () => {
+  function memoryStore(): ReloadMarkStore & { data: Map<string, string> } {
+    const data = new Map<string, string>();
+    return {
+      data,
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => void data.set(k, v),
+      removeItem: (k) => void data.delete(k),
+    };
+  }
+
+  it("reloads a path once per tab: the reloaded document (new page load) does not reload it again", () => {
+    const store = memoryStore();
+    expect(claimBillingReload("/settings/plan", () => store, new Set())).toBe(true);
+    expect(store.data.get(BILLING_RELOAD_KEY)).toBe("/settings/plan");
+    // The reload loaded a new document (fresh in-memory set); it still was not a billing document: no second reload.
+    expect(claimBillingReload("/settings/plan", () => store, new Set())).toBe(false);
+  });
+
+  it("a billing page in its own document clears the mark, so a later miss may reload again", () => {
+    const store = memoryStore();
+    expect(claimBillingReload("/settings/plan", () => store, new Set())).toBe(true);
+    clearBillingReload(() => store);
+    expect(claimBillingReload("/settings/plan", () => store, new Set())).toBe(true);
+  });
+
+  it("another billing path gets its own reload", () => {
+    const store = memoryStore();
+    expect(claimBillingReload("/settings/plan", () => store, new Set())).toBe(true);
+    expect(claimBillingReload("/onboarding/billing", () => store, new Set())).toBe(true);
+  });
+
+  const unavailable: Array<[string, () => ReloadMarkStore | null]> = [
+    ["missing", () => null],
+    [
+      "throwing on access",
+      () => {
+        throw new Error("SecurityError");
+      },
+    ],
+    [
+      "throwing on write",
+      () => ({
+        getItem: () => null,
+        setItem: () => {
+          throw new Error("QuotaExceededError");
+        },
+        removeItem: () => undefined,
+      }),
+    ],
+  ];
+  it.each(unavailable)("storage %s → still at most one reload per page load", (_label, storage) => {
+    const pageLoad = new Set<string>();
+    expect(claimBillingReload("/settings/plan", storage, pageLoad)).toBe(true);
+    expect(claimBillingReload("/settings/plan", storage, pageLoad)).toBe(false);
+    expect(() => clearBillingReload(storage)).not.toThrow();
   });
 });
