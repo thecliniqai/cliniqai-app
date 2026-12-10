@@ -136,8 +136,6 @@ export function RowButtons({
               <Link
                 key={b.kind}
                 href={`/consultation/${row.visitId}`}
-                // CLQ-6: a queue row never prefetches the consult route; it loads only when opened.
-                prefetch={false}
                 className={buttonClassName({ size: "sm", variant: variant(b) })}
                 aria-label={`Open consult for ${row.name}`}
                 data-row-action="open-consult"
