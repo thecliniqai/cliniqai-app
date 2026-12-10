@@ -166,8 +166,8 @@ select is(pg_temp.field('104', '2004', '{follow_up,date}'), (pg_temp.d0() + 6)::
 
 -- 5. Only the fields a row shows ---------------------------------------------------------------------------------------------------
 select is((select string_agg(k, ',' order by k) from jsonb_object_keys(pg_temp.visit('101', '2004')::jsonb) k),
-  'doctor_id,follow_up,has_allergy,id,invoice,is_overbooked,origin_type,patient,patient_id,row_version,scheduled_at,signed_at,status,token,vitals',
-  'a visit carries exactly the fields a row shows (and its row_version)');
+  'booked_outside_hours,created_at,doctor_id,follow_up,has_allergy,id,invoice,is_overbooked,origin_type,patient,patient_id,row_version,scheduled_at,signed_at,status,token,vitals',
+  'a visit carries exactly the fields a row shows (and its row_version; CLQ-9 000196: the outside-hours marker and the booking time)');
 select is((select string_agg(k, ',' order by k) from jsonb_object_keys(pg_temp.visit('101', '2001')::jsonb -> 'patient') k),
   'age,date_of_birth,full_name,phone,sex', 'its patient carries five fields: no address, allergen names or national id');
 select is((select count(*)::int from (values ('101'), ('102'), ('103'), ('104'), ('105')) r (u)
