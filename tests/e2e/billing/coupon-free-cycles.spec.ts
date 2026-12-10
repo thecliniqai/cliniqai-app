@@ -21,6 +21,7 @@ import {
   axeAtWidths,
   axeClean,
   onboardingOwner,
+  openOfferCode,
   openSignup,
   platformAdmin,
   redemptionStatus,
@@ -52,6 +53,7 @@ test("free cycles: code preview → trial → free period → first full charge 
   seedCode(couponId, code);
   const owner = await onboardingOwner(page, "Free");
 
+  await openOfferCode(page);
   await page.getByLabel(/^Offer code/).fill(code.toLowerCase().replace(/(.{4})/, "$1-"));
   await page.getByTestId("coupon-check").click();
   await expect(page.getByTestId("coupon-preview")).toContainText("2 free months after your trial. First debit ₹1,768.82 on");
@@ -62,6 +64,8 @@ test("free cycles: code preview → trial → free period → first full charge 
   await page.getByTestId("start-trial").click();
   await expect(page.getByTestId("checkout-modal")).toBeVisible();
   await page.getByTestId("checkout-approve").click();
+  // CLQ-14 / CLQ-13 D7: the ready step waits for the owner (no timed redirect); "Go to Today" has focus.
+  await page.getByTestId("checkout-success-go-today").click();
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
 
   const trial = subRow(owner.tenantId);

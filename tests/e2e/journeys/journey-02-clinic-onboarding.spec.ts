@@ -31,7 +31,7 @@ test("@golden journey 2: create a clinic, invite a doctor, the doctor joins and 
   await submit.click();
   await page.waitForURL((url) => url.pathname === "/clinic/new", { timeout: 30_000 });
   const clinicName = `E2E Synthetic Journey Two ${tag}`;
-  await page.getByLabel(/Clinic Name/).fill(clinicName);
+  await page.getByLabel(/^Clinic name/).fill(clinicName);
   await page.getByRole("button", { name: /Create/ }).click();
   await page.waitForURL((url) => url.pathname === "/onboarding/billing", { timeout: 30_000 });
 

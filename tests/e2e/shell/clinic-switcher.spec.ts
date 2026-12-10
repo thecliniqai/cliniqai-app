@@ -161,7 +161,7 @@ test.describe("a user who already has a clinic", () => {
     await page.goto("/clinic/new");
     await expect(page.getByRole("heading", { name: "You already have a clinic" })).toBeVisible();
     await expect(page.getByText("Your account already belongs to a clinic. Use the clinic switcher to change clinics.")).toBeVisible();
-    await expect(page.getByLabel(/Clinic Name/)).toHaveCount(0);
+    await expect(page.getByLabel(/Clinic name/i)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Go to Today" })).toHaveAttribute("href", "/today");
   });
 });
