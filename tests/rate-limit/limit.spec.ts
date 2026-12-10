@@ -67,6 +67,8 @@ describe("enforce", () => {
     if (decision.ok) return;
     expect(decision.error).toMatchObject({ code: "RATE_LIMITED", reason: "RATE_LIMITED", message: RATE_LIMITED_BODY.error });
     expect(decision.retryAfterSeconds).toBe(13);
+    // A real limit is never marked as a limiter fault.
+    expect("unavailable" in decision).toBe(false);
 
     const past = fakeClient({ data: [{ allowed: false, remaining: 0, reset_at: new Date(Date.now() - 5_000).toISOString() }], error: null });
     expect(await enforce(past.client, "search.patients")).toMatchObject({ ok: false, retryAfterSeconds: 1 });
@@ -78,7 +80,7 @@ describe("enforce", () => {
     const warn = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const down = fakeClient({ data: null, error: { code: "PGRST301", message: "x" } });
     expect(await enforce(down.client, "search.patients")).toMatchObject({ ok: true });
-    expect(await enforce(down.client, "public.token_ip", "203.0.113.9")).toMatchObject({ ok: false, retryAfterSeconds: 60 });
+    expect(await enforce(down.client, "public.token_ip", "203.0.113.9")).toMatchObject({ ok: false, retryAfterSeconds: 60, unavailable: true });
     expect(await enforce(fakeClient(new Error("network")).client, "invite.tenant")).toMatchObject({ ok: false, retryAfterSeconds: 60 });
     expect(await enforce(fakeClient({ data: [{ nope: 1 }], error: null }).client, "palette.user")).toMatchObject({ ok: true });
     expect(await enforce(null, "public.token_ip", "unknown")).toMatchObject({ ok: false });

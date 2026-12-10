@@ -10,7 +10,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resendSignupCode, submitSignup, verifySignupCode } from "@/features/auth/signup-flows";
-import { completeSignup } from "@/features/auth/signup";
+import { completeSignup, signupVerifyGate } from "@/features/auth/signup";
 import { en } from "@/messages/en";
 
 const EMAIL = "owner-13b02@example.test";
@@ -52,6 +52,11 @@ describe("submitSignup: one answer whatever the address's state", () => {
     expect(await submitSignup(limited.client, details)).toMatchObject({ ok: false, code: "rate_limited" });
   });
 
+  it("sign-ups switched off at Auth (signup_disabled, global) say so instead of a code step that cannot succeed", async () => {
+    const closed = authClient(async () => ({ data: { user: null, session: null }, error: { code: "signup_disabled", status: 422 } }));
+    expect(await submitSignup(closed.client, details)).toEqual({ ok: false, code: "signup_closed", message: en.auth.signup.closed });
+  });
+
   it("refuses without Terms acceptance or a CAPTCHA token before calling Auth", async () => {
     const { client, auth } = authClient(async () => ({ data: {}, error: null }));
     expect(await submitSignup(client, { ...details, acceptTerms: false as never })).toMatchObject({ ok: false, code: "invalid_input" });
@@ -69,13 +74,33 @@ describe("submitSignup: one answer whatever the address's state", () => {
 describe("verifySignupCode", () => {
   it("the per-address limiter refuses before GoTrue is asked", async () => {
     const { client, auth } = authClient(async () => ({}));
-    const gate = vi.fn(async () => ({ ok: false }));
+    const gate = vi.fn(async () => ({ ok: false, reason: "limited" }));
     expect(await verifySignupCode(client, { email: EMAIL, code: "12345678" }, { gate })).toEqual({
       ok: false,
       code: "rate_limited",
       message: en.auth.signup.verify_limited,
     });
     expect(gate).toHaveBeenCalledWith(EMAIL);
+    expect(auth.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => Promise<{ ok: boolean; reason?: string }>]>([
+    ["the action call rejects (network fault, stale action id)", () => Promise.reject(new Error("An unexpected response was received from the server."))],
+    ["the action call throws synchronously", () => {
+      throw new TypeError("Failed to fetch");
+    }],
+    ["the limiter could not answer", async () => ({ ok: false, reason: "unavailable" })],
+    ["a refusal without a reason", async () => ({ ok: false })],
+    ["an empty answer", async () => undefined as never],
+  ])("%s: 'couldn't check the code', never the rate-limit text, and GoTrue is not asked", async (_label, answer) => {
+    const { client, auth } = authClient(async () => ({}));
+    const gate = vi.fn(answer);
+    expect(await verifySignupCode(client, { email: EMAIL, code: "12345678" }, { gate })).toEqual({
+      ok: false,
+      code: "unknown",
+      message: en.auth.signup.verify_unavailable,
+    });
+    expect(en.auth.signup.verify_unavailable).not.toBe(en.auth.signup.verify_limited);
     expect(auth.verifyOtp).not.toHaveBeenCalled();
   });
 
@@ -86,6 +111,45 @@ describe("verifySignupCode", () => {
     expect(auth.verifyOtp).toHaveBeenCalledWith({ email: EMAIL, token: "12345678", type: "email" });
     auth.verifyOtp.mockResolvedValueOnce({ data: { session: null }, error: { code: "otp_expired", status: 403 } } as never);
     expect(await verifySignupCode(client, { email: EMAIL, code: "87654321" }, { gate })).toMatchObject({ ok: false, code: "code_invalid" });
+  });
+});
+
+describe("signupVerifyGate: a real limit and a limiter fault are told apart", () => {
+  const rpcDb = (rpc: () => Promise<unknown>) => ({ db: { auth: {}, rpc: vi.fn(rpc) } as unknown as Pick<SupabaseClient, "auth" | "rpc"> });
+  const later = () => new Date(Date.now() + 600_000).toISOString();
+
+  it("allowed by the database → ok", async () => {
+    expect(await signupVerifyGate(EMAIL, rpcDb(async () => ({ data: [{ allowed: true, remaining: 4, reset_at: later() }], error: null })))).toEqual({ ok: true });
+  });
+
+  it("refused by the database → limited (the only answer shown as a limit)", async () => {
+    expect(await signupVerifyGate(EMAIL, rpcDb(async () => ({ data: [{ allowed: false, remaining: 0, reset_at: later() }], error: null })))).toEqual({
+      ok: false,
+      reason: "limited",
+      message: en.auth.signup.verify_limited,
+    });
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["an RPC error", async () => ({ data: null, error: { code: "PGRST202", message: "x" } })],
+    ["a transport failure", async () => Promise.reject(new Error("network"))],
+    ["an unexpected result shape", async () => ({ data: [{ nope: 1 }], error: null })],
+  ])("%s → unavailable (fails closed, not shown as a limit), address never logged", async (_label, rpc) => {
+    const out = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(await signupVerifyGate(EMAIL, rpcDb(rpc))).toEqual({ ok: false, reason: "unavailable", message: en.auth.signup.verify_unavailable });
+      const lines = out.mock.calls.map((c) => String(c[0])).join("");
+      expect(lines).toContain('"event":"ratelimit.unavailable"');
+      expect(lines).not.toContain(EMAIL);
+    } finally {
+      out.mockRestore();
+    }
+  });
+
+  it("not an email → invalid, before any data access", async () => {
+    const d = rpcDb(async () => ({ data: null, error: null }));
+    expect(await signupVerifyGate("not-an-email", d)).toMatchObject({ ok: false, reason: "invalid" });
+    expect(d.db.rpc).not.toHaveBeenCalled();
   });
 });
 

@@ -81,6 +81,10 @@ export const en = {
       code_title: "Check your email",
       code_invalid: "That code is not right or has expired. Check the email or send a new code.",
       verify_limited: "Too many code attempts for this address. Wait 15 minutes, then try again.",
+      // A fault (the check could not run), never a limit: only a real limit shows verify_limited.
+      verify_unavailable: "We couldn't check the code. Try again.",
+      // GoTrue `signup_disabled`: global (every address gets it), so showing it reveals nothing about an address.
+      closed: "Sign-ups are closed right now. Try again later.",
       check_form: "Check the form and try again",
       failed: "We couldn't finish creating your account. Try again.",
       session_lost: "Your sign-up session ended. Enter the code again or start over.",
