@@ -96,3 +96,15 @@ export async function setSlot(sheet: Locator, ux: UxCounter, time: string, docto
 export function conflictDialog(page: Page, title: string): Locator {
   return page.getByRole("alertdialog", { name: title });
 }
+
+/**
+ * CLQ-9 (D5): picks the booked slot chip of `time` in an open booking or move sheet. A booked slot is listed inline with its count, its accessible name
+ * "11:00 am, 1 booked"; `setSlot` (exact name "11:00 am") does not match it and would go through "Pick another time" instead.
+ */
+export async function pickBookedChip(sheet: Locator, ux: UxCounter, time: string, count: number): Promise<void> {
+  await slotsLoaded(sheet);
+  const chip = sheet.getByRole("radio", { name: `${label12(time)}, ${count} booked`, exact: true });
+  await expect(chip).toBeVisible();
+  await ux.click(chip, `booked slot ${label12(time)}`);
+  await expect(chip).toBeChecked();
+}

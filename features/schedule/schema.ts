@@ -129,7 +129,13 @@ export function columnEntries(doctorId: string, data: Pick<ScheduleData, "appoin
   for (const a of data.appointments) if (a.doctorId === doctorId) entries.push({ kind: "appointment", time: a.time, appointment: a });
   for (const b of data.blocks) if (b.doctorId === null || b.doctorId === doctorId) entries.push({ kind: "block", time: b.allDay ? "00:00" : b.time, block: b });
   const sorted = (list: ColumnEntry[]) =>
-    [...list].sort((x, y) => x.time.localeCompare(y.time) || kindRank[x.kind] - kindRank[y.kind]);
+    [...list].sort(
+      (x, y) =>
+        x.time.localeCompare(y.time) ||
+        kindRank[x.kind] - kindRank[y.kind] ||
+        // CLQ-9: two appointments at one time in booking order.
+        (x.kind === "appointment" && y.kind === "appointment" ? byBookedAt(x.appointment, y.appointment) : 0),
+    );
   const busy = sorted(entries);
   const free = data.free.filter((f) => f.doctorId === doctorId).sort((x, y) => x.time.localeCompare(y.time));
   // A run of free slots is cut by the next busy entry that starts after the run's first slot.

@@ -110,3 +110,17 @@ describe("sortAgenda (CLQ-9: booking order inside one time)", () => {
   });
 });
 
+describe("columnEntries (CLQ-9: booking order inside one time)", () => {
+  it("lists two appointments at one time in booking order, whatever their order in the read", () => {
+    const entries = columnEntries("d1", {
+      appointments: [
+        appt({ visitId: "later", name: "A", time: "11:00", bookedAt: "2031-03-02T00:00:00Z" }),
+        appt({ visitId: "earlier", name: "Z", time: "11:00", bookedAt: "2031-03-01T00:00:00Z" }),
+      ],
+      blocks: [],
+      free: [],
+    });
+    expect(entries.map((e) => (e.kind === "appointment" ? e.appointment.visitId : e.kind))).toEqual(["earlier", "later"]);
+  });
+});
+
