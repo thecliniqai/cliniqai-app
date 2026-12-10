@@ -52,6 +52,9 @@ for (const [label, shift] of [
   test(`a session ${label}: the refresh is refused and the next navigation lands on /login`, async ({ page, context }) => {
     test.setTimeout(90_000);
     const { owner } = await ownClinic(page, "SessionPolicy");
+    // Leave the app first: the sign-in lands on Today in a new document (CLQ-6), whose own session check would notice the
+    // refused session and move to /login itself, aborting the navigation under test (same class as `switchUser`).
+    await page.goto("about:blank");
     expect(timeTravelSessions(owner.userId, shift)).toBeGreaterThanOrEqual(1);
     await expireAccessToken(context);
     await page.goto("/patients");
