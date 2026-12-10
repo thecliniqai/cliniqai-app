@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { validateCouponAction } from "@/features/subscriptions/commands";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
+import { cn } from "@/lib/utils";
 import { en } from "@/messages/en";
 
 /**
@@ -12,14 +14,17 @@ import { en } from "@/messages/en";
  * limited, uniform refusal) and returns the description and the first debit; the client never computes a price. A UAT invite link's
  * `?code=` is read once and stripped from the address bar (`history.replaceState`): codes are bearer secrets.
  * 13B-08b (ISO-1): `onChange` reports the TYPED code (checked or not): Start sends it and the server re-validates it; Enter checks it.
+ * CLQ-13: `collapsible` folds the field behind "Have an offer code?" (a disclosure button with `aria-expanded`); the field stays
+ * mounted while folded (it reads and strips the link's code on mount) and the disclosure opens itself when a link carried a code.
  */
-export function CodeField(props: { onChange: (code: string | null) => void; disabled?: boolean }) {
+export function CodeField(props: { onChange: (code: string | null) => void; disabled?: boolean; collapsible?: boolean }) {
   const t = en.subscription.coupon;
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const read = useRef(false);
+  const [open, setOpen] = useState(!props.collapsible);
   const { onChange } = props;
 
   const check = async (value: string) => {
@@ -48,6 +53,7 @@ export function CodeField(props: { onChange: (code: string | null) => void; disa
       url.searchParams.delete("code");
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
       setCode(fromLink);
+      setOpen(true);
       onChange(fromLink.trim() || null);
       void check(fromLink);
     }, 0);
@@ -55,8 +61,10 @@ export function CodeField(props: { onChange: (code: string | null) => void; disa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (
+  const field = (
     <form
+      id="coupon-region"
+      hidden={!open}
       className="space-y-2"
       data-testid="coupon-field"
       noValidate
@@ -103,5 +111,22 @@ export function CodeField(props: { onChange: (code: string | null) => void; disa
         ) : null}
       </div>
     </form>
+  );
+  if (!props.collapsible) return field;
+  return (
+    <div className={cn("border-t border-border", open && "pb-1")}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="coupon-region"
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-control w-full items-center justify-between gap-2 rounded-sm text-body-sm font-medium text-fg-secondary hover:text-fg focus-visible:focus-ring"
+        data-testid="coupon-toggle"
+      >
+        {en.onboarding.plan.offer_toggle}
+        <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0", open && "rotate-180")} />
+      </button>
+      {field}
+    </div>
   );
 }
