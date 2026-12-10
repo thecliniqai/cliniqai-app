@@ -268,14 +268,16 @@ export function VitalsBlock({
         </div>
       ) : (
         /* Read / Dashboard Summary Cards */
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+        /* CLQ-5: columns follow the space the block actually gets (the consult workspace is a narrow column on desktop), and
+           each tile lets its badge wrap under the label instead of overflowing; clinical text is never truncated. */
+        <div data-vitals-grid="" className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3">
           {/* BP */}
-          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
-              <span className="flex items-center gap-1 font-medium">
+          <div data-vitals-tile="" className="min-w-0 rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-fg-muted mb-1">
+              <span className="flex min-w-0 items-center gap-1 font-medium">
                 <Heart className="w-3.5 h-3.5 text-danger-fg" /> BP
               </span>
-              {bpBadge && <Badge color={bpBadge.color} size="sm">{bpBadge.label}</Badge>}
+              {bpBadge && <Badge data-vitals-badge="" color={bpBadge.color} size="sm">{bpBadge.label}</Badge>}
             </div>
             <div className="text-base font-semibold text-fg">
               {vitals.systolic && vitals.diastolic ? (
@@ -289,12 +291,12 @@ export function VitalsBlock({
           </div>
 
           {/* Pulse */}
-          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
-              <span className="flex items-center gap-1 font-medium">
+          <div data-vitals-tile="" className="min-w-0 rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-fg-muted mb-1">
+              <span className="flex min-w-0 items-center gap-1 font-medium">
                 <Activity className="w-3.5 h-3.5 text-accent" /> Pulse
               </span>
-              {pulseBadge && <Badge color={pulseBadge.color} size="sm">{pulseBadge.label}</Badge>}
+              {pulseBadge && <Badge data-vitals-badge="" color={pulseBadge.color} size="sm">{pulseBadge.label}</Badge>}
             </div>
             <div className="text-base font-semibold text-fg">
               {vitals.pulse ? (
@@ -308,12 +310,12 @@ export function VitalsBlock({
           </div>
 
           {/* SpO2 */}
-          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
-              <span className="flex items-center gap-1 font-medium">
+          <div data-vitals-tile="" className="min-w-0 rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-fg-muted mb-1">
+              <span className="flex min-w-0 items-center gap-1 font-medium">
                 <Wind className="w-3.5 h-3.5 text-info-fg" /> SpO2
               </span>
-              {spo2Badge && <Badge color={spo2Badge.color} size="sm">{spo2Badge.label}</Badge>}
+              {spo2Badge && <Badge data-vitals-badge="" color={spo2Badge.color} size="sm">{spo2Badge.label}</Badge>}
             </div>
             <div className="text-base font-semibold text-fg">
               {vitals.spo2 ? (
@@ -327,12 +329,12 @@ export function VitalsBlock({
           </div>
 
           {/* Temp */}
-          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
-              <span className="flex items-center gap-1 font-medium">
+          <div data-vitals-tile="" className="min-w-0 rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-fg-muted mb-1">
+              <span className="flex min-w-0 items-center gap-1 font-medium">
                 <Thermometer className="w-3.5 h-3.5 text-warning-fg" /> Temp
               </span>
-              {tempBadge && <Badge color={tempBadge.color} size="sm">{tempBadge.label}</Badge>}
+              {tempBadge && <Badge data-vitals-badge="" color={tempBadge.color} size="sm">{tempBadge.label}</Badge>}
             </div>
             <div className="text-base font-semibold text-fg">
               {vitals.temperature ? (
@@ -346,9 +348,9 @@ export function VitalsBlock({
           </div>
 
           {/* Weight & Height */}
-          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
-              <span className="flex items-center gap-1 font-medium">
+          <div data-vitals-tile="" className="min-w-0 rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-fg-muted mb-1">
+              <span className="flex min-w-0 items-center gap-1 font-medium">
                 <Weight className="w-3.5 h-3.5 text-fg-secondary" /> Wt / Ht
               </span>
             </div>
@@ -366,12 +368,12 @@ export function VitalsBlock({
           </div>
 
           {/* BMI */}
-          <div className="rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
-              <span className="flex items-center gap-1 font-medium">
+          <div data-vitals-tile="" className="min-w-0 rounded-lg border border-border-subtle bg-canvas/50 p-3 flex flex-col justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-fg-muted mb-1">
+              <span className="flex min-w-0 items-center gap-1 font-medium">
                 <Ruler className="w-3.5 h-3.5 text-accent-fg" /> BMI
               </span>
-              {bmiInfo && <Badge color={bmiInfo.color} size="sm">{bmiInfo.label}</Badge>}
+              {bmiInfo && <Badge data-vitals-badge="" color={bmiInfo.color} size="sm">{bmiInfo.label}</Badge>}
             </div>
             <div className="text-base font-semibold text-fg">
               {bmiInfo ? (
