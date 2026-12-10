@@ -62,6 +62,9 @@ test("free cycles: code preview → trial → free period → first full charge 
   await page.getByTestId("start-trial").click();
   await expect(page.getByTestId("checkout-modal")).toBeVisible();
   await page.getByTestId("checkout-approve").click();
+  // CLQ-14: the success status stays (no timed redirect, WCAG 2.2.1) until the owner chooses "Go to Today".
+  await expect(page.getByTestId("checkout-success").getByRole("status")).toContainText("AutoPay is set up");
+  await page.getByTestId("checkout-success-go-today").click();
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
 
   const trial = subRow(owner.tenantId);
