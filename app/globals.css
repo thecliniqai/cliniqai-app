@@ -436,3 +436,37 @@ input[aria-hidden="true"] {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/*
+ * CLQ-13 onboarding motion (PO 2026-12-10: D3 = E1, D5 = E2). No new token: E1 is the existing popover motion (200 ms fade + 4 px
+ * rise, `--duration-base`, `--ease-out`) on a client step change; E2 draws the success tick once (`--duration-sheet`). Both are
+ * used only behind `motion-safe:`, so `prefers-reduced-motion: reduce` shows the final state at once.
+ */
+@keyframes step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility step-enter {
+  animation: step-enter var(--duration-base) var(--ease-out) both;
+}
+
+@keyframes tick-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@utility tick-draw {
+  stroke-dasharray: 24;
+  animation: tick-draw var(--duration-sheet) var(--ease-out) both;
+}

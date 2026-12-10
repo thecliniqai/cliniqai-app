@@ -9,7 +9,7 @@
 import { expect, test } from "../fixtures";
 import { psql } from "../../helpers/sql";
 import { uniqueSyntheticIp } from "../../helpers/rate-limit";
-import { axeClean, onboardingOwner, openSignup, redemptionStatus, runCode, seedCode, seedCoupon, subRow } from "../support/coupons";
+import { axeClean, onboardingOwner, openOfferCode, openSignup, redemptionStatus, runCode, seedCode, seedCoupon, subRow } from "../support/coupons";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -45,6 +45,8 @@ test("UAT invite link: code stripped from the URL, pilot copy, mandate, AI grant
 
   await page.getByTestId("start-trial").click();
   await page.getByTestId("checkout-approve").click();
+  // CLQ-14 / CLQ-13 D7: the ready step waits for the owner (no timed redirect); "Go to Today" has focus.
+  await page.getByTestId("checkout-success-go-today").click();
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
 
   const row = subRow(owner.tenantId);
@@ -69,6 +71,7 @@ test("an assigned UAT code is refused to another owner with the uniform message"
   const code = runCode("UAT");
   seedCode(couponId, code, "someone-else@example.test");
   const owner = await onboardingOwner(page, "Other");
+  await openOfferCode(page);
   await page.getByLabel(/^Offer code/).fill(code);
   await page.getByTestId("coupon-check").click();
   await expect(page.getByTestId("coupon-error")).toHaveText("This code can't be used");
