@@ -193,7 +193,18 @@ describe("P0-13 canary: an unguarded action and route are caught", () => {
     const world = { b: NO_TENANT_B, bSecrets: [] as string[] } as unknown as GuardWorld;
     const self = report(await selfActionLeg(slot, actionCase, mod[actionCase.name], receptionist.client, world));
     expect(self).toContain(`${ACTION_KEY} [self] data access beyond auth: from:patients`);
-    expect(self).toContain(`${ACTION_KEY} [self] forged input accepted`);
+    // The fixture takes no input, so the forged-input check does not apply to it (CLQ-14: a parameterless `self` action acts on the
+    // caller's own session and may succeed). An action that does take an input and answers success to the forged one is still caught.
+    const withInput: ActionCase = {
+      ...actionCase,
+      key: "canary#acceptsForgedInput",
+      params: [
+        { index: 0, name: "input", optional: false, hasDefault: false, rest: false, typeText: "{ newPassword: string }", typeFields: ["newPassword"], destructuredFields: [] },
+      ],
+    };
+    const forged = report(await selfActionLeg(slot, withInput, async () => ({ success: true }), receptionist.client, world));
+    expect(forged).toContain("canary#acceptsForgedInput [self] forged input accepted");
+    expect(forged).not.toContain("data access beyond auth");
 
     const withUserId: ActionCase = {
       key: "canary#changeSomeonesPassword",

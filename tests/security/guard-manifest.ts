@@ -695,10 +695,11 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     keys: ["rows", "generatedAt", "today", "timeZone"],
   },
   // V2-09e 09E-12 (R-10, T-09E-02): the Schedule's range read for the client data layer; the same legs as the board, on the current week.
+  // CLQ-9 (000196): slot_load, per-slot booked counts and held flags for the session's own clinic (counts only, no patient data).
   "app/api/schedule/range/route.ts#GET": {
     kind: "session-board",
     permission: "appointments:view",
-    keys: ["from", "to", "zone", "server_now", "versions", "clinicians", "blocks", "visits", "waitlist", "slots"],
+    keys: ["from", "to", "zone", "server_now", "versions", "clinicians", "blocks", "visits", "waitlist", "slots", "slot_load"],
     currentWeek: true,
   },
   "app/api/prescriptions/medicines/route.ts#GET": {
