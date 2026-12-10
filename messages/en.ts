@@ -161,9 +161,8 @@ export const en = {
       success_title: "You're all set",
       success_trial_body: "AutoPay is set up. Free trial until {date}, then {charge}/month.",
       success_plan_body: "AutoPay is set up. Your plan is active at {charge}/month.",
-      success_redirecting: "Taking you to Today…",
       success_go_today: "Go to Today",
-      success_sign_in: "Payment received — please sign in.",
+      success_sign_in: "Your session ended. Sign in to check your payment status.",
     },
     // V2-13b 13B-06 (SUB §14.5, §14.6; SUB-COUPON-07): the code field and the coupon lines. Never the code itself.
     coupon: {

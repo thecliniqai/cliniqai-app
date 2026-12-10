@@ -144,12 +144,15 @@ test("J-A1: signup → code → clinic → profile → AutoPay checkout → tria
     if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
   });
   await page.getByTestId("checkout-approve").click();
-  // CLQ-14: our own success status, then Today on its own (never /login).
+  // CLQ-14: our own success status with a focused "Go to Today"; no timed move (WCAG 2.2.1): the owner goes on with the button.
   const success = page.getByTestId("checkout-success");
   await expect(success.getByRole("status")).toContainText("AutoPay is set up");
   await expect(success.getByRole("status")).toContainText("Free trial until");
-  await expect(page.getByTestId("checkout-success-go-today")).toBeFocused();
+  const go = page.getByTestId("checkout-success-go-today");
+  await expect(go).toBeFocused();
   await axeClean(page, "checkout success");
+  expect(new URL(page.url()).pathname, "the success status stays until the owner moves on").toBe("/onboarding/billing");
+  await go.click();
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
   await expect(page.locator("[data-today-board]").filter({ visible: true }).first()).toBeVisible();
   expect(visited, "never sent to /login").not.toContain("/login");
@@ -165,7 +168,7 @@ test("J-A1: signup → code → clinic → profile → AutoPay checkout → tria
   expect(days).toBeLessThanOrEqual(15);
 });
 
-test("CLQ-14: 'Go to Today' on the success status opens Today at once", async ({ page }) => {
+test("CLQ-14: the success status waits for the owner; Enter on the focused 'Go to Today' opens Today", async ({ page }) => {
   const tag = randomBytes(4).toString("hex");
   const { tenantId } = await signUpAndCreateClinic(page, tag);
   await saveProfile(page);
@@ -173,13 +176,15 @@ test("CLQ-14: 'Go to Today' on the success status opens Today at once", async ({
   await expect(page.getByTestId("checkout-modal")).toBeVisible();
   await page.getByTestId("checkout-approve").click();
   const go = page.getByTestId("checkout-success-go-today");
-  await expect(go).toBeVisible();
-  const clickedAt = Date.now();
-  await go.click();
+  await expect(go).toBeFocused();
+  // Nothing moves the page on its own: the trial is already applied on the server, and the page is still the status.
+  await expect.poll(async () => (await subscriptionOf(tenantId)).status).toBe("trialing");
+  expect(new URL(page.url()).pathname).toBe("/onboarding/billing");
+  await expect(page.getByTestId("checkout-success")).toBeVisible();
+  // Keyboard: the focused button activates with Enter (a hard navigation to Today).
+  await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
-  // The click navigated (the automatic move waits about 3 s after the status appears).
-  expect(Date.now() - clickedAt).toBeLessThan(15_000);
-  expect((await subscriptionOf(tenantId)).status).toBe("trialing");
+  await expect(page.locator("[data-today-board]").filter({ visible: true }).first()).toBeVisible();
 });
 
 test("checkout closed without a result: 'Confirming your AutoPay…', then trialing from the provider on the next load", async ({ page, request }) => {

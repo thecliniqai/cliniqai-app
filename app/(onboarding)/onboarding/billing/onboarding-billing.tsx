@@ -38,18 +38,14 @@ type Profile = {
 
 const POLL_MS = 3_000;
 const POLL_FOR_MS = 120_000;
-/** CLQ-14: how long the success status shows before the move to Today. */
-const SUCCESS_REDIRECT_MS = 3_000;
 /** CLQ-14: a check that found no session (the payment is still applied by the webhook): sign in, then Today. */
 const SIGN_IN_PATH = `/login?next=${encodeURIComponent("/today")}`;
-/** `resolveServiceContext`'s fixed answer when the request carried no session. */
-const UNAUTHENTICATED = "Unauthenticated";
+/** CLQ-14: the statuses that mean the AutoPay is set up ("You're all set"). */
+const SET_UP_STATUSES: ReadonlySet<string> = new Set(["trialing", "active"]);
 
 // A hard navigation (V2-06 D-8): the clinic's pages load with the new access level and a fresh client state.
 // eslint-disable-next-line @next/next/no-location-assign-relative-destination
 const goHome = () => window.location.assign("/today");
-// eslint-disable-next-line @next/next/no-location-assign-relative-destination
-const goSignIn = () => window.location.assign(SIGN_IN_PATH);
 
 function istDate(iso: string): string {
   return new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
@@ -79,14 +75,20 @@ export function OnboardingBilling(props: {
   const [code, setCode] = useState<string | null>(null);
   const pollUntil = useRef<number>(0);
 
-  // CLQ-14: the AutoPay is confirmed (verify or the confirming poll): say so, then Today. The session is gone: say the payment was
-  // received and send the owner to sign in (never a silent bounce to /login).
+  // CLQ-14: the AutoPay is confirmed (verify or the confirming poll): say so; the owner moves on with "Go to Today" (no timed
+  // redirect, WCAG 2.2.1). The session is gone: ask the owner to sign in (never a silent bounce to /login, never a claim about
+  // the payment). Any other status the clinic left `incomplete` for (e.g. past_due): Today, where the access check routes it, as
+  // the page itself does on load.
   const settle = useCallback((result: Awaited<ReturnType<typeof verifyCheckoutAction>>): boolean => {
-    if (result.ok && result.status !== "incomplete") {
+    if (result.ok && SET_UP_STATUSES.has(result.status)) {
       setPhase("success");
       return true;
     }
-    if (!result.ok && result.message === UNAUTHENTICATED) {
+    if (result.ok && result.status !== "incomplete") {
+      goHome();
+      return true;
+    }
+    if (!result.ok && result.code === "unauthenticated") {
       setPhase("sign_in");
       return true;
     }
@@ -96,12 +98,6 @@ export function OnboardingBilling(props: {
   const poll = useCallback(async () => {
     settle(await refreshCheckoutAction());
   }, [settle]);
-
-  useEffect(() => {
-    if (phase !== "success" && phase !== "sign_in") return;
-    const timer = setTimeout(phase === "success" ? goHome : goSignIn, SUCCESS_REDIRECT_MS);
-    return () => clearTimeout(timer);
-  }, [phase]);
 
   useEffect(() => {
     if (phase !== "confirming") return;
@@ -189,7 +185,6 @@ export function OnboardingBilling(props: {
                 ? t.success_trial_body.replace("{date}", istDate(props.firstChargeIso)).replace("{charge}", charge)
                 : t.success_plan_body.replace("{charge}", charge)}
             </p>
-            <p className="text-fg-muted">{t.success_redirecting}</p>
           </div>
           <Button variant="primary" ref={focusOnMount} onClick={goHome} aria-describedby="checkout-success-body" className="w-full h-11" data-testid="checkout-success-go-today">
             {t.success_go_today}
