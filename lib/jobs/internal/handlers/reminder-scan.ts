@@ -13,11 +13,14 @@
  * 20 s and a new batch starts only in the first 18 s. Work left over is picked up by the next slot's scan: a window stays
  * due for 30 minutes. A failed RPC retries the job (2 attempts) with a fixed code; nothing here logs patient data.
  *
- * CLQ-16 (PO 2026-12-11): after the batches, the owner warnings. `reminder_limit_warnings_system('list')` names the clinics at 80 % (below
- * the limit) or 100 % of this month's appointment-reminder limit whose warning is not sent yet; each is claimed first (the
- * (clinic, month, threshold) row is the dedupe, so two scans never both send), emailed to the clinic's active owner, then marked sent; a
- * failed send releases the claim, so the next scan (5 minutes later) tries again. A warning never fails or retries the scan itself (the
- * reminders are already produced). The email carries counts and the clinic name only.
+ * CLQ-16 (PO 2026-12-11): the owner warnings run first, inside their own slice (REMINDER_WARNINGS_BUDGET_MS of the bound), so a long
+ * producer run can never starve them; the batches then get the rest of the budget (leftover reminders are picked up by the next slot, a
+ * warning not started by the next scan). `reminder_limit_warnings_system('list')` names the clinics at 80 % (below the limit) or 100 % of
+ * this month's appointment-reminder limit whose warning is not sent yet; each is claimed first (the (clinic, month, threshold) row is the
+ * dedupe, so two scans never both send), emailed to the clinic's active owner, then marked sent (retried once; a mark that still fails is
+ * logged with codes only, and the claim turns claimable again after 30 minutes, the email's idempotency key keeping a provider-side
+ * duplicate out); a failed send releases the claim, so the next scan (5 minutes later) tries again. A warning never fails or retries the
+ * scan itself. The email carries counts and the clinic name only.
  */
 import { z } from "zod";
 import { errorTag, log } from "@/lib/log";
@@ -32,6 +35,8 @@ export const REMINDER_SCAN_BATCH = 200;
 export const REMINDER_SCAN_MAX_MS = 20_000;
 /** No batch starts after this much of the bound is spent. */
 export const REMINDER_SCAN_BUDGET_MS = 18_000;
+/** The owner warnings' slice at the start of the scan: no warning starts after this much of the bound is spent. */
+export const REMINDER_WARNINGS_BUDGET_MS = 4_000;
 
 const EMPTY = z.object({}).strict();
 type Payload = z.infer<typeof EMPTY>;
@@ -49,6 +54,15 @@ export interface ReminderScanOptions {
   clock?: () => number;
   /** The owner-warning sender (tests pass a recording one); the configured sender otherwise. */
   email?: () => EmailSender;
+  /** The owner warnings' slice (tests). */
+  warningsBudgetMs?: number;
+}
+
+export interface WarningOptions {
+  /** Wall clock for the slice (tests). */
+  clock?: () => number;
+  /** No new warning starts once this much time has passed since the call (no bound when omitted). */
+  budgetMs?: number;
 }
 
 const WARNINGS = z.array(
@@ -64,7 +78,14 @@ const WARNINGS = z.array(
 );
 
 /** CLQ-16: claim, send and mark each due owner warning; returns how many were sent. Never throws. */
-export async function sendReminderLimitWarnings(ctx: JobContext, emailOf: () => EmailSender): Promise<number> {
+export async function sendReminderLimitWarnings(
+  ctx: JobContext,
+  emailOf: () => EmailSender,
+  options: WarningOptions = {},
+): Promise<number> {
+  const clock = options.clock ?? (() => Date.now());
+  const started = clock();
+  const budgetMs = options.budgetMs ?? Number.POSITIVE_INFINITY;
   const at = ctx.now().toISOString();
   const call = (action: string, row?: { tenant_id: string; month: string; threshold: number }) =>
     ctx.db
@@ -88,7 +109,7 @@ export async function sendReminderLimitWarnings(ctx: JobContext, emailOf: () => 
   }
   let sent = 0;
   for (const row of rows.data) {
-    if (ctx.signal.aborted) break;
+    if (ctx.signal.aborted || clock() - started >= budgetMs) break;
     if (!row.owner_email) continue;
     const claimed = await call("claim", row);
     if (claimed.error || claimed.data !== true) continue;
@@ -104,11 +125,21 @@ export async function sendReminderLimitWarnings(ctx: JobContext, emailOf: () => 
         { to: row.owner_email, ...message },
         { signal: ctx.signal, idempotencyKey: `reminder-limit:${row.tenant_id}:${row.month}:${row.threshold}` },
       );
-      await call("sent", row);
       sent += 1;
     } catch (err) {
       log.warn({ event: "jobs.reminder_limit_warnings.send_failed", code: errorTag(err) });
       await call("release", row);
+      continue;
+    }
+    // The email went: record it. One retry; a mark that still fails is logged (codes and the clinic id only) and the stale claim is
+    // retried after 30 minutes, where the idempotency key keeps the provider from sending the same email twice.
+    let marked = await call("sent", row);
+    if (marked.error) marked = await call("sent", row);
+    if (marked.error) {
+      log.warn({ event: "jobs.reminder_limit_warnings.mark_sent_failed", code: errorTag(marked.error), tenantId: row.tenant_id });
+    } else if (marked.data !== true) {
+      // The claim was gone (released, or taken over after 30 minutes): nothing was marked; say so instead of passing silently.
+      log.warn({ event: "jobs.reminder_limit_warnings.mark_sent_failed", reason: "claim_missing", tenantId: row.tenant_id });
     }
   }
   return sent;
@@ -119,12 +150,15 @@ export function createReminderScanHandler(options: ReminderScanOptions = {}): Jo
   const budgetMs = options.budgetMs ?? REMINDER_SCAN_BUDGET_MS;
   const clock = options.clock ?? (() => Date.now());
   const emailOf = options.email ?? (() => getEmailSender());
+  const warningsBudgetMs = options.warningsBudgetMs ?? REMINDER_WARNINGS_BUDGET_MS;
   return {
     schema: EMPTY,
     maxDurationMs: REMINDER_SCAN_MAX_MS,
     async run(_job, _payload, ctx): Promise<HandlerResult> {
       const started = clock();
       const totals = { queued: 0 };
+      // CLQ-16 review fix: the owner warnings first, inside their own slice, so the producer loop can never starve them.
+      const warned = ctx.signal.aborted ? 0 : await sendReminderLimitWarnings(ctx, emailOf, { clock, budgetMs: warningsBudgetMs });
       for (;;) {
         if (ctx.signal.aborted) break;
         const { data, error } = await ctx.db
@@ -140,7 +174,6 @@ export function createReminderScanHandler(options: ReminderScanOptions = {}): Jo
         if (parsed.data.seen < batch) break;
         if (clock() - started >= budgetMs) break;
       }
-      const warned = ctx.signal.aborted ? 0 : await sendReminderLimitWarnings(ctx, emailOf);
       log.info({ event: "jobs.reminder_scan.completed", count: totals.queued, durationMs: clock() - started });
       if (warned > 0) log.info({ event: "jobs.reminder_limit_warnings.sent", count: warned });
       return { outcome: "done" };

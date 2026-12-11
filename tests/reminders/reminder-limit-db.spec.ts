@@ -186,4 +186,98 @@ describe("CLQ-16 missed reminders", () => {
     const other = await listMissedReminders(ctxOf(b));
     expect(other.ok && other.items).toEqual([]);
   });
+
+  it("drops an appointment whose other reminder for the same time was sent or is queued; keeps one reached only for an older time", async () => {
+    const admin = getAdminClient();
+    const at = new Date(Date.now() + 30 * 3_600_000).toISOString();
+    const older = new Date(Date.now() + 20 * 3_600_000).toISOString();
+    const visit = async (when: string) => {
+      const { data, error } = await admin
+        .from("visits")
+        .insert({
+          tenant_id: a.tenantId,
+          patient_id: patientA,
+          doctor_id: a.userId,
+          origin_type: "scheduled",
+          status: "booked",
+          scheduled_at: when,
+          is_overbooked: true,
+          estimated_duration_minutes: 15,
+          created_by: a.userId,
+        })
+        .select("id")
+        .single();
+      if (error || !data) throw new Error(`seed visit failed: ${error?.code}`);
+      return data.id as string;
+    };
+    const twoHourSent = await visit(at);
+    const twoHourQueued = await visit(at);
+    const movedSince = await visit(at);
+    const row = (v: string, w: number, when: string, status: string, reason: string | null) =>
+      `('${id(a.tenantId)}', '${id(v)}', ${w}, '${when}', '${when}'::timestamptz - interval '${w} hours', '${status}', ${reason ? `'${reason}'` : "null"})`;
+    psql(
+      `insert into public.appointment_reminders (tenant_id, visit_id, window_h, scheduled_at, due_at, status, reason) values ` +
+        [
+          row(twoHourSent, 24, at, "skipped", "QUOTA_EXCEEDED"),
+          row(twoHourSent, 2, at, "sent", null),
+          row(twoHourQueued, 24, at, "skipped", "QUOTA_EXCEEDED"),
+          row(twoHourQueued, 2, at, "queued", null),
+          row(movedSince, 24, at, "skipped", "QUOTA_EXCEEDED"),
+          // A reminder sent for an earlier time of the same visit does not cover the current time.
+          row(movedSince, 2, older, "sent", null),
+        ].join(", ")
+    );
+
+    const listed = await listMissedReminders(ctxOf(a));
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) return;
+    const ids = listed.items.map((i) => i.visitId);
+    expect(ids).not.toContain(twoHourSent);
+    expect(ids).not.toContain(twoHourQueued);
+    expect(ids).toContain(movedSince);
+  });
+
+  it("leaves out a restricted patient's appointment whatever the skip reason (the owner's RLS still shows the patient)", async () => {
+    const admin = getAdminClient();
+    const restricted = await seedPatient(a, "Synthetic Restricted Reminder Patient");
+    const at = new Date(Date.now() + 32 * 3_600_000).toISOString();
+    const { data, error } = await admin
+      .from("visits")
+      .insert({
+        tenant_id: a.tenantId,
+        patient_id: restricted,
+        doctor_id: a.userId,
+        origin_type: "scheduled",
+        status: "booked",
+        scheduled_at: at,
+        is_overbooked: true,
+        estimated_duration_minutes: 15,
+        created_by: a.userId,
+      })
+      .select("id")
+      .single();
+    if (error || !data) throw new Error(`seed visit failed: ${error?.code}`);
+    const visitId = data.id as string;
+    psql(
+      `insert into public.appointment_reminders (tenant_id, visit_id, window_h, scheduled_at, due_at, status, reason) values ` +
+        `('${id(a.tenantId)}', '${id(visitId)}', 24, '${at}', '${at}'::timestamptz - interval '24 hours', 'skipped', 'QUOTA_EXCEEDED')`
+    );
+
+    const before = await listMissedReminders(ctxOf(a));
+    expect(before.ok && before.items.map((i) => i.visitId)).toContain(visitId);
+
+    psql(
+      `begin; set local session_replication_role = replica; ` +
+        `insert into private.restricted_patients (tenant_id, patient_id, reason, restricted_at) values ('${id(a.tenantId)}', '${id(restricted)}', 'restrict', now()); ` +
+        `update public.patients set status = 'restricted' where id = '${id(restricted)}'; commit;`
+    );
+    // The owner (privacy:decide) still reads the patient row: the list itself must leave it out.
+    const seen = await a.client.from("patients").select("id, status").eq("id", restricted).maybeSingle();
+    expect(seen.data?.status).toBe("restricted");
+
+    const after = await listMissedReminders(ctxOf(a));
+    expect(after.ok).toBe(true);
+    if (!after.ok) return;
+    expect(after.items.map((i) => i.visitId)).not.toContain(visitId);
+  });
 });

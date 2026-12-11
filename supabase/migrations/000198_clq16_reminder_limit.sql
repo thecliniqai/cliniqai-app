@@ -6,7 +6,7 @@
 --      old default: no screen or RPC could ever set the column, 000164 M-4) move to 300; any other value was set by SQL on purpose and is
 --      kept. The no-row fallback of the sending rule moves from 200 to 300 too. quota_warning_threshold / quota_warning_sent_at
 --      (000014) stay unused: the warnings below compute 80 % of the live limit and are claimed per month in ops.reminder_limit_warnings.
---   2. What counts: automated appointment reminders the provider accepted this calendar month in the clinic's zone
+--   2. What counts: automated appointment reminders the provider accepted (or that are claimed and in flight) this calendar month in the clinic's zone
 --      (private.reminders_sent_this_month), so the number matches its label. Confirmations, receipts, Rx/lab links and other
 --      staff-initiated messages neither count nor stop (they never stopped: D-8). private.messages_sent_this_month stays (unused).
 --   3. Platform-admin control: reminder_credits + reminder_credits_month (extra reminders for one calendar month, clinic zone) on
@@ -20,7 +20,8 @@
 --      lists the clinics that crossed a threshold this month with the active owner's address, claims (tenant, month, threshold)
 --      atomically in ops.reminder_limit_warnings (the dedupe: once per month per threshold; an unsent claim older than 30 min is
 --      claimable again), marks it sent or releases it after a failed send.
---   5. idx_communication_queue_reminders_sent: the count's partial index.
+--   5. idx_communication_queue_reminders_sent and idx_communication_queue_reminders_processing: the count's partial indexes (the count
+--      includes reminders claimed and in flight, so two concurrent sends cannot both pass the last free place after a claim).
 --
 -- Nothing here reads or writes clinical content; the warning list carries counts, the clinic name and the owner's own address.
 
@@ -46,6 +47,8 @@ COMMENT ON COLUMN public.tenant_messaging_config.reminder_credits_month IS
 -- 5. ------------------------------------------------------------------------------------------------------------------------------------
 CREATE INDEX idx_communication_queue_reminders_sent ON public.communication_queue (tenant_id, sent_at)
     WHERE message_type = 'appointment_reminder' AND status IN ('sent', 'delivered', 'read');
+CREATE INDEX idx_communication_queue_reminders_processing ON public.communication_queue (tenant_id, updated_at)
+    WHERE message_type = 'appointment_reminder' AND status = 'processing';
 
 -- 2. ------------------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION private.reminders_sent_this_month(p_tenant uuid, p_at timestamptz, p_tz text)
@@ -54,16 +57,27 @@ LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $$
-    SELECT count(*)::integer
-      FROM public.communication_queue q
-     WHERE q.tenant_id = p_tenant
-       AND q.message_type = 'appointment_reminder'
-       AND q.status IN ('sent', 'delivered', 'read')
-       AND q.sent_at >= date_trunc('month', p_at AT TIME ZONE p_tz) AT TIME ZONE p_tz;
+    -- Accepted this month, plus the ones claimed and in flight (processing: claimed this month, not answered yet), so concurrent sends
+    -- cannot pass the limit between a claim and the provider's answer. Pending, failed and cancelled rows do not count.
+    SELECT (
+        SELECT count(*)
+          FROM public.communication_queue q
+         WHERE q.tenant_id = p_tenant
+           AND q.message_type = 'appointment_reminder'
+           AND q.status IN ('sent', 'delivered', 'read')
+           AND q.sent_at >= date_trunc('month', p_at AT TIME ZONE p_tz) AT TIME ZONE p_tz
+    )::integer + (
+        SELECT count(*)
+          FROM public.communication_queue q
+         WHERE q.tenant_id = p_tenant
+           AND q.message_type = 'appointment_reminder'
+           AND q.status = 'processing'
+           AND q.updated_at >= date_trunc('month', p_at AT TIME ZONE p_tz) AT TIME ZONE p_tz
+    )::integer;
 $$;
 REVOKE ALL ON FUNCTION private.reminders_sent_this_month(uuid, timestamptz, text) FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON FUNCTION private.reminders_sent_this_month(uuid, timestamptz, text) IS
-    'CLQ-16: automated appointment reminders the provider accepted (sent, delivered, read) since the start of the calendar month of p_at in the clinic zone p_tz. The count the limit and the settings page use.';
+    'CLQ-16: automated appointment reminders the provider accepted (sent, delivered, read) since the start of the calendar month of p_at in the clinic zone p_tz, plus those claimed this month and still in flight (processing), so concurrent sends cannot pass the limit. Pending, failed and cancelled rows do not count. The count the limit and the settings page use.';
 
 CREATE FUNCTION private.reminder_month_limit(p_tenant uuid, p_at timestamptz, p_tz text)
 RETURNS integer

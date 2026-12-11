@@ -15,6 +15,9 @@
 --    bootstrap and the consult's template tiles follow without a reload (Part 2).
 -- Expand-only: one new column, one data rename, two CHECKs, four functions (one a migration helper), one trigger, two replaced functions. Rollout: the app's zod schemas
 -- accept the keys and the bootstrap field in the same release.
+-- Deploy order: this migration and the app build that carries CLQ-18 go out together (apply the migration, then promote that build at once).
+-- The bootstrap schema (features/session/bootstrap.ts) is strict both ways: an older build refuses session_bootstrap's new clinic.specialties
+-- key, and this build refuses an answer without it, so either half alone leaves the signed-in shell without its bootstrap.
 
 -- 1. The released specialities ---------------------------------------------------------------------------------------------------------------
 ALTER TABLE public.platform_settings ADD COLUMN enabled_specialties text[] NOT NULL DEFAULT '{general_physician}';

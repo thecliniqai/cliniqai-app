@@ -1,7 +1,8 @@
 -- clq16_reminder_limit.test.sql — Jira CLQ-16 (migration 000198; PO decisions 2026-12-11).
 --   1. Default limit 300: the column default and the no-row fallback of the sending rule.
 --   2. Reminders-only count: confirmations, receipts and Rx/lab links (sent), and pending or failed reminders, do not count; reminders
---      the provider accepted this month in the clinic zone do.
+--      the provider accepted this month in the clinic zone do, and so do reminders claimed and in flight (processing; a failed one
+--      does not).
 --   3. At the limit: the reminder producer leaves the reminder skipped with QUOTA_EXCEEDED and queues nothing; staff-initiated messages
 --      (booking confirmation, receipt, prescription link) are still allowed and queued.
 --   4. Platform-admin control: credits this month and the monthly limit move the rule; credits of another month do not count; both
@@ -12,7 +13,7 @@
 --      claim is claimable again); another clinic's figures never mix in (cross-tenant).
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(46);
+select plan(48);
 
 -- Fixtures -------------------------------------------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -123,6 +124,16 @@ select is(pg_temp.cnt('c1600000-0000-4000-8000-00000000000a'), 4, 'the reminders
 select pg_temp.msgs('c1600000-0000-4000-8000-00000000000b', 'c1600000-0000-4000-8000-000000002001', 'appointment_reminder', 'sent', 9);
 select is(pg_temp.cnt('c1600000-0000-4000-8000-00000000000a') || '/' || pg_temp.cnt('c1600000-0000-4000-8000-00000000000b'), '4/9',
   'each clinic counts only its own reminders');
+-- Review fix: a reminder claimed and in flight (processing) counts, so concurrent sends cannot pass the limit; a failed one does not.
+select pg_temp.msgs('c1600000-0000-4000-8000-00000000000b', 'c1600000-0000-4000-8000-000000002001', 'appointment_reminder', 'processing', 1);
+select is(pg_temp.cnt('c1600000-0000-4000-8000-00000000000b') || ':'
+          || pg_temp.gov('c1600000-0000-4000-8000-00000000000b', 'c1600000-0000-4000-8000-000000002001', 'appointment_reminder'),
+  '10:block:QUOTA_EXCEEDED', '9 accepted + 1 processing of 10: the in-flight reminder counts and the next one is blocked');
+update public.communication_queue set status = 'failed', updated_at = now()
+ where tenant_id = 'c1600000-0000-4000-8000-00000000000b' and status = 'processing';
+select is(pg_temp.cnt('c1600000-0000-4000-8000-00000000000b') || ':'
+          || pg_temp.gov('c1600000-0000-4000-8000-00000000000b', 'c1600000-0000-4000-8000-000000002001', 'appointment_reminder'),
+  '9:allow:-', 'the same reminder failed: it no longer counts and a reminder goes again');
 select is(pg_temp.gov('c1600000-0000-4000-8000-00000000000a', 'c1600000-0000-4000-8000-000000001001', 'appointment_reminder'), 'allow:-',
   '4 of 5: a reminder still goes');
 

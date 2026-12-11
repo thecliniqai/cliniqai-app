@@ -2,7 +2,8 @@
  * CLQ-15 (PO D1-D2): the save result of /settings/clinic is shown where the user is, next to the Save button, never only at the top of the form.
  *
  * - The owner scrolls to the bottom and saves: the toast ("Clinic settings saved", role=status) and the inline "Saved · <time>" (role=status) next to
- *   the button are both in the viewport; the page did not scroll away from the button; an edit clears the inline status.
+ *   the button are both in the viewport; the page did not scroll away from the button; an edit clears the inline status, a degree
+ *   quick-add chip (state set without a native change event) too.
  * - A refused save (a time zone that is not an IANA name: the server's message) shows a danger alert (role=alert) directly above the button, in the
  *   viewport; nothing is shown at the top of the form.
  * - D1: the doctor-availability card's own save shows its inline status next to its button, in the viewport.
@@ -65,6 +66,13 @@ test("@golden the save result is next to the Save button: toast and inline statu
 
   // An edit after the save clears the inline status (it described the saved values).
   await page.getByLabel(/Physical Address/).fill("1 Synthetic Road");
+  await expect(status).toHaveText("");
+
+  // So does a change with no native change event: the degree quick-add chip (review fix).
+  await saveButton.click();
+  await expect(status).toHaveText(/^Saved · \d{1,2}:\d{2} (am|pm)$/, { timeout: 15_000 });
+  await page.getByRole("button", { name: "+MD", exact: true }).click();
+  await expect(page.getByLabel(/Degrees & Medical Qualifications/)).toHaveValue("MBBS, MD");
   await expect(status).toHaveText("");
 });
 

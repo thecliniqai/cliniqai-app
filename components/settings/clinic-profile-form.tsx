@@ -79,6 +79,14 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
 
   // CLQ-15: the save result next to the Save button (toast + inline "Saved · time"; errors inline, role=alert).
   const save = useSaveConfirmation();
+  // The inline "Saved" stays only while every value is the one saved: a change by any means (typing, a toggle, the degree chips,
+  // which set state without a native change event) hides it, as the availability card does.
+  const formValues = JSON.stringify([
+    name, address, timezone, specialties, ownerIsPracticing, doctorName, doctorPhone, medicalCouncilRegNo, qualifications,
+    defaultSpecialty, consultationFee, followupFee, paymentMethods,
+  ]);
+  const [savedValues, setSavedValues] = useState<string | null>(null);
+  const savedShown = savedValues !== null && savedValues === formValues;
 
   const handleSpecialtyToggle = (spec: SpecialtyKey) => {
     setSpecialties((prev) =>
@@ -106,6 +114,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     save.reset();
+    const submitted = formValues;
 
     startTransition(async () => {
       const res = await updateClinicSettings({
@@ -125,6 +134,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
       });
 
       if (res.success) {
+        setSavedValues(submitted);
         save.saved("Clinic settings saved");
         router.refresh();
       } else {
@@ -507,7 +517,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
       {/* Save: the result is shown here, next to the button (CLQ-15) */}
       <SaveError state={save} />
       <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-        <SavedStatus state={save} testId="clinic-settings-save-status" />
+        <SavedStatus state={savedShown ? save : { ...save, savedAt: null }} testId="clinic-settings-save-status" />
         <Button
           type="submit"
           disabled={isPending}

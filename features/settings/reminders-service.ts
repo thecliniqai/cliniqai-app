@@ -52,13 +52,25 @@ export async function getReminderSettings(ctx: ServiceContext): Promise<Reminder
   const tz = resolveTimeZone((tenant as { timezone?: string | null } | null)?.timezone ?? null);
   const month = startOfMonthYmd(todayInTz(tz));
   const monthStart = dayWindowUtc(month, tz).startIso;
-  const { count, error: countError } = await db
-    .from("communication_queue")
-    .select("id", { count: "exact", head: true })
-    .eq("tenant_id", ctx.tenantId)
-    .eq("message_type", "appointment_reminder")
-    .in("status", ["sent", "delivered", "read"])
-    .gte("sent_at", monthStart);
+  // Accepted this month plus claimed and in flight (processing), as the sending rule counts them.
+  const [accepted, inFlight] = await Promise.all([
+    db
+      .from("communication_queue")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", ctx.tenantId)
+      .eq("message_type", "appointment_reminder")
+      .in("status", ["sent", "delivered", "read"])
+      .gte("sent_at", monthStart),
+    db
+      .from("communication_queue")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", ctx.tenantId)
+      .eq("message_type", "appointment_reminder")
+      .eq("status", "processing")
+      .gte("updated_at", monthStart),
+  ]);
+  const countError = accepted.error ?? inFlight.error;
+  const count = countError ? null : (accepted.count ?? 0) + (inFlight.count ?? 0);
   if (countError) {
     log.error({ event: "settings.reminders_quota.failed", code: errorTag(countError), requestId: await getRequestId(), tenantId: ctx.tenantId });
   }
