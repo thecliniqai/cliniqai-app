@@ -300,10 +300,11 @@ describe("P0-02 membership guard (000019)", () => {
     }
 
     it("an admin cannot invite an owner or an admin", async () => {
-      for (const role of ["owner", "admin"]) {
-        const { error } = await invite(adminMember, role);
-        expect(error?.code).toBe("42501");
-      }
+      // CLQ-19 (000199): an owner invitation is refused for everyone (ownership moves only by transfer).
+      const owner = await invite(adminMember, "owner");
+      expect([owner.error?.code, owner.error?.message]).toEqual(["P0001", "OWNER_VIA_TRANSFER"]);
+      const { error } = await invite(adminMember, "admin");
+      expect(error?.code).toBe("42501");
     });
 
     it("an admin can invite a doctor; an owner can invite an admin", async () => {

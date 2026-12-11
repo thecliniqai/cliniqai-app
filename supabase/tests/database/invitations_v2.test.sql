@@ -189,7 +189,7 @@ select is(pg_temp.leaked_grant_probe(), 'denied:SYSTEM_ONLY|denied:SYSTEM_ONLY',
 -- 2. invite_staff -------------------------------------------------------------------------------------------------------
 insert into c507 values ('inv1', pg_temp.uk('c5070000-0000-4000-8000-000000000101', null,
   $$ select public.invite_staff('c5070000-0000-4000-8000-00000000000a', '  C507-Invitee@Example.TEST ', 'doctor')::text $$));
-select is((select (v::jsonb) - 'id' - 'expires_at' from c507 where k = 'inv1'), '{"role": "doctor", "deduped": false}'::jsonb,
+select is((select (v::jsonb) - 'id' - 'expires_at' from c507 where k = 'inv1'), '{"role": "doctor", "roles": ["doctor"], "deduped": false}'::jsonb,
   'the owner invites a doctor: a new invitation, not deduped');
 select ok((select i.invited_address = 'c507-invitee@example.test' and i.token_hash is null and i.token_version = 1
                   and i.send_count = 0 and i.created_by = 'c5070000-0000-4000-8000-000000000101' and i.role = 'doctor'
@@ -219,7 +219,7 @@ select is(pg_temp.u('c5070000-0000-4000-8000-000000000102', null,
   'denied:OWNER_REQUIRED', 'an admin inviting an admin is refused (owner only)');
 select is(pg_temp.u('c5070000-0000-4000-8000-000000000102', null,
   $$ select public.invite_staff('c5070000-0000-4000-8000-00000000000a', 'c507-new-owner@example.test', 'owner')::text $$),
-  'denied:OWNER_REQUIRED', 'an admin inviting an owner is refused');
+  'error:P0001:OWNER_VIA_TRANSFER', 'an admin inviting an owner is refused (CLQ-19, 000199: never an owner invitation)');
 select is(pg_temp.uk('c5070000-0000-4000-8000-000000000102', null,
   $$ select public.invite_staff('c5070000-0000-4000-8000-00000000000a', 'c507-new-nurse@example.test', 'nurse') ->> 'deduped' $$),
   'false', 'an admin invites a nurse');
@@ -290,7 +290,7 @@ select is((select count(*)::int from ops.jobs j, c507 c where c.k = 'tok1' and j
   'the raw token is in no job payload');
 select is(pg_temp.run('anon', null, null,
   format('select public.peek_invitation(%L)::text', (select encode(sha256(convert_to(v, 'UTF8')), 'hex') from c507 where k = 'tok1')), false)::jsonb,
-  '{"status": "pending", "clinic_name": "Synthetic 05-07a Clinic A", "role": "doctor", "masked_email": "c***@example.test"}'::jsonb,
+  '{"status": "pending", "clinic_name": "Synthetic 05-07a Clinic A", "role": "doctor", "roles": ["doctor"], "masked_email": "c***@example.test"}'::jsonb,
   'peek_invitation (anon): status, clinic, role and a masked address; nothing else');
 insert into c507 values ('resend', pg_temp.uk('c5070000-0000-4000-8000-000000000101', null,
   format('select public.resend_invitation(%L)::text', (select v::jsonb ->> 'id' from c507 where k = 'inv1'))));
@@ -407,7 +407,7 @@ select ok((select count(*) = 1 and bool_and(id = 'c5070000-0000-4000-8000-000000
   'the SAME membership row is reactivated with the invited role (R-32)');
 select is((select metadata from public.audit_logs where action = 'staff.invite_accepted'
             and entity_id = (select v::uuid from c507 where k = 'back')),
-  jsonb_build_object('role', 'receptionist', 'membership_id', 'c5070000-0000-4000-8000-00000000a105', 'reactivated', true),
+  jsonb_build_object('role', 'receptionist', 'roles', '["receptionist"]'::jsonb, 'membership_id', 'c5070000-0000-4000-8000-00000000a105', 'reactivated', true),
   'the acceptance is audited (staff.invite_accepted, reactivated)');
 insert into public.invitations (tenant_id, role, invited_address, token_hash, expires_at, created_by) values
   ('c5070000-0000-4000-8000-00000000000a', 'nurse', 'c507-admin-a@example.test', encode(sha256('c507-member'::bytea), 'hex'),

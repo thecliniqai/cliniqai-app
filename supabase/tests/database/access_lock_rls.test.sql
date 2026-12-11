@@ -13,6 +13,8 @@ insert into auth.users (id, email) values
   ('a5a00000-0000-4000-8000-000000000104', 'authz-doctor2-a@example.test'),
   ('a5a00000-0000-4000-8000-000000000105', 'authz-nurse-a-onboarding@example.test'),
   ('a5a00000-0000-4000-8000-000000000106', 'authz-receptionist-a-onboarding@example.test'),
+  ('a5a00000-0000-4000-8000-000000000109', 'authz-admin-doctor-a@example.test'),
+  ('a5a00000-0000-4000-8000-00000000010a', 'authz-front-nurse-a@example.test'),
   ('a5a00000-0000-4000-8000-000000000107', 'authz-removed-a@example.test'),
   ('a5a00000-0000-4000-8000-000000000108', 'authz-suspended-a@example.test'),
   ('a5a00000-0000-4000-8000-000000000201', 'authz-owner-b@example.test'),
@@ -20,18 +22,20 @@ insert into auth.users (id, email) values
 insert into public.tenants (id, name, referral_directory_listed) values
   ('a5a00000-0000-4000-8000-00000000000a', 'Synthetic Clinic A', false),
   ('a5a00000-0000-4000-8000-00000000000b', 'Synthetic Clinic B', true);
-insert into public.memberships (user_id, tenant_id, role, status, removed_at) values
-  ('a5a00000-0000-4000-8000-000000000101', 'a5a00000-0000-4000-8000-00000000000a', 'owner', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000102', 'a5a00000-0000-4000-8000-00000000000a', 'admin', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000103', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000104', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000105', 'a5a00000-0000-4000-8000-00000000000a', 'nurse', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000106', 'a5a00000-0000-4000-8000-00000000000a', 'receptionist', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000107', 'a5a00000-0000-4000-8000-00000000000a', 'owner', 'removed', now()),
-  ('a5a00000-0000-4000-8000-000000000108', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', 'suspended', null),
-  ('a5a00000-0000-4000-8000-000000000201', 'a5a00000-0000-4000-8000-00000000000b', 'owner', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-00000000000b', 'receptionist', 'active', null);
+insert into public.memberships (user_id, tenant_id, role, roles, status, removed_at) values
+  ('a5a00000-0000-4000-8000-000000000101', 'a5a00000-0000-4000-8000-00000000000a', 'owner', '{owner}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000102', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000103', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000104', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000105', 'a5a00000-0000-4000-8000-00000000000a', 'nurse', '{nurse}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000106', 'a5a00000-0000-4000-8000-00000000000a', 'receptionist', '{receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000109', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,doctor}', 'active', null),
+  ('a5a00000-0000-4000-8000-00000000010a', 'a5a00000-0000-4000-8000-00000000000a', 'nurse', '{nurse,receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000107', 'a5a00000-0000-4000-8000-00000000000a', 'owner', '{owner}', 'removed', now()),
+  ('a5a00000-0000-4000-8000-000000000108', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor}', 'suspended', null),
+  ('a5a00000-0000-4000-8000-000000000201', 'a5a00000-0000-4000-8000-00000000000b', 'owner', '{owner}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-00000000000b', 'receptionist', '{receptionist}', 'active', null);
 
 insert into public.invitations (id, tenant_id, role, invited_address, token_hash, expires_at, created_by) values ('a5a00000-0000-4000-8000-00000000203b', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', 'invitee-a@example.test', repeat('1', 64), '2030-01-01T00:00:00Z', 'a5a00000-0000-4000-8000-000000000101');
 insert into public.patients (id, tenant_id, full_name, phone, created_by) values ('a5a00000-0000-4000-8000-000000001001', 'a5a00000-0000-4000-8000-00000000000a', 'Synthetic Patient', '+919000000001', 'a5a00000-0000-4000-8000-000000000101');

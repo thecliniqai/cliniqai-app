@@ -649,7 +649,7 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   // V2-09e 09E-13 (R-13): the session bootstrap the shell holds in memory; any active member of a full clinic, display data only (allow-listed).
   "app/api/session/bootstrap/route.ts#GET": {
     kind: "session-bootstrap",
-    keys: ["profile", "clinic", "role", "doctors", "clinics", "rx_print", "versions"],
+    keys: ["profile", "clinic", "role", "roles", "doctors", "clinics", "rx_print", "versions"],
     nested: {
       profile: ["id", "full_name"],
       clinic: ["id", "name", "zone"],

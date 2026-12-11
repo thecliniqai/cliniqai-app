@@ -199,7 +199,9 @@ describe("V2-11 11-07: D-11 in the database, young factors, demotion, re-auth li
     await age(stale, 11 * 60);
     const address = `recheck-${randomUUID().slice(0, 8)}@example.com`;
     expect(await rpcAnswer(stale, "invite_staff", { p_tenant: t, p_email: address, p_role: "admin" })).toBe("P0001:RECENT_AUTH_REQUIRED");
-    expect(await rpcAnswer(stale, "invite_staff", { p_tenant: t, p_email: address, p_role: "owner" })).toBe("P0001:RECENT_AUTH_REQUIRED");
+    // CLQ-19 (000199): an owner invitation is refused outright; the role-list signature keeps the admin rule (PostgREST picks it by p_roles).
+    expect(await rpcAnswer(stale, "invite_staff", { p_tenant: t, p_email: address, p_role: "owner" })).toBe("P0001:OWNER_VIA_TRANSFER");
+    expect(await rpcAnswer(stale, "invite_staff", { p_tenant: t, p_email: address, p_roles: ["doctor", "admin"] })).toBe("P0001:RECENT_AUTH_REQUIRED");
     expect(psql(`select count(*) from public.invitations where invited_address = '${address}'`)).toEqual(["0"]);
     expect(await rpcAnswer(stale, "suspend_member", { p_tenant_id: t, p_membership_id: membershipId, p_client_request_id: randomUUID() })).toBe(
       "P0001:RECENT_AUTH_REQUIRED",

@@ -110,6 +110,8 @@ select set_eq(
     'authz.permission_keys() service_role',
     'authz.role_has_permission(text, text) authenticated',
     'authz.role_has_permission(text, text) service_role',
+    'authz.roles_have_permission(text[], text) authenticated',
+    'authz.roles_have_permission(text[], text) service_role',
     'authz.tenant_ids_with(text) authenticated',
     'authz.today_topic_allowed(text) authenticated',
     'public.current_user_tenant_ids() authenticated',

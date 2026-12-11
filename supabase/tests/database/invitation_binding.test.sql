@@ -29,12 +29,15 @@ update public.tenant_subscriptions s
 insert into public.memberships (user_id, tenant_id, role) values
   ('b11b0000-0000-4000-8000-000000000101', 'b11b0000-0000-4000-8000-00000000000a', 'owner'),
   ('b11b0000-0000-4000-8000-000000000102', 'b11b0000-0000-4000-8000-00000000000a', 'admin');
--- The owner's pending "owner" invitation for the partner, and a doctor invitation for the unconfirmed address.
+-- The owner's pending "owner" invitation for the partner, and a doctor invitation for the unconfirmed address. CLQ-19 (000199)
+-- refuses a NEW owner invitation; this one is planted as a legacy row from before 000199 (its guard trigger off for the insert only).
+alter table public.invitations disable trigger invitations_zz_no_owner;
 insert into public.invitations (id, tenant_id, role, invited_address, token_hash, expires_at, created_by) values
   ('b11b0000-0000-4000-8000-000000001001', 'b11b0000-0000-4000-8000-00000000000a', 'owner', 'b11b-partner@example.test',
    repeat('d', 64), now() + interval '7 days', 'b11b0000-0000-4000-8000-000000000101'),
   ('b11b0000-0000-4000-8000-000000001002', 'b11b0000-0000-4000-8000-00000000000a', 'doctor', 'b11b-unconfirmed@example.test',
    repeat('e', 64), now() + interval '7 days', 'b11b0000-0000-4000-8000-000000000101');
+alter table public.invitations enable trigger invitations_zz_no_owner;
 
 -- Helper: the single value p_sql returns as the user with the x-clinicos-tenant header (none when null);
 -- 'denied:<message>' for 42501, 'error:<sqlstate>:<message>' otherwise. Always rolled back.

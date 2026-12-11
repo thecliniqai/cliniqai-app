@@ -19,6 +19,8 @@ export const sessionBootstrapSchema = z
     profile: z.object({ id: uuid, full_name: z.string().nullable() }).strict(),
     clinic: z.object({ id: uuid, name: z.string(), zone: z.string().min(1) }).strict(),
     role: z.enum(ROLES),
+    // CLQ-19 (000199): every role the member holds (`role` is the highest of them). Optional until the server lane reads it.
+    roles: z.array(z.enum(ROLES)).min(1).optional(),
     doctors: z.array(z.object({ id: uuid, full_name: z.string(), specialty: z.string().nullable() }).strict()),
     clinics: z.array(z.object({ id: uuid, name: z.string() }).strict()),
     rx_print: z

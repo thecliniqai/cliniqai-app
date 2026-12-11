@@ -118,7 +118,7 @@ select is(pg_temp.boot('401', 'c'), 'NULL', 'the owner of a clinic that is not f
 
 -- 3. The exact allow-list -------------------------------------------------------------------------------------------------------
 select is(pg_temp.path_set(pg_temp.boot('104', 'a')),
-  'clinic,clinic.id,clinic.name,clinic.zone,clinics,clinics[].id,clinics[].name,doctors,doctors[].full_name,doctors[].id,doctors[].specialty,profile,profile.full_name,profile.id,role,rx_print,rx_print.bottom_margin,rx_print.letterhead_mode,rx_print.paper_size,rx_print.top_margin,versions,versions.settings',
+  'clinic,clinic.id,clinic.name,clinic.zone,clinics,clinics[].id,clinics[].name,doctors,doctors[].full_name,doctors[].id,doctors[].specialty,profile,profile.full_name,profile.id,role,roles,rx_print,rx_print.bottom_margin,rx_print.letterhead_mode,rx_print.paper_size,rx_print.top_margin,versions,versions.settings',
   'every key path of the answer is exactly the allow-list (a key outside it at any level fails)');
 select is(pg_temp.path_set(pg_temp.boot('101', 'a')), pg_temp.path_set(pg_temp.boot('104', 'a')), 'the owner''s answer has the same key paths as the receptionist''s (no role sees more)');
 select is((select count(*)::integer from pg_temp.paths(pg_temp.boot('101', 'a')::jsonb) p

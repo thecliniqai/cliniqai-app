@@ -158,6 +158,10 @@ export const FX = {
     removedA: id(0x107),
     /** 05-05: a doctor of A whose membership is `suspended`. */
     suspendedA: id(0x108),
+    /** CLQ-19 (000199): an admin who also holds doctor in A. */
+    adminDoctorA: id(0x109),
+    /** CLQ-19 (000199): a receptionist who also holds nurse in A. */
+    frontNurseA: id(0x10a),
     ownerB: id(0x201),
     dual: id(0x301),
   },
@@ -195,7 +199,8 @@ export interface Principal {
   label: string;
   dbRole: DbRole;
   userId: string | null;
-  memberships: Partial<Record<TenantKey, MemberRole>>;
+  /** The role, or (CLQ-19, 000199) the roles, held in each clinic; permissions are their union. */
+  memberships: Partial<Record<TenantKey, MemberRole | readonly MemberRole[]>>;
   /** Membership status per clinic (05-05); a clinic not listed is `active`. */
   statuses?: Partial<Record<TenantKey, Exclude<MemberStatus, "active">>>;
   /** The `x-clinicos-tenant` header (R-42); null = no header (the sole-membership fallback applies). */
@@ -228,12 +233,25 @@ export function accessSql(tenant: TenantKey, level: Exclude<AccessLevel, "full">
 }
 
 /** The principal's ACTIVE memberships: what the helpers see (05-05). A removed or suspended row counts as none. */
-export function activeMemberships(p: Principal): Partial<Record<TenantKey, MemberRole>> {
-  const out: Partial<Record<TenantKey, MemberRole>> = {};
-  for (const [tenant, role] of Object.entries(p.memberships) as [TenantKey, MemberRole][]) {
-    if (!p.statuses?.[tenant]) out[tenant] = role;
+export function activeMemberships(p: Principal): Partial<Record<TenantKey, readonly MemberRole[]>> {
+  const out: Partial<Record<TenantKey, readonly MemberRole[]>> = {};
+  for (const [tenant, role] of Object.entries(p.memberships) as [TenantKey, MemberRole | readonly MemberRole[]][]) {
+    if (!p.statuses?.[tenant]) out[tenant] = rolesOf(role);
   }
   return out;
+}
+
+/** CLQ-19: a membership's role set (a single role is a one-role set). */
+export function rolesOf(role: MemberRole | readonly MemberRole[]): readonly MemberRole[] {
+  return typeof role === "string" ? [role] : role;
+}
+
+/** CLQ-19 (D12): the derived `memberships.role`, the highest of the set (owner > admin > doctor > nurse > receptionist). */
+export const ROLE_ORDER: readonly MemberRole[] = ["owner", "admin", "doctor", "nurse", "receptionist"];
+export function primaryRole(roles: readonly MemberRole[]): MemberRole {
+  const top = ROLE_ORDER.find((r) => roles.includes(r));
+  if (!top) throw new Error("empty role set");
+  return top;
 }
 
 export const PRINCIPALS: readonly Principal[] = [
@@ -248,6 +266,23 @@ export const PRINCIPALS: readonly Principal[] = [
     dbRole: "authenticated",
     userId: FX.users.receptionistA,
     memberships: { A: "receptionist" },
+    header: null,
+  },
+  // CLQ-19 (000199, PO D1/D11): multi-role members of A; every rule sees the union of their roles.
+  {
+    id: "admin_doctor_a",
+    label: "admin + doctor of A",
+    dbRole: "authenticated",
+    userId: FX.users.adminDoctorA,
+    memberships: { A: ["admin", "doctor"] },
+    header: null,
+  },
+  {
+    id: "front_nurse_a",
+    label: "receptionist + nurse of A",
+    dbRole: "authenticated",
+    userId: FX.users.frontNurseA,
+    memberships: { A: ["nurse", "receptionist"] },
     header: null,
   },
   {

@@ -49,6 +49,12 @@ describe("parseSessionBootstrap: the allow-list", () => {
     expect(parseSessionBootstrap(change(valid()))).toBeNull();
   });
 
+  it("CLQ-19: holds the member's role list, and refuses an unknown role in it", () => {
+    expect(parseSessionBootstrap({ ...valid(), role: "admin", roles: ["admin", "doctor"] })).toEqual({ ...valid(), role: "admin", roles: ["admin", "doctor"] });
+    expect(parseSessionBootstrap({ ...valid(), roles: ["owner", "superuser"] })).toBeNull();
+    expect(parseSessionBootstrap({ ...valid(), roles: [] })).toBeNull();
+  });
+
   it("refuses null (the function's answer for a non-member) and a non-object", () => {
     expect(parseSessionBootstrap(null)).toBeNull();
     expect(parseSessionBootstrap("owner")).toBeNull();

@@ -188,7 +188,7 @@ select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.invite_staff('c1750
   'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: invite_staff of an admin with an 11-minute-old password is refused');
 select is((select count(*)::int from public.invitations where invited_address = 'c175-new-admin@example.test'), 0, 'and no invitation was written');
 select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.invite_staff('c1750000-0000-4000-8000-00000000000a', 'c175-new-owner@example.test', 'owner')::text$$),
-  'error:P0001:RECENT_AUTH_REQUIRED', '11-07b: invite_staff of an owner with an 11-minute-old password is refused');
+  'error:P0001:OWNER_VIA_TRANSFER', '11-07b: invite_staff of an owner is refused (CLQ-19, 000199: never an owner invitation)');
 select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.invite_staff('c1750000-0000-4000-8000-00000000000a', 'c175-new-doctor@example.test', 'doctor') ->> 'role'$$),
   'doctor', 'invite_staff of a doctor needs no recent authentication');
 select is(pg_temp.as_c(pg_temp.fresh('101'), $$select public.invite_staff('c1750000-0000-4000-8000-00000000000a', 'c175-new-admin@example.test', 'admin') ->> 'role'$$),

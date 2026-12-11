@@ -1539,6 +1539,7 @@ export type Database = {
           revoked_at: string | null;
           revoked_by: string | null;
           role: string;
+          roles: string[];
           send_count: number;
           tenant_id: string;
           token_hash: string | null;
@@ -1557,6 +1558,7 @@ export type Database = {
           revoked_at?: string | null;
           revoked_by?: string | null;
           role: string;
+          roles?: string[];
           send_count?: number;
           tenant_id: string;
           token_hash?: string | null;
@@ -1574,6 +1576,7 @@ export type Database = {
           revoked_at?: string | null;
           revoked_by?: string | null;
           role?: string;
+          roles?: string[];
           send_count?: number;
           tenant_id?: string;
           token_hash?: string | null;
@@ -1801,6 +1804,7 @@ export type Database = {
           removed_at: string | null;
           removed_by: string | null;
           role: string;
+          roles: string[];
           signature_url: string | null;
           status: string;
           tenant_id: string;
@@ -1820,6 +1824,7 @@ export type Database = {
           removed_at?: string | null;
           removed_by?: string | null;
           role: string;
+          roles?: string[];
           signature_url?: string | null;
           status?: string;
           tenant_id: string;
@@ -1838,6 +1843,7 @@ export type Database = {
           removed_at?: string | null;
           removed_by?: string | null;
           role?: string;
+          roles?: string[];
           signature_url?: string | null;
           status?: string;
           tenant_id?: string;
@@ -4452,6 +4458,7 @@ export type Database = {
           removed_at: string | null;
           removed_by: string | null;
           role: string;
+          roles: string[];
           signature_url: string | null;
           status: string;
           tenant_id: string;
@@ -4814,10 +4821,15 @@ export type Database = {
         Args: { p_invitation_id: string; p_token_version: number };
         Returns: string;
       };
-      invite_staff: {
-        Args: { p_email: string; p_role: string; p_tenant: string };
-        Returns: Json;
-      };
+      invite_staff:
+        | {
+            Args: { p_email: string; p_role: string; p_tenant: string };
+            Returns: Json;
+          }
+        | {
+            Args: { p_email: string; p_roles: string[]; p_tenant: string };
+            Returns: Json;
+          };
       invoice_sheet: {
         Args: { p_invoice_id: string; p_tenant_id: string };
         Returns: Json;
@@ -5529,6 +5541,16 @@ export type Database = {
           p_discount: number;
           p_expected_version?: number;
           p_invoice_id: string;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      set_member_roles: {
+        Args: {
+          p_client_request_id: string;
+          p_expected_roles: string[];
+          p_membership_id: string;
+          p_roles: string[];
           p_tenant_id: string;
         };
         Returns: Json;
