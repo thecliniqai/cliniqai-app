@@ -12,11 +12,19 @@
  *   - every changed path must match the allow-list below; a single other path makes the whole run full.
  *
  * Allow-list (DOCS_ONLY):
- *   - `docs/**` and `.planning/**`, except the files a test reads (TEST_TREE_DOCS below);
+ *   - files under `docs/` and `.planning/` with a non-code extension (DOC_EXTENSIONS: .md and images/video/PDF; any
+ *     other extension, e.g. .json, .ts, .txt, .html, .css, is a full run), except the paths a test reads
+ *     (TEST_TREE_DOCS below; tests/ci/ci-parallel-literals.spec.ts proves every path tests/ and scripts/ name is covered);
  *   - any `*.md` file (CLAUDE.md, README.md, …) that is not under a code or tooling directory (CODE_DIRS below: a `.md` under
  *     app/, features/, lib/, components/, supabase/, tests/, scripts/, .github/ and the other listed trees is NOT docs-only).
  *
- * Usage: node scripts/ci/classify-changes.mjs --event <name> [--base <sha>] [--output <file>] [--summary <file>]
+ * Base switch (review 2026-12-11): a PR's base can be edited (B → feature/v2) without a new run, so a docs-only verdict
+ * against B alone would let B's untested code merge. With `--against-branch feature/v2` the classifier fetches that
+ * branch and requires the diff from merge-base(origin/feature/v2, HEAD) to HEAD to be docs-only too; a fetch or git
+ * error is a full run. SECURITY-SENSITIVE: changes to this file get the adversarial review (TEST_STRATEGY §8).
+ *
+ * Usage: node scripts/ci/classify-changes.mjs --event <name> [--base <sha>] [--against-branch <branch>] [--output <file>]
+ *        [--summary <file>]
  *        node scripts/ci/classify-changes.mjs --paths <file>     (one path per line; prints the verdict, for local checks)
  * Writes `docs_only=true|false` to `--output` (GITHUB_OUTPUT). Exit 0 always for a verdict; 2 = usage error.
  */
@@ -53,24 +61,39 @@ export const CODE_DIRS = new Set([
 export const TEST_TREE_DOCS = [
   /^\.planning\/phases\/06-design-system-pwa-shell\/evidence\/06-01b\//,
   /^\.planning\/phases\/05-db-authorisation-entitlements\/AUTHZ-MATRIX\.md$/,
+  // tests/e2e/a11y/{amendment,clinical-split,lab-reports,sign-and-bill}-screens.spec.ts read the M0 axe allow-baseline.
+  /^\.planning\/phases\/02-ci-e2e-foundations\/evidence\/m0-baseline\//,
+  // The dev messaging sink's file (lib/messaging/dev-logger.ts; read by the messaging specs and the e2e global setup).
+  /^\.planning\/dev-messages\.txt$/,
 ];
+
+/** Extensions that can be docs-only under docs/ and .planning/ (lower case, exact). Anything else is a full run. */
+export const DOC_EXTENSIONS = new Set([".md", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".webm", ".pdf"]);
+
+function extensionOf(path) {
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot) : "";
+}
 
 /** True when this one path is documentation only (see the allow-list above). */
 export function isDocsPath(path) {
   if (typeof path !== "string" || path === "" || path.includes("\0")) return false;
   if (path.startsWith("/") || path.split("/").some((seg) => seg === ".." || seg === "")) return false;
   if (TEST_TREE_DOCS.some((re) => re.test(path))) return false;
-  if (path.startsWith("docs/") || path.startsWith(".planning/")) return true;
+  if (path.startsWith("docs/") || path.startsWith(".planning/")) return DOC_EXTENSIONS.has(extensionOf(path));
   if (!path.endsWith(".md")) return false;
   const top = path.includes("/") ? path.slice(0, path.indexOf("/")) : null;
   return top === null || !CODE_DIRS.has(top);
 }
 
 /**
- * The verdict for one run. `paths` is the changed-file list, or null when it could not be computed.
+ * The verdict for one run. `paths` is the changed-file list, or null when it could not be computed; `againstPaths` (when
+ * given) is the diff against the protected branch, or null when it could not be computed.
+ * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, againstLabel?: string }} input
  * @returns {{ docsOnly: boolean, reason: string, offending: string[] }}
  */
-export function classify({ event, paths }) {
+export function classify({ event, paths, againstPaths, againstLabel = "the protected branch" }) {
   if (event !== "pull_request") return { docsOnly: false, reason: `event \`${event}\` always runs in full`, offending: [] };
   if (!Array.isArray(paths)) return { docsOnly: false, reason: "the changed files could not be listed: full run", offending: [] };
   if (paths.length === 0) return { docsOnly: false, reason: "no changed files found: full run", offending: [] };
@@ -78,11 +101,39 @@ export function classify({ event, paths }) {
   if (offending.length > 0) {
     return { docsOnly: false, reason: `${offending.length} of ${paths.length} changed file(s) are not docs-only: full run`, offending };
   }
+  if (againstPaths !== undefined) {
+    if (!Array.isArray(againstPaths)) {
+      return { docsOnly: false, reason: `the diff against ${againstLabel} could not be listed: full run`, offending: [] };
+    }
+    const extra = againstPaths.filter((p) => !isDocsPath(p));
+    if (extra.length > 0) {
+      return {
+        docsOnly: false,
+        reason: `${extra.length} file(s) differ from ${againstLabel} and are not docs-only (a base switch would merge them untested): full run`,
+        offending: extra,
+      };
+    }
+  }
   return { docsOnly: true, reason: `all ${paths.length} changed file(s) are docs-only`, offending: [] };
 }
 
 function git(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+
+/**
+ * Fetches `branch` from origin into refs/remotes/origin/<branch> and returns the paths changed between the merge base
+ * of that ref and HEAD, or null on any fetch or git problem.
+ */
+function pathsAgainstBranch(branch) {
+  if (!/^[A-Za-z0-9._/-]+$/.test(branch) || branch.includes("..") || branch.startsWith("-")) return null;
+  try {
+    git(["fetch", "--no-tags", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+    const sha = git(["rev-parse", "--verify", `refs/remotes/origin/${branch}^{commit}`]).trim();
+    return changedPaths(sha);
+  } catch {
+    return null;
+  }
 }
 
 /** Changed paths between the merge base of `base` and HEAD, or null on any git problem. */
@@ -112,10 +163,16 @@ function main() {
   } else {
     const event = arg("--event");
     if (!event) {
-      console.error("usage: classify-changes.mjs --event <name> [--base <sha>] [--output <file>] [--summary <file>] | --paths <file>");
+      console.error("usage: classify-changes.mjs --event <name> [--base <sha>] [--against-branch <branch>] [--output <file>] [--summary <file>] | --paths <file>");
       process.exit(2);
     }
-    verdict = classify({ event, paths: event === "pull_request" ? changedPaths(arg("--base")) : [] });
+    const against = arg("--against-branch");
+    const isPr = event === "pull_request";
+    verdict = classify({
+      event,
+      paths: isPr ? changedPaths(arg("--base")) : [],
+      ...(against !== undefined ? { againstPaths: isPr ? pathsAgainstBranch(against) : [], againstLabel: `origin/${against}` } : {}),
+    });
   }
 
   const lines = [

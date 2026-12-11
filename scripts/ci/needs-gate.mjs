@@ -9,6 +9,7 @@
  *     `success`): PASS with "skipped: docs-only change";
  *   - otherwise every other needed job must be `success`; `failure`, `cancelled` or `skipped` FAILS.
  *
+ * SECURITY-SENSITIVE: changes to this file get the adversarial review (TEST_STRATEGY §8).
  * Input: the `needs` context as JSON in NEEDS_JSON (`${{ toJSON(needs) }}` through `env:`).
  * Usage: NEEDS_JSON=… node scripts/ci/needs-gate.mjs --gate <name> [--summary <file>]
  * Exit 0 = pass, 1 = a needed job did not pass, 2 = usage / unreadable input.

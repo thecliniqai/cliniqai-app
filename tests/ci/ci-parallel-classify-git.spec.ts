@@ -64,4 +64,65 @@ describe("git mode (a throwaway repository)", () => {
     expect(run(dir, ["--event", "pull_request", "--base", ""]).output).toBe("docs_only=false\n");
     expect(run(dir, ["--event", "pull_request", "--base", "0123456789abcdef0123456789abcdef01234567"]).output).toBe("docs_only=false\n");
   });
+
+  describe("against a fetched feature/v2 (the base-switch bypass, review 2026-12-11)", () => {
+    /**
+     * origin (bare) holds feature/v2 = F. The PR branch H is B + a docs commit, where B = F + a code commit. A PR H → B
+     * is docs-only against its base, but switching the base to feature/v2 would merge B's code untested.
+     */
+    function stacked() {
+      const root = tmp();
+      const origin = path.join(root, "origin.git");
+      const work = path.join(root, "work");
+      const sh = (cwd: string, ...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8" }).trim();
+      sh(root, "init", "-q", "--bare", origin);
+      sh(root, "init", "-q", "-b", "feature/v2", work);
+      fs.mkdirSync(path.join(work, ".planning"));
+      fs.writeFileSync(path.join(work, ".planning/a.md"), "a\n");
+      fs.writeFileSync(path.join(work, "app.ts"), "export {};\n");
+      sh(work, "add", ".");
+      sh(work, "commit", "-qm", "F");
+      sh(work, "remote", "add", "origin", origin);
+      sh(work, "push", "-q", "origin", "feature/v2");
+      sh(work, "checkout", "-q", "-b", "B");
+      fs.writeFileSync(path.join(work, "app.ts"), "export const untested = 1;\n");
+      sh(work, "commit", "-qam", "B: code");
+      const b = sh(work, "rev-parse", "HEAD");
+      sh(work, "checkout", "-q", "-b", "H");
+      fs.writeFileSync(path.join(work, ".planning/b.md"), "b\n");
+      sh(work, "add", ".");
+      sh(work, "commit", "-qm", "H: docs");
+      // The checkout's own origin/feature/v2 is stale on purpose: the classifier must fetch it.
+      sh(work, "update-ref", "-d", "refs/remotes/origin/feature/v2");
+      return { work, origin, b, sh };
+    }
+
+    it("a docs-only PR into a code branch is a full run (feature/v2 diff holds the code)", () => {
+      const { work, b } = stacked();
+      expect(run(work, ["--event", "pull_request", "--base", b]).output).toBe("docs_only=true\n");
+      const r = run(work, ["--event", "pull_request", "--base", b, "--against-branch", "feature/v2"]);
+      expect(r.output).toBe("docs_only=false\n");
+      expect(r.stdout).toContain("differ from origin/feature/v2 and are not docs-only");
+      expect(r.stdout).toContain("- `app.ts`");
+    });
+
+    it("a docs-only PR straight off feature/v2 stays docs-only", () => {
+      const { work, sh } = stacked();
+      sh(work, "checkout", "-q", "-b", "D", "feature/v2");
+      fs.writeFileSync(path.join(work, "CLAUDE.md"), "c\n");
+      sh(work, "add", ".");
+      sh(work, "commit", "-qm", "D: docs");
+      const f = sh(work, "rev-parse", "feature/v2");
+      expect(run(work, ["--event", "pull_request", "--base", f, "--against-branch", "feature/v2"]).output).toBe("docs_only=true\n");
+    });
+
+    it("a fetch error is a full run", () => {
+      const { work, b, sh } = stacked();
+      sh(work, "remote", "set-url", "origin", path.join(work, "no-such-remote.git"));
+      const r = run(work, ["--event", "pull_request", "--base", b, "--against-branch", "feature/v2"]);
+      expect(r.output).toBe("docs_only=false\n");
+      expect(r.stdout).toContain("could not be listed");
+    });
+  });
 });

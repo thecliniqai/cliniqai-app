@@ -1,7 +1,8 @@
 /**
  * CI speed-up R1-R3 (PO 2026-12-11): the docs-only classifier (scripts/ci/classify-changes.mjs) and the required-check
- * gate verdict (scripts/ci/needs-gate.mjs), run as child processes the way ci.yml runs them. The classifier's git mode
- * is in ci-parallel-classify-git.spec.ts.
+ * gate verdict (scripts/ci/needs-gate.mjs) and the merged e2e lane-size gate (scripts/ci/assert-playwright-report.mjs),
+ * run as child processes the way ci.yml runs them. The classifier's git mode is in ci-parallel-classify-git.spec.ts; the
+ * paths tests/ and scripts/ name are checked in ci-parallel-literals.spec.ts.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +14,7 @@ import { ROOT, runChecker } from "./run-checker";
 
 const CLASSIFY = path.join(ROOT, "scripts/ci/classify-changes.mjs");
 const GATE = path.join(ROOT, "scripts/ci/needs-gate.mjs");
+const LANE = path.join(ROOT, "scripts/ci/assert-playwright-report.mjs");
 const tmpDirs: string[] = [];
 function tmp(): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "ci-parallel-"));
@@ -30,7 +32,7 @@ function classifyPaths(paths: string[]) {
 
 describe("docs-only classifier", () => {
   it("a docs/.planning/root-markdown change is docs-only", () => {
-    const r = classifyPaths(["docs/v2/V2_MASTER_ROADMAP.md", ".planning/STATE.md", ".planning/phases/11-x/evidence/run.txt", "CLAUDE.md", "README.md"]);
+    const r = classifyPaths(["docs/v2/V2_MASTER_ROADMAP.md", ".planning/STATE.md", ".planning/phases/11-x/evidence/screen.png", "CLAUDE.md", "README.md"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("**DOCS-ONLY**: all 5 changed file(s) are docs-only");
   });
@@ -59,6 +61,30 @@ describe("docs-only classifier", () => {
     expect(isDocsPath(".planning/phases/06-design-system-pwa-shell/evidence/06-01b/clinic-paper.approved.css")).toBe(false);
     expect(isDocsPath(".planning/phases/05-db-authorisation-entitlements/AUTHZ-MATRIX.md")).toBe(false);
     expect(isDocsPath(".planning/phases/05-db-authorisation-entitlements/05-SUMMARY.md")).toBe(true);
+  });
+
+  it("under docs/ and .planning/ only non-code extensions are docs-only", () => {
+    for (const p of ["docs/a.md", "docs/img/a.png", "docs/a.jpg", "docs/a.jpeg", "docs/a.gif", "docs/a.svg", "docs/a.webp", ".planning/x/a.webm", ".planning/x/a.pdf"]) {
+      expect(isDocsPath(p), p).toBe(true);
+    }
+    for (const p of ["docs/a.json", "docs/a.ts", "docs/a.txt", "docs/a.html", "docs/a.css", ".planning/x/a.tap", ".planning/x/a.sql", ".planning/x/a.js", ".planning/x/Makefile", "docs/a.MD"]) {
+      expect(isDocsPath(p), p).toBe(false);
+    }
+  });
+
+  it("the M0 axe allow-baseline and the dev messaging sink are not docs-only", () => {
+    expect(isDocsPath(".planning/phases/02-ci-e2e-foundations/evidence/m0-baseline/axe/desktop-chrome.md")).toBe(false);
+    expect(isDocsPath(".planning/phases/02-ci-e2e-foundations/evidence/m0-baseline/README.md")).toBe(false);
+    expect(isDocsPath(".planning/dev-messages.txt")).toBe(false);
+  });
+
+  it("a docs-only PR diff is a full run when the diff against feature/v2 holds code (base switch)", () => {
+    const base = { event: "pull_request", paths: [".planning/STATE.md"] };
+    expect(classify({ ...base, againstPaths: [".planning/STATE.md"] }).docsOnly).toBe(true);
+    const switched = classify({ ...base, againstPaths: [".planning/STATE.md", "features/patients/service.ts"] });
+    expect(switched.docsOnly).toBe(false);
+    expect(switched.offending).toEqual(["features/patients/service.ts"]);
+    expect(classify({ ...base, againstPaths: null }).docsOnly).toBe(false);
   });
 
   it("fails closed: push/dispatch, an unknown diff or an empty diff is a full run", () => {
@@ -108,5 +134,47 @@ describe("required-check gate verdict", () => {
 
   it("refuses unreadable input (exit 2)", () => {
     expect(runChecker(process.execPath, [GATE, "--gate", "test"], ROOT, { NEEDS_JSON: "not json" }).status).toBe(2);
+  });
+});
+
+describe("e2e lane-size gate (merged report)", () => {
+  const test = (projectName: string) => ({ projectName, status: "expected", results: [{}] });
+  function report(counts: Record<string, number>) {
+    const tests = Object.entries(counts).flatMap(([p, n]) => Array.from({ length: n }, () => test(p)));
+    return { suites: [{ title: "a.spec.ts", specs: [{ title: "t", tests }], suites: [] }] };
+  }
+  function gate(r: unknown, args: string[] = []) {
+    const dir = tmp();
+    const file = path.join(dir, "results.json");
+    fs.writeFileSync(file, JSON.stringify(r));
+    return runChecker(process.execPath, [LANE, file, ...args]);
+  }
+  const full = { setup: 48, "desktop-chrome": 10, "pixel-7": 8, "iphone-15": 3, "pwa-ipados": 2 };
+
+  it("passes when the PR-lane tests (setup excluded) reach the floor and every PR project has tests", () => {
+    const r = gate(report(full), ["--min-total", "23"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("PASS tests=23 floor=23 desktop-chrome=10 pixel-7=8 iphone-15=3 pwa-ipados=2");
+  });
+
+  it("fails below the floor; setup tests do not count towards it", () => {
+    const r = gate(report(full), ["--min-total", "24"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("PR-lane tests 23 < floor 24");
+  });
+
+  it("fails when a PR project is missing, and on the default floor for an emptied lane", () => {
+    const r = gate(report({ ...full, "pwa-ipados": 0 }), ["--min-total", "1"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("project pwa-ipados has no test");
+    const empty = gate({ suites: [] });
+    expect(empty.status).toBe(1);
+    expect(empty.stderr).toContain("PR-lane tests 0 < floor 1902");
+  });
+
+  it("fails when the merged report is missing", () => {
+    const r = runChecker(process.execPath, [LANE, path.join(tmp(), "none.json")]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("cannot read");
   });
 });

@@ -51,9 +51,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # the diff needs the PR base and the merge base
+      # Docs-only needs BOTH diffs to be docs-only: against the PR base, and against a freshly fetched origin/feature/v2
+      # (a PR's base can be switched to feature/v2 without a new run; review 2026-12-11). A fetch or git error is a full run.
       - name: Classify the change (docs-only or full run)
         id: classify
-        run: node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+        run: >-
+          node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch feature/v2
+          --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -257,6 +261,7 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
+          overwrite: true # "Re-run failed jobs" uploads the same name again
       - name: Stop the local stack
         if: ${{ always() }}
         run: npx supabase stop --no-backup
@@ -513,14 +518,14 @@ jobs:
   # own runner, stack, e2e build and seeded run; the `setup` project (sign-in per role) is a dependency, so Playwright runs
   # it in every shard. The unsharded lane took 108 minutes for 2,010 tests (CI 48614093257); a shard is about 340 tests.
   # Limits: about 15 minutes of setup + the lane stops itself at 45 minutes (so the blob is still uploaded; a cancelled
-  # job runs no `!cancelled()` step) + upload = 65. Retries stay as configured: 2 on CI, reported, never a pass
+  # job runs no `!cancelled()` step) + upload, with 15 minutes of headroom for a slow runner = 75. Retries stay as configured: 2 on CI, reported, never a pass
   # (TEST_STRATEGY §8); the `e2e` gate prints the retried tests of the whole run.
   e2e-shard:
     name: e2e-shard ${{ matrix.shard }}/6
     needs: changes
     if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -576,6 +581,16 @@ jobs:
           path: blob-report/
           if-no-files-found: error
           retention-days: 14
+          overwrite: true # "Re-run failed jobs" uploads the same name again
+      # Specs also write their own files under test-results/ (e.g. test-results/clinical-split); kept for a failed shard.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: e2e-test-results-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
       - name: Stop the local stack
         if: ${{ always() }}
         run: npx supabase stop --no-backup
@@ -682,6 +697,11 @@ jobs:
       - name: Run summary (retried and failed tests; report only)
         if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
         run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
+      # A shard that finds no test passes (`--shard` turns "No tests found" into a pass), so the merged lane must still
+      # hold at least the floor of tests and every PR-lane project (scripts/ci/assert-playwright-report.mjs).
+      - name: Lane size gate (PR-lane tests >= floor, every PR project present)
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: node scripts/ci/assert-playwright-report.mjs playwright-report/results.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
         with:
