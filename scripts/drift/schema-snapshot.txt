@@ -319,6 +319,11 @@ column ops.quota_snapshots.limits jsonb not_null=t default=- identity=- generate
 column ops.quota_snapshots.mau_estimate integer not_null=t default=- identity=- generated=-
 column ops.quota_snapshots.plan text not_null=t default=- identity=- generated=-
 column ops.quota_snapshots.storage_bytes bigint not_null=t default=- identity=- generated=-
+column ops.reminder_limit_warnings.claimed_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column ops.reminder_limit_warnings.month date not_null=t default=- identity=- generated=-
+column ops.reminder_limit_warnings.sent_at timestamp with time zone not_null=f default=- identity=- generated=-
+column ops.reminder_limit_warnings.tenant_id uuid not_null=t default=- identity=- generated=-
+column ops.reminder_limit_warnings.threshold smallint not_null=t default=- identity=- generated=-
 column ops.retention_runs.as_of timestamp with time zone not_null=t default=- identity=- generated=-
 column ops.retention_runs.batches integer not_null=t default=0 identity=- generated=-
 column ops.retention_runs.error_code text not_null=f default=- identity=- generated=-
@@ -1116,12 +1121,14 @@ column public.tenant_messaging_config.auto_reminder_hours integer not_null=t def
 column public.tenant_messaging_config.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column public.tenant_messaging_config.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
 column public.tenant_messaging_config.messages_sent_this_month integer not_null=t default=0 identity=- generated=-
-column public.tenant_messaging_config.monthly_quota integer not_null=t default=200 identity=- generated=-
+column public.tenant_messaging_config.monthly_quota integer not_null=t default=300 identity=- generated=-
 column public.tenant_messaging_config.quiet_hours_enabled boolean not_null=t default=true identity=- generated=-
 column public.tenant_messaging_config.quiet_hours_end time without time zone not_null=t default='08:00:00'::time without time zone identity=- generated=-
 column public.tenant_messaging_config.quiet_hours_start time without time zone not_null=t default='21:00:00'::time without time zone identity=- generated=-
 column public.tenant_messaging_config.quota_warning_sent_at timestamp with time zone not_null=f default=- identity=- generated=-
 column public.tenant_messaging_config.quota_warning_threshold integer not_null=t default=160 identity=- generated=-
+column public.tenant_messaging_config.reminder_credits integer not_null=t default=0 identity=- generated=-
+column public.tenant_messaging_config.reminder_credits_month date not_null=f default=- identity=- generated=-
 column public.tenant_messaging_config.reminder_windows_h integer[] not_null=t default='{24,2}'::integer[] identity=- generated=-
 column public.tenant_messaging_config.reminders_enabled boolean not_null=t default=true identity=- generated=-
 column public.tenant_messaging_config.sms_enabled boolean not_null=t default=true identity=- generated=-
@@ -1495,6 +1502,10 @@ constraint ops.quota_snapshots.quota_snapshots_mau_estimate_check CHECK ((mau_es
 constraint ops.quota_snapshots.quota_snapshots_pkey PRIMARY KEY (id)
 constraint ops.quota_snapshots.quota_snapshots_plan_check CHECK ((plan ~ '^[a-z][a-z0-9_]{0,30}$'::text))
 constraint ops.quota_snapshots.quota_snapshots_storage_bytes_check CHECK ((storage_bytes >= 0))
+constraint ops.reminder_limit_warnings.reminder_limit_warnings_month_check CHECK ((EXTRACT(day FROM month) = (1)::numeric))
+constraint ops.reminder_limit_warnings.reminder_limit_warnings_pkey PRIMARY KEY (tenant_id, month, threshold)
+constraint ops.reminder_limit_warnings.reminder_limit_warnings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint ops.reminder_limit_warnings.reminder_limit_warnings_threshold_check CHECK ((threshold = ANY (ARRAY[80, 100])))
 constraint ops.retention_runs.retention_runs_error_code_check CHECK ((char_length(error_code) <= 64))
 constraint ops.retention_runs.retention_runs_mode_check CHECK ((mode = ANY (ARRAY['dry_run'::text, 'live'::text])))
 constraint ops.retention_runs.retention_runs_pkey PRIMARY KEY (id)
@@ -2018,6 +2029,8 @@ constraint public.tenant_exports.tenant_exports_status_check CHECK ((status = AN
 constraint public.tenant_exports.tenant_exports_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 constraint public.tenant_exports.tenant_exports_trigger_check CHECK ((trigger = ANY (ARRAY['owner'::text, 'archive'::text])))
 constraint public.tenant_messaging_config.tenant_messaging_config_pkey PRIMARY KEY (id)
+constraint public.tenant_messaging_config.tenant_messaging_config_reminder_credits_check CHECK (((reminder_credits >= 0) AND (reminder_credits <= 100000)))
+constraint public.tenant_messaging_config.tenant_messaging_config_reminder_credits_month_check CHECK (((reminder_credits_month IS NULL) OR (EXTRACT(day FROM reminder_credits_month) = (1)::numeric)))
 constraint public.tenant_messaging_config.tenant_messaging_config_reminder_windows_check CHECK (((array_ndims(reminder_windows_h) = 1) AND ((cardinality(reminder_windows_h) >= 1) AND (cardinality(reminder_windows_h) <= 2)) AND (array_position(reminder_windows_h, NULL::integer) IS NULL) AND (1 <= ALL (reminder_windows_h)) AND (48 >= ALL (reminder_windows_h)) AND ((cardinality(reminder_windows_h) = 1) OR (reminder_windows_h[1] <> reminder_windows_h[2]))))
 constraint public.tenant_messaging_config.tenant_messaging_config_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 constraint public.tenant_messaging_config.tenant_messaging_config_tenant_id_key UNIQUE (tenant_id)
@@ -2285,6 +2298,7 @@ function ops.utc_text(p_at timestamp with time zone) returns text lang=sql secur
 function ops.verify_audit_seals(p_from date, p_to date) returns TABLE(scope text, tenant_id uuid, day date, problem text) lang=sql security_definer=f volatility=s config=search_path="" body_md5=8a831d4daead79cc125826d176500079
 function ops.webhook_delivery_enqueue_job() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=38101db227044c6de5ea0b4884431409
 function ops.webhook_job_dead() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=9adac804d193ddd2cf90f715841f6c52
+function platform.add_reminder_credits(p_tenant uuid, p_extra integer, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=ce53f1827c692ec17171663c916cce6c
 function platform.apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=9f9cb8da875f372eaadbba790a22ee9c
 function platform.approve_purge(p_batch uuid, p_confirm text, p_reason text, p_override_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=f4447d32ac6c50486adc31f0dc6d3148
 function platform.approve_retention_rule(p_rule text, p_run_id uuid, p_note text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=9fa4fb54a0900bc1bf0ab368f0c9c187
@@ -2305,6 +2319,7 @@ function platform.purge_dry_run(p_tenants uuid[], p_actor uuid) returns jsonb la
 function platform.refund_payment(p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=bf5a4cb6f2c2c9d7157276f2bcddfd6e
 function platform.refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=f8e580035fd4cb1c91fa48ae479589ad
 function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=e14b35f694d88c6ce575d35f8f387b31
+function platform.reminder_usage(p_tenant uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=0f8fc4fd5bdc1d017f53b4b217ee0dda
 function platform.replay_dead_letter(p_job uuid, p_reason text, p_actor uuid) returns void lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=a7bddd4226c5753608ce22989599afd2
 function platform.request_reconcile(p_tenant uuid, p_reason text, p_actor uuid) returns uuid lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=79841921bf18f9e8ef1bb2bbbc720f1c
 function platform.reset_member_mfa_record(p_user uuid, p_reason text, p_actor uuid) returns uuid[] lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=5e02f749fce032fb01638b204978efed
@@ -2318,6 +2333,7 @@ function platform.set_coupon_status(p_coupon uuid, p_status text, p_reason text,
 function platform.set_plan_entitlement(p_plan_code text, p_key text, p_enabled boolean, p_limit bigint, p_reason text, p_actor uuid) returns plan_entitlements lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=569ebb04663f9004a3377bb670ef0568
 function platform.set_plan_terms(p_plan_code text, p_trial_days integer, p_first_charge_grace_days integer, p_renewal_grace_days integer, p_reason text, p_actor uuid) returns plans lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=71b562b9a5c0509619083571d219fcc7
 function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) returns plans lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=cd03dda95db549066d39d1ed1199c005
+function platform.set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=01e266c7f7fbd466b18d33cec5e4d0a8
 function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=3fd0467d3e900ff1599fdf19bb84555f
 function platform.tenant_detail(p_tenant uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=6f3dbf2913b403d40423ea9cb96d6e91
 function platform.tenant_list(p_filter jsonb, p_actor uuid) returns TABLE(tenant_id uuid, clinic_name text, created_at timestamp with time zone, status text, plan_code text, trial_end timestamp with time zone, current_period_end timestamp with time zone, access_ends_at timestamp with time zone, grace_until timestamp with time zone, cancel_at_period_end boolean, expired_at timestamp with time zone, archive_at timestamp with time zone, archived_at timestamp with time zone, purge_at timestamp with time zone, purged_at timestamp with time zone, comp_until timestamp with time zone, owner_name text, owner_email text, member_count integer, patient_count integer) lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2bb65a85926805d5f174da741d562296
@@ -2439,7 +2455,7 @@ function private.log_system_audit(p_tenant uuid, p_system_actor text, p_action t
 function private.member_share_link_ok(p_tenant uuid, p_patient uuid, p_uid uuid, p_url text) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=af338e1bf172e89ec5fd84907af3dd77
 function private.memberships_revoke_api_keys() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=c1ecc615a2fad18045b5fb62de479450
 function private.message_claim_check(p_row communication_queue) returns TABLE(decision text, reason text, send_at timestamp with time zone) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=7e4293280eb26fb9a5f794a3c1047244
-function private.message_governance(p_tenant uuid, p_patient uuid, p_purpose text, p_message_type text, p_channel text, p_at timestamp with time zone) returns TABLE(decision text, reason text, send_at timestamp with time zone) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=e32c4acb06b981b40ce047d6430c7ea2
+function private.message_governance(p_tenant uuid, p_patient uuid, p_purpose text, p_message_type text, p_channel text, p_at timestamp with time zone) returns TABLE(decision text, reason text, send_at timestamp with time zone) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=5db74c9b57935de093d9313e413f27b4
 function private.message_names_sanitised(p_params jsonb) returns jsonb lang=sql security_definer=f volatility=i config=search_path="" body_md5=422b9f8e404393c23d6bf3b49ccffa9f
 function private.message_param_rules_valid(p_params text[], p_rules jsonb, p_request_roles text[]) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=015a1cce87e460dfb72a9682afa70fb6
 function private.message_params_ok(p_params jsonb, p_allowed text[], p_max integer) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=e10f676cdbfd121d4e73600b2347b949
@@ -2496,6 +2512,8 @@ function private.refuse_restricted_write() returns trigger lang=plpgsql security
 function private.register_cursor_ok(p_cursor jsonb) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=3557bdc8caffc60b75f794e9cd0db204
 function private.register_query(p_q text, OUT q text, OUT digits text) returns record lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=95360fedc150abee40ac4f18f38854f0
 function private.reminder_due_at(p_scheduled_at timestamp with time zone, p_window_h integer, p_next_window_h integer, p_tz text, p_quiet_enabled boolean, p_quiet_start time without time zone, p_quiet_end time without time zone) returns timestamp with time zone lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=d9f1d2b902b519b58bd2bd39dccf4299
+function private.reminder_month_limit(p_tenant uuid, p_at timestamp with time zone, p_tz text) returns integer lang=sql security_definer=f volatility=s config=search_path="" body_md5=8548208bb4f9268c55e3f1db515b4aef
+function private.reminders_sent_this_month(p_tenant uuid, p_at timestamp with time zone, p_tz text) returns integer lang=sql security_definer=f volatility=s config=search_path="" body_md5=fe1874133c62b4f62aa28e4d8b545fe9
 function private.request_message_metadata_ok(p_metadata jsonb, p_visit_id uuid) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=374c3225f829fce968531847028b2a9c
 function private.restrict_patient(p_tenant uuid, p_patient uuid, p_request uuid, p_reason text, p_by uuid) returns void lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=ad16bde745101c4eb259e3c890923caa
 function private.restricted_lookup(p_tenant uuid, p_patient uuid, p_visit uuid) returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=364c73bf62c44122a671e007b70f2e66
@@ -2698,6 +2716,7 @@ function public.patients_clinical_fields_guard() returns trigger lang=plpgsql se
 function public.patients_page(p_tenant_id uuid, p_q text, p_filters jsonb, p_cursor jsonb, p_limit integer) returns jsonb lang=plpgsql security_definer=f volatility=s config=plan_cache_mode=force_custom_plan,search_path="" body_md5=7571c57c3930cb33f0da6a256258a6ef
 function public.peek_invitation(p_token_hash text) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=eb3e0439d1e55230792a241f80ba9030
 function public.permission_matrix() returns TABLE(role text, perm text) lang=sql security_definer=f volatility=i config=search_path="" body_md5=39ee865d6f01342a333f400391c113a5
+function public.platform_add_reminder_credits(p_tenant uuid, p_extra integer, p_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=1bebf46151ac4b1a04f2aa307d697eb4
 function public.platform_apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=e9ff8a3206f22310277c4c2673921019
 function public.platform_approve_purge(p_batch uuid, p_confirm text, p_reason text, p_override_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=87861fc86a1dd454bdee672c86741a9e
 function public.platform_cancel_purge_batch(p_batch uuid, p_reason text) returns void lang=sql security_definer=f volatility=v config=search_path="" body_md5=7ca7b0d597ffe5adf0d0d8ff6ca13b1d
@@ -2715,6 +2734,7 @@ function public.platform_plans_catalogue() returns jsonb lang=sql security_defin
 function public.platform_purge_dry_run(p_tenants uuid[]) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=5cf57a80514d167ae933fe9d96122cdf
 function public.platform_refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=97ca4c26568e36ce715428fde463c7c0
 function public.platform_register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_provider_offer_id text, p_offer_amount_paise bigint, p_redemption_type text, p_cycles integer) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=659e32b9c0ec8b9fceb22d259438adce
+function public.platform_reminder_usage(p_tenant uuid) returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=8d8ebaccfb8e0767c4bdbf7270ca9e14
 function public.platform_replay_dead_letter(p_job uuid, p_reason text) returns void lang=sql security_definer=f volatility=v config=search_path="" body_md5=02351647f91512300aff8c25453a7333
 function public.platform_request_reconcile(p_tenant uuid, p_reason text) returns uuid lang=sql security_definer=f volatility=v config=search_path="" body_md5=a5069a94745f63ba9d5b2121efd65184
 function public.platform_reset_member_mfa_record(p_user uuid, p_reason text) returns uuid[] lang=sql security_definer=f volatility=v config=search_path="" body_md5=a3578b16aedc0c8b025d881a0a57be46
@@ -2727,6 +2747,7 @@ function public.platform_set_coupon_status(p_coupon uuid, p_status text, p_reaso
 function public.platform_set_plan_entitlement(p_plan_code text, p_key text, p_enabled boolean, p_limit bigint, p_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=5e01029beda43e4a309d475e81bcfabf
 function public.platform_set_plan_terms(p_plan_code text, p_trial_days integer, p_first_charge_grace_days integer, p_renewal_grace_days integer, p_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=967c12d88f81f09b6997b487ae925de2
 function public.platform_set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=8ffff69846d05483d5b3c1ca2f33915b
+function public.platform_set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=a1ad249531f499815f0bb36beb375297
 function public.platform_tenant_detail(p_tenant uuid) returns jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=e3fd1bf2e93e0dc959a6d816e79b8d78
 function public.platform_tenant_list(p_filter jsonb) returns SETOF jsonb lang=sql security_definer=f volatility=v config=search_path="" body_md5=94ff6fe1172ec060cfe5b2d95855035f
 function public.platform_touch_session() returns text lang=sql security_definer=f volatility=v config=search_path="" body_md5=a44427e2ea70116a66666ef324f909d0
@@ -2755,6 +2776,7 @@ function public.refund_payment(p_tenant_id uuid, p_invoice_id uuid, p_amount num
 function public.register_and_book(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_overbook boolean, p_client_request_id uuid, p_reason text, p_override_off_duty boolean, p_override_block boolean) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a93cb50c2ee73862be0b19fb5f9c4083
 function public.register_patient(p_tenant_id uuid, p_patient jsonb, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=d1e89c32d47e2c66e4903102e640625e
 function public.release_job(p_id uuid, p_lease_token uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=830646140fd502bc31c9c625ec1568eb
+function public.reminder_limit_warnings_system(p_action text, p_tenant uuid, p_month date, p_threshold integer, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=ac0f639f29a25fa6fa3185031ed7160d
 function public.reminder_scan_system(p_now timestamp with time zone, p_limit integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=65371a9fd0c33b909ff33afc50d96669
 function public.remove_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=65c73b8e60674fd45b49f4f557f7947c
 function public.remove_member(p_membership_id uuid, p_reason text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=badf2bca340c1a4ecabd99c5f2036b7a
@@ -2995,6 +3017,8 @@ grant function billing_internal.tax_split(p_taxable bigint, p_rate_bp integer, p
 grant function billing_internal.tenant_access_level(p_tenant uuid, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.tick_next_state(p_state jsonb, p_cfg jsonb, p_now timestamp with time zone) EXECUTE to service_role
 grant function billing_internal.webhook_event_finish(p_event_id text, p_error text, p_now timestamp with time zone) EXECUTE to service_role
+grant function platform.add_reminder_credits(p_tenant uuid, p_extra integer, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.add_reminder_credits(p_tenant uuid, p_extra integer, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.approve_purge(p_batch uuid, p_confirm text, p_reason text, p_override_reason text, p_actor uuid) EXECUTE to authenticated
@@ -3034,6 +3058,8 @@ grant function platform.refund_payment_once(p_tenant uuid, p_payment uuid, p_amo
 grant function platform.refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid, p_actor uuid) EXECUTE to service_role
 grant function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) EXECUTE to authenticated
 grant function platform.register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_offer_id text, p_amount bigint, p_redemption_type text, p_cycles integer, p_actor uuid) EXECUTE to service_role
+grant function platform.reminder_usage(p_tenant uuid, p_actor uuid) EXECUTE to authenticated
+grant function platform.reminder_usage(p_tenant uuid, p_actor uuid) EXECUTE to service_role
 grant function platform.replay_dead_letter(p_job uuid, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.replay_dead_letter(p_job uuid, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.request_reconcile(p_tenant uuid, p_reason text, p_actor uuid) EXECUTE to authenticated
@@ -3060,6 +3086,8 @@ grant function platform.set_plan_terms(p_plan_code text, p_trial_days integer, p
 grant function platform.set_plan_terms(p_plan_code text, p_trial_days integer, p_first_charge_grace_days integer, p_renewal_grace_days integer, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) EXECUTE to authenticated
 grant function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) EXECUTE to service_role
+grant function platform.set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.tenant_detail(p_tenant uuid, p_actor uuid) EXECUTE to authenticated
@@ -3242,6 +3270,7 @@ grant function public.peek_invitation(p_token_hash text) EXECUTE to anon
 grant function public.peek_invitation(p_token_hash text) EXECUTE to authenticated
 grant function public.permission_matrix() EXECUTE to authenticated
 grant function public.permission_matrix() EXECUTE to service_role
+grant function public.platform_add_reminder_credits(p_tenant uuid, p_extra integer, p_reason text) EXECUTE to authenticated
 grant function public.platform_apply_coupon_to_tenant(p_tenant uuid, p_code text, p_reason text) EXECUTE to authenticated
 grant function public.platform_approve_purge(p_batch uuid, p_confirm text, p_reason text, p_override_reason text) EXECUTE to authenticated
 grant function public.platform_cancel_purge_batch(p_batch uuid, p_reason text) EXECUTE to authenticated
@@ -3259,6 +3288,7 @@ grant function public.platform_plans_catalogue() EXECUTE to authenticated
 grant function public.platform_purge_dry_run(p_tenants uuid[]) EXECUTE to authenticated
 grant function public.platform_refund_payment_once(p_tenant uuid, p_payment uuid, p_amount_paise bigint, p_speed text, p_reason_code text, p_reason text, p_request uuid) EXECUTE to authenticated
 grant function public.platform_register_provider_offer(p_coupon uuid, p_plan_price uuid, p_supply_type text, p_provider_offer_id text, p_offer_amount_paise bigint, p_redemption_type text, p_cycles integer) EXECUTE to authenticated
+grant function public.platform_reminder_usage(p_tenant uuid) EXECUTE to authenticated
 grant function public.platform_replay_dead_letter(p_job uuid, p_reason text) EXECUTE to authenticated
 grant function public.platform_request_reconcile(p_tenant uuid, p_reason text) EXECUTE to authenticated
 grant function public.platform_reset_member_mfa_record(p_user uuid, p_reason text) EXECUTE to authenticated
@@ -3271,6 +3301,7 @@ grant function public.platform_set_coupon_status(p_coupon uuid, p_status text, p
 grant function public.platform_set_plan_entitlement(p_plan_code text, p_key text, p_enabled boolean, p_limit bigint, p_reason text) EXECUTE to authenticated
 grant function public.platform_set_plan_terms(p_plan_code text, p_trial_days integer, p_first_charge_grace_days integer, p_renewal_grace_days integer, p_reason text) EXECUTE to authenticated
 grant function public.platform_set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text) EXECUTE to authenticated
+grant function public.platform_set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text) EXECUTE to authenticated
 grant function public.platform_tenant_detail(p_tenant uuid) EXECUTE to authenticated
 grant function public.platform_tenant_list(p_filter jsonb) EXECUTE to authenticated
 grant function public.platform_touch_session() EXECUTE to authenticated
@@ -3301,6 +3332,7 @@ grant function public.refund_payment(p_tenant_id uuid, p_invoice_id uuid, p_amou
 grant function public.register_and_book(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_scheduled_at timestamp with time zone, p_duration_minutes integer, p_overbook boolean, p_client_request_id uuid, p_reason text, p_override_off_duty boolean, p_override_block boolean) EXECUTE to authenticated
 grant function public.register_patient(p_tenant_id uuid, p_patient jsonb, p_client_request_id uuid) EXECUTE to authenticated
 grant function public.release_job(p_id uuid, p_lease_token uuid) EXECUTE to service_role
+grant function public.reminder_limit_warnings_system(p_action text, p_tenant uuid, p_month date, p_threshold integer, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.reminder_scan_system(p_now timestamp with time zone, p_limit integer) EXECUTE to service_role
 grant function public.remove_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item_id uuid, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.remove_member(p_membership_id uuid, p_reason text) EXECUTE to authenticated
@@ -4030,6 +4062,7 @@ index ops.message_type_policies_pkey CREATE UNIQUE INDEX message_type_policies_p
 index ops.quota_limits_pkey CREATE UNIQUE INDEX quota_limits_pkey ON ops.quota_limits USING btree (plan, metric)
 index ops.quota_snapshots_at CREATE INDEX quota_snapshots_at ON ops.quota_snapshots USING btree (at)
 index ops.quota_snapshots_pkey CREATE UNIQUE INDEX quota_snapshots_pkey ON ops.quota_snapshots USING btree (id)
+index ops.reminder_limit_warnings_pkey CREATE UNIQUE INDEX reminder_limit_warnings_pkey ON ops.reminder_limit_warnings USING btree (tenant_id, month, threshold)
 index ops.retention_runs_open CREATE INDEX retention_runs_open ON ops.retention_runs USING btree (run_day, status) WHERE (status = 'running'::text)
 index ops.retention_runs_pkey CREATE UNIQUE INDEX retention_runs_pkey ON ops.retention_runs USING btree (id)
 index ops.retention_runs_rule_started CREATE INDEX retention_runs_rule_started ON ops.retention_runs USING btree (rule_key, started_at DESC)
@@ -4133,6 +4166,7 @@ index public.idx_comm_queue_tenant CREATE INDEX idx_comm_queue_tenant ON public.
 index public.idx_communication_queue_created_by CREATE INDEX idx_communication_queue_created_by ON public.communication_queue USING btree (created_by)
 index public.idx_communication_queue_external_msg_id CREATE INDEX idx_communication_queue_external_msg_id ON public.communication_queue USING btree (external_message_id)
 index public.idx_communication_queue_recipient_user_id CREATE INDEX idx_communication_queue_recipient_user_id ON public.communication_queue USING btree (recipient_user_id)
+index public.idx_communication_queue_reminders_sent CREATE INDEX idx_communication_queue_reminders_sent ON public.communication_queue USING btree (tenant_id, sent_at) WHERE ((message_type = 'appointment_reminder'::text) AND (status = ANY (ARRAY['sent'::text, 'delivered'::text, 'read'::text])))
 index public.idx_communication_queue_tenant_appointment CREATE INDEX idx_communication_queue_tenant_appointment ON public.communication_queue USING btree (tenant_id, appointment_id)
 index public.idx_communication_queue_tenant_patient CREATE INDEX idx_communication_queue_tenant_patient ON public.communication_queue USING btree (tenant_id, patient_id)
 index public.idx_consent_records_recorded_by CREATE INDEX idx_consent_records_recorded_by ON public.consent_records USING btree (recorded_by)
@@ -4532,6 +4566,7 @@ relation ops.message_type_policies kind=r rls=t force_rls=f
 relation ops.quota_limits kind=r rls=t force_rls=f
 relation ops.quota_snapshots kind=r rls=t force_rls=f
 relation ops.quota_snapshots_id_seq kind=S rls=f force_rls=f
+relation ops.reminder_limit_warnings kind=r rls=t force_rls=f
 relation ops.retention_runs kind=r rls=f force_rls=f
 relation ops.rum_daily kind=r rls=t force_rls=f
 relation ops.rum_overflow kind=r rls=t force_rls=f
