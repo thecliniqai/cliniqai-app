@@ -248,6 +248,9 @@
  *  13895 — CLQ-18 (000197): 13857 + clq18_specialties 37 (new file, required) + clinic_versions 1 (107 -> 108: tenants.specialties moves
  *           settings); definer_functions and session_bootstrap keep their counts (lists and expected values updated in place) = 13895
  *           (125 database files).
+ *  14051 — CLQ batch 3 (000197 + 000198 merged): 13895 + clq16_reminder_limit 46 (new file, required) + authz_matrix 96 (8832 -> 8928:
+ *           the ops.reminder_limit_warnings row) = 14037; the full lane measured 14051 after a db reset (126 database files): the other
+ *           14 were already on feature/v2 above its 13857 floor (every other file's count equals its 62eb38c5 plan).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -259,7 +262,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 13895;
+export const FLOOR = 14051;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -464,7 +467,10 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/platform_coupon_reads.test.sql",
   // CLQ-9 (000196)
   "supabase/tests/database/clq9_outside_hours_overbooking.test.sql",
+  // CLQ-18 (000197)
   "supabase/tests/database/clq18_specialties.test.sql",
+  // CLQ-16 (000198)
+  "supabase/tests/database/clq16_reminder_limit.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */
