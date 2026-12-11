@@ -71,7 +71,7 @@ describe("CLQ-19 (D11): the union over a role set agrees with authz.roles_have_p
     expect(rows).toHaveLength(31 * PERMISSION_KEYS.length);
     const mismatches = rows.filter((row) => {
       const [i, key, answer] = row.split("|");
-      return hasPerm(subsets[Number(i)]!, key as (typeof PERMISSION_KEYS)[number]) !== (answer === "t");
+      return hasPerm(subsets[Number(i)]!, key as (typeof PERMISSION_KEYS)[number]) !== (answer === "true");
     });
     expect(mismatches).toEqual([]);
   });

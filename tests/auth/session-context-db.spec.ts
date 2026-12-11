@@ -208,7 +208,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     expect(header).toMatch(new RegExp(`Max-Age=${CONTEXT_COOKIE_TTL_SECONDS}`));
     const value = header.slice(CONTEXT_COOKIE.length + 1).split(";")[0]!;
     const p = payloadOf(value);
-    expect(Object.keys(p).sort()).toEqual(["exp", "iat", "lvl", "pin", "role", "sid", "tid", "uid", "v"]);
+    expect(Object.keys(p).sort()).toEqual(["exp", "iat", "lvl", "pin", "roles", "sid", "tid", "uid", "v"]);
     expect(p).toMatchObject({ uid: receptionist.userId, sid: await sessionIdOf(receptionist.client), tid: owner.tenantId, roles: ["receptionist"], lvl: "full", pin: owner.tenantId });
     expect(Number(p.exp) - Number(p.iat)).toBe(CONTEXT_COOKIE_TTL_SECONDS);
     expect(value).not.toContain(receptionist.userEmail);
@@ -316,7 +316,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
 
     // Another user presenting it (a shared front-desk device, the next sign-in) gets their own context from the database.
     request(owner.client, device);
-    expect(await getActiveMembership()).toMatchObject({ userId: owner.userId, role: "owner" });
+    expect(await getActiveMembership()).toMatchObject({ userId: owner.userId, roles: ["owner"] });
     expect(state.calls).toContain("from:memberships");
 
     // Another pin than the one it was issued under (none at all).
