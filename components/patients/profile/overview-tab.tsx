@@ -11,8 +11,8 @@ import {
   AI_OBJECTION_CARD_TITLE,
   AI_OBJECTION_CLEARED,
   AI_OBJECTION_LABEL,
-  AI_OBJECTION_OFF_NOTE,
   AI_OBJECTION_RECORDED,
+  aiObjectionStateText,
 } from "@/components/clinical/ai-objection-field";
 import { reloadPatientAllergies, setPatientAiObjectionAction } from "@/features/patients/profile-actions";
 import { clinicDateText } from "@/lib/datetime";
@@ -59,6 +59,9 @@ export function OverviewTab() {
     },
     onFailure: (error) => setAiError(error.message),
   });
+
+  // CLQ-17: the explicit state ("Allowed" / "Not allowed"); registration never sets the objection, only this card and the consult header do.
+  const aiState = aiObjectionStateText(p.aiObjected, p.aiObjectedAt ? clinicDateText(p.aiObjectedAt, timeZone) : null);
 
   const address = [p.address?.line1, p.address?.city, p.address?.state, p.address?.pincode].filter(Boolean).join(", ");
   const emergency = p.emergencyContact;
@@ -123,15 +126,14 @@ export function OverviewTab() {
               <p id="ai-objection-label" className="text-body text-fg">
                 {AI_OBJECTION_LABEL}
               </p>
-              <p className="text-body-sm text-fg-muted">
-                {p.aiObjected
-                  ? `Recorded${p.aiObjectedAt ? ` on ${clinicDateText(p.aiObjectedAt, timeZone)}` : ""}. ${AI_OBJECTION_OFF_NOTE}`
-                  : "No objection recorded."}
+              <p id="ai-objection-state" className="text-body-sm text-fg-muted" data-ai-objection-state="">
+                <span className="font-medium text-fg">{aiState.state}</span>, {aiState.detail}
                 {p.aiObjected && !canClearObjection ? " Only a doctor, the front desk or the clinic owner can clear it." : ""}
               </p>
             </div>
             <Switch
               aria-labelledby="ai-objection-label"
+              aria-describedby="ai-objection-state"
               checked={p.aiObjected}
               disabled={!canToggleAi || ai.pending}
               onCheckedChange={(checked) => void ai.run(checked)}
