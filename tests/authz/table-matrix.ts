@@ -1656,6 +1656,18 @@ export const TARGETS: readonly Target[] = [
     rules: opsRules,
     note: "no API role holds USAGE on schema ops; reported through public.backup_request_report_system (service role)",
   },
+  // CLQ-16 (000198): the owner's reminder-limit warning claims (once per clinic, month and threshold).
+  {
+    kind: "table",
+    schema: "ops",
+    table: "reminder_limit_warnings",
+    key: ["tenant_id", "month", "threshold"],
+    fixture: { tenant_id: A, month: "'2030-01-01'", threshold: "80" },
+    insert: { tenant_id: A, month: "'2030-02-01'", threshold: "100" },
+    update: "sent_at",
+    rules: opsRules,
+    note: "written only by public.reminder_limit_warnings_system (service role); no API role holds USAGE on schema ops",
+  },
   {
     kind: "table",
     schema: "ops",

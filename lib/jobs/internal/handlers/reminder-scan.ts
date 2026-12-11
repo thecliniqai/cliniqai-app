@@ -12,10 +12,18 @@
  * Budget: the runner starts a job only while its bound plus margins fits in the pass (25 s, run-config.ts), so the bound is
  * 20 s and a new batch starts only in the first 18 s. Work left over is picked up by the next slot's scan: a window stays
  * due for 30 minutes. A failed RPC retries the job (2 attempts) with a fixed code; nothing here logs patient data.
+ *
+ * CLQ-16 (PO 2026-12-11): after the batches, the owner warnings. `reminder_limit_warnings_system('list')` names the clinics at 80 % (below
+ * the limit) or 100 % of this month's appointment-reminder limit whose warning is not sent yet; each is claimed first (the
+ * (clinic, month, threshold) row is the dedupe, so two scans never both send), emailed to the clinic's active owner, then marked sent; a
+ * failed send releases the claim, so the next scan (5 minutes later) tries again. A warning never fails or retries the scan itself (the
+ * reminders are already produced). The email carries counts and the clinic name only.
  */
 import { z } from "zod";
 import { errorTag, log } from "@/lib/log";
-import type { HandlerResult, JobHandler } from "../types";
+import { getEmailSender, type EmailSender } from "@/lib/email";
+import { renderReminderLimitNotice } from "@/lib/email/templates/reminder-limit-notice";
+import type { HandlerResult, JobContext, JobHandler } from "../types";
 
 export const REMINDER_SCAN_KIND = "reminder.scan";
 /** Visits per producer call (12A-04 plan: batches of 200). */
@@ -39,12 +47,78 @@ export interface ReminderScanOptions {
   budgetMs?: number;
   /** Wall clock for the budget (tests); the scan instant itself is `ctx.now()`. */
   clock?: () => number;
+  /** The owner-warning sender (tests pass a recording one); the configured sender otherwise. */
+  email?: () => EmailSender;
+}
+
+const WARNINGS = z.array(
+  z.object({
+    tenant_id: z.string().uuid(),
+    threshold: z.union([z.literal(80), z.literal(100)]),
+    month: z.string().regex(/^\d{4}-\d{2}-01$/),
+    sent: z.number().int().min(0),
+    limit: z.number().int().min(0),
+    owner_email: z.string().nullable(),
+    clinic_name: z.string().nullable(),
+  }),
+);
+
+/** CLQ-16: claim, send and mark each due owner warning; returns how many were sent. Never throws. */
+export async function sendReminderLimitWarnings(ctx: JobContext, emailOf: () => EmailSender): Promise<number> {
+  const at = ctx.now().toISOString();
+  const call = (action: string, row?: { tenant_id: string; month: string; threshold: number }) =>
+    ctx.db
+      .rpc("reminder_limit_warnings_system", {
+        p_action: action,
+        p_tenant: (row?.tenant_id ?? null) as never,
+        p_month: (row?.month ?? null) as never,
+        p_threshold: (row?.threshold ?? null) as never,
+        p_now: at,
+      })
+      .abortSignal(ctx.signal);
+  const listed = await call("list");
+  if (listed.error) {
+    log.warn({ event: "jobs.reminder_limit_warnings.list_failed", code: errorTag(listed.error) });
+    return 0;
+  }
+  const rows = WARNINGS.safeParse(listed.data);
+  if (!rows.success) {
+    log.warn({ event: "jobs.reminder_limit_warnings.bad_list" });
+    return 0;
+  }
+  let sent = 0;
+  for (const row of rows.data) {
+    if (ctx.signal.aborted) break;
+    if (!row.owner_email) continue;
+    const claimed = await call("claim", row);
+    if (claimed.error || claimed.data !== true) continue;
+    try {
+      const message = renderReminderLimitNotice({
+        threshold: row.threshold,
+        clinicName: row.clinic_name ?? "Your clinic",
+        month: row.month,
+        sent: row.sent,
+        limit: row.limit,
+      });
+      await emailOf().send(
+        { to: row.owner_email, ...message },
+        { signal: ctx.signal, idempotencyKey: `reminder-limit:${row.tenant_id}:${row.month}:${row.threshold}` },
+      );
+      await call("sent", row);
+      sent += 1;
+    } catch (err) {
+      log.warn({ event: "jobs.reminder_limit_warnings.send_failed", code: errorTag(err) });
+      await call("release", row);
+    }
+  }
+  return sent;
 }
 
 export function createReminderScanHandler(options: ReminderScanOptions = {}): JobHandler<Payload> {
   const batch = options.batch ?? REMINDER_SCAN_BATCH;
   const budgetMs = options.budgetMs ?? REMINDER_SCAN_BUDGET_MS;
   const clock = options.clock ?? (() => Date.now());
+  const emailOf = options.email ?? (() => getEmailSender());
   return {
     schema: EMPTY,
     maxDurationMs: REMINDER_SCAN_MAX_MS,
@@ -66,7 +140,9 @@ export function createReminderScanHandler(options: ReminderScanOptions = {}): Jo
         if (parsed.data.seen < batch) break;
         if (clock() - started >= budgetMs) break;
       }
+      const warned = ctx.signal.aborted ? 0 : await sendReminderLimitWarnings(ctx, emailOf);
       log.info({ event: "jobs.reminder_scan.completed", count: totals.queued, durationMs: clock() - started });
+      if (warned > 0) log.info({ event: "jobs.reminder_limit_warnings.sent", count: warned });
       return { outcome: "done" };
     },
   };

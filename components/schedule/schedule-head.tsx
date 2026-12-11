@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Ban, ChevronLeft, ChevronRight, Clock, UserPlus } from "lucide-react";
+import { Ban, BellOff, ChevronLeft, ChevronRight, Clock, UserPlus } from "lucide-react";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { ChipGroup } from "@/components/ui/chip-group";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import { inPlace, useScheduleNavigate } from "./navigate";
 /**
  * The head of the Schedule (V2-08 08-04b; IA §3.4): the date with previous, next and Today (a week at a time in the week
  * view) and a "Go to date" field, the view switch (Day, Agenda, Week), the doctor filter (chips; one doctor is always chosen
- * in the week view), and the actions Book appointment (`?book=1`, a link, R-13), Waitlist and Block time. Every address
+ * in the week view), and the actions Book appointment (`?book=1`, a link, R-13), Waitlist, Block time and Missed reminders (a link, CLQ-16). Every address
  * (`?date&view&doctor`) is a shareable link.
  * V2-09e 09E-12 (R-10): every change of date, view or doctor moves the address with `history.pushState` and reads the range query (no page render; a
  * held week shows with no call); the links stay real links (a new tab or a copied address opens the same view). The live badge shows (R-18).
@@ -105,6 +105,11 @@ export function ScheduleHead({ data, view, onOpenWaitlist, onOpenBlock }: Schedu
               Block time
             </Button>
           )}
+          {/* CLQ-16: coming appointments whose automated reminder was not sent, so the desk can call. */}
+          <Link href="/schedule/missed-reminders" className={buttonClassName({ variant: "secondary" })} data-schedule-action="missed-reminders">
+            <BellOff aria-hidden="true" className="size-4" />
+            Missed reminders
+          </Link>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
