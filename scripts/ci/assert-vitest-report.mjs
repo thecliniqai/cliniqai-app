@@ -666,6 +666,11 @@ const REQUIRED_FILES = [
   // (FF-13, FF-14).
   "tests/billing/credit-note-split.spec.ts",
   "tests/billing/refund-webhooks-db.spec.ts",
+  // CI speed-up R1-R3 (PO 2026-12-11): the docs-only classifier (paths, git mode incl. the base switch, every docs/.planning
+  // path tests/ and scripts/ name), the required-check gate verdict and the merged e2e lane-size gate.
+  "tests/ci/ci-parallel-gates.spec.ts",
+  "tests/ci/ci-parallel-classify-git.spec.ts",
+  "tests/ci/ci-parallel-literals.spec.ts",
 ];
 
 const file = process.argv[2];
