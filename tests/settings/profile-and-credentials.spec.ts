@@ -127,7 +127,8 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       const result = staffEditSchema.safeParse(input);
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.data.role).toBe("doctor");
+        // CLQ-19: the profile edit carries no role (roles change only through setMemberRoles); a `role` sent anyway is stripped.
+        expect("role" in result.data).toBe(false);
         expect(result.data.default_specialty).toBe("dental");
       }
     });
@@ -144,16 +145,17 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       expect(result.success).toBe(false);
     });
 
-    it("rejects invalid role string", () => {
+    it("CLQ-19: carries no role at all: any role value sent is stripped, never validated or applied", () => {
       const input = {
         membership_id: "550e8400-e29b-41d4-a716-446655440000",
-        full_name: "John Doe",
+        full_name: "Synthetic Staff",
         phone: "+91 98765 00000",
         role: "superadmin_invalid",
       };
 
       const result = staffEditSchema.safeParse(input);
-      expect(result.success).toBe(false);
+      expect(result.success).toBe(true);
+      if (result.success) expect("role" in result.data).toBe(false);
     });
   });
 });

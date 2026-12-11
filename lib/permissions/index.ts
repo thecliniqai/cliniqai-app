@@ -36,9 +36,9 @@ export function roleHasPerm(role: UserRole, perm: Permission): boolean {
 }
 
 /**
- * A role set, or ONE role as a one-element set. The single-role form exists only for the client components that still
- * receive a `role` prop until the CLQ-19 UI lane moves them to `roles`; server code always has the set (contexts carry
- * no single role), and `tests/security/single-role-guard.spec.ts` refuses the single form in `app/`, `features/` and `lib/`.
+ * A role set, or ONE role as a one-element set. The single-role form is for the per-role tables (scripts, unit specs);
+ * app code always passes the member's whole set, and `tests/security/single-role-guard.spec.ts` refuses the single form in
+ * `app/`, `features/`, `lib/` and `components/`.
  */
 export type RoleInput = RoleSet | UserRole;
 
@@ -106,12 +106,3 @@ export function sortRoles<R extends UserRole>(roles: readonly R[]): R[] {
   return (ROLE_ORDER as readonly R[]).filter((r) => roles.includes(r));
 }
 
-/**
- * @deprecated CLQ-19 transition only: the one role handed to a client component that still takes a single `role` prop
- * until the UI lane moves it to `roles` (the highest role, which under-grants a multi-role member in that component's
- * display; the database decides every read and write). Every call site is listed in
- * `tests/security/single-role-guard.spec.ts` (PENDING_UI_LANE) and disappears with the UI lane.
- */
-export function legacySingleRole(roles: RoleSet): UserRole {
-  return primaryRole(roles) ?? "receptionist";
-}

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { requireServiceContext } from "@/lib/auth/context";
 import { getActiveMembership } from "@/lib/auth/tenant";
-import { hasPerm, legacySingleRole } from "@/lib/permissions";
+import { hasPerm } from "@/lib/permissions";
 import { RECORD_ID, RecordLookupError, redirectIfTenantLocked, redirectIfUnauthenticated, withPageAuth } from "@/lib/auth/page";
 import { readPatientProfile, type ProfileRead } from "@/features/patients/profile-service";
 import type { ServiceContext } from "@/lib/auth/context";
@@ -36,7 +36,7 @@ async function PatientRecordLayout({ children, params }: { children: ReactNode; 
   }
   if (read.status !== "ok" || !ctx) notFound();
   return (
-    <ProfileProvider key={`${read.profile.patient.id}:${read.profile.patient.updatedAt ?? ""}`} profile={read.profile} role={legacySingleRole(ctx.roles)} tenantId={ctx.tenantId}>
+    <ProfileProvider key={`${read.profile.patient.id}:${read.profile.patient.updatedAt ?? ""}`} profile={read.profile} roles={ctx.roles} tenantId={ctx.tenantId}>
       <ChangedElsewhere domains={["schedule", "billing"]} basis={read.versions ?? undefined} />
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4" data-patient-record={read.profile.patient.id}>
         <ProfileHeader />

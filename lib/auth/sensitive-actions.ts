@@ -34,6 +34,7 @@ export const SENSITIVE_ACTIONS = {
   "staff.invite.resend": ["features/staff/actions.ts#resendInvite"],
   "staff.invite.revoke": ["features/staff/actions.ts#revokeInvite"],
   "staff.remove": ["features/staff/actions.ts#removeStaff"],
+  // CLQ-19: a staff member's profile (name, phone, credentials); no role (roles: staff.roles_set).
   "staff.role_edit": ["features/settings/actions.ts#updateStaffMember"],
   // CLQ-19 (D4): the role editor (set_member_roles; no recent-auth step, PO 2026-12-11).
   "staff.roles_set": ["features/staff/actions.ts#setMemberRoles"],
@@ -115,15 +116,12 @@ export function sensitiveEntryPoints(): Array<{ action: SensitiveAction; entry: 
  * stale session and expects `RECENT_AUTH_REQUIRED` (a new entry without a case there fails).
  *
  * D-11 list as written: subscription and mandate pages (no in-app write exists yet; a new one joins here), role grants
- * (`updateStaffMember` when the requested role is owner or admin), owner transfer, owner email change, API keys and
+ * (owner/admin invitations; CLQ-19: the role editor has no recent-auth step, PO D4), owner transfer, owner email change, API keys and
  * webhooks, data export, clinic deletion (none exists in-app), MFA unenrol. Refund/void are not on it (D-11).
  */
 export const RECENT_AUTH_ACTIONS = {
-  "staff.role_edit": {
-    level: "sensitive",
-    entries: ["features/settings/actions.ts#updateStaffMember"],
-    when: "owner or admin grant, or (11-07, review L-2) a role change of an owner or admin",
-  },
+  // CLQ-19: `staff.role_edit` (updateStaffMember) left this list: it no longer changes a role (name and profile only); roles change through
+  // setMemberRoles, which has no recent-auth step (PO 2026-12-11, D4 point 2 rejected).
   // V2-11 11-07 (review L-2): removing an owner or an admin.
   "staff.remove": { level: "sensitive", entries: ["features/staff/actions.ts#removeStaff"], when: "owner or admin target" },
   // V2-11 11-07b (review re-check of HIGH-1): an owner/admin invitation grants the role when consumed; a resend re-issues it.

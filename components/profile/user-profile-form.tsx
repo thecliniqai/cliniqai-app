@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Field } from "@/components/ui/field";
-import { Badge } from "@/components/ui/badge";
+import { RoleBadges } from "@/components/staff/role-badges";
+import { hasAnyRole, parseRoleSet } from "@/lib/permissions";
 import {
   User,
   Phone,
@@ -54,7 +55,9 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
     text: string;
   } | null>(null);
 
-  const isDoctorOrOwner = membership.role === "doctor" || membership.role === "owner";
+  // CLQ-19: every role the member holds (the stored `role` is only the highest); a doctor among them keeps the credential fields.
+  const roles = parseRoleSet(membership.roles) ?? [membership.role];
+  const isDoctorOrOwner = hasAnyRole(roles, ["doctor", "owner"]);
 
   const addDegreeChip = (deg: string) => {
     if (!qualifications.includes(deg)) {
@@ -88,23 +91,6 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         });
       }
     });
-  };
-
-  const getRoleBadge = (role: string) => {
-    switch (role.toLowerCase()) {
-      case "owner":
-        return <Badge color="primary" size="sm">Owner</Badge>;
-      case "doctor":
-        return <Badge color="info" size="sm">Doctor</Badge>;
-      case "admin":
-        return <Badge color="primary" size="sm">Admin</Badge>;
-      case "nurse":
-        return <Badge color="success" size="sm">Nurse</Badge>;
-      case "receptionist":
-        return <Badge color="warning" size="sm">Receptionist</Badge>;
-      default:
-        return <Badge color="gray" size="sm" className="capitalize">{role}</Badge>;
-    }
   };
 
   return (
@@ -142,7 +128,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                 </CardDescription>
               </div>
             </div>
-            <div>{getRoleBadge(membership.role)}</div>
+            <RoleBadges roles={roles} label="Your roles" />
           </div>
         </CardHeader>
         <CardContent className="space-y-4">

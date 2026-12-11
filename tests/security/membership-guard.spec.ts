@@ -236,22 +236,22 @@ describe("P0-02 membership guard (000019)", () => {
     });
   });
 
-  describe("action level: updateStaffMember goes through the RPC", () => {
-    it("an admin setting role 'owner' gets success:false and the row is unchanged", async () => {
+  // CLQ-19: updateStaffMember is a profile edit only (roles change through set_member_roles); a role in its input is stripped.
+  describe("action level: updateStaffMember never changes a role", () => {
+    it("an admin sending role 'owner' with a name edit: the name saves, the role does not change", async () => {
       const doctorRow = await membershipOf(doctor);
       const res = await updateStaffMember(ctxFor(adminMember), {
         membership_id: doctorRow.id,
         full_name: "Changed By Admin",
         role: "owner",
       } as never);
-      expect(res.success).toBe(false);
-      if (!res.success) expect(res.error).toMatch(/owner/i);
+      expect(res.success).toBe(true);
       const after = await membershipOf(doctor);
       expect(after.role).toBe("doctor");
-      expect(after.full_name).not.toBe("Changed By Admin");
+      expect(after.full_name).toBe("Changed By Admin");
     });
 
-    it("an owner changing a role and profile through the service succeeds", async () => {
+    it("an owner sending another role for a nurse: the profile saves, the role stays nurse", async () => {
       const nurseRow = await membershipOf(nurse);
       const res = await updateStaffMember(ctxFor(owner), {
         membership_id: nurseRow.id,
@@ -260,29 +260,19 @@ describe("P0-02 membership guard (000019)", () => {
       } as never);
       expect(res.success).toBe(true);
       const after = await membershipOf(nurse);
-      expect(after.role).toBe("receptionist");
+      expect(after.role).toBe("nurse");
       expect(after.full_name).toBe("Synthetic Front Desk");
-
-      const back = await updateStaffMember(ctxFor(owner), {
-        membership_id: nurseRow.id,
-        full_name: "Synthetic Nurse",
-        role: "nurse",
-      } as never);
-      expect(back.success).toBe(true);
-      expect((await membershipOf(nurse)).role).toBe("nurse");
+      expect((await updateStaffMember(ctxFor(owner), { membership_id: nurseRow.id, full_name: "Synthetic Nurse" } as never)).success).toBe(true);
     });
 
-    it("the sole owner demoting themselves through the service is refused", async () => {
+    it("the sole owner sending role 'doctor' for themselves stays the owner", async () => {
       const ownerRow = await membershipOf(owner);
       const res = await updateStaffMember(ctxFor(owner), {
         membership_id: ownerRow.id,
         full_name: "Synthetic Owner",
         role: "doctor",
       } as never);
-      expect(res.success).toBe(false);
-      // V2-11 11-07 (D-11, review L-2): an owner's role change needs recent authentication first; this direct service call has no request
-      // session, so the gate refuses before the database's last-owner rule (still covered in remove_member.test.sql). Nothing changed.
-      if (!res.success) expect(res.error).toMatch(/sole clinic owner|confirm it's you/i);
+      expect(res.success).toBe(true);
       expect((await membershipOf(owner)).role).toBe("owner");
     });
   });

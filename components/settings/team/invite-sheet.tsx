@@ -1,19 +1,22 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from "@/components/ui/sheet";
 import { notify } from "@/components/ui/toast";
-import { inviteStaff } from "@/features/staff/actions";
 import { inviteNotice } from "@/components/staff/invite-notice";
 import { useRecentAuth } from "@/components/auth/reauth-dialog";
+import { ASSIGNABLE_ROLES } from "@/lib/permissions";
+import type { UserRole } from "@/lib/db/types";
+import { RoleCheckboxes } from "./role-checkboxes";
+import { inviteStaff } from "@/features/staff/actions";
+import { ROLES_REQUIRED } from "./role-messages";
 
 /**
- * Invite staff (V2-11 11-03, AUTH-06 UI): email and role; `invite_staff` dedupes a pending invitation and enqueues the email in the same transaction
+ * Invite staff (V2-11 11-03, AUTH-06 UI): email and roles (CLQ-19: one or more, as checkboxes; never owner, PO D3); `invite_staff` dedupes a pending invitation and enqueues the email in the same transaction
  * (no token exists until the email is sent). Owners may invite an admin (P0-02); the server and the database enforce it too.
  * D-11 (11-07b): an admin invitation asks for recent authentication (the re-auth dialog proves it and the invite is sent once more).
  */
@@ -29,19 +32,29 @@ export function InviteSheet({
   onInvited: () => Promise<void> | void;
 }) {
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("doctor");
+  const [roles, setRoles] = useState<UserRole[]>([]);
+  const [rolesError, setRolesError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const firstBox = useRef<HTMLButtonElement>(null);
+  const options = ASSIGNABLE_ROLES.filter((r) => canInviteAdmin || r !== "admin");
   const [busy, setBusy] = useState(false);
   const { guarded, dialog: reauthDialog } = useRecentAuth();
 
   const submit = async () => {
+    if (roles.length === 0) {
+      setRolesError(ROLES_REQUIRED);
+      firstBox.current?.focus();
+      return;
+    }
+    setRolesError(null);
     setBusy(true);
     setError(null);
     try {
-      const res = await guarded(() => inviteStaff({ email: email.trim(), role }));
+      const res = await guarded(() => inviteStaff({ email: email.trim(), roles }));
       if (res.success) {
         notify.success(inviteNotice(email.trim(), res));
         setEmail("");
+        setRoles([]);
         await onInvited();
         onOpenChange(false);
       } else setError(res.error);
@@ -70,14 +83,17 @@ export function InviteSheet({
             <Field label="Email" htmlFor="invite-email" required>
               <Input id="invite-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
             </Field>
-            <Field label="Role" htmlFor="invite-role" required>
-              <NativeSelect id="invite-role" value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="doctor">Doctor</option>
-                <option value="nurse">Nurse</option>
-                <option value="receptionist">Receptionist</option>
-                {canInviteAdmin && <option value="admin">Admin</option>}
-              </NativeSelect>
-            </Field>
+            <RoleCheckboxes
+              idPrefix="invite-roles"
+              options={options}
+              value={roles}
+              onChange={(next) => {
+                setRoles(next);
+                if (next.length > 0) setRolesError(null);
+              }}
+              error={rolesError}
+              firstRef={firstBox}
+            />
           </SheetBody>
           <SheetFooter>
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>

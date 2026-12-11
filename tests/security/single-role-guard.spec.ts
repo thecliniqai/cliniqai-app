@@ -9,14 +9,13 @@
  *   2. `roleHasPerm(` (the per-role CASE) or `ROLE_PERMISSIONS[` outside the permission library and the role-audience tables;
  *   3. a single role compared with a role name: `x.role === "doctor"`, `role !== "owner"`, `"admin" === m.role`;
  *   4. `.includes(x.role)` / `.has(x.role)` (a single role tested against a list);
- *   5. `legacySingleRole(` outside the listed transition sites;
+ *   5. `legacySingleRole(` anywhere (the CLQ-19 transition helper is gone; nothing may bring a single-role prop back);
  *   6. a PostgREST filter on the derived column (`.eq("role", …)`, `.in("role", …)`): filter on `roles` (`.overlaps`, `.contains`).
  * The contexts carry no single role at all (`ServiceContext.roles`, `ActiveMembership.roles`), so most of these would also be
  * compile errors; this spec covers the rest (database rows, props, literals).
  *
- * ALLOWED lists the few hits that are not a permission decision, each with its reason. PENDING_UI_LANE lists the client
- * components and transition sites the CLQ-19 UI lane moves to `roles`; each entry must still match (a fixed site must be
- * removed from the list, so the list only shrinks).
+ * ALLOWED lists the few hits that are not a permission decision, each with its reason. There is no transition list any more:
+ * the CLQ-19 integration moved every client component to `roles`.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -31,33 +30,11 @@ const LIBRARY = new Set(["lib/permissions/index.ts", "lib/permissions/matrix.ts"
 
 /** Hits that are not a permission decision about a member (file → the exact line text fragments allowed there). */
 const ALLOWED: Record<string, { fragment: string; why: string }[]> = {
-  "features/settings/actions.ts": [
-    { fragment: 'input?.role === "owner" || input?.role === "admin"', why: "the role ASKED FOR in the legacy edit input (recent-auth step), not a held role" },
-  ],
   "features/notifications/service.ts": [
     { fragment: 'role === "owner" || role === "admin"', why: "the per-role audience table inside notificationAudienceRoles, iterated over the whole set" },
     { fragment: 'role === "doctor" || role === "receptionist" || role === "nurse"', why: "the same audience table" },
   ],
   "app/(auth)/join/page.tsx": [{ fragment: 'typeof d.role === "string"', why: "shape check of the invitation preview (display)" }],
-};
-
-/**
- * CLQ-19 transition (UI lane): client components that still take ONE role prop, and the server sites that hand it to them.
- * Display only: the database decides every read and write. Each entry disappears when the UI lane passes `roles`.
- */
-const PENDING_UI_LANE: Record<string, string[]> = {
-  "components/patients/profile/documents-tab.tsx": ['hasPerm(role, "labs:edit")'],
-  "components/patients/profile/history-tab.tsx": ['hasPerm(role, "consultations:view")'],
-  "components/patients/profile/overview-tab.tsx": ['hasPerm(role, "patients:edit")', 'role === "doctor"'],
-  "components/patients/profile/consent-tab.tsx": ['hasPerm(role, "patients:edit")', 'hasPerm(role, "exports:create")'],
-  "components/patients/profile/profile-header.tsx": ['hasPerm(role, "patients:edit")'],
-  "components/patients/profile/billing-tab.tsx": ['hasPerm(role, "billing:collect")'],
-  "components/shell/user-menu.tsx": ['role === "owner"'],
-  "components/settings/team/team-view.tsx": ['viewerRole === "owner"'],
-  "components/profile/user-profile-form.tsx": ['membership.role === "doctor"'],
-  "app/(dashboard)/layout.tsx": ["legacySingleRole(membership.roles)"],
-  "app/(dashboard)/patients/[id]/layout.tsx": ["legacySingleRole(ctx.roles)"],
-  "app/(dashboard)/schedule/page.tsx": ["legacySingleRole(ctx.roles)"],
 };
 
 function sourceFiles(dir: string): string[] {
@@ -116,7 +93,7 @@ export function scan(file: string, text: string): Hit[] {
       push("single role compared with a role name");
     }
     if (/\.(includes|has)\(\s*[\w.?]+\.role\s*\)/.test(line)) push("single role tested against a list");
-    if (/\blegacySingleRole\(/.test(line) && file !== "lib/permissions/index.ts") push("transition single role");
+    if (/\blegacySingleRole\(/.test(line)) push("transition single role");
     if (/\.(eq|neq|in|not|match)\(\s*["']role["']/.test(line)) push("filter on the derived role column");
   });
   return hits;
@@ -125,10 +102,6 @@ export function scan(file: string, text: string): Hit[] {
 function allowed(hit: Hit): boolean {
   if (LIBRARY.has(hit.file) && hit.rule !== "transition single role") return true;
   return (ALLOWED[hit.file] ?? []).some((a) => hit.text.includes(a.fragment));
-}
-
-function pending(hit: Hit): boolean {
-  return (PENDING_UI_LANE[hit.file] ?? []).some((fragment) => hit.text.includes(fragment)) || (hit.file in PENDING_UI_LANE && hit.file.startsWith("components/"));
 }
 
 describe("CLQ-19 D12: no permission decision from the derived single role", () => {
@@ -159,18 +132,9 @@ describe("CLQ-19 D12: no permission decision from the derived single role", () =
     expect(scan("features/probe.ts", clean)).toEqual([]);
   });
 
-  it("no file outside the allow-list and the UI-lane transition list decides a permission from one role", () => {
-    const offending = hits.filter((h) => !allowed(h) && !pending(h)).map((h) => `${h.file}:${h.line} ${h.rule}: ${h.text}`);
+  it("no file outside the allow-list decides a permission from one role (no transition site is left)", () => {
+    const offending = hits.filter((h) => !allowed(h)).map((h) => `${h.file}:${h.line} ${h.rule}: ${h.text}`);
     expect(offending).toEqual([]);
   });
 
-  it("every transition entry still matches (remove an entry once the UI lane moved it to roles)", () => {
-    const stale: string[] = [];
-    for (const [file, fragments] of Object.entries(PENDING_UI_LANE)) {
-      for (const fragment of fragments) {
-        if (!hits.some((h) => h.file === file && h.text.includes(fragment))) stale.push(`${file}: ${fragment}`);
-      }
-    }
-    expect(stale).toEqual([]);
-  });
 });

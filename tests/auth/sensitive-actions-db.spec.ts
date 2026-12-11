@@ -154,7 +154,7 @@ const CASES: Record<string, Call> = {
   "features/staff/actions.ts#transferOwnershipAction": () => transferOwnershipAction({ membershipId: randomUUID(), stepDown: false }, randomUUID()),
   "features/staff/actions.ts#setMemberRoles": () => setMemberRoles({ membershipId: randomUUID(), roles: ["doctor"], expectedRoles: ["nurse"] }, randomUUID()),
   "features/settings/actions.ts#updateStaffMember": () =>
-    updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", role: "doctor", default_specialty: "general_physician" } as never),
+    updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", default_specialty: "general_physician" } as never),
   "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic sensitive key", ["slots:read"]),
   "features/api-keys/actions.ts#revokeApiKey": () => revokeApiKey(randomUUID()),
   "features/api-keys/actions.ts#setApiEnabled": () => setApiEnabled(true),

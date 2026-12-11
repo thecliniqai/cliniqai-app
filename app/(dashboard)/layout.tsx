@@ -16,7 +16,7 @@ import { redirectIfUnauthenticated } from "@/lib/auth/page";
 import { HydrationBoundary } from "@tanstack/react-query";
 import { SessionShell } from "@/components/shell/session-shell";
 import { FrontDeskSheets } from "@/components/front-desk/front-desk-sheets";
-import { hasPerm, legacySingleRole } from "@/lib/permissions";
+import { hasPerm } from "@/lib/permissions";
 import { MembershipEnded } from "@/components/shell/membership-ended";
 import { ClinicPicker } from "@/components/shell/clinic-picker";
 import { listUserClinics } from "@/features/clinics/switch";
@@ -139,8 +139,7 @@ export default async function DashboardLayout({
           <SessionShell
             fallback={{
               clinicName: clinicLabel(null),
-              // CLQ-19 transition: the shell's fallback still takes one role (UI lane: `roles`); display and navigation only.
-              role: legacySingleRole(membership.roles),
+              roles: membership.roles,
               zone: null,
               clinics: [],
             }}

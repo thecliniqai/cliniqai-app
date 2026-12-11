@@ -75,7 +75,6 @@ import { RECENT_AUTH_ACTIONS } from "@/lib/auth/sensitive-actions";
 import { RECENT_AUTH_MESSAGES, recentAuthRefusal } from "@/lib/auth/recent-auth-rules";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
 import { inviteStaff, reactivateStaffAction, removeStaff, resendInvite, suspendStaffAction, transferOwnershipAction } from "@/features/staff/actions";
-import { updateStaffMember } from "@/features/settings/actions";
 import { createApiKey, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
@@ -98,8 +97,6 @@ type Call = () => Promise<unknown>;
 
 /** One case per listed entry point, with inputs that pass any validation before the gate. */
 const CASES: Record<string, Call> = {
-  "features/settings/actions.ts#updateStaffMember": () =>
-    updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", role: "admin", default_specialty: "general_physician" } as never),
   "features/staff/actions.ts#transferOwnershipAction": () => transferOwnershipAction({ membershipId: randomUUID(), stepDown: false }, randomUUID()),
   "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic recent-auth key", ["slots:read"]),
   "features/api-keys/actions.ts#revokeApiKey": () => revokeApiKey(randomUUID()),

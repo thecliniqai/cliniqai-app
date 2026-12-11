@@ -52,7 +52,7 @@ const raw = {
 
 const range = (over: Partial<typeof raw> = {}): ScheduleRange => parseScheduleRange({ ...raw, ...over }, "2031-03-03", "2031-03-09")!;
 const NOW = new Date("2031-03-03T03:00:00Z");
-const opts = { date: "2031-03-03", doctor: "all", week: false, role: "receptionist" as const, userId: RECEPTION, now: NOW };
+const opts = { date: "2031-03-03", doctor: "all", week: false, roles: ["receptionist"] as const, userId: RECEPTION, now: NOW };
 
 describe("the range a view reads", () => {
   it("is the Monday-to-Sunday week that holds the date, and the weeks before and after are the adjacent ones", () => {
@@ -159,9 +159,9 @@ describe("buildScheduleData: one date of a range", () => {
 
   it("gives each role what it may do, as the server's read did (edit, block: a doctor blocks their own column only)", () => {
     expect(buildScheduleData(range(), opts)).toMatchObject({ canEdit: true, block: { allowed: false, doctorId: null } });
-    expect(buildScheduleData(range(), { ...opts, role: "doctor", userId: DOC })).toMatchObject({ canEdit: true, block: { allowed: true, doctorId: DOC } });
-    expect(buildScheduleData(range(), { ...opts, role: "owner", userId: OWNER })).toMatchObject({ canEdit: true, block: { allowed: true, doctorId: null } });
-    expect(buildScheduleData(range(), { ...opts, role: "nurse", userId: RECEPTION })).toMatchObject({ canEdit: true, block: { allowed: false, doctorId: null } });
+    expect(buildScheduleData(range(), { ...opts, roles: ["doctor"], userId: DOC })).toMatchObject({ canEdit: true, block: { allowed: true, doctorId: DOC } });
+    expect(buildScheduleData(range(), { ...opts, roles: ["owner"], userId: OWNER })).toMatchObject({ canEdit: true, block: { allowed: true, doctorId: null } });
+    expect(buildScheduleData(range(), { ...opts, roles: ["nurse"], userId: RECEPTION })).toMatchObject({ canEdit: true, block: { allowed: false, doctorId: null } });
   });
 
   it("names a missing (doctor, date) as no slots", () => {

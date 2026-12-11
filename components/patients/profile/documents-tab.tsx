@@ -53,9 +53,9 @@ function sizeText(bytes: number): string {
  */
 export function DocumentsTab({ pageNumber, data, error }: { pageNumber: number; data: DocumentsPage | null; error: string | null }) {
   const pathname = usePathname();
-  const { profile, role, update } = useProfile();
+  const { profile, roles, update } = useProfile();
   const patientId = profile.patient.id;
-  const canEdit = hasPerm(role, "labs:edit") && !profile.patient.erased;
+  const canEdit = hasPerm(roles, "labs:edit") && !profile.patient.erased;
   const [rows, setRows] = useState<PatientDocumentRow[]>(data?.rows ?? []);
   const [voiding, setVoiding] = useState<PatientDocumentRow | null>(null);
   // V2-11 11-07 (review I M-2): the details staff set before the file goes (as the v1 upload did): title (else the file name), type,

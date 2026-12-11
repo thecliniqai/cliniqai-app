@@ -24,7 +24,7 @@ const STATUS_LABEL: Record<string, string> = { issued: "Issued", paid: "Paid", p
  * (its own read, its own correction commands).
  */
 export function BillingTab({ rows, error }: { rows: PatientInvoiceRow[] | null; error: string | null }) {
-  const { profile, role, tenantId } = useProfile();
+  const { profile, roles, tenantId } = useProfile();
   const timeZone = useClinicTimeZone();
   const [open, setOpen] = useState<string | null>(null);
 
@@ -79,8 +79,8 @@ export function BillingTab({ rows, error }: { rows: PatientInvoiceRow[] | null; 
         invoiceId={open}
         title={profile.patient.fullName}
         onOpenChange={(o) => !o && setOpen(null)}
-        canCollect={hasPerm(role, "billing:collect")}
-        canRefund={hasPerm(role, "billing:refund")}
+        canCollect={hasPerm(roles, "billing:collect")}
+        canRefund={hasPerm(roles, "billing:refund")}
       />
     </div>
   );

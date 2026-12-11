@@ -29,10 +29,10 @@ const DB_TYPE = { treatment: "treatment", dataSharing: "data_sharing" } as const
  * state to the open record (the database keeps every earlier record).
  */
 export function ConsentTab() {
-  const { profile, role, update } = useProfile();
+  const { profile, roles, update } = useProfile();
   const timeZone = useClinicTimeZone();
   const { treatment, dataSharing } = profile.consents;
-  const canEdit = hasPerm(role, "patients:edit") && !profile.patient.erased;
+  const canEdit = hasPerm(roles, "patients:edit") && !profile.patient.erased;
   const patientId = profile.patient.id;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,7 +156,7 @@ export function ConsentTab() {
         </CardContent>
       </Card>
 
-      {hasPerm(role, "exports:create") && (
+      {hasPerm(roles, "exports:create") && (
         <Card>
           <CardHeader>
             <CardTitle>Patient data export</CardTitle>

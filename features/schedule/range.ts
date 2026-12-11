@@ -9,7 +9,6 @@ import type { VisitStatus } from "@/lib/db/types";
 import { addDaysYmd, clockOf, isYmd, resolveTimeZone, todayInTz, weekdayOfYmd, ymdOf, zonedDateTimeToUtcIso } from "@/lib/datetime";
 import { emptyVersions, type Versions } from "@/lib/live/domains";
 import { hasPerm, permissionsOf, type Permission, type RoleSet } from "@/lib/permissions";
-import type { UserRole } from "@/lib/db/types";
 import { formatDoctorDisplayName } from "@/features/staff/formatters";
 import { rowActions } from "@/features/visits/state-machine";
 import { buildMonthDays, buildWeekGrid, rangeOfMonth, shiftMonth } from "./calendar";
@@ -186,12 +185,7 @@ export interface BuildOptions {
   /** Build the month grid (V2-09f; the range holds the month's six weeks). */
   month?: boolean;
   /** CLQ-19: every role the viewer holds (permissions are their union). */
-  roles?: RoleSet;
-  /**
-   * @deprecated CLQ-19 transition: the Schedule view still passes one role until the UI lane passes `roles`. Read only when
-   * `roles` is absent (a one-element set).
-   */
-  role?: UserRole;
+  roles: RoleSet;
   userId: string;
   /** The device's clock now, corrected by its offset to the server (display only). */
   now: Date;
@@ -332,7 +326,7 @@ export function buildScheduleData(range: ScheduleRange, options: BuildOptions): 
   const doctorFilter = known.has(options.doctor) ? options.doctor : "all";
   const nameOf = new Map(doctors.map((d) => [d.id, d.name]));
   const shown = doctorFilter === "all" ? doctors : doctors.filter((d) => d.id === doctorFilter);
-  const roles: RoleSet = options.roles ?? (options.role ? [options.role] : []);
+  const roles: RoleSet = options.roles;
   const permissions = [...permissionsOf(roles)];
   const canEdit = hasPerm(roles, "appointments:edit");
   const manages = hasPerm(roles, "clinic:manage");

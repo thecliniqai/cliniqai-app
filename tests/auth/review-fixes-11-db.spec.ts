@@ -6,7 +6,7 @@
  *   - HIGH-2 (11-07b): a factor enrolled through GoTrue on an unattended session (password 11 minutes old) reaches aal2 with a
  *     fresh code, yet neither the app gate nor the database accept it, at any factor age (moved back 25 h: still refused); the
  *     password and a code (`password_totp`) prove it.
- *   - L-2: demoting an admin (updateStaffMember) needs recent authentication; nothing changes without it.
+ *   - L-2 (CLQ-19): updateStaffMember no longer changes a role (roles: setMemberRoles), so it has no recent-auth step and a role sent is ignored.
  *   - MEDIUM-1: re-authentication stops after 10 attempts of one session (rate_limited, GoTrue not asked), another session of the
  *     same user still gets its own budget; the email-change confirmation shares the buckets.
  */
@@ -228,20 +228,16 @@ describe("V2-11 11-07: D-11 in the database, young factors, demotion, re-auth li
     expect(psql(`select is_active from public.webhook_subscriptions where id = '${hook!.id}'`)).toEqual(["t"]);
   }, 60_000);
 
-  it("L-2: demoting an admin needs recent authentication; nothing changes without it", async () => {
+  it("L-2 (CLQ-19): updateStaffMember cannot change a role: an admin's profile saves, the role sent is ignored, no recent-auth step", async () => {
     const admin = await addMemberToTenant(owner.tenantId, "admin");
     const membershipId = psql(`select id from public.memberships where tenant_id = '${owner.tenantId}' and user_id = '${admin.userId}'`)[0]!;
     const input = { membership_id: membershipId, full_name: "Synthetic Admin Renamed", role: "doctor", default_specialty: "general_physician" } as never;
     const stale = await signIn(owner.userEmail);
     await age(stale, 11 * 60);
     request(stale);
-    const refused = await updateStaffMember(input);
-    expect(refused).toMatchObject({ success: false, error: RECENT_AUTH_MESSAGES.password });
-    // Nothing of the edit was written (the app gate runs before the profile update; the database alone would refuse only the role).
-    expect(psql(`select role || '|' || coalesce(full_name = 'Synthetic Admin Renamed', false)::text from public.memberships where id = '${membershipId}'`)).toEqual(["admin|false"]);
-    request(await signIn(owner.userEmail));
     expect(await updateStaffMember(input)).toMatchObject({ success: true });
-    expect(psql(`select role from public.memberships where id = '${membershipId}'`)).toEqual(["doctor"]);
+    // The name changed; the roles did not (a role change goes only through the role editor, set_member_roles).
+    expect(psql(`select array_to_string(roles, ',') || '|' || role || '|' || coalesce(full_name = 'Synthetic Admin Renamed', false)::text from public.memberships where id = '${membershipId}'`)).toEqual(["admin|admin|true"]);
   }, 60_000);
 
   it("MEDIUM-1: 10 re-auth attempts per session, then rate_limited without asking GoTrue; another session has its own budget", async () => {

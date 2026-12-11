@@ -245,6 +245,9 @@
  *           = 13769 (123 database files; lane).
  *  13857 — CLQ-9 (000196): 13769 + clq9_outside_hours_overbooking 71 (new file, required) + definer_functions 6, schedule_range 9,
  *           appointment_reminders 2 = 13857 (124 database files; lane, after a db reset).
+ *  14704 — CLQ-19 (000199 multi-role staff): 13857 + clq19_multi_role 97 (new file, required) + authz_matrix 736 (8832 -> 9568: the
+ *           multi-role principal legs, generated) + 14 from files changed since the last measurement without a floor raise = 14704
+ *           (125 database files; measured on the lane stack after a db reset).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -256,7 +259,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 13857;
+export const FLOOR = 14704;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -461,6 +464,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/platform_coupon_reads.test.sql",
   // CLQ-9 (000196)
   "supabase/tests/database/clq9_outside_hours_overbooking.test.sql",
+  // CLQ-19 (000199)
+  "supabase/tests/database/clq19_multi_role.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

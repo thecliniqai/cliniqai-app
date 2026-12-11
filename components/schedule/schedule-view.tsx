@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
-import type { UserRole } from "@/lib/db/types";
+import type { RoleSet } from "@/lib/permissions";
 import { isYmd } from "@/lib/datetime";
 import type { Versions } from "@/lib/live/domains";
 import type { ScheduleView as View } from "@/features/schedule/schema";
@@ -53,7 +53,8 @@ function useWide(): boolean {
 
 export interface ScheduleViewProps {
   tenantId: string;
-  role: UserRole;
+  /** CLQ-19: every role the viewer holds (display gates only; the server and the database decide). */
+  roles: RoleSet;
   userId: string;
   /** The date the page read (the address's, or the clinic's today): the date shown while the address names none. */
   initialDate: string;
@@ -63,7 +64,7 @@ export interface ScheduleViewProps {
   versions?: Versions;
 }
 
-export function ScheduleView({ tenantId, role, userId, initialDate, defaultDoctor, versions }: ScheduleViewProps) {
+export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoctor, versions }: ScheduleViewProps) {
   const params = useSearchParams();
   const wide = useWide();
   const asked = params.get("view");
@@ -77,8 +78,8 @@ export function ScheduleView({ tenantId, role, userId, initialDate, defaultDocto
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const data = useMemo(
-    () => (raw ? buildScheduleData(raw, { date, doctor, week: view === "week", month, role, userId, now: serverNowOf(raw) }) : null),
-    [raw, date, doctor, view, month, role, userId],
+    () => (raw ? buildScheduleData(raw, { date, doctor, week: view === "week", month, roles, userId, now: serverNowOf(raw) }) : null),
+    [raw, date, doctor, view, month, roles, userId],
   );
   if (!data) {
     if (fetchStatus === "paused") return <ScheduleUnavailable offline onRetry={() => void refetch()} />;

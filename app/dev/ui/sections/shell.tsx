@@ -44,7 +44,7 @@ export function ShellSection() {
               model={owner}
               activeId="patients"
               clinicName="Asha Clinic"
-              user={{ email: "pooja.n@example.com", role: "owner" }}
+              user={{ email: "pooja.n@example.com", roles: ["owner"] }}
               navLabel="Sidebar specimen"
               className="relative flex h-full"
             />

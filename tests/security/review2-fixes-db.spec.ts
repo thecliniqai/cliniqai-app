@@ -568,7 +568,6 @@ describe("01-09 review round 2 fixes (000022)", () => {
         const res = await updateStaffMember(ctxFor(adminMember), {
           membership_id: before.id,
           full_name: before.full_name ?? "Synthetic Doctor",
-          role: "doctor",
           qualifications: before.qualifications,
           medical_council_reg_no: before.medical_council_reg_no,
           ...patch,
@@ -582,7 +581,6 @@ describe("01-09 review round 2 fixes (000022)", () => {
       const ok = await updateStaffMember(ctxFor(adminMember), {
         membership_id: before.id,
         full_name: "Synthetic Doctor Renamed",
-        role: "doctor",
         qualifications: before.qualifications,
         medical_council_reg_no: before.medical_council_reg_no,
       } as never);
@@ -592,7 +590,7 @@ describe("01-09 review round 2 fixes (000022)", () => {
       expect(after.qualifications).toBe("MBBS (synthetic)");
     });
 
-    it("IR-L3: an admin's role change to or from owner/admin is refused before any write", async () => {
+    it("an admin editing another admin's profile is refused before any write (a role sent along changes nothing)", async () => {
       const adminMember = await addMemberToTenant(A.owner.tenantId, "admin");
       const otherAdmin = await addMemberToTenant(A.owner.tenantId, "admin");
       const before = await memberRow(otherAdmin);
@@ -605,21 +603,23 @@ describe("01-09 review round 2 fixes (000022)", () => {
       expect(await memberRow(otherAdmin)).toEqual(before);
     });
 
-    it("IR-L3: an invalid profile with a role change leaves the role unchanged", async () => {
+    it("CLQ-19: a role sent to updateStaffMember is ignored: a multi-role member's set is never collapsed", async () => {
       const adminMember = await addMemberToTenant(A.owner.tenantId, "admin");
       const nurse = await addMemberToTenant(A.owner.tenantId, "nurse");
       const before = await memberRow(nurse);
+      await admin.from("memberships").update({ roles: ["nurse", "receptionist"] } as never).eq("id", before.id);
       const res = await updateStaffMember(ctxFor(adminMember), {
         membership_id: before.id,
-        full_name: before.full_name ?? "Synthetic Nurse",
-        phone: "12345",
-        role: "receptionist",
+        full_name: "Synthetic Nurse Renamed",
+        role: "nurse",
       } as never);
-      expect(res.success).toBe(false);
-      expect((await memberRow(nurse)).role).toBe("nurse");
+      expect(res.success).toBe(true);
+      expect((await memberRow(nurse)).full_name).toBe("Synthetic Nurse Renamed");
+      const { data: stored } = await admin.from("memberships").select("roles").eq("id", before.id).single();
+      expect((stored as { roles: string[] }).roles).toEqual(["nurse", "receptionist"]);
     });
 
-    it("IR-L3: when the profile write fails, the role RPC is never called", async () => {
+    it("CLQ-19: updateStaffMember never calls a role RPC (a failed profile write included)", async () => {
       const rpcSpy = vi.fn(async () => ({ data: null, error: null }));
       const existing = {
         id: "0f0f0f0f-0000-4000-8000-0000000000f0",

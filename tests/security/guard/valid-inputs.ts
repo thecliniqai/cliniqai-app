@@ -325,7 +325,6 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
     args: (a, h) => [{
       membership_id: a.membership,
       full_name: "Synthetic Guard Staff",
-      role: h.caller.role,
       default_specialty: "general_physician",
       ...acting(a),
     }],

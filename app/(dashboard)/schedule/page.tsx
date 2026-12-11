@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { HydrationBoundary } from "@tanstack/react-query";
 import { requireServiceContext } from "@/lib/auth/context";
-import { hasRole, legacySingleRole } from "@/lib/permissions";
+import { hasRole } from "@/lib/permissions";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
 import { DEFAULT_CLINIC_TZ, isYmd, resolveTimeZone, todayInTz } from "@/lib/datetime";
 import { getScheduleRange } from "@/features/schedule/queries";
@@ -58,8 +58,7 @@ async function SchedulePage(props: { searchParams: Promise<{ date?: string; view
     <HydrationBoundary state={dehydrateRequest(queryClient)}>
       <ScheduleView
         tenantId={ctx.tenantId}
-        // CLQ-19 transition: ScheduleView still takes one role (UI lane: `roles={ctx.roles}`).
-        role={legacySingleRole(ctx.roles)}
+        roles={ctx.roles}
         userId={ctx.userId}
         initialDate={date}
         // CLQ-19 (D2): anyone who holds the doctor role opens on their own schedule.

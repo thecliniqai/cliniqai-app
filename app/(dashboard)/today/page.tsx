@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import { requireServiceContext } from "@/lib/auth/context";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
-import { hasPerm } from "@/lib/permissions";
 import { getOpenAmendments, getTodayBoard } from "@/features/today/queries";
 import { groupIntoLanes, nextUp } from "@/features/today/schema";
+import { hasPerm } from "@/lib/permissions";
 import { resolveTodayMode } from "@/features/today/mode";
 import { getPatientSnapshot } from "@/features/consultation/service";
 import { activeEntitlements } from "@/lib/entitlements/require-entitlement";
@@ -25,6 +25,9 @@ import { queryKeys } from "@/lib/query/keys";
  * dashboard (`/`), queue (`/queue`) and cabin (`/cabin`), which now redirect here.
  * V2-09e 09E-03 (R-14): the page still reads the board once on the server (first paint, no spinner) and hands it to the client's
  * query for this clinic and mode (`HydrationBoundary`); every later refresh is one `GET /api/today/board` into the same query.
+ * CLQ-19 (PO D2): a member with several roles gets the union of their modes (doctor > front desk > triage, the first is the default) and the switch;
+ * without `?mode=`, the mode last chosen on this device (`today_mode` cookie) opens when they may use it. Every action offered is the union of
+ * the roles' permissions; the server and the database decide again on each request.
  */
 async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
   const { mode: requested } = await props.searchParams;
@@ -81,6 +84,7 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
           tenantId={ctx.tenantId}
           mode={mode}
           modes={modes}
+          roles={ctx.roles}
           canRegister={hasPerm(ctx.roles, "patients:edit")}
           canWalkIn={hasPerm(ctx.roles, "appointments:edit")}
           canConsult={hasPerm(ctx.roles, "consultations:edit")}

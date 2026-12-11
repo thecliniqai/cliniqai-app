@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState } from "react";
-import type { UserRole } from "@/lib/db/types";
+import type { RoleSet } from "@/lib/permissions";
 import type { PatientProfile, ProfilePatient } from "@/features/patients/profile-schema";
 
 /**
@@ -11,7 +11,8 @@ import type { PatientProfile, ProfilePatient } from "@/features/patients/profile
  */
 interface ProfileContextValue {
   profile: PatientProfile;
-  role: UserRole;
+  /** CLQ-19: every role the member holds (display gates only; the server and the database decide every read and write). */
+  roles: RoleSet;
   tenantId: string;
   update: (change: (current: PatientProfile) => PatientProfile) => void;
   setPatient: (patch: Partial<ProfilePatient>) => void;
@@ -19,11 +20,11 @@ interface ProfileContextValue {
 
 const ProfileContext = createContext<ProfileContextValue | null>(null);
 
-export function ProfileProvider({ profile: initial, role, tenantId, children }: { profile: PatientProfile; role: UserRole; tenantId: string; children: React.ReactNode }) {
+export function ProfileProvider({ profile: initial, roles, tenantId, children }: { profile: PatientProfile; roles: RoleSet; tenantId: string; children: React.ReactNode }) {
   const [profile, setProfile] = useState(initial);
   const value: ProfileContextValue = {
     profile,
-    role,
+    roles,
     tenantId,
     update: (change) => setProfile((current) => change(current)),
     setPatient: (patch) => setProfile((current) => ({ ...current, patient: { ...current.patient, ...patch } })),
