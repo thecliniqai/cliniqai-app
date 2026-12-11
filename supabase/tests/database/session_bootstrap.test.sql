@@ -118,7 +118,7 @@ select is(pg_temp.boot('401', 'c'), 'NULL', 'the owner of a clinic that is not f
 
 -- 3. The exact allow-list -------------------------------------------------------------------------------------------------------
 select is(pg_temp.path_set(pg_temp.boot('104', 'a')),
-  'clinic,clinic.id,clinic.name,clinic.zone,clinics,clinics[].id,clinics[].name,doctors,doctors[].full_name,doctors[].id,doctors[].specialty,profile,profile.full_name,profile.id,role,rx_print,rx_print.bottom_margin,rx_print.letterhead_mode,rx_print.paper_size,rx_print.top_margin,versions,versions.settings',
+  'clinic,clinic.id,clinic.name,clinic.specialties,clinic.zone,clinics,clinics[].id,clinics[].name,doctors,doctors[].full_name,doctors[].id,doctors[].specialty,profile,profile.full_name,profile.id,role,rx_print,rx_print.bottom_margin,rx_print.letterhead_mode,rx_print.paper_size,rx_print.top_margin,versions,versions.settings',
   'every key path of the answer is exactly the allow-list (a key outside it at any level fails)');
 select is(pg_temp.path_set(pg_temp.boot('101', 'a')), pg_temp.path_set(pg_temp.boot('104', 'a')), 'the owner''s answer has the same key paths as the receptionist''s (no role sees more)');
 select is((select count(*)::integer from pg_temp.paths(pg_temp.boot('101', 'a')::jsonb) p
@@ -141,7 +141,7 @@ select is(pg_temp.boot('104', 'a')::jsonb -> 'profile',
   jsonb_build_object('id', pg_temp.uid('104'), 'full_name', 'Synthetic Receptionist A'), 'profile: the caller and the display name of their membership');
 select is(pg_temp.boot('105', 'a')::jsonb #>> '{profile,full_name}', null, 'profile: a member with no display name answers null');
 select is(pg_temp.boot('104', 'a')::jsonb -> 'clinic',
-  jsonb_build_object('id', pg_temp.tid('a'), 'name', 'Synthetic 000131 Clinic A Renamed', 'zone', 'Asia/Kolkata'), 'clinic: id, name and the zone resolved case-insensitively');
+  jsonb_build_object('id', pg_temp.tid('a'), 'name', 'Synthetic 000131 Clinic A Renamed', 'zone', 'Asia/Kolkata', 'specialties', jsonb_build_array('general_physician')), 'clinic: id, name, the zone resolved case-insensitively and the effective specialities (000197: none stored = general physician)');
 select is(pg_temp.as_user(pg_temp.uid('108'), $q$ select coalesce(public.session_bootstrap('c1310000-0000-4000-8000-00000000000a')::text, 'NULL') $q$, pg_temp.tid('b')), 'NULL',
   'a member asking for one of their clinics that is not the session''s active one gets NULL (000133)');
 select is(pg_temp.boot('201', 'b')::jsonb #>> '{clinic,zone}', 'America/New_York', 'clinic: each clinic answers its own zone (tenants.timezone is NOT NULL and IANA-checked; Asia/Kolkata is only the function''s fallback)');
