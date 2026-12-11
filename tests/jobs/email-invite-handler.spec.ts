@@ -50,8 +50,10 @@ function recording(fail?: (m: EmailMessage) => Error | null) {
   return { sent, handlers };
 }
 
-async function invite(email: string): Promise<string> {
-  const { data, error } = await owner.client.rpc("invite_staff", { p_tenant: owner.tenantId, p_email: email, p_role: "doctor" });
+async function invite(email: string, roles?: string[]): Promise<string> {
+  const { data, error } = roles
+    ? await owner.client.rpc("invite_staff", { p_tenant: owner.tenantId, p_email: email, p_roles: roles })
+    : await owner.client.rpc("invite_staff", { p_tenant: owner.tenantId, p_email: email, p_role: "doctor" });
   if (error) throw new Error(`invite_staff failed: ${error.code}`);
   return (data as { id: string }).id;
 }
@@ -115,6 +117,17 @@ describe("email.invite handler", () => {
     // Only the invited address and the link's token; the job never carried the token.
     expect(job(id)).toMatchObject({ status: "done", lastError: null });
     expect(job(id).payload).not.toContain(token as string);
+  });
+
+  it("CLQ-19 (D9): an invitation for several roles names every role, in the fixed order", async () => {
+    useMailpitAlerts();
+    const email = `handler-roles-${letters(8)}@example.test`;
+    await invite(email, ["receptionist", "nurse"]);
+    const { sent, handlers } = recording();
+    await runKinds([EMAIL_INVITE_KIND], handlers, `${WORKER}:roles`);
+    const [msg] = sent.filter((m) => m.to === email);
+    expect(msg.text).toContain(`You have been invited to join ${owner.tenantName} on ClinicOS as Nurse and Receptionist.`);
+    expect(msg.html).toContain("on ClinicOS as Nurse and Receptionist.</p>");
   });
 
   it("a stale token_version (the invitation was resent) mints nothing, sends nothing, completes", async () => {

@@ -11,6 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { UserRole } from "@/lib/db/types";
 import { hasPerm, PERMISSION_KEYS, ROLE_PERMISSIONS } from "@/lib/permissions";
 import { getAdminClient } from "../helpers/supabase-admin";
+import { psql } from "../helpers/sql";
 
 const ROLES = Object.keys(ROLE_PERMISSIONS) as UserRole[];
 let sqlPairs: Set<string>;
@@ -53,5 +54,25 @@ describe("lib/permissions and authz.role_has_permission agree", () => {
       expect(hasPerm(role, key), `${role} ${key} (TS)`).toBe(want);
       expect(sqlPairs.has(`${role}|${key}`), `${role} ${key} (SQL)`).toBe(want);
     }
+  });
+});
+
+describe("CLQ-19 (D11): the union over a role set agrees with authz.roles_have_permission", () => {
+  it("every non-empty subset of the five roles × every key: TypeScript hasPerm(set) = SQL roles_have_permission(set)", () => {
+    const subsets: UserRole[][] = [];
+    for (let mask = 1; mask < 1 << ROLES.length; mask++) subsets.push(ROLES.filter((_, i) => mask & (1 << i)));
+    expect(subsets).toHaveLength(31);
+    // One SQL statement answers every (subset, key) pair.
+    const values = subsets.map((s, i) => `(${i}, array[${s.map((r) => `'${r}'`).join(",")}]::text[])`).join(",");
+    const keys = PERMISSION_KEYS.map((k) => `'${k}'`).join(",");
+    const rows = psql(
+      `select s.i || '|' || k || '|' || authz.roles_have_permission(s.roles, k) from (values ${values}) as s(i, roles) cross join unnest(array[${keys}]) k`,
+    );
+    expect(rows).toHaveLength(31 * PERMISSION_KEYS.length);
+    const mismatches = rows.filter((row) => {
+      const [i, key, answer] = row.split("|");
+      return hasPerm(subsets[Number(i)]!, key as (typeof PERMISSION_KEYS)[number]) !== (answer === "t");
+    });
+    expect(mismatches).toEqual([]);
   });
 });

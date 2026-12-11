@@ -33,7 +33,7 @@ async function rpcPage<S extends z.ZodTypeAny>(
   args: Record<string, unknown>,
   schema: S,
 ): Promise<Result<z.infer<S>>> {
-  if (!hasPerm(ctx.role, permission)) return { ok: false, error: appError("FORBIDDEN", { message: REGISTER_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, permission)) return { ok: false, error: appError("FORBIDDEN", { message: REGISTER_MESSAGES.FORBIDDEN }) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db as any).rpc(fn, { p_tenant_id: ctx.tenantId, ...args });
   if (error) {
@@ -115,7 +115,7 @@ export async function readVisitsPage(ctx: ServiceContext, query: VisitsQuery): P
   }, visitsPageSchema);
   if (!read.ok) {
     // A custom range the database refuses (reversed, over 366 days) is the one NULL a member gets for their own input.
-    if (read.error.code === "FORBIDDEN" && query.preset === "custom" && hasPerm(ctx.role, "appointments:view")) {
+    if (read.error.code === "FORBIDDEN" && query.preset === "custom" && hasPerm(ctx.roles, "appointments:view")) {
       return { ok: false, error: appError("VALIDATION_FAILED", { message: REGISTER_MESSAGES.RANGE }) };
     }
     return read;

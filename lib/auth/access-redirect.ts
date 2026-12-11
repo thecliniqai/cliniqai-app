@@ -1,4 +1,5 @@
 import type { UserRole } from "@/lib/db/types";
+import { hasAnyRole, type RoleSet } from "@/lib/permissions";
 import type { TenantAccessLevel } from "@/lib/auth/tenant";
 
 /**
@@ -27,10 +28,11 @@ export const ACCESS_DESTINATIONS = [LOCKED_OWNER_PATH, LOCKED_STAFF_PATH, ONBOAR
 export type AccessDestination = (typeof ACCESS_DESTINATIONS)[number];
 
 /** Roles that manage the clinic's subscription (the billing helper admits exactly these, `authz.billing_tenant_ids`). */
-const BILLING_ROLES: ReadonlySet<UserRole> = new Set<UserRole>(["owner", "admin"]);
+const BILLING_ROLES: readonly UserRole[] = ["owner", "admin"];
 
-export function accessRedirect(role: UserRole, level: TenantAccessLevel): AccessDestination | null {
+/** CLQ-19: `roles` is the member's whole set; holding owner or admin among them is enough. */
+export function accessRedirect(roles: RoleSet, level: TenantAccessLevel): AccessDestination | null {
   if (level === "full") return null;
   if (level === "onboarding") return ONBOARDING_BILLING_PATH;
-  return BILLING_ROLES.has(role) ? LOCKED_OWNER_PATH : LOCKED_STAFF_PATH;
+  return hasAnyRole(roles, BILLING_ROLES) ? LOCKED_OWNER_PATH : LOCKED_STAFF_PATH;
 }

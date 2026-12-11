@@ -77,7 +77,7 @@ export async function saveConsultationDraft(
   input: SaveDraftCommandInput
 ): Promise<SaveConsultationDraftResult> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "An unexpected error occurred saving draft.", "consultation.save_consultation_draft.failed") };
   }
@@ -137,7 +137,7 @@ export type GetConsultationDraftResult = { success: true; draft: ServerDraft } |
  */
 export async function getConsultationDraft(ctx: ServiceContext, visitId: string): Promise<GetConsultationDraftResult> {
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to load the consultation.", "consultation.get_consultation_draft.failed") };
   }
@@ -191,7 +191,7 @@ export async function getConsultationDraft(ctx: ServiceContext, visitId: string)
  */
 export async function getConsultAssistContext(ctx: ServiceContext): Promise<ParsedAssistContext | null> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
   } catch {
     return null;
   }
@@ -213,7 +213,7 @@ export async function getConsultAssistContext(ctx: ServiceContext): Promise<Pars
  */
 export async function getPatientSnapshot(ctx: ServiceContext, patientId: string, excludeVisitId: string | null): Promise<PatientSnapshot | null> {
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
   } catch {
     return null;
   }
@@ -278,7 +278,7 @@ export async function getPatientConsultationHistory(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
 
     // 1. Fetch visits for this patient in this tenant
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -474,7 +474,7 @@ export async function completeAndSignConsultation(
   clientRequestId: string
 ): Promise<CompleteAndSignConsultationResult> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to complete and sign consultation.", "consultation.sign.failed") };
   }
@@ -538,7 +538,7 @@ export async function reopenVisitForAmendment(
   clientRequestId: string
 ): Promise<ReopenVisitForAmendmentResult> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to reopen visit for amendment.", "consultation.reopen_visit_for_amendment.failed") };
   }
@@ -589,7 +589,7 @@ export async function finalizeVisitAmendment(
   clientRequestId: string
 ): Promise<FinalizeVisitAmendmentResult> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to finalize amendment.", "consultation.amend_finalize.failed") };
   }

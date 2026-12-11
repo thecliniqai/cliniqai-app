@@ -100,15 +100,15 @@ describe("accessRedirect: role × access level → destination (05-10b contract)
   };
   for (const level of ["full", "locked", "onboarding", "none"] as const) {
     it.each(ROLES)(`${level} × %s`, (role) => {
-      expect(accessRedirect(role, level)).toBe(expected[level](role));
+      expect(accessRedirect([role], level)).toBe(expected[level](role));
     });
   }
 
   it("every destination is outside the (dashboard) group and maps to itself for its members (no loop)", () => {
     expect([...ACCESS_DESTINATIONS].sort()).toEqual(["/billing/locked", "/billing/locked/staff", "/onboarding/billing"]);
-    expect(accessRedirect("owner", "locked")).toBe(LOCKED_OWNER_PATH);
-    expect(accessRedirect("receptionist", "locked")).toBe(LOCKED_STAFF_PATH);
-    expect(accessRedirect("receptionist", "onboarding")).toBe(ONBOARDING_BILLING_PATH);
+    expect(accessRedirect(["owner"], "locked")).toBe(LOCKED_OWNER_PATH);
+    expect(accessRedirect(["receptionist"], "locked")).toBe(LOCKED_STAFF_PATH);
+    expect(accessRedirect(["receptionist"], "onboarding")).toBe(ONBOARDING_BILLING_PATH);
   });
 
   // V2-05 05-12 (CTO, 2026-11-15): the copy members read names no internal phase, requirement or ruling id.

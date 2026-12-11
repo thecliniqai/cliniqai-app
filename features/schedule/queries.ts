@@ -18,7 +18,7 @@ export async function getScheduleRange(
   ctx: ServiceContext,
   range: { from: string; to: string; withSlots?: boolean },
 ): Promise<{ ok: true; range: ScheduleRange } | { ok: false; reason: "invalid" | "refused" | "failed" }> {
-  assertPerm(ctx.role, "appointments:view");
+  assertPerm(ctx.roles, "appointments:view");
   if (!isRangeOk(range.from, range.to)) return { ok: false, reason: "invalid" };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db as any).rpc("schedule_range", {

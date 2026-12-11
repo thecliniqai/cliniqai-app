@@ -52,7 +52,7 @@ export async function uploadLabDocument(ctx: ServiceContext, formData: FormData)
 
   try {
     // labs:edit: the key of the patient_documents and lab-storage rules (V2-05 05-02c; before: patients:edit).
-    assertPerm(ctx.role, "labs:edit");
+    assertPerm(ctx.roles, "labs:edit");
     const session = ctx;
 
     // 1. Extract and validate file
@@ -276,7 +276,7 @@ export async function getPatientDocuments(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "labs:view");
+    assertPerm(ctx.roles, "labs:view");
     const session = ctx;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -319,7 +319,7 @@ export async function getDocumentSignedUrl(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "labs:view");
+    assertPerm(ctx.roles, "labs:view");
     const session = ctx;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -368,7 +368,7 @@ export async function generateDocumentShareToken(ctx: ServiceContext, documentId
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "labs:view");
+    assertPerm(ctx.roles, "labs:view");
     const session = ctx;
 
     const parseResult = generateShareTokenSchema.safeParse({ document_id: documentId });
@@ -432,7 +432,7 @@ export async function shareLabReportViaWhatsApp(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "labs:view");
+    assertPerm(ctx.roles, "labs:view");
     const session = ctx;
 
     // 1. Fetch document record joined with patient and tenant

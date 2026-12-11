@@ -36,7 +36,7 @@ async function handleGet(_request: NextRequest, { params }: RouteContext) {
   const { catalogue, version, shard: rawShard } = await params;
   const shard = parseShardIndex(rawShard);
   if (!isCatalogue(catalogue) || !isVersion(version) || shard === null) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
-  if (!hasPerm(resolved.ctx.role, CATALOGUE_PERMISSION[catalogue])) return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE });
+  if (!hasPerm(resolved.ctx.roles, CATALOGUE_PERMISSION[catalogue])) return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE });
 
   const result = await getReferenceShard(resolved.ctx, catalogue, shard);
   if (!result.ok) return NextResponse.json({ error: "The reference catalogue could not be read." }, { status: 500, headers: NO_STORE });

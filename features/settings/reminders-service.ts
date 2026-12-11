@@ -26,7 +26,7 @@ const DEFAULT_QUOTA = 200;
 
 /** The clinic's settings and this month's count (the rule of `private.messages_sent_this_month`, read through RLS). */
 export async function getReminderSettings(ctx: ServiceContext): Promise<ReminderSettings | null> {
-  assertPerm(ctx.role, "clinic:manage");
+  assertPerm(ctx.roles, "clinic:manage");
   const db = ctx.db;
   const [{ data: config, error: configError }, { data: tenant }] = await Promise.all([
     db
@@ -67,7 +67,7 @@ export type UpdateReminderSettingsResult =
 
 export async function updateReminderSettings(ctx: ServiceContext, input: ReminderSettingsInput): Promise<UpdateReminderSettingsResult> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const parsed = reminderSettingsSchema.safeParse(input);
     if (!parsed.success) {
       const fieldErrors: Record<string, string[]> = {};

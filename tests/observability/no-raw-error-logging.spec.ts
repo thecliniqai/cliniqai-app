@@ -73,7 +73,7 @@ function fakeDb(respond: (table: string, op: string) => Result): ServiceContext[
 }
 
 function ctxWith(db: ServiceContext["db"]): ServiceContext {
-  return { userId: USER_ID, tenantId: TENANT_ID, role: "owner", actorType: "user", db };
+  return { userId: USER_ID, tenantId: TENANT_ID, roles: ["owner"], actorType: "user", db };
 }
 
 let stdout: MockInstance;

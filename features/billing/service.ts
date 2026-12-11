@@ -81,8 +81,8 @@ export const INVOICE_LOCKED_MESSAGE = "Money was already taken on this bill. Ref
  * (consultations:edit) who is the visit's doctor (Sign & Bill, R-7). Read on the caller's client, in their clinic.
  */
 async function mayInvoiceVisit(ctx: ServiceContext, visitId: string): Promise<boolean> {
-  if (hasPerm(ctx.role, "billing:collect")) return true;
-  if (!hasPerm(ctx.role, "consultations:edit")) return false;
+  if (hasPerm(ctx.roles, "billing:collect")) return true;
+  if (!hasPerm(ctx.roles, "consultations:edit")) return false;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db.from("visits") as any)
     .select("doctor_id")
@@ -331,7 +331,7 @@ export async function collectPayment(
     };
   }
   // PO-3: only collectors (owner, admin, receptionist) collect; the command repeats it.
-  if (!hasPerm(ctx.role, "billing:collect")) {
+  if (!hasPerm(ctx.roles, "billing:collect")) {
     return { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
   }
   const data = parseResult.data;
@@ -511,7 +511,7 @@ export async function recordPayment(
   }
 
   // PO-3: only collectors (owner, admin, receptionist) record payments; the payments INSERT policy repeats it (000056).
-  if (!hasPerm(ctx.role, "billing:collect")) {
+  if (!hasPerm(ctx.roles, "billing:collect")) {
     return { success: false, error: RECORD_PAYMENT_MESSAGES.FORBIDDEN };
   }
 
@@ -580,7 +580,7 @@ export async function getVisitBillingDetails(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
     const session = ctx;
 
     // The visit's LIVE invoice (V2-10 10-04, F-4: a cancelled or void bill is closed and the visit is billed again), newest first so several never
@@ -683,7 +683,7 @@ const METHOD_ORDER: readonly PaymentMethod[] = ["cash", "upi", "card"];
  * another clinic, another doctor's visit (without billing:collect) or a role with neither permission. Money is converted to integer paise here (D-1).
  */
 export async function getSignAndBillContext(ctx: ServiceContext, visitId: string): Promise<Result<SignAndBillContext>> {
-  if (!hasPerm(ctx.role, "consultations:edit") && !hasPerm(ctx.role, "billing:collect")) {
+  if (!hasPerm(ctx.roles, "consultations:edit") && !hasPerm(ctx.roles, "billing:collect")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SIGN_AND_BILL_CONTEXT_MESSAGES.FORBIDDEN }) };
   }
   if (!z.string().guid().safeParse(visitId).success) {
@@ -814,7 +814,7 @@ function lineValidationError(issues: z.ZodIssue[]): Result<never> {
 
 /** PO-3: only collectors (owner, admin, receptionist) change a bill; the command repeats it. */
 function lineForbidden(ctx: ServiceContext): Result<never> | null {
-  return hasPerm(ctx.role, "billing:collect") ? null : { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
+  return hasPerm(ctx.roles, "billing:collect") ? null : { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
 }
 
 async function callInvoiceLineCommand(
@@ -1001,7 +1001,7 @@ function correctionValidationError(issues: z.ZodIssue[]): Result<never> {
  * (`INVOICE_HAS_PAYMENTS`) and a closed one (`INVOICE_NOT_REFUNDABLE`), and writes the `invoice.cancel` audit row with the reason code.
  */
 export async function cancelInvoice(ctx: ServiceContext, input: CancelInvoiceInput): Promise<Result<InvoiceCorrectionValue>> {
-  if (!hasPerm(ctx.role, "billing:collect")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
+  if (!hasPerm(ctx.roles, "billing:collect")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_COLLECT_FORBIDDEN_MESSAGE }) };
   const parsed = cancelInvoiceSchema.safeParse(input);
   if (!parsed.success) return correctionValidationError(parsed.error.issues);
   const data = parsed.data;
@@ -1019,7 +1019,7 @@ export async function cancelInvoice(ctx: ServiceContext, input: CancelInvoiceInp
  * balance reappears is issued again. `billing:refund` (owner, admin).
  */
 export async function refundPayment(ctx: ServiceContext, input: RefundPaymentInput): Promise<Result<InvoiceCorrectionValue>> {
-  if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
+  if (!hasPerm(ctx.roles, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
   const parsed = refundPaymentSchema.safeParse(input);
   if (!parsed.success) return correctionValidationError(parsed.error.issues);
   const data = parsed.data;
@@ -1043,7 +1043,7 @@ export async function refundPayment(ctx: ServiceContext, input: RefundPaymentInp
  * database refunds each method's money by that method (one row per method); `payment_method` is still accepted (API stable) and ignored.
  */
 export async function voidInvoice(ctx: ServiceContext, input: VoidInvoiceInput): Promise<Result<InvoiceCorrectionValue>> {
-  if (!hasPerm(ctx.role, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
+  if (!hasPerm(ctx.roles, "billing:refund")) return { ok: false, error: appError("FORBIDDEN", { message: BILLING_REFUND_FORBIDDEN_MESSAGE }) };
   const parsed = voidInvoiceSchema.safeParse(input);
   if (!parsed.success) return correctionValidationError(parsed.error.issues);
   const data = parsed.data;
@@ -1074,7 +1074,7 @@ export const INVOICE_SHEET_MESSAGES = {
  * answers NULL for another clinic or a role without billing:view. Money is converted to integer paise here (D-1).
  */
 export async function getInvoiceSheet(ctx: ServiceContext, invoiceId: string): Promise<Result<InvoiceSheet>> {
-  if (!hasPerm(ctx.role, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: INVOICE_SHEET_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: INVOICE_SHEET_MESSAGES.FORBIDDEN }) };
   if (!z.string().guid().safeParse(invoiceId).success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: INVOICE_SHEET_MESSAGES.NOT_FOUND }) };
   }
@@ -1216,13 +1216,13 @@ export async function completeAndBillConsultation(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     const session = ctx;
     const data = parseResult.data;
 
     // 0. PO-3: collecting at the doctor's desk needs billing:collect (the owner of a solo clinic holds it). A doctor
     // without it is refused BEFORE anything is signed or billed; the modal offers only "route to reception" to them.
-    if (data.payment_collected && !hasPerm(ctx.role, "billing:collect")) {
+    if (data.payment_collected && !hasPerm(ctx.roles, "billing:collect")) {
       return { success: false, error: BILLING_COLLECT_FORBIDDEN_MESSAGE, code: "FORBIDDEN" };
     }
 
@@ -1369,7 +1369,7 @@ export type GetReceiptViewResult =
  */
 export async function getReceiptView(ctx: ServiceContext, invoiceId: string): Promise<GetReceiptViewResult> {
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
     if (!z.string().guid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
     const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
     if (!payload) return { success: false, error: "Invoice not found or access denied." };
@@ -1387,7 +1387,7 @@ export async function getInvoiceReceiptPdfSignedUrl(
   invoiceId: string
 ): Promise<GetReceiptPdfResult> {
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
     if (!z.string().guid().safeParse(invoiceId).success) return { success: false, error: "Invoice not found or access denied." };
     const payload = await compileReceiptPayload(ctx.db, ctx.tenantId, invoiceId);
     if (!payload || payload.invoice_id !== invoiceId) {
@@ -1419,7 +1419,7 @@ export async function shareReceiptViaWhatsApp(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "billing:view");
+    assertPerm(ctx.roles, "billing:view");
     const session = ctx;
 
     // 1. Fetch invoice record joined with patient and tenant
@@ -1554,7 +1554,7 @@ export async function sendConsolidatedConsultationWhatsApp(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "prescriptions:view");
+    assertPerm(ctx.roles, "prescriptions:view");
     const session = ctx;
 
     // 1. Fetch visit and verify tenant access

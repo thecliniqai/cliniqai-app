@@ -1,5 +1,6 @@
 "use server";
 
+import { hasRole } from "@/lib/permissions";
 import { z } from "zod";
 import { resolveServiceContext } from "@/lib/auth/context";
 import { aiFailureMessage, type AiFailureCode } from "@/lib/integrations/ai/errors";
@@ -37,7 +38,7 @@ export async function generateScribeDraft(input: unknown): Promise<ScribeActionR
     // A signed-out caller gets the guard's own fixed text (the client's sign-out handling keys on it).
     return resolved.reason === "unauthenticated" ? { ok: false, code, message: resolved.error } : fail(code, false);
   }
-  const owner = resolved.ctx.role === "owner";
+  const owner = hasRole(resolved.ctx.roles, "owner");
   const parsed = scribeInputSchema.safeParse(input);
   if (!parsed.success) return fail("could_not_draft", owner);
   try {

@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient, ACTIVE_TENANT_COOKIE_MAX_AGE_SECONDS } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/db/types";
+import { primaryRole, type RoleSet } from "@/lib/permissions";
 import { getSessionClaims, isClinicId, listActiveMemberships } from "@/lib/auth/tenant";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -16,7 +17,10 @@ import { getRequestId } from "@/lib/log/request-id";
 export interface UserClinic {
   id: string;
   name: string;
+  /** The highest role (D12): display only (the clinic picker's caption). */
   role: UserRole;
+  /** CLQ-19: every role the member holds in that clinic. */
+  roles: RoleSet;
   /** The clinic's `tenants.timezone` as stored (the shell resolves it; V2-09d). */
   timeZone: string | null;
 }
@@ -61,7 +65,7 @@ export async function listUserClinics(): Promise<UserClinic[]> {
     return [];
   }
   return rows
-    .map((m) => ({ id: m.tenantId, name: m.clinicName?.trim() || "Clinic", role: m.role, timeZone: m.timeZone }))
+    .map((m) => ({ id: m.tenantId, name: m.clinicName?.trim() || "Clinic", role: primaryRole(m.roles) ?? "receptionist", roles: m.roles, timeZone: m.timeZone }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 

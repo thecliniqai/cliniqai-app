@@ -209,7 +209,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     const value = header.slice(CONTEXT_COOKIE.length + 1).split(";")[0]!;
     const p = payloadOf(value);
     expect(Object.keys(p).sort()).toEqual(["exp", "iat", "lvl", "pin", "role", "sid", "tid", "uid", "v"]);
-    expect(p).toMatchObject({ uid: receptionist.userId, sid: await sessionIdOf(receptionist.client), tid: owner.tenantId, role: "receptionist", lvl: "full", pin: owner.tenantId });
+    expect(p).toMatchObject({ uid: receptionist.userId, sid: await sessionIdOf(receptionist.client), tid: owner.tenantId, roles: ["receptionist"], lvl: "full", pin: owner.tenantId });
     expect(Number(p.exp) - Number(p.iat)).toBe(CONTEXT_COOKIE_TTL_SECONDS);
     expect(value).not.toContain(receptionist.userEmail);
   });
@@ -254,7 +254,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     try {
       request(receptionist.client, device);
       const ctx = await requireServiceContext("appointments:view");
-      expect(ctx).toMatchObject({ tenantId: owner.tenantId, role: "receptionist" });
+      expect(ctx).toMatchObject({ tenantId: owner.tenantId, roles: ["receptionist"] });
       expect(contextLookups().sort()).toEqual(["from:memberships", "rpc:my_tenant_access"]);
       expect(state.sets).toEqual([]);
     } finally {
@@ -281,7 +281,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     // A correctly signed cookie of this session that says "locked" (as one issued before a renewal would).
     const p = payloadOf(device[CONTEXT_COOKIE]!);
     const locked = signContext(
-      { userId: String(p.uid), sessionId: String(p.sid), tenantId: String(p.tid), role: "owner", level: "locked", pin: String(p.pin) },
+      { userId: String(p.uid), sessionId: String(p.sid), tenantId: String(p.tid), roles: ["owner"], level: "locked", pin: String(p.pin) },
       SECRET,
     );
     request(owner.client, { ...device, [CONTEXT_COOKIE]: locked }, "render");
@@ -299,7 +299,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     request(receptionist.client, device, "render");
     const ctx = await requireServiceContext("appointments:view");
     await getTenantAccessLevel(owner.tenantId);
-    expect(ctx).toMatchObject({ tenantId: owner.tenantId, role: "receptionist", userId: receptionist.userId });
+    expect(ctx).toMatchObject({ tenantId: owner.tenantId, roles: ["receptionist"], userId: receptionist.userId });
     expect(contextLookups()).toEqual([]);
   });
 
@@ -307,11 +307,11 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
     const device = await issueFor(receptionist.client);
     const value = device[CONTEXT_COOKIE]!;
     const mac = value.split(".")[1];
-    const forged = `${Buffer.from(JSON.stringify({ ...payloadOf(value), role: "owner" })).toString("base64url")}.${mac}`;
+    const forged = `${Buffer.from(JSON.stringify({ ...payloadOf(value), roles: ["owner"] })).toString("base64url")}.${mac}`;
 
     // Changed signature: the forged role is not believed.
     request(receptionist.client, { ...device, [CONTEXT_COOKIE]: forged });
-    expect((await getActiveMembership()).role).toBe("receptionist");
+    expect((await getActiveMembership()).roles).toEqual(["receptionist"]);
     expect(state.calls).toContain("from:memberships");
 
     // Another user presenting it (a shared front-desk device, the next sign-in) gets their own context from the database.
@@ -321,7 +321,7 @@ describe("V2-09d request context and session-context cookie (local stack)", () =
 
     // Another pin than the one it was issued under (none at all).
     request(receptionist.client, { [CONTEXT_COOKIE]: value });
-    expect(await getActiveMembership()).toMatchObject({ tenantId: owner.tenantId, role: "receptionist" });
+    expect(await getActiveMembership()).toMatchObject({ tenantId: owner.tenantId, roles: ["receptionist"] });
     expect(state.calls).toContain("from:memberships");
   });
 

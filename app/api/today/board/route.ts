@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { CONTEXT_FAILURE_MESSAGE, resolveServiceContext } from "@/lib/auth/context";
 import { getTodayBoard } from "@/features/today/queries";
-import { resolveMode } from "@/features/today/schema";
+import { resolveMode, TODAY_MODE_COOKIE } from "@/features/today/schema";
 import { clinicChangedResponse } from "@/lib/live/clinic-guard";
 import { timedRoute } from "@/lib/observability/server-timing";
 
@@ -39,7 +39,7 @@ async function handleGet(request: NextRequest) {
   const ctx = resolved.ctx;
   const changed = clinicChangedResponse(request, ctx.tenantId, NO_STORE);
   if (changed) return changed;
-  const mode = resolveMode(ctx.role, request.nextUrl.searchParams.get("mode"));
+  const mode = resolveMode(ctx.roles, request.nextUrl.searchParams.get("mode"), request.cookies.get(TODAY_MODE_COOKIE)?.value);
   const result = await getTodayBoard(ctx, { mode, doctorId: mode === "doctor" ? ctx.userId : undefined });
   if (!result.ok) {
     return NextResponse.json({ error: "Today could not be loaded." }, { status: 500, headers: NO_STORE });

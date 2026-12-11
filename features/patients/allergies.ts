@@ -51,7 +51,7 @@ export async function recordPatientAllergies(ctx: ServiceContext, input: RecordA
   if (!id.success || !parsed.success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: RECORD_ALLERGIES_MESSAGES.VALIDATION_FAILED }) };
   }
-  if (!hasPerm(ctx.role, "patients:edit") || !hasPerm(ctx.role, "consultations:view")) {
+  if (!hasPerm(ctx.roles, "patients:edit") || !hasPerm(ctx.roles, "consultations:view")) {
     return { ok: false, error: appError("FORBIDDEN", { message: RECORD_ALLERGIES_MESSAGES.FORBIDDEN }) };
   }
   const outcome = await callCommand(

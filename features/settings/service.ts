@@ -1,6 +1,6 @@
 import "server-only";
 
-import { assertPerm } from "@/lib/permissions";
+import { assertPerm, hasAnyRole, hasRole, parseRoleSet, primaryRole, type RoleSet } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
 import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
@@ -70,7 +70,7 @@ function sameText(a: unknown, b: unknown): boolean {
 }
 
 function canManageOthers(ctx: ServiceContext): boolean {
-  return ctx.role === "owner" || ctx.role === "admin";
+  return hasAnyRole(ctx.roles, ["owner", "admin"]);
 }
 
 export type UpdateClinicSettingsResult =
@@ -84,7 +84,7 @@ export async function updateClinicSettings(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
 
     const parseResult = clinicSettingsSchema.safeParse(input);
@@ -195,7 +195,7 @@ export async function updateStatutorySettings(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
 
     const parseResult = statutorySettingsSchema.safeParse(input);
@@ -256,7 +256,7 @@ export type UpdateRxPrintSettingsResult =
 export async function updateRxPrintSettings(ctx: ServiceContext, input: RxPrintSettingsInput): Promise<UpdateRxPrintSettingsResult> {
   const supabase = ctx.db;
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const parseResult = rxPrintSettingsSchema.safeParse(input);
     if (!parseResult.success) {
       return {
@@ -383,7 +383,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
 
     const parseResult = staffEditSchema.safeParse(input);
@@ -408,18 +408,23 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       return { success: false, error: "Staff member not found or access denied." };
     }
 
-    const roleChanging = data.role !== existing.role;
+    // CLQ-19: the target's role SET decides (the stored `role` is only its highest role). `role` in the input is the legacy
+    // single-role change (until the role editor calls setMemberRoles): absent, or equal to the highest role the form showed,
+    // means "no role change", so a profile edit never collapses a multi-role member to one role.
+    const existingRoles: RoleSet = parseRoleSet(existing.roles) ?? [];
+    const existingOwnerOrAdmin = hasAnyRole(existingRoles, ["owner", "admin"]);
+    const roleChanging = data.role !== undefined && data.role !== primaryRole(existingRoles);
     const isSelf = existing.user_id === session.userId;
-    const isOwner = ctx.role === "owner";
+    const isOwner = hasRole(ctx.roles, "owner");
 
     // Owner/admin grants and changes to an owner/admin row are owner-only (change_member_role enforces it too); refuse
     // before any write so a refused role change never leaves a half-applied edit (IR-L3).
-    if (roleChanging && !isOwner && (OWNER_ADMIN.has(data.role) || OWNER_ADMIN.has(existing.role))) {
+    if (roleChanging && !isOwner && (OWNER_ADMIN.has(data.role!) || existingOwnerOrAdmin)) {
       return { success: false, error: roleChangeErrorMessage({ message: "owner_required" }) };
     }
     // V2-11 11-07 (D-11, review L-2): changing the role of an owner or an admin (a demotion included) needs recent authentication,
     // before any write; the database repeats it (change_member_role, migration 000175).
-    if (roleChanging && (OWNER_ADMIN.has(data.role) || OWNER_ADMIN.has(existing.role))) {
+    if (roleChanging && (OWNER_ADMIN.has(data.role!) || existingOwnerOrAdmin)) {
       const recent = await requireRecentAuth("staff.role_edit", "sensitive");
       if (!recent.ok) return { success: false, error: recent.error };
     }
@@ -456,7 +461,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       delete updatePayload.qualifications;
       delete updatePayload.medical_council_reg_no;
 
-      if (OWNER_ADMIN.has(existing.role)) {
+      if (existingOwnerOrAdmin) {
         if (
           !sameText(updatePayload.full_name, existing.full_name) ||
           !sameText(updatePayload.phone, existing.phone)
@@ -499,7 +504,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
           name: "change_member_role",
           args: { p_membership_id: string; p_role: string }
         ) => Promise<{ data: Membership | null; error: { message?: string; code?: string } | null }>
-      )("change_member_role", { p_membership_id: data.membership_id, p_role: data.role });
+      )("change_member_role", { p_membership_id: data.membership_id, p_role: data.role! });
 
       if (roleErr) {
         if (roleErr.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("staff.role_edit") };
@@ -517,7 +522,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       entityId: data.membership_id,
       metadata: {
         target_user_id: existing.user_id,
-        role: data.role,
+        role: roleChanging ? data.role : primaryRole(existingRoles),
         full_name: data.full_name,
       },
     });

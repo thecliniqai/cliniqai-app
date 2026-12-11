@@ -43,7 +43,7 @@ export const PROFILE_MESSAGES = {
 type Rpc = { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: unknown }> };
 
 async function rpcRead<S extends z.ZodTypeAny>(ctx: ServiceContext, permission: Permission, fn: string, args: Record<string, unknown>, schema: S): Promise<Result<z.infer<S> | null>> {
-  if (!hasPerm(ctx.role, permission)) return { ok: false, error: appError("FORBIDDEN", { message: PROFILE_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, permission)) return { ok: false, error: appError("FORBIDDEN", { message: PROFILE_MESSAGES.FORBIDDEN }) };
   const { data, error } = await (ctx.db as unknown as Rpc).rpc(fn, { p_tenant_id: ctx.tenantId, ...args });
   if (error) {
     log.error({ event: `patients.${fn}.failed`, code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
@@ -284,7 +284,7 @@ const invoiceRowSchema = z.object({
 
 /** The record's Billing tab: the patient's bills (billing:view, RLS), newest first, at most 50, in one statement with what was paid and refunded. */
 export async function readPatientInvoices(ctx: ServiceContext, patientId: string): Promise<Result<PatientInvoiceRow[]>> {
-  if (!hasPerm(ctx.role, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: PROFILE_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: PROFILE_MESSAGES.FORBIDDEN }) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db.from("invoices") as any)
     .select("id, invoice_number, status, created_at, total_amount, payments(amount), invoice_refunds(amount)")
@@ -339,7 +339,7 @@ export async function voidPatientDocument(ctx: ServiceContext, input: { document
   if (reason.length < VOID_REASON_MIN || reason.length > VOID_REASON_MAX) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: VOID_DOCUMENT_MESSAGES.VALIDATION_FAILED }) };
   }
-  if (!hasPerm(ctx.role, "labs:edit")) return { ok: false, error: appError("FORBIDDEN", { message: VOID_DOCUMENT_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "labs:edit")) return { ok: false, error: appError("FORBIDDEN", { message: VOID_DOCUMENT_MESSAGES.FORBIDDEN }) };
   const outcome = await callCommand(
     ctx,
     "void_patient_document",
@@ -365,7 +365,7 @@ export const AI_OBJECTION_MESSAGES = {
  * audit row (existing triggers). Idempotent by value.
  */
 export async function setPatientAiObjection(ctx: ServiceContext, patientId: string, objected: boolean): Promise<Result<{ aiObjected: boolean; aiObjectedAt: string | null }>> {
-  if (!hasPerm(ctx.role, "patients:edit")) return { ok: false, error: appError("FORBIDDEN", { message: AI_OBJECTION_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "patients:edit")) return { ok: false, error: appError("FORBIDDEN", { message: AI_OBJECTION_MESSAGES.FORBIDDEN }) };
   if (!z.string().uuid().safeParse(patientId).success || typeof objected !== "boolean") {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: AI_OBJECTION_MESSAGES.INTERNAL }) };
   }

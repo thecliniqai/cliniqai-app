@@ -32,7 +32,7 @@ let stderr: MockInstance;
 beforeEach(() => {
   stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-  mocks.resolve.mockResolvedValue({ ok: true, ctx: { userId: USER, tenantId: TENANT, role: "receptionist", actorType: "user", db: { rpc: mocks.rpc } } });
+  mocks.resolve.mockResolvedValue({ ok: true, ctx: { userId: USER, tenantId: TENANT, roles: ["receptionist"], actorType: "user", db: { rpc: mocks.rpc } } });
 });
 
 afterEach(() => {

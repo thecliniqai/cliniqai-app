@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, UserRole } from "@/lib/db/types";
+import type { Database } from "@/lib/db/types";
 import { createClient } from "@/lib/supabase/server";
 import {
   ActiveClinicMembershipEndedError,
@@ -16,7 +16,7 @@ import {
   type RequiredAccess,
 } from "@/lib/auth/tenant";
 import type { GuardOptions } from "@/lib/auth/sensitive-actions";
-import { assertPerm, PermissionDeniedError, type Permission } from "@/lib/permissions";
+import { assertPerm, PermissionDeniedError, type Permission, type RoleSet } from "@/lib/permissions";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -34,7 +34,11 @@ export const CONTEXT_FAILURE_MESSAGE = "We could not verify your clinic access. 
 export interface ServiceContext {
   userId: string;
   tenantId: string;
-  role: UserRole;
+  /**
+   * CLQ-19: every role the member holds (canonical order). Permissions are their union: decide with
+   * `hasPerm(ctx.roles, …)` / `hasRole(ctx.roles, …)`, never with a single role (D12).
+   */
+  roles: RoleSet;
   actorType: "user";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: SupabaseClient<Database, any, any>;
@@ -55,7 +59,7 @@ export async function resolveGuardedMembership(
   const sensitive = options.sensitive;
   const membership = await getActiveMembership(undefined, { fromDatabase: sensitive !== undefined });
   if (permission) {
-    assertPerm(membership.role, permission);
+    assertPerm(membership.roles, permission);
   }
   if (sensitive === undefined) {
     // V2-05 05-10a (SUB-02): a locked or onboarding clinic reaches only the billing paths (`access: "billing"`).
@@ -83,7 +87,7 @@ export async function requireServiceContext(
   return {
     userId: membership.userId,
     tenantId: membership.tenantId,
-    role: membership.role,
+    roles: membership.roles,
     actorType: "user",
     db,
   };

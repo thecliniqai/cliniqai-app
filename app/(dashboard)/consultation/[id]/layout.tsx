@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveMembership } from "@/lib/auth/tenant";
 import { hasPerm } from "@/lib/permissions";
-import { navForRole } from "@/lib/nav/nav-for-role";
+import { navForRoles } from "@/lib/nav/nav-for-role";
 import { RECORD_ID, RecordLookupError, redirectIfTenantLocked, redirectIfUnauthenticated, withPageAuth } from "@/lib/auth/page";
 
 /**
@@ -25,8 +25,8 @@ async function ConsultationLayout({ children, params }: { children: ReactNode; p
   let homeIfDenied: string | null = null;
   try {
     const membership = await getActiveMembership();
-    if (!hasPerm(membership.role, "consultations:view")) {
-      homeIfDenied = navForRole(membership.role).home;
+    if (!hasPerm(membership.roles, "consultations:view")) {
+      homeIfDenied = navForRoles(membership.roles).home;
       throw new ConsultationDenied();
     }
     const supabase = await createClient();

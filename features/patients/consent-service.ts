@@ -99,7 +99,7 @@ export async function recordConsent(
   if (!id.success || !patient.success || !PURPOSES.includes(input.purpose) || !["granted", "withdrawn"].includes(input.status)) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: RECORD_CONSENT_MESSAGES.VALIDATION_FAILED }) };
   }
-  if (!hasPerm(ctx.role, "patients:edit")) {
+  if (!hasPerm(ctx.roles, "patients:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: RECORD_CONSENT_MESSAGES.FORBIDDEN }) };
   }
   const outcome = await callCommand(
@@ -126,7 +126,7 @@ export async function recordConsent(
  * Immutable history: previous rows are never overwritten.
  */
 export async function getCurrentConsent(ctx: ServiceContext, patientId: string, consentType: string): Promise<CurrentConsentState> {
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
   const purpose = toConsentPurpose(consentType);
   if (!purpose) return { consentType, status: "none" };
 
@@ -153,7 +153,7 @@ async function recordMany(
   fallback: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    assertPerm(ctx.role, "patients:edit");
+    assertPerm(ctx.roles, "patients:edit");
     for (const purpose of purposes) {
       // These card toggles carry no request id from the client: each record is its own request (a retry appends one more
       // record of the same state, which the latest-wins rule reads the same).

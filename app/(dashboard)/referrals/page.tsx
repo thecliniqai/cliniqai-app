@@ -38,7 +38,7 @@ async function ReferralsPage(props: ReferralsPageProps) {
   const filters = readUrlFilters(REFERRAL_FILTER_SPEC, params);
   const cursor = decodeCursor(firstParam(params.cursor));
   const pageNumber = cursor ? Math.min(Math.max(1, Number.parseInt(firstParam(params.page) ?? "1", 10) || 1), 100_000) : 1;
-  const clinical = hasPerm(ctx.role, "consultations:view");
+  const clinical = hasPerm(ctx.roles, "consultations:view");
   const result = clinical ? await readReferralsPage(ctx, { ...filters, cursor }) : null;
 
   return (
@@ -49,8 +49,8 @@ async function ReferralsPage(props: ReferralsPageProps) {
         data={result?.ok ? result.value : null}
         error={result && !result.ok ? result.error.message : null}
         restricted={!clinical}
-        canEdit={hasPerm(ctx.role, "consultations:edit")}
-        canManageClinic={hasPerm(ctx.role, "clinic:manage")}
+        canEdit={hasPerm(ctx.roles, "consultations:edit")}
+        canManageClinic={hasPerm(ctx.roles, "clinic:manage")}
       />
     </div>
   );

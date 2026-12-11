@@ -2,15 +2,26 @@ import "server-only";
 
 import type { ServiceContext } from "@/lib/auth/context";
 import { formatDoctorDisplayName, formatStaffDisplayName } from "./formatters";
+import { isDirectoryDoctor } from "./doctors";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { appError, type Result } from "@/lib/errors/app-error";
 import { callCommand } from "@/lib/commands/call-command";
 import { clientRequestIdSchema } from "@/lib/commands/request-id";
-import { hasPerm } from "@/lib/permissions";
+import { hasAnyRole, hasPerm, hasRole, parseRoleSet, primaryRole, type RoleSet } from "@/lib/permissions";
 import { z } from "zod";
 import { mapDbError, type DbErrorMessages } from "@/lib/db/errors";
-import { membershipIdInputSchema, teamPageSchema, transferOwnershipInputSchema, type RemoveStaffInput, type TeamPage } from "./schema";
+import {
+  membershipIdInputSchema,
+  roleSetSchema,
+  setMemberRolesInputSchema,
+  teamPageSchema,
+  transferOwnershipInputSchema,
+  type RemoveStaffInput,
+  type SetMemberRolesInput,
+  type TeamPage,
+} from "./schema";
+import type { UserRole } from "@/lib/db/types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -19,11 +30,16 @@ export interface TenantDoctorInfo {
   membershipId: string;
   name: string; // e.g. "Dr. Sarah Jenkins"
   fullName: string | null;
+  /** The highest role (D12): display only. */
   role: string;
+  /** CLQ-19: every role the member holds. */
+  roles: RoleSet;
   specialty: string;
   default_slot_duration_minutes: number;
   availability_schedule: any | null;
 }
+
+export { isDirectoryDoctor } from "./doctors";
 
 /**
  * The clinic's doctors. By default only ACTIVE memberships (pickers and booking: a removed or suspended doctor is not
@@ -44,7 +60,7 @@ export async function getTenantDoctorDirectory(
 
     let query = (supabase.from("memberships") as any)
       .select(
-        "id, user_id, tenant_id, role, full_name, default_specialty, default_slot_duration_minutes, availability_schedule"
+        "id, user_id, tenant_id, role, roles, full_name, default_specialty, default_slot_duration_minutes, availability_schedule"
       )
       .eq("tenant_id", session.tenantId);
     if (!options.includeInactive) query = query.eq("status", "active");
@@ -57,20 +73,20 @@ export async function getTenantDoctorDirectory(
 
     const ownerPracticing = tenant?.owner_is_practicing_doctor ?? true;
 
-    // Doctors (V2-08 R-2): role == 'doctor' OR (owner when practicing). An admin is never a visit's doctor, with
-    // credentials or without (the database refuses non-clinicians, 000099 G-9).
-    const doctorMembers = memberRows.filter((m: any) => {
-      if (m.role === "doctor") return true;
-      if (m.role === "owner" && ownerPracticing) return true;
-      return false;
-    });
+    // Doctors (V2-08 R-2, CLQ-19 D1): anyone who HOLDS the doctor role (with any other roles), OR the owner when the clinic
+    // says the owner practises (D5 rejected: the setting stays). The admin role alone never makes a member a doctor (the
+    // database refuses non-clinicians, 000099 G-9).
+    const doctorMembers = memberRows
+      .map((m: any) => ({ ...m, roles: parseRoleSet(m.roles) ?? [] }))
+      .filter((m: any) => isDirectoryDoctor(m.roles, ownerPracticing));
 
     return doctorMembers.map((m: any, index: number) => ({
       id: m.user_id,
       membershipId: m.id,
       name: formatDoctorDisplayName(m.full_name, index + 1),
       fullName: m.full_name || null,
-      role: m.role,
+      role: primaryRole(m.roles) ?? m.role,
+      roles: m.roles,
       specialty: m.default_specialty || "general_physician",
       default_slot_duration_minutes: m.default_slot_duration_minutes || 15,
       availability_schedule: m.availability_schedule || null,
@@ -86,7 +102,10 @@ export interface TenantStaffInfo {
   membershipId: string;
   name: string;
   fullName: string | null;
+  /** The highest role (D12): display only. */
   role: string;
+  /** CLQ-19: every role the member holds. */
+  roles: RoleSet;
   specialty?: string;
 }
 
@@ -97,7 +116,7 @@ export async function getTenantStaffDirectory(ctx: ServiceContext): Promise<Tena
 
     // Active staff only (V2-05 05-05): a removed member is not part of the clinic's staff any more.
     const { data: memberRows, error } = await (supabase.from("memberships") as any)
-      .select("id, user_id, tenant_id, role, full_name, default_specialty")
+      .select("id, user_id, tenant_id, role, roles, full_name, default_specialty")
       .eq("tenant_id", session.tenantId)
       .eq("status", "active");
 
@@ -106,14 +125,18 @@ export async function getTenantStaffDirectory(ctx: ServiceContext): Promise<Tena
       return [];
     }
 
-    return memberRows.map((m: any, index: number) => ({
-      id: m.user_id,
-      membershipId: m.id,
-      name: formatStaffDisplayName(m.full_name, m.role, index + 1),
-      fullName: m.full_name || null,
-      role: m.role,
-      specialty: m.default_specialty,
-    }));
+    return memberRows.map((m: any, index: number) => {
+      const roles = parseRoleSet(m.roles) ?? [];
+      return {
+        id: m.user_id,
+        membershipId: m.id,
+        name: formatStaffDisplayName(m.full_name, roles, index + 1),
+        fullName: m.full_name || null,
+        role: primaryRole(roles) ?? m.role,
+        roles,
+        specialty: m.default_specialty,
+      };
+    });
   } catch (err) {
     log.error({ event: "staff.directory.failed", code: errorTag(err), requestId: await getRequestId(), tenantId: ctx.tenantId });
     return [];
@@ -158,9 +181,9 @@ export const REMOVE_STAFF_MESSAGES: DbErrorMessages = {
 
 /** V2-11 11-07 (review L-2): whether the membership is an owner or an admin of the session's clinic (RLS-scoped read; false when not found). */
 export async function targetIsOwnerOrAdmin(ctx: ServiceContext, membershipId: string): Promise<boolean> {
-  const { data } = await ctx.db.from("memberships").select("role").eq("id", membershipId).eq("tenant_id", ctx.tenantId).maybeSingle();
-  const role = (data as { role?: unknown } | null)?.role;
-  return role === "owner" || role === "admin";
+  const { data } = await ctx.db.from("memberships").select("roles").eq("id", membershipId).eq("tenant_id", ctx.tenantId).maybeSingle();
+  // CLQ-19: holding owner or admin among the target's roles.
+  return hasAnyRole(parseRoleSet((data as { roles?: unknown } | null)?.roles) ?? [], ["owner", "admin"]);
 }
 
 /**
@@ -275,7 +298,7 @@ async function memberStatusCommand(
   const id = clientRequestIdSchema.safeParse(clientRequestId);
   const member = membershipIdInputSchema.safeParse({ membershipId });
   if (!id.success || !member.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: TEAM_MESSAGES.VALIDATION_FAILED }) };
-  if (!hasPerm(ctx.role, "staff:invite")) return { ok: false, error: appError("FORBIDDEN", { message: TEAM_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "staff:invite")) return { ok: false, error: appError("FORBIDDEN", { message: TEAM_MESSAGES.FORBIDDEN }) };
   const outcome = await callCommand(
     ctx,
     fn,
@@ -313,7 +336,7 @@ export async function transferOwnership(
   const id = clientRequestIdSchema.safeParse(clientRequestId);
   const parsed = transferOwnershipInputSchema.safeParse(input);
   if (!id.success || !parsed.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: TEAM_MESSAGES.VALIDATION_FAILED }) };
-  if (ctx.role !== "owner") return { ok: false, error: appError("FORBIDDEN", { message: TEAM_MESSAGES.OWNER_REQUIRED, reason: "OWNER_REQUIRED" }) };
+  if (!hasRole(ctx.roles, "owner")) return { ok: false, error: appError("FORBIDDEN", { message: TEAM_MESSAGES.OWNER_REQUIRED, reason: "OWNER_REQUIRED" }) };
   const outcome = await callCommand(
     ctx,
     "transfer_ownership",
@@ -324,4 +347,106 @@ export async function transferOwnership(
   );
   if (!outcome.ok) return { ok: false, error: outcome.error };
   return { ok: true, value: { membershipId: outcome.value.membership_id, callerRole: outcome.value.caller_role } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// CLQ-19: the role editor (set_member_roles, migration 000199; D4, D6, D8)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Fixed texts for the `set_member_roles` refusals; never database text. */
+export const SET_ROLES_MESSAGES = {
+  FORBIDDEN: "Only a clinic owner or admin can change roles.",
+  MEMBER_NOT_FOUND: "Staff member not found.",
+  NOT_FOUND: "Staff member not found.",
+  MEMBER_NOT_ACTIVE: "This staff member is not active. Reactivate them first.",
+  OWNER_VIA_TRANSFER: "The owner role cannot be given or changed here. Use Make owner to transfer ownership.",
+  STALE_ROLES: "Someone changed this person's roles meanwhile. Review their current roles and try again.",
+  LAST_ADMIN: "The clinic needs at least one admin. Make someone else an admin before removing this admin role.",
+  INPUT_INVALID: "Choose at least one role.",
+  VALIDATION_FAILED: "Choose at least one role.",
+  CLIENT_REQUEST_ID_REQUIRED: "Choose at least one role.",
+  IDEMPOTENCY_MISMATCH: "This change was already sent with other roles. Reload the page and try again.",
+  ACTOR_INVALID: "Please sign in again.",
+  INTERNAL: "The roles could not be saved. Try again.",
+} as const satisfies DbErrorMessages;
+
+const setRolesResultSchema = z.object({
+  membership_id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  roles: roleSetSchema,
+  role: z.enum(["owner", "admin", "doctor", "nurse", "receptionist"]),
+  added: z.array(z.enum(["owner", "admin", "doctor", "nurse", "receptionist"])),
+  removed: z.array(z.enum(["owner", "admin", "doctor", "nurse", "receptionist"])),
+  future_visits: z.number().int().min(0),
+  changed: z.boolean(),
+  replayed: z.boolean(),
+  versions: z.record(z.string(), z.number()).optional(),
+});
+
+/** What the role editor did: the stored set, what changed, and (D6) the doctor's upcoming bookings left in place when doctor was removed. */
+export interface SetMemberRolesValue {
+  membershipId: string;
+  userId: string;
+  roles: UserRole[];
+  added: UserRole[];
+  removed: UserRole[];
+  /** Booked future visits still with this member after doctor was removed (D6 warning); 0 otherwise. */
+  futureVisits: number;
+  changed: boolean;
+  replayed: boolean;
+  versions: Record<string, number>;
+}
+
+/**
+ * CLQ-19 (D4): sets a member's roles through `set_member_roles`. Owner or admin (staff:invite) of the session's clinic; the
+ * tenant is the session's (`callCommand` passes `ctx.tenantId`), never input. The database re-checks the caller under the
+ * per-clinic lock, refuses owner (OWNER_VIA_TRANSFER), a stale editor (STALE_ROLES) and the last admin dropping their own
+ * admin role (LAST_ADMIN), and audits `staff.member.roles_changed`.
+ */
+export async function updateMemberRoles(
+  ctx: ServiceContext,
+  input: SetMemberRolesInput,
+  clientRequestId: string,
+): Promise<Result<SetMemberRolesValue>> {
+  if (!hasPerm(ctx.roles, "staff:invite")) return { ok: false, error: appError("FORBIDDEN", { message: SET_ROLES_MESSAGES.FORBIDDEN }) };
+  const id = clientRequestIdSchema.safeParse(clientRequestId);
+  if (!id.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: SET_ROLES_MESSAGES.INTERNAL }) };
+  const raw = (input ?? {}) as { roles?: unknown };
+  // Owner is never set here: the database's own refusal text, before the schema's generic one.
+  if (Array.isArray(raw.roles) && raw.roles.includes("owner")) {
+    return { ok: false, error: appError("VALIDATION_FAILED", { message: SET_ROLES_MESSAGES.OWNER_VIA_TRANSFER, reason: "OWNER_VIA_TRANSFER" }) };
+  }
+  const parsed = setMemberRolesInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: appError("VALIDATION_FAILED", { message: parsed.error.issues[0]?.message ?? SET_ROLES_MESSAGES.VALIDATION_FAILED }) };
+  }
+  const outcome = await callCommand(
+    ctx,
+    "set_member_roles",
+    {
+      p_membership_id: parsed.data.membershipId,
+      p_roles: parsed.data.roles,
+      p_expected_roles: parsed.data.expectedRoles,
+      p_client_request_id: id.data,
+    },
+    setRolesResultSchema,
+    SET_ROLES_MESSAGES,
+    { event: "staff.set_member_roles.failed" },
+  );
+  if (!outcome.ok) return { ok: false, error: outcome.error };
+  const v = outcome.value;
+  return {
+    ok: true,
+    value: {
+      membershipId: v.membership_id,
+      userId: v.user_id,
+      roles: v.roles,
+      added: v.added,
+      removed: v.removed,
+      futureVisits: v.future_visits,
+      changed: v.changed,
+      replayed: v.replayed,
+      versions: v.versions ?? {},
+    },
+  };
 }

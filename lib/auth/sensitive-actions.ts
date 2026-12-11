@@ -35,6 +35,8 @@ export const SENSITIVE_ACTIONS = {
   "staff.invite.revoke": ["features/staff/actions.ts#revokeInvite"],
   "staff.remove": ["features/staff/actions.ts#removeStaff"],
   "staff.role_edit": ["features/settings/actions.ts#updateStaffMember"],
+  // CLQ-19 (D4): the role editor (set_member_roles; no recent-auth step, PO 2026-12-11).
+  "staff.roles_set": ["features/staff/actions.ts#setMemberRoles"],
   // V2-11 11-03 (D-6, D-7): suspend, reactivate, owner transfer (transfer and admin grants also pass lib/auth/recent-auth-site.ts, 11-04).
   "staff.suspend": ["features/staff/actions.ts#suspendStaffAction"],
   "staff.reactivate": ["features/staff/actions.ts#reactivateStaffAction"],

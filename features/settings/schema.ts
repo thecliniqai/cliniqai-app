@@ -187,7 +187,11 @@ export const staffEditSchema = z.object({
   membership_id: z.string().guid("Invalid membership ID"),
   full_name: z.string().min(2, "Full name must be at least 2 characters."),
   phone: optionalIndianPhone,
-  role: z.enum(["owner", "admin", "doctor", "receptionist", "nurse"]),
+  /**
+   * Legacy single-role change (CLQ-19 expand): optional. The role editor sets roles through `setMemberRoles`; a profile
+   * edit leaves it out (or sends the highest role it showed) and the roles stay as they are.
+   */
+  role: z.enum(["owner", "admin", "doctor", "receptionist", "nurse"]).optional(),
   medical_council_reg_no: z.string().optional().nullable(),
   qualifications: z.string().optional().nullable(),
   default_specialty: z.string().default("general_physician"),

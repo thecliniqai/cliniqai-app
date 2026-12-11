@@ -14,6 +14,7 @@ const valid = () => ({
   profile: { id: U, full_name: "Synthetic Owner" },
   clinic: { id: T, name: "Synthetic Clinic", zone: "Asia/Kolkata" },
   role: "owner",
+  roles: ["owner"],
   doctors: [{ id: D, full_name: "Synthetic Doctor", specialty: "general_medicine" }],
   clinics: [{ id: T, name: "Synthetic Clinic" }],
   rx_print: { paper_size: "A4", letterhead_mode: "blank_paper", top_margin: null, bottom_margin: null },
@@ -53,6 +54,12 @@ describe("parseSessionBootstrap: the allow-list", () => {
     expect(parseSessionBootstrap({ ...valid(), role: "admin", roles: ["admin", "doctor"] })).toEqual({ ...valid(), role: "admin", roles: ["admin", "doctor"] });
     expect(parseSessionBootstrap({ ...valid(), roles: ["owner", "superuser"] })).toBeNull();
     expect(parseSessionBootstrap({ ...valid(), roles: [] })).toBeNull();
+    // A set the database never stores: a duplicate, owner with another role, or no list at all (an older answer).
+    expect(parseSessionBootstrap({ ...valid(), role: "admin", roles: ["admin", "admin"] })).toBeNull();
+    expect(parseSessionBootstrap({ ...valid(), roles: ["owner", "doctor"] })).toBeNull();
+    const withoutRoles: Record<string, unknown> = valid();
+    delete withoutRoles.roles;
+    expect(parseSessionBootstrap(withoutRoles)).toBeNull();
   });
 
   it("refuses null (the function's answer for a non-member) and a non-object", () => {

@@ -22,6 +22,8 @@ import {
   isFocusMode,
   isRootPath,
   navForRole,
+  navForRoles,
+  BOTTOM_BAR_MAX,
   navParent,
   screenTitle,
   type NavModel,
@@ -202,5 +204,28 @@ describe("paths: active destination, titles, root, Back parent, focus mode", () 
     expect(isFocusMode("/consultation/abc")).toBe(true);
     expect(isFocusMode("/consultation")).toBe(false);
     expect(isFocusMode("/patients/abc")).toBe(false);
+  });
+});
+
+describe("CLQ-19: the navigation of a member with several roles is the union", () => {
+  const hrefs = (m: NavModel) => [...m.primary, ...m.secondary].map((d) => `${d.group}:${d.href}`);
+
+  it("receptionist + nurse: Collections from the desk, Schedule primary (the desk's group wins over the nurse's), at most four on the BottomBar", () => {
+    const m = navForRoles(["nurse", "receptionist"]);
+    expect(hrefs(m)).toContain("primary:/billing/collections");
+    expect(hrefs(m)).toContain("primary:/schedule");
+    expect(m.bottom.length).toBeLessThanOrEqual(BOTTOM_BAR_MAX);
+    expect(hrefs(navForRole("nurse"))).not.toContain("primary:/billing/collections");
+  });
+
+  it("admin + doctor: Team and the settings (admin) and \"My Schedule\" (doctor)", () => {
+    const m = navForRoles(["admin", "doctor"]);
+    expect(hrefs(m)).toContain("secondary:/settings/team");
+    expect(m.primary.find((d) => d.href === "/schedule")?.label).toBe("My Schedule");
+    expect(navForRole("admin").primary.find((d) => d.href === "/schedule")?.label).toBe("Schedule");
+  });
+
+  it("one role gives exactly the single-role model", () => {
+    for (const role of ROLES) expect(navForRoles([role])).toEqual(navForRole(role));
   });
 });

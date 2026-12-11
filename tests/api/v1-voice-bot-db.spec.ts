@@ -52,7 +52,7 @@ function req(path: string, init: { method?: string; key?: string | null; body?: 
 }
 
 function ownerCtx(): ServiceContext {
-  return { userId: owner.userId, tenantId: owner.tenantId, role: "owner", actorType: "user", db: owner.client };
+  return { userId: owner.userId, tenantId: owner.tenantId, roles: ["owner"], actorType: "user", db: owner.client };
 }
 
 async function newKey(scopes: string[]): Promise<string> {

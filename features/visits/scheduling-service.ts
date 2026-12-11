@@ -67,7 +67,7 @@ export async function createScheduleBlock(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "appointments:edit");
+    assertPerm(ctx.roles, "appointments:edit");
     const session = ctx;
 
     const parseResult = createScheduleBlockSchema.safeParse(input);
@@ -84,7 +84,7 @@ export async function createScheduleBlock(
     const isClinicWide = !data.doctor_id;
 
     if (isTargetingOther || isClinicWide) {
-      assertPerm(ctx.role, "clinic:manage");
+      assertPerm(ctx.roles, "clinic:manage");
     }
     // A targeted doctor must belong to the caller's clinic (P0-13: the FK and RLS do not check this).
     if (isTargetingOther && data.doctor_id && !(await memberOfTenant(ctx, data.doctor_id))) {
@@ -141,7 +141,7 @@ export async function deleteScheduleBlock(ctx: ServiceContext, blockId: string):
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "appointments:edit");
+    assertPerm(ctx.roles, "appointments:edit");
     const session = ctx;
 
     if (!blockId) {
@@ -165,7 +165,7 @@ export async function deleteScheduleBlock(ctx: ServiceContext, blockId: string):
     const isOtherDoctors = Boolean(block.doctor_id) && block.doctor_id !== session.userId;
     const isClinicWide = !block.doctor_id;
     if (isOtherDoctors || isClinicWide) {
-      assertPerm(ctx.role, "clinic:manage");
+      assertPerm(ctx.roles, "clinic:manage");
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -217,7 +217,7 @@ export async function getScheduleBlocksForDate(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
     const session = ctx;
 
     const filterByDoctor = Boolean(doctorId && doctorId !== "all");
@@ -278,7 +278,7 @@ export async function checkSlotAvailability(
   // filter string below) or any database error yields `available: false` with `checkFailed: true`.
   const failed: CheckSlotResult = { available: false, checkFailed: true };
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
   } catch {
     return failed;
   }
@@ -462,7 +462,7 @@ export async function registerAndBook(
   }
   const data = parsed.data;
 
-  if (!hasPerm(ctx.role, "appointments:edit") || (data.new_patient && !hasPerm(ctx.role, "patients:edit"))) {
+  if (!hasPerm(ctx.roles, "appointments:edit") || (data.new_patient && !hasPerm(ctx.roles, "patients:edit"))) {
     return { ok: false, error: appError("FORBIDDEN", { message: BOOKING_COMMAND_MESSAGES.FORBIDDEN }) };
   }
 
@@ -558,7 +558,7 @@ export async function getAvailableSlots(
   /** The visit being rescheduled: its own slot is listed again (V2-08 08-04a). */
   excludeVisitId?: string
 ): Promise<Result<AvailableSlot[]>> {
-  if (!hasPerm(ctx.role, "appointments:view")) {
+  if (!hasPerm(ctx.roles, "appointments:view")) {
     return { ok: false, error: appError("FORBIDDEN", { message: AVAILABLE_SLOTS_MESSAGES.FORBIDDEN }) };
   }
   if (!isUuid(doctorId) || !isDateOnly(date) || (excludeVisitId !== undefined && !isUuid(excludeVisitId))) {
@@ -672,7 +672,7 @@ export async function getSlotBoard(
   date: string,
   excludeVisitId?: string
 ): Promise<Result<SlotBoard>> {
-  if (!hasPerm(ctx.role, "appointments:view")) {
+  if (!hasPerm(ctx.roles, "appointments:view")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SLOT_BOARD_MESSAGES.FORBIDDEN }) };
   }
   if (!isUuid(doctorId) || !isDateOnly(date) || (excludeVisitId !== undefined && !isUuid(excludeVisitId))) {
@@ -719,7 +719,7 @@ export async function getSlotBoard(
  * before the confirm; the booking command decides again. Another clinic's doctor is NOT_FOUND. `appointments:view`.
  */
 export async function checkSlot(ctx: ServiceContext, input: SlotCheckInput): Promise<Result<SlotCheck>> {
-  if (!hasPerm(ctx.role, "appointments:view")) {
+  if (!hasPerm(ctx.roles, "appointments:view")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SLOT_BOARD_MESSAGES.FORBIDDEN }) };
   }
   const valid = slotCheckInputSchema.safeParse(input);
@@ -789,7 +789,7 @@ export async function getSlotSuggestionContext(
   doctorId: string,
   patientId: string | null
 ): Promise<Result<SlotAssist>> {
-  if (!hasPerm(ctx.role, "appointments:view")) {
+  if (!hasPerm(ctx.roles, "appointments:view")) {
     return { ok: false, error: appError("FORBIDDEN", { message: AVAILABLE_SLOTS_MESSAGES.FORBIDDEN }) };
   }
   if (!isUuid(doctorId) || (patientId !== null && !isUuid(patientId))) {
@@ -832,7 +832,7 @@ export const RESCHEDULE_TARGET_MESSAGES = {
  * caller's own session so RLS decides, `appointments:view`. A visit with no appointment time (a walk-in) is not found here.
  */
 export async function getRescheduleTarget(ctx: ServiceContext, visitId: string): Promise<Result<RescheduleTarget>> {
-  if (!hasPerm(ctx.role, "appointments:view")) {
+  if (!hasPerm(ctx.roles, "appointments:view")) {
     return { ok: false, error: appError("FORBIDDEN", { message: RESCHEDULE_TARGET_MESSAGES.FORBIDDEN }) };
   }
   if (!isUuid(visitId)) return { ok: false, error: appError("NOT_FOUND", { message: RESCHEDULE_TARGET_MESSAGES.NOT_FOUND }) };
@@ -924,7 +924,7 @@ export async function rescheduleVisit(
   const id = clientRequestIdSchema.safeParse(clientRequestId);
   if (!parsed.success) return invalidInput(parsed.error);
   if (!id.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: SCHEDULING_COMMAND_MESSAGES.VALIDATION_FAILED }) };
-  if (!hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SCHEDULING_COMMAND_MESSAGES.FORBIDDEN }) };
   }
   const data = parsed.data;
@@ -991,7 +991,7 @@ export async function cancelVisit(
   const id = clientRequestIdSchema.safeParse(clientRequestId);
   if (!parsed.success) return invalidInput(parsed.error);
   if (!id.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: SCHEDULING_COMMAND_MESSAGES.VALIDATION_FAILED }) };
-  if (!hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SCHEDULING_COMMAND_MESSAGES.FORBIDDEN }) };
   }
   const data = parsed.data;
@@ -1045,7 +1045,7 @@ export async function markNoShow(
 ): Promise<Result<MarkNoShowValue>> {
   const input = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!input.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: SCHEDULING_COMMAND_MESSAGES.VALIDATION_FAILED }) };
-  if (!hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SCHEDULING_COMMAND_MESSAGES.FORBIDDEN }) };
   }
   const outcome = await callCommand(
@@ -1085,7 +1085,7 @@ export async function confirmAppointment(
 ): Promise<Result<ConfirmAppointmentValue>> {
   const input = z.object({ visit: z.string().guid(), request: clientRequestIdSchema }).safeParse({ visit: visitId, request: clientRequestId });
   if (!input.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: SCHEDULING_COMMAND_MESSAGES.VALIDATION_FAILED }) };
-  if (!hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: SCHEDULING_COMMAND_MESSAGES.FORBIDDEN }) };
   }
   const outcome = await callCommand(

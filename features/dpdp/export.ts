@@ -106,7 +106,7 @@ export async function exportPatientDpdpArchive(
   patientId: string,
   options?: ExportPatientDpdpArchiveOptions
 ): Promise<DpdpExportBundle> {
-  assertPerm(ctx.role, DPDP_EXPORT_PERMISSION);
+  assertPerm(ctx.roles, DPDP_EXPORT_PERMISSION);
   const supabase = ctx.db;
   const tenantId = ctx.tenantId;
 

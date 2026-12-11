@@ -63,7 +63,7 @@ export async function createRequest(
 ): Promise<Result<{ requestId: string; dueAt: string }>> {
   const parsed = createRequestSchema.safeParse(input);
   if (!parsed.success || !clientRequestIdSchema.safeParse(clientRequestId).success) return invalid();
-  if (!hasPerm(ctx.role, "privacy:request")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "privacy:request")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
   const out = await callCommand(
     ctx,
     "privacy_request_create",
@@ -88,7 +88,7 @@ export async function decideRequest(
 ): Promise<Result<{ status: string; decision: PrivacyDecision; cooloffUntil: string | null }>> {
   const parsed = decideRequestSchema.safeParse(input);
   if (!parsed.success || !clientRequestIdSchema.safeParse(clientRequestId).success) return invalid();
-  if (!hasPerm(ctx.role, "privacy:decide")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "privacy:decide")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
   const out = await callCommand(
     ctx,
     "privacy_request_decide",
@@ -109,7 +109,7 @@ export async function decideRequest(
 export async function withdrawRequest(ctx: ServiceContext, input: unknown, clientRequestId: string): Promise<Result<{ status: string }>> {
   const parsed = withdrawRequestSchema.safeParse(input);
   if (!parsed.success || !clientRequestIdSchema.safeParse(clientRequestId).success) return invalid();
-  if (!hasPerm(ctx.role, "privacy:request")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "privacy:request")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
   const out = await callCommand(
     ctx,
     "privacy_request_withdraw",
@@ -125,7 +125,7 @@ export async function withdrawRequest(ctx: ServiceContext, input: unknown, clien
 export async function liftRestriction(ctx: ServiceContext, input: unknown, clientRequestId: string): Promise<Result<{ restricted: false }>> {
   const parsed = liftRestrictionSchema.safeParse(input);
   if (!parsed.success || !clientRequestIdSchema.safeParse(clientRequestId).success) return invalid();
-  if (!hasPerm(ctx.role, "privacy:decide")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "privacy:decide")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
   const out = await callCommand(
     ctx,
     "patient_restriction_lift",
@@ -141,7 +141,7 @@ export async function liftRestriction(ctx: ServiceContext, input: unknown, clien
 export async function setRetention(ctx: ServiceContext, input: unknown, clientRequestId: string): Promise<Result<{ clinicalYears: number }>> {
   const parsed = retentionSettingsSchema.safeParse(input);
   if (!parsed.success || !clientRequestIdSchema.safeParse(clientRequestId).success) return invalid();
-  if (!hasPerm(ctx.role, "privacy:decide")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "privacy:decide")) return { ok: false, error: appError("FORBIDDEN", { message: MESSAGES.FORBIDDEN }) };
   const out = await callCommand(
     ctx,
     "retention_settings_set",

@@ -1,5 +1,6 @@
 import type { UserRole } from "@/lib/db/types";
-import { ROLE_PERMISSIONS, type Permission } from "@/lib/permissions/matrix";
+import type { Permission } from "@/lib/permissions/matrix";
+import { permissionsOf, ROLE_ORDER, type RoleSet } from "@/lib/permissions";
 
 /**
  * The navigation model (V2-06 06-04b; INFORMATION_ARCHITECTURE §3.2, §3.3, §3.5; 06-UI-SPEC §6; R-8, R-34).
@@ -184,19 +185,43 @@ function holds(permissions: readonly Permission[], permission: Permission): bool
   return permissions.includes("*") || permissions.includes(permission);
 }
 
-function labelFor(spec: DestinationSpec, role: UserRole): string {
-  return typeof spec.label === "string" ? spec.label : (spec.label[role] ?? spec.label.default);
+/** A destination's name for a member: the override of the first held role (canonical order) that has one, else the default. */
+function labelFor(spec: DestinationSpec, roles: RoleSet): string {
+  if (typeof spec.label === "string") return spec.label;
+  for (const role of ROLE_ORDER) if (roles.includes(role) && spec.label[role]) return spec.label[role]!;
+  return spec.label.default;
 }
 
-export function navForRole(role: UserRole, permissions: readonly Permission[] = ROLE_PERMISSIONS[role] ?? []): NavModel {
+/** CLQ-19: a destination's group for a member: primary when any held role has it primary, else secondary when any has it, else hidden. */
+function groupFor(spec: DestinationSpec, roles: RoleSet): NavGroup | undefined {
+  let group: NavGroup | undefined;
+  for (const role of roles) {
+    const g = spec.audience[role];
+    if (g === "primary") return "primary";
+    if (g) group = g;
+  }
+  return group;
+}
+
+/** One role's navigation (the role-audience table as before): {@link navForRoles} with a one-role set. */
+export function navForRole(role: UserRole, permissions?: readonly Permission[]): NavModel {
+  return navForRoles([role], permissions);
+}
+
+/**
+ * CLQ-19 (D11): the navigation of a member holding `roles`: every destination any role offers, in its best group (primary
+ * over secondary), offered when the union of the roles' permissions holds its permission. The BottomBar still takes at
+ * most {@link BOTTOM_BAR_MAX}; the rest of the primary group goes to More (C8).
+ */
+export function navForRoles(roles: RoleSet, permissions: readonly Permission[] = [...permissionsOf(roles)]): NavModel {
   const offered: Array<NavDestination & { bottomRank: number; onBottomBar: boolean }> = [];
   for (const spec of DESTINATIONS) {
-    const group = spec.audience[role];
+    const group = groupFor(spec, roles);
     if (!group || !holds(permissions, spec.permission)) continue;
     offered.push({
       id: spec.id,
       href: spec.href,
-      label: labelFor(spec, role),
+      label: labelFor(spec, roles),
       icon: spec.icon,
       group,
       permission: spec.permission,

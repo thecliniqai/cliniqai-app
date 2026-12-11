@@ -47,7 +47,7 @@ function recordingClient(notesRows: Array<Record<string, unknown>> = [{ visit_id
 describe("recordVisitVitals: the recorder is always the session user (ADR-0005 D1, SEC-02)", () => {
   it("ignores a caller-sent recorded_by and stores and audits the session user", async () => {
     const db = recordingClient();
-    const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, role: "nurse" });
+    const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, roles: ["nurse"] });
 
     const res = await recordVisitVitals(ctx, VISIT_ID, {
       systolic: 120,
@@ -75,7 +75,7 @@ describe("recordVisitVitals: the recorder is always the session user (ADR-0005 D
 
   it("refuses, without an audit row, a vitals write that RLS filtered to 0 rows (V2-05 05-02a)", async () => {
     const db = recordingClient([]);
-    const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, role: "nurse" });
+    const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, roles: ["nurse"] });
 
     const res = await recordVisitVitals(ctx, VISIT_ID, { systolic: 120, diastolic: 80 });
 
@@ -86,7 +86,7 @@ describe("recordVisitVitals: the recorder is always the session user (ADR-0005 D
 
   it("denies a receptionist (no vitals:edit) without touching the database", async () => {
     const db = recordingClient();
-    const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, role: "receptionist" });
+    const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, roles: ["receptionist"] });
 
     const res = await recordVisitVitals(ctx, VISIT_ID, { systolic: 120, diastolic: 80 });
 

@@ -30,7 +30,7 @@ export async function getReferenceManifest(ctx: ServiceContext): Promise<Referen
       if (row.catalogue === "cdci" || row.catalogue === "diagnoses") versions[row.catalogue] = row.version;
     }
     if (!versions.cdci || !versions.diagnoses) throw new Error("reference_catalogues is missing a row");
-    return { ok: true, value: manifestFor((permission) => hasPerm(ctx.role, permission), versions as Record<ReferenceSource, string>) };
+    return { ok: true, value: manifestFor((permission) => hasPerm(ctx.roles, permission), versions as Record<ReferenceSource, string>) };
   } catch (err) {
     log.error({ event: "reference.manifest.failed", code: errorTag(err) });
     return { ok: false };
@@ -43,7 +43,7 @@ export async function getReferenceManifest(ctx: ServiceContext): Promise<Referen
  */
 export async function getReferenceShard(ctx: ServiceContext, catalogue: ReferenceCatalogue, shard: number): Promise<ReferenceResult<ReferenceShard | null>> {
   try {
-    if (!hasPerm(ctx.role, CATALOGUE_PERMISSION[catalogue])) return { ok: true, value: null };
+    if (!hasPerm(ctx.roles, CATALOGUE_PERMISSION[catalogue])) return { ok: true, value: null };
     const { data, error } = await ctx.db.rpc("reference_shard", { p_tenant_id: ctx.tenantId, p_catalogue: catalogue, p_shard: shard });
     if (error) throw error;
     if (data === null || data === undefined) return { ok: true, value: null };

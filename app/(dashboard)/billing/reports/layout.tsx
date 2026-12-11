@@ -9,8 +9,8 @@ import { withPageAuth } from "@/lib/auth/page";
  * segment's `loading.tsx`, so a full page load still answers 307 (06-04a deviation 1). The page keeps its own guard.
  */
 async function BillingReportsLayout({ children }: { children: ReactNode }) {
-  const { role } = await getActiveMembership();
-  if (!hasPerm(role, "billing:view")) redirect("/today");
+  const { roles } = await getActiveMembership();
+  if (!hasPerm(roles, "billing:view")) redirect("/today");
   return <>{children}</>;
 }
 

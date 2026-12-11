@@ -168,7 +168,7 @@ describe("receptionist registration and demographics (05-02b, acceptance 5, R-8)
       dualCtx = async (actingIn) => ({
         userId: dual.userId,
         tenantId: owner.tenantId,
-        role: "receptionist",
+        roles: ["receptionist"],
         actorType: "user",
         db: await signInActingIn(dual.userEmail, actingIn),
       });

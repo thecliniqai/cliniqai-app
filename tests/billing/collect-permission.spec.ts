@@ -261,7 +261,7 @@ describe("billing:collect (05-02b, PO-3)", () => {
       dualCtx = async (actingIn) => ({
         userId: dual.userId,
         tenantId: owner.tenantId,
-        role: "receptionist",
+        roles: ["receptionist"],
         actorType: "user",
         db: await signInActingIn(dual.userEmail, actingIn),
       });

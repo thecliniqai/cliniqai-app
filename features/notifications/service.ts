@@ -1,8 +1,9 @@
 import "server-only";
 
+import { ROLE_ORDER, type RoleSet } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { clientErrorMessage } from "@/lib/errors/client-message";
-import { InAppNotificationItem, NotificationCategory } from "@/lib/db/types";
+import { InAppNotificationItem, NotificationCategory, type UserRole } from "@/lib/db/types";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -16,6 +17,34 @@ export type GetNotificationsResult =
   { success: true; notifications: InAppNotificationItem[] } | { success: false; notifications: []; error: string };
 
 export type UnreadCountResult = { success: true; count: number } | { success: false; count: 0; error: string };
+
+/**
+ * The recipient roles a member's notification list shows (T-05-08, T-05-09), as the union over the roles they hold (CLQ-19):
+ * a doctor sees doctor notices, a receptionist or nurse their own role's, an owner or admin the admin, owner and
+ * receptionist notices. Plus notices addressed to the user and clinic-wide broadcasts (no user, no role). RLS
+ * (`in_app_notifications_select`, 000199) decides in the database; this filter only narrows the list to the member's
+ * audiences.
+ */
+export function notificationAudienceRoles(roles: RoleSet): UserRole[] {
+  const out = new Set<UserRole>();
+  for (const role of roles) {
+    if (role === "owner" || role === "admin") {
+      out.add("admin");
+      out.add("owner");
+      out.add("receptionist");
+    } else if (role === "doctor" || role === "receptionist" || role === "nurse") {
+      out.add(role);
+    }
+  }
+  return ROLE_ORDER.filter((r) => out.has(r));
+}
+
+/** The PostgREST `or` filter for {@link notificationAudienceRoles}: values are the user id and validated role names only. */
+export function notificationAudienceFilter(userId: string, roles: RoleSet): string {
+  const audience = notificationAudienceRoles(roles);
+  const byRole = audience.length > 0 ? `,and(recipient_user_id.is.null,recipient_role.in.(${audience.join(",")}))` : "";
+  return `recipient_user_id.eq.${userId}${byRole},and(recipient_user_id.is.null,recipient_role.is.null)`;
+}
 
 /**
  * Fetches in-app notifications scoped strictly to the current tenant and authorized user/role.
@@ -40,23 +69,9 @@ export async function getInAppNotifications(
     // 2. OR it is role-targeted matching user's role: recipient_role = session.role
     // 3. OR both recipient_user_id and recipient_role are NULL (clinic-wide broadcast)
     // Clinic Owners and Admins can also see system & billing role notices
-    if (session.role === "doctor") {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.eq.doctor),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    } else if (session.role === "receptionist" || session.role === "nurse") {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.eq.${session.role}),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    } else {
-      // Owner / Admin can see admin, owner, and unassigned notices
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.in.(admin,owner,receptionist)),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    }
+    // CLQ-19 (D11): the union of the audiences of every role the member holds (session values only, never caller input).
+    // nosemgrep: postgrest-or-interpolation -- session values only (userId, validated roles), never caller input
+    query = query.or(notificationAudienceFilter(session.userId, session.roles));
 
     if (options.category) {
       query = query.eq("category", options.category);
@@ -100,22 +115,9 @@ export async function getUnreadNotificationCount(ctx: ServiceContext): Promise<U
       .eq("tenant_id", session.tenantId)
       .eq("is_read", false);
 
-    if (session.role === "doctor") {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.eq.doctor),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    } else if (session.role === "receptionist" || session.role === "nurse") {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.eq.${session.role}),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    } else {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.in.(admin,owner,receptionist)),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    }
+    // CLQ-19 (D11): the union of the audiences of every role the member holds (session values only, never caller input).
+    // nosemgrep: postgrest-or-interpolation -- session values only (userId, validated roles), never caller input
+    query = query.or(notificationAudienceFilter(session.userId, session.roles));
 
     const { count, error } = await query;
 
@@ -194,22 +196,9 @@ export async function markAllNotificationsRead(
       query = query.eq("category", category);
     }
 
-    if (session.role === "doctor") {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.eq.doctor),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    } else if (session.role === "receptionist" || session.role === "nurse") {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.eq.${session.role}),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    } else {
-      // nosemgrep: postgrest-or-interpolation -- session values only (userId, role), never caller input
-      query = query.or(
-        `recipient_user_id.eq.${session.userId},and(recipient_user_id.is.null,recipient_role.in.(admin,owner,receptionist)),and(recipient_user_id.is.null,recipient_role.is.null)`
-      );
-    }
+    // CLQ-19 (D11): the union of the audiences of every role the member holds (session values only, never caller input).
+    // nosemgrep: postgrest-or-interpolation -- session values only (userId, validated roles), never caller input
+    query = query.or(notificationAudienceFilter(session.userId, session.roles));
 
     const { error, count } = await query;
 

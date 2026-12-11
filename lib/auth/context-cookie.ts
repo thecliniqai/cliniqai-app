@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { UserRole } from "@/lib/db/types";
+import { parseRoleSet, type RoleSet } from "@/lib/permissions";
 
 /**
  * V2-09d (request speed): the signed session-context cookie. Pure (no Next import): `lib/auth/tenant.ts` reads and
@@ -16,11 +17,11 @@ import type { UserRole } from "@/lib/db/types";
  * (`lib/permissions`), so a deploy that changes the matrix applies at once.
  *
  * Contents (ids, role and state only; never PHI, names or emails): `v` format version, `uid` user id, `sid` the JWT's
- * `session_id`, `tid` active clinic, `role`, `lvl` access level, `pin` the active-clinic cookie value it was resolved
+ * `session_id`, `tid` active clinic, `roles` (format 2, CLQ-19), `lvl` access level, `pin` the active-clinic cookie value it was resolved
  * under ("" for none), `iat`, `exp` (unix seconds). Wire form: `<base64url(JSON)>.<base64url(HMAC)>`; the MAC covers a
  * domain prefix and the payload text.
  *
- * Accepted only when: the MAC verifies (constant-time), the version, shape, role and level are known, `iat` is not in the
+ * Accepted only when: the MAC verifies (constant-time), the version, shape, role set and level are known, `iat` is not in the
  * future (30 s skew) and `exp - iat` is at most the TTL and `exp` is after now, `uid` and `sid` equal the verified JWT's
  * `sub` and `session_id`, and `pin` equals the active-clinic cookie sent with this request. Anything else is ignored
  * (the caller falls back to the database; only `/api/session-status` issues a new one, 09D-01a A-3).
@@ -41,11 +42,15 @@ export function contextCookieName(secure: boolean): string {
 }
 /** 5 minutes: well inside the access token's 900 s, and the session-status poll (every 5 min while visible) renews it. */
 export const CONTEXT_COOKIE_TTL_SECONDS = 300;
-const VERSION = 1;
-const MAC_DOMAIN = "clinicos.session-context.v1.";
+/**
+ * CLQ-19: format 2 carries the member's role LIST (`roles`), each validated against the five roles (a valid set: at least
+ * one, no duplicate, owner alone). The MAC domain names the version, so a format-1 cookie (single `role`) fails the
+ * signature check and the database is read instead.
+ */
+const VERSION = 2;
+const MAC_DOMAIN = "clinicos.session-context.v2.";
 const CLOCK_SKEW_SECONDS = 30;
 
-const ROLES: readonly UserRole[] = ["owner", "admin", "doctor", "nurse", "receptionist"];
 const LEVELS = ["full", "locked", "onboarding", "none"] as const;
 export type ContextAccessLevel = (typeof LEVELS)[number];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,7 +59,7 @@ export interface SessionContext {
   userId: string;
   sessionId: string;
   tenantId: string;
-  role: UserRole;
+  roles: RoleSet;
   level: ContextAccessLevel;
   /** The active-clinic cookie value the context was resolved under ("" when there was none). */
   pin: string;
@@ -65,7 +70,7 @@ interface Payload {
   uid: string;
   sid: string;
   tid: string;
-  role: UserRole;
+  roles: UserRole[];
   lvl: ContextAccessLevel;
   pin: string;
   iat: number;
@@ -91,7 +96,8 @@ export function signContext(context: SessionContext, secret: string, nowSeconds:
     uid: context.userId,
     sid: context.sessionId,
     tid: context.tenantId,
-    role: context.role,
+    // Canonical order; an invalid set signs as [] and is refused on read (fail closed).
+    roles: parseRoleSet(context.roles) ?? [],
     lvl: context.level,
     pin: normalisePin(context.pin),
     iat: nowSeconds,
@@ -114,7 +120,10 @@ function parsePayload(text: string): Payload | null {
   if (p.v !== VERSION || !isInt(p.iat) || !isInt(p.exp)) return null;
   if (typeof p.uid !== "string" || !UUID.test(p.uid) || typeof p.sid !== "string" || !UUID.test(p.sid)) return null;
   if (typeof p.tid !== "string" || !UUID.test(p.tid)) return null;
-  if (!(ROLES as readonly unknown[]).includes(p.role) || !(LEVELS as readonly unknown[]).includes(p.lvl)) return null;
+  const roles = parseRoleSet(p.roles);
+  // The set exactly as signed (canonical order, valid); anything else is refused, never repaired.
+  if (!roles || roles.length !== (p.roles as unknown[]).length || roles.some((r, i) => r !== (p.roles as unknown[])[i])) return null;
+  if (!(LEVELS as readonly unknown[]).includes(p.lvl)) return null;
   if (typeof p.pin !== "string" || (p.pin !== "" && !UUID.test(p.pin))) return null;
   return p as unknown as Payload;
 }
@@ -151,7 +160,7 @@ export function verifyContext(
   if (p.pin !== normalisePin(expect.pin)) return { ok: false, reason: "pin" };
   return {
     ok: true,
-    context: { userId: p.uid, sessionId: p.sid, tenantId: p.tid, role: p.role, level: p.lvl, pin: p.pin },
+    context: { userId: p.uid, sessionId: p.sid, tenantId: p.tid, roles: p.roles, level: p.lvl, pin: p.pin },
     expiresAt: p.exp,
   };
 }

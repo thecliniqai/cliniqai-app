@@ -66,7 +66,10 @@ export interface Membership {
   id: string;
   user_id: string;
   tenant_id: string;
+  /** CLQ-19 (D12): the highest of `roles`, derived by the database; display and audit only. */
   role: UserRole;
+  /** CLQ-19: every role the member holds (canonical order); permissions are their union. */
+  roles?: UserRole[];
   full_name?: string | null;
   phone?: string | null;
   qualifications?: string | null;
@@ -82,6 +85,8 @@ export interface Invitation {
   id: string;
   tenant_id: string;
   role: UserRole;
+  /** CLQ-19 (D9): every role the invitation grants. */
+  roles?: UserRole[];
   invited_address: string;
   token_hash: string;
   expires_at: string;

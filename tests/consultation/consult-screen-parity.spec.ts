@@ -30,7 +30,7 @@ const admin = getAdminClient();
 
 /** The old page's loader (before 09E-05), over the caller's own context: the same reads, in the same order, assembled as the page did. */
 async function legacyScreen(ctx: ServiceContext, visitId: string): Promise<ConsultScreen | null> {
-  if (!hasPerm(ctx.role, "consultations:view")) return null;
+  if (!hasPerm(ctx.roles, "consultations:view")) return null;
   const supabase = ctx.db;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: visitRow, error: visitError } = await (supabase.from("visits") as any)
@@ -85,7 +85,7 @@ async function legacyScreen(ctx: ServiceContext, visitId: string): Promise<Consu
   let rxAssistContext: ConsultScreen["rxAssistContext"] = null;
   let snapshot: ConsultScreen["snapshot"] = null;
   const editable = recordState(visitRow) === "amending" || (recordState(visitRow) !== "sealed" && visitRow.status !== "completed" && visitRow.status !== "cancelled");
-  const mayAssist = editable && hasPerm(ctx.role, "consultations:edit");
+  const mayAssist = editable && hasPerm(ctx.roles, "consultations:edit");
   const wantsTerminology = mayAssist && assist["assist.terminology"] === true;
   const wantsRxAssist = mayAssist && assist["assist.frequent_rx"] === true;
   if (wantsTerminology || wantsRxAssist) {
@@ -97,14 +97,14 @@ async function legacyScreen(ctx: ServiceContext, visitId: string): Promise<Consu
 
   let macros: ConsultScreen["macros"] = [];
   let upcomingVisits: string[] = [];
-  if (editable && assist["assist.shorthand"] === true && hasPerm(ctx.role, "consultations:edit")) {
+  if (editable && assist["assist.shorthand"] === true && hasPerm(ctx.roles, "consultations:edit")) {
     const listed = await listDoctorMacros(ctx);
     if (listed.success) macros = listed.value;
   }
   if (editable && assist["assist.followup"] === true) upcomingVisits = await getUpcomingVisitInstants(ctx, visitRow.patient_id, visitRow.doctor_id);
 
   let documents: ConsultScreen["documents"] = null;
-  if (hasPerm(ctx.role, "labs:view")) {
+  if (hasPerm(ctx.roles, "labs:view")) {
     const listed = await getPatientDocuments(ctx, visitRow.patient_id);
     if (listed.success) documents = listed.documents.map(toConsultDocument);
   }
@@ -122,7 +122,7 @@ async function legacyScreen(ctx: ServiceContext, visitId: string): Promise<Consu
 
   // The lists are new in 09E-05 (R-8): the reads the consult's query now holds, read here with the caller's own client and the same caps.
   let lists: ConsultScreen["lists"] = null;
-  if (hasPerm(ctx.role, "prescriptions:edit") || hasPerm(ctx.role, "consultations:edit")) {
+  if (hasPerm(ctx.roles, "prescriptions:edit") || hasPerm(ctx.roles, "consultations:edit")) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const meds = await (supabase.from("doctor_custom_medicines") as any)
       .select("medicine_name, generic_name, dose_form, default_dosage, default_timing, default_duration, use_count")

@@ -21,7 +21,7 @@ let owner: SeededTenant;
 let subscriptionId: string;
 
 function ctx(): ServiceContext {
-  return { userId: owner.userId, tenantId: owner.tenantId, role: "owner", actorType: "user", db: owner.client };
+  return { userId: owner.userId, tenantId: owner.tenantId, roles: ["owner"], actorType: "user", db: owner.client };
 }
 
 beforeAll(async () => {

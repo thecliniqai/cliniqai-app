@@ -21,7 +21,7 @@ async function PatientDocumentsPage(props: { params: Promise<{ id: string }>; se
   let result: { pageNumber: number; read: Awaited<ReturnType<typeof readPatientDocuments>> } | null = null;
   try {
     const membership = await getActiveMembership();
-    if (!hasPerm(membership.role, "labs:view")) return notice();
+    if (!hasPerm(membership.roles, "labs:view")) return notice();
     const ctx = await requireServiceContext("labs:view");
     const cursor = decodeCursor(first(params.cursor));
     const pageNumber = cursor ? Math.min(Math.max(1, Number.parseInt(first(params.page) ?? "1", 10) || 1), 100_000) : 1;

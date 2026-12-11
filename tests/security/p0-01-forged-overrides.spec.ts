@@ -63,7 +63,7 @@ describe("P0-01 forged overrides at the action layer", () => {
   let patientA: string;
   let patientB: string;
   let forgedClient: SupabaseClient;
-  let forgedSession: { userId: string; tenantId: string; role: "owner" };
+  let forgedSession: { userId: string; tenantId: string; roles: ["owner"] };
 
   const anon = () =>
     createClient(publicEnv.NEXT_PUBLIC_SUPABASE_URL, publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
@@ -125,7 +125,7 @@ describe("P0-01 forged overrides at the action layer", () => {
     patientA = await seedPatient(ownerA, "Synthetic Forged Target A", SHARED_PHONE);
     patientB = await seedPatient(ownerB, "Synthetic Forged Target B", SHARED_PHONE);
     forgedClient = getAdminClient() as unknown as SupabaseClient;
-    forgedSession = { userId: ownerB.userId, tenantId: ownerB.tenantId, role: "owner" };
+    forgedSession = { userId: ownerB.userId, tenantId: ownerB.tenantId, roles: ["owner"] };
   });
 
   describe("TC-SA-01..06 (a): unauthenticated with forged overrides", () => {
@@ -218,7 +218,7 @@ describe("P0-01 forged overrides at the action layer", () => {
       expect(
         (await call(saveConsultationDraft, { visit_id: visitId, expected_version: 0, patch: { clinical_notes: "Synthetic note." }, client_request_id: randomUUID() })).ok
       ).toBe(true);
-      const ownerASession = { userId: ownerA.userId, tenantId: ownerA.tenantId, role: "owner" };
+      const ownerASession = { userId: ownerA.userId, tenantId: ownerA.tenantId, roles: ["owner"] };
 
       for (const actor of [receptionistA, nurseA]) {
         actAs(actor);
@@ -250,7 +250,7 @@ describe("P0-01 forged overrides at the action layer", () => {
     it("a doctor cannot change clinic or statutory settings (clinic:manage)", async () => {
       actAs(doctorA);
       const before = await tenantRow(ownerA.tenantId);
-      const ownerASession = { userId: ownerA.userId, tenantId: ownerA.tenantId, role: "owner" };
+      const ownerASession = { userId: ownerA.userId, tenantId: ownerA.tenantId, roles: ["owner"] };
       const clinic = await call(updateClinicSettings, { name: "Forged Clinic Name" }, forgedClient, ownerASession);
       const statutory = await call(updateStatutorySettings, { drug_license_no: "FORGED-DL" }, forgedClient, ownerASession);
       for (const res of [clinic, statutory]) {
@@ -278,7 +278,7 @@ describe("P0-01 forged overrides at the action layer", () => {
         },
         randomUUID(),
         forgedClient,
-        { userId: ownerA.userId, tenantId: ownerB.tenantId, role: "owner" }
+        { userId: ownerA.userId, tenantId: ownerB.tenantId, roles: ["owner"] }
       );
       expect(res.ok).toBe(true);
       const patientId = res.value.patientId as string;
@@ -302,7 +302,7 @@ describe("P0-01 forged overrides at the action layer", () => {
         visitId,
         { systolic: 122, diastolic: 78, pulse: 71, recorded_by: ownerA.userId },
         forgedClient,
-        { userId: ownerA.userId, tenantId: ownerA.tenantId, role: "owner" }
+        { userId: ownerA.userId, tenantId: ownerA.tenantId, roles: ["owner"] }
       );
       expect(res.success).toBe(true);
       // Vitals live in clinical_notes (V2-05 05-02a).
@@ -313,7 +313,7 @@ describe("P0-01 forged overrides at the action layer", () => {
     it("signing: the visit signer, the prescription's doctor and the audit actor are the session doctor", async () => {
       const visitId = await newVisitA();
       actAs(doctorA);
-      const forgedActor = { userId: ownerA.userId, tenantId: ownerA.tenantId, role: "owner" };
+      const forgedActor = { userId: ownerA.userId, tenantId: ownerA.tenantId, roles: ["owner"] };
       // V2-09b: the draft command takes the version read, a patch and a request id; it answers a command `Result`.
       expect(
         (await call(saveConsultationDraft, { visit_id: visitId, expected_version: 0, patch: { clinical_notes: "Synthetic note." }, client_request_id: randomUUID() })).ok

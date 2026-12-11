@@ -33,11 +33,27 @@ export const TODAY_LANES: readonly TodayLane[] = [
 /**
  * The three Today modes (R-14): the front desk's day, the nurse's triage view (Waiting with vitals pending first, Record
  * vitals as the action) and the doctor's own queue. A role may use only some of them; an owner toggles front and doctor.
+ * CLQ-19 (D2, PO 2026-12-11): a member with several roles gets every mode of every role, in the fixed precedence
+ * doctor > front > triage; the first is the default, and the last mode chosen on this device is remembered
+ * ({@link TODAY_MODE_COOKIE}).
  */
 export const TODAY_MODES = ["front", "triage", "doctor"] as const;
 export type TodayMode = (typeof TODAY_MODES)[number];
 
+/** D2 precedence for a member with more than one mode: doctor, then front desk, then triage. */
+export const TODAY_MODE_PRECEDENCE: readonly TodayMode[] = ["doctor", "front", "triage"];
+
+/**
+ * The per-device cookie that remembers the last Today mode (D2). Holds only a mode name (no PHI); read on the server so a
+ * reload keeps the choice. A value that is not a mode the member may use is ignored.
+ */
+export const TODAY_MODE_COOKIE = "today_mode";
+/** One year: a device preference, not a session. */
+export const TODAY_MODE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
+
+/** The modes of one role (the role-audience table; a person's modes come from {@link modesOf} over their roles). */
 const MODES_OF_ROLE: Record<UserRole, readonly TodayMode[]> = {
+  // The owner keeps the front ↔ doctor toggle (R-14); it opens on the front desk (owner is not combinable, D3).
   owner: ["front", "doctor"],
   admin: ["front"],
   receptionist: ["front"],
@@ -45,15 +61,52 @@ const MODES_OF_ROLE: Record<UserRole, readonly TodayMode[]> = {
   doctor: ["doctor"],
 };
 
-/** The modes a role may open; the first is its default. */
-export function modesOf(role: UserRole): readonly TodayMode[] {
-  return MODES_OF_ROLE[role] ?? ["front"];
+function isMode(value: unknown): value is TodayMode {
+  return typeof value === "string" && (TODAY_MODES as readonly string[]).includes(value);
 }
 
-/** `?mode=` resolved for a role: the requested mode when the role may use it, else the role's default. */
-export function resolveMode(role: UserRole, requested: string | null | undefined): TodayMode {
-  const modes = modesOf(role);
-  return modes.find((m) => m === requested) ?? modes[0]!;
+/**
+ * The modes a member holding `roles` may open; the first is the default. One role: that role's modes as before (the
+ * owner's default stays the front desk). Several roles: the union, ordered doctor > front > triage (D2). An empty set
+ * gets the front desk (the database decides what it shows).
+ */
+export function modesOf(roles: readonly UserRole[]): readonly TodayMode[] {
+  const valid: UserRole[] = (Array.isArray(roles) ? (roles as readonly UserRole[]) : []).filter((r) => MODES_OF_ROLE[r] !== undefined);
+  if (valid.length === 0) return ["front"];
+  if (valid.length === 1) return MODES_OF_ROLE[valid[0]!]!;
+  const held = new Set(valid.flatMap((r) => MODES_OF_ROLE[r]!));
+  return TODAY_MODE_PRECEDENCE.filter((m) => held.has(m));
+}
+
+/**
+ * The mode Today opens in for a member holding `roles` (D2): the `?mode=` asked for when the member may use it, else the
+ * mode remembered on this device ({@link TODAY_MODE_COOKIE}) when the member may still use it, else the default.
+ */
+export function resolveMode(
+  roles: readonly UserRole[],
+  requested: string | null | undefined,
+  remembered?: string | null,
+): TodayMode {
+  const modes = modesOf(roles);
+  if (isMode(requested) && modes.includes(requested)) return requested;
+  if (isMode(remembered) && modes.includes(remembered)) return remembered;
+  return modes[0]!;
+}
+
+/** Whether Today shows the mode toggle for this member: more than one mode (D2; R-14 extended to every multi-mode member). */
+export function hasModeToggle(roles: readonly UserRole[]): boolean {
+  return modesOf(roles).length > 1;
+}
+
+/**
+ * The `document.cookie` assignment that remembers `mode` on this device (D2), or null when the member may not use it
+ * (never remember a mode the member cannot open). The Today mode switch writes it on change, before navigating to
+ * `/today?mode=`; the server reads it back with {@link resolveMode}. A UI preference holding only a mode name (no PHI,
+ * no id), so it is a plain client cookie: Path=/, SameSite=Lax, a year, Secure on https.
+ */
+export function todayModeCookieString(roles: readonly UserRole[], mode: string, secure: boolean): string | null {
+  if (!isMode(mode) || !modesOf(roles).includes(mode)) return null;
+  return `${TODAY_MODE_COOKIE}=${mode}; Path=/; Max-Age=${TODAY_MODE_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
 /** The lanes a mode shows. The doctor's board folds To bill into "Seen today" (a doctor does not collect) and says "mine". */

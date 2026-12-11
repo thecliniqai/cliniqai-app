@@ -14,6 +14,7 @@ import { GST_STATES } from "@/lib/billing/gstin";
 import { serverEnv } from "@/lib/env-server";
 import { en } from "@/messages/en";
 import { OnboardingBilling } from "./onboarding-billing";
+import { hasAnyRole, hasRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -28,8 +29,8 @@ export const dynamic = "force-dynamic";
 export default async function OnboardingBillingPage() {
   const { membership } = await requireAccessDestination(ONBOARDING_BILLING_PATH);
   const t = en.subscription.onboarding;
-  const isOwner = membership.role === "owner";
-  const managesBilling = isOwner || membership.role === "admin";
+  const isOwner = hasRole(membership.roles, "owner");
+  const managesBilling = hasAnyRole(membership.roles, ["owner", "admin"]);
 
   const supabase = await createClient();
   const { data: tenant } = await supabase

@@ -1,7 +1,7 @@
 import "server-only";
 
 import crypto from "crypto";
-import { assertPerm } from "@/lib/permissions";
+import { assertPerm, hasRole } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
 import { recentAuthRefusalAfterDb } from "@/lib/auth/recent-auth";
@@ -82,7 +82,7 @@ export type ListApiKeysResult = { success: boolean; keys: ApiKeyItem[]; error?: 
  */
 export async function listApiKeys(ctx: ServiceContext): Promise<ListApiKeysResult> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const supabase = ctx.db;
 
     // Usage is bucketed by the clinic date in the tenant's zone (same rule as `private.api_principal`, V2-03 03-05).
@@ -134,7 +134,7 @@ export async function listApiKeys(ctx: ServiceContext): Promise<ListApiKeysResul
  */
 export async function createApiKey(ctx: ServiceContext, name: string, requestedScopes: unknown): Promise<CreateApiKeyResult> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
 
     const cleanName = (name || "").trim();
     if (!cleanName || cleanName.length < 2 || cleanName.length > 80) {
@@ -188,7 +188,7 @@ export async function createApiKey(ctx: ServiceContext, name: string, requestedS
  */
 export async function revokeApiKey(ctx: ServiceContext, keyId: string): Promise<{ success: boolean; error?: string }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
 
     if (!keyId || typeof keyId !== "string") {
       return { success: false, error: "Valid API key identifier is required." };
@@ -243,7 +243,7 @@ export interface ApiAccess {
 
 export async function getApiAccess(ctx: ServiceContext): Promise<{ success: boolean; access?: ApiAccess; error?: string }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (ctx.db.from("tenant_api_settings") as any)
       .select("api_enabled")
@@ -253,7 +253,7 @@ export async function getApiAccess(ctx: ServiceContext): Promise<{ success: bool
       log.error({ event: "apikeys.switch_read.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
       return { success: false, error: "Failed to load the API setting." };
     }
-    return { success: true, access: { enabled: Boolean(data?.api_enabled), canChange: ctx.role === "owner" } };
+    return { success: true, access: { enabled: Boolean(data?.api_enabled), canChange: hasRole(ctx.roles, "owner") } };
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Access denied.") };
   }
@@ -262,9 +262,9 @@ export async function getApiAccess(ctx: ServiceContext): Promise<{ success: bool
 /** Turns the clinic's API on or off (`public.api_v1_set_enabled`: the owner of the active, full clinic only; audited). */
 export async function setApiEnabled(ctx: ServiceContext, enabled: boolean): Promise<{ success: boolean; enabled?: boolean; error?: string }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     if (typeof enabled !== "boolean") return { success: false, error: "Choose on or off." };
-    if (ctx.role !== "owner") return { success: false, error: "Only the clinic owner can turn the API on or off." };
+    if (!hasRole(ctx.roles, "owner")) return { success: false, error: "Only the clinic owner can turn the API on or off." };
     const { data, error } = await ctx.db.rpc("api_v1_set_enabled", { p_tenant_id: ctx.tenantId, p_enabled: enabled });
     if (error) {
       if (error.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("api_keys.switch") };

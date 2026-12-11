@@ -1,5 +1,6 @@
 import "server-only";
 
+import { hasRole } from "@/lib/permissions";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
@@ -92,7 +93,7 @@ export async function recordAuthEvent(
 }
 
 /** The caller's clinic and role, from the action's membership guard (`resolveServiceContext`). */
-export type AccountCtx = Pick<ServiceContext, "userId" | "tenantId" | "role">;
+export type AccountCtx = Pick<ServiceContext, "userId" | "tenantId" | "roles">;
 
 async function sendNotice(to: string | null, kind: AccountNoticeKind): Promise<void> {
   if (!to) return;
@@ -168,7 +169,7 @@ export async function readSecurityPage(ctx: AccountCtx): Promise<SecurityPageDat
     lastSignInAt: parsed?.last_sign_in_at ?? null,
     totp: parsed?.totp ? { factorId: parsed.totp.factor_id, since: parsed.totp.since } : null,
     aal: claims.aal,
-    isOwner: ctx.role === "owner",
+    isOwner: hasRole(ctx.roles, "owner"),
   };
 }
 
@@ -188,7 +189,7 @@ export async function recordSignIn(nowMs: number = Date.now()): Promise<Security
   return guarded(async () => {
     const claims = await getSessionClaims();
     const memberships = await listActiveMemberships(claims.userId);
-    const owner = memberships.find((m) => m.role === "owner");
+    const owner = memberships.find((m) => hasRole(m.roles, "owner"));
     const tenantId = (owner ?? memberships[0])?.tenantId ?? null;
     await recordAuthEvent("auth.sign_in", { userId: claims.userId, method: methodOf(claims.amr), aal: claims.aal, tenantId });
     if (!owner) return { ok: true, promptTotp: false };
@@ -379,7 +380,7 @@ export async function requestEmailChange(ctx: AccountCtx, input: unknown): Promi
     if (!parsed.success) return failure("invalid_input");
     const recent = await requireRecentAuth("account.email_change", "most-sensitive");
     if (!recent.ok) return recentAuthFailure(recent);
-    if (ctx.role !== "owner") return failure("forbidden");
+    if (!hasRole(ctx.roles, "owner")) return failure("forbidden");
     const claims = await getSessionClaims();
     if (claims.email?.toLowerCase() === parsed.data.newEmail) return failure("invalid_input");
     const { error } = await (await createClient()).auth.updateUser({ email: parsed.data.newEmail });
@@ -404,7 +405,7 @@ export async function confirmEmailChange(ctx: AccountCtx, input: unknown): Promi
   return guarded(async () => {
     const parsed = z.object({ newEmail: emailSchema, currentCode: z.string().trim().regex(/^\d{6,10}$/), newCode: z.string().trim().regex(/^\d{6,10}$/) }).safeParse(input);
     if (!parsed.success) return failure("invalid_input");
-    if (ctx.role !== "owner") return failure("forbidden");
+    if (!hasRole(ctx.roles, "owner")) return failure("forbidden");
     const limited = await proofAttemptLimited();
     if (limited) return limited;
     const claims = await getSessionClaims();

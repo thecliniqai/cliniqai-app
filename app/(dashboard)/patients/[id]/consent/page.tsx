@@ -13,7 +13,7 @@ import { hasPerm } from "@/lib/permissions";
 export default async function PatientConsentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireServiceContext("patients:view");
-  const privacy = hasPerm(ctx.role, "privacy:request") ? await getPatientPrivacy(ctx, id) : null;
+  const privacy = hasPerm(ctx.roles, "privacy:request") ? await getPatientPrivacy(ctx, id) : null;
   return (
     <div className="flex flex-col gap-4">
       {privacy?.restricted && <PrivacyRestrictedBanner erased={privacy.erased} />}
@@ -23,7 +23,7 @@ export default async function PatientConsentPage({ params }: { params: Promise<{
           restricted={privacy.restricted}
           erased={privacy.erased}
           requests={privacy.requests}
-          isOwner={hasPerm(ctx.role, "privacy:decide")}
+          isOwner={hasPerm(ctx.roles, "privacy:decide")}
           currentUserId={ctx.userId}
         />
       )}

@@ -9,8 +9,8 @@ import { withPageAuth } from "@/lib/auth/page";
  * answers 307 (as the reports layout, 06-04b). The page keeps its own guard.
  */
 async function BillingCollectionsLayout({ children }: { children: ReactNode }) {
-  const { role } = await getActiveMembership();
-  if (!hasPerm(role, "billing:view")) redirect("/today");
+  const { roles } = await getActiveMembership();
+  if (!hasPerm(roles, "billing:view")) redirect("/today");
   return <>{children}</>;
 }
 

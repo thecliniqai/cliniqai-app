@@ -50,7 +50,7 @@ function coupon(status: string): string {
 
 beforeAll(async () => {
   owner = await seedTenantWithOwner(`Synthetic 13B-06 validation ${tag}`, { subscription: false });
-  state.ctx = { userId: owner.userId, tenantId: owner.tenantId, role: "owner", actorType: "user", db: owner.client } satisfies ServiceContext;
+  state.ctx = { userId: owner.userId, tenantId: owner.tenantId, roles: ["owner"], actorType: "user", db: owner.client } satisfies ServiceContext;
   state.ip = uniqueSyntheticIp();
   settings = psql("select public_signup_open || '|' || coalesce(supplier_gstin, '') from public.platform_settings")[0];
   psql("update public.platform_settings set public_signup_open = true, supplier_gstin = coalesce(supplier_gstin, '29AAACC1206D1ZC')");

@@ -4,6 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { requireServiceContext } from "@/lib/auth/context";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
 import { requireEntitlement } from "@/lib/entitlements/require-entitlement";
+import { hasRole } from "@/lib/permissions";
 import {
   AI_DISCLAIMER,
   AI_INTENDED_USE,
@@ -39,7 +40,7 @@ async function AiSettingsPage() {
     await redirectIfTenantLocked(err);
     throw err;
   }
-  if (ctx.role !== "owner") {
+  if (!hasRole(ctx.roles, "owner")) {
     return (
       <Card className="max-w-2xl">
         <CardContent className="p-6">

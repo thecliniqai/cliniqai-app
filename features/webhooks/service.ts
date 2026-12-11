@@ -58,7 +58,7 @@ export async function listWebhookSubscriptions(ctx: ServiceContext): Promise<{
   error?: string;
 }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
     const supabase = ctx.db;
 
@@ -109,7 +109,7 @@ export async function createWebhookSubscription(
   error?: string;
 }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
 
     const cleanUrl = (data.endpointUrl || "").trim();
     if (!cleanUrl) {
@@ -169,7 +169,7 @@ export async function rotateWebhookSecret(
   subscriptionId: string
 ): Promise<{ success: boolean; signingSecret?: string; previousValidUntil?: string; error?: string }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     if (!subscriptionId || typeof subscriptionId !== "string") {
       return { success: false, error: "Webhook subscription not found." };
     }
@@ -197,7 +197,7 @@ export async function deleteWebhookSubscription(
   subscriptionId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
     const supabase = ctx.db;
 
@@ -260,7 +260,7 @@ export async function testPingWebhook(
   error?: string;
 }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
 
     const enqueued = await enqueueWebhookEvent(ctx, "ping", subscriptionId);
     // 0 rows: the subscription is inactive.
@@ -300,7 +300,7 @@ export async function listDeliveryLogs(
   error?: string;
 }> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
     const supabase = ctx.db;
 

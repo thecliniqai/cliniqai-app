@@ -49,7 +49,7 @@ export async function searchDiagnoses(
   }
 
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
     const { query, specialty, limit, expand } = parseResult.data;
     const terms = expand ? expandQuery(query) : [cleanQuery(query)];
     if (terms.length === 0 || terms[0].length < 2) return { success: true, results: [] };
@@ -113,7 +113,7 @@ export async function addConsultationDiagnosis(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     const session = ctx;
     const data = parseResult.data;
 
@@ -225,7 +225,7 @@ export async function removeConsultationDiagnosis(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     const session = ctx;
 
     // 1. Fetch diagnosis row to check if chronic & get patient info
@@ -317,7 +317,7 @@ export async function updateDiagnosisNote(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     const session = ctx;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -357,7 +357,7 @@ export async function getVisitDiagnoses(ctx: ServiceContext, visitId: string): P
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
     const session = ctx;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -393,7 +393,7 @@ const substanceRowSchema = z.object({ id: z.string(), substance_name: z.string()
  */
 export async function searchSubstances(ctx: ServiceContext, query: string, limit = 12): Promise<SearchSubstancesResult> {
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
     const clean = cleanQuery(query).slice(0, 60).trim();
     if (clean === "") return { success: true, results: [] };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

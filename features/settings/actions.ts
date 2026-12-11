@@ -1,5 +1,6 @@
 "use server";
 
+import { primaryRole } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { forgetSessionContext, getActiveMembership, getSessionClaims } from "@/lib/auth/tenant";
@@ -145,7 +146,7 @@ export async function getMyProfile() {
   const [{ data: member }, { data: tenant }] = await Promise.all([
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (supabase.from("memberships") as any)
-      .select("id, user_id, tenant_id, role, full_name, phone, qualifications, medical_council_reg_no, default_specialty, default_slot_duration_minutes, availability_schedule, created_at")
+      .select("id, user_id, tenant_id, role, roles, full_name, phone, qualifications, medical_council_reg_no, default_specialty, default_slot_duration_minutes, availability_schedule, created_at")
       .eq("tenant_id", membership.tenantId)
       .eq("user_id", membership.userId)
       .single(),
@@ -164,8 +165,9 @@ export async function getMyProfile() {
       id: "",
       user_id: membership.userId,
       tenant_id: membership.tenantId,
-      role: membership.role,
+      role: primaryRole(membership.roles) ?? "receptionist",
       created_at: new Date().toISOString(),
+      roles: [...membership.roles],
     }) as Membership,
     tenant: (tenant || { id: membership.tenantId, name: "Clinic" }) as { id: string; name: string },
   };

@@ -20,7 +20,7 @@ const SELECT = "id, shortcut, expansion";
 /** The calling doctor's macros, by shortcut. */
 export async function listDoctorMacros(ctx: ServiceContext): Promise<MacroResult<DoctorMacro[]>> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (ctx.db.from("doctor_text_macros") as any)
       .select(SELECT)
@@ -43,7 +43,7 @@ function writeError(error: { code?: string; message?: string } | null, fallback:
 
 export async function createDoctorMacro(ctx: ServiceContext, input: MacroInput): Promise<MacroResult<DoctorMacro>> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     const parsed = macroInputSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the shortcut and the text." };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -60,7 +60,7 @@ export async function createDoctorMacro(ctx: ServiceContext, input: MacroInput):
 
 export async function updateDoctorMacro(ctx: ServiceContext, id: string, input: MacroInput): Promise<MacroResult<DoctorMacro>> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     if (!z.string().guid().safeParse(id).success) return { success: false, error: "Macro not found." };
     const parsed = macroInputSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the shortcut and the text." };
@@ -82,7 +82,7 @@ export async function updateDoctorMacro(ctx: ServiceContext, id: string, input: 
 
 export async function deleteDoctorMacro(ctx: ServiceContext, id: string): Promise<MacroResult<{ id: string }>> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
     if (!z.string().guid().safeParse(id).success) return { success: false, error: "Macro not found." };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (ctx.db.from("doctor_text_macros") as any)

@@ -63,7 +63,7 @@ export async function registerPatient(
       }),
     };
   }
-  if (!hasPerm(ctx.role, "patients:edit")) {
+  if (!hasPerm(ctx.roles, "patients:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: REGISTER_PATIENT_MESSAGES.FORBIDDEN }) };
   }
 

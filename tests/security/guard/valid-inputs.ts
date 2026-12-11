@@ -333,11 +333,16 @@ export const VALID_INPUTS: Record<string, ValidInput> = {
   "features/settings/actions.ts#updateUserProfile": {
     args: (a) => [{ full_name: "Synthetic Guard Member", default_specialty: "general_physician", ...acting(a) }],
   },
+  // CLQ-19: the role list (`roles`; one role here, a FormData field per role).
   "features/staff/actions.ts#inviteStaff": {
-    args: (a) => [formData({ email: syntheticEmail(), role: "doctor", tenant_id: a.tenant, created_by: a.ownerUser })],
+    args: (a) => [formData({ email: syntheticEmail(), roles: "doctor", tenant_id: a.tenant, created_by: a.ownerUser })],
   },
   "features/staff/actions.ts#inviteStaffMemberAction": {
-    args: (a) => [formData({ email: syntheticEmail(), role: "doctor", tenant_id: a.tenant, created_by: a.ownerUser })],
+    args: (a) => [formData({ email: syntheticEmail(), roles: "doctor", tenant_id: a.tenant, created_by: a.ownerUser })],
+  },
+  // CLQ-19: the role editor (confirm class: a request id per call).
+  "features/staff/actions.ts#setMemberRoles": {
+    args: (a) => [{ membershipId: a.membership, roles: ["doctor"], expectedRoles: ["doctor"], ...acting(a) }, randomUUID()],
   },
   // V2-11 11-03: the lifecycle commands (confirm class: a request id per call).
   "features/staff/actions.ts#suspendStaffAction": { args: (a) => [{ membershipId: a.membership, ...acting(a) }, randomUUID()] },

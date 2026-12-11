@@ -19,7 +19,7 @@ vi.mock("@/lib/log/request-id", () => ({ getRequestId: async () => "req-test" })
 import { BOOKING_COMMAND_MESSAGES, BOOKING_MESSAGE_CONFIG_MESSAGE, registerAndBook } from "@/features/visits/scheduling-service";
 import type { ServiceContext } from "@/lib/auth/context";
 
-const ctx = { role: "receptionist", tenantId: "00000000-0000-4000-8000-0000000000a1", userId: "00000000-0000-4000-8000-0000000000b1", db: {} } as unknown as ServiceContext;
+const ctx = { roles: ["receptionist"], tenantId: "00000000-0000-4000-8000-0000000000a1", userId: "00000000-0000-4000-8000-0000000000b1", db: {} } as unknown as ServiceContext;
 const input = {
   patient_id: "00000000-0000-4000-8000-0000000000c1",
   doctor_id: "00000000-0000-4000-8000-0000000000d1",

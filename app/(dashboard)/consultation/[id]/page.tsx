@@ -3,8 +3,8 @@ import { HydrationBoundary } from "@tanstack/react-query";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveMembership } from "@/lib/auth/tenant";
-import { hasPerm } from "@/lib/permissions";
-import { navForRole } from "@/lib/nav/nav-for-role";
+import { hasPerm, hasRole } from "@/lib/permissions";
+import { navForRoles } from "@/lib/nav/nav-for-role";
 import { ConsultWorkspace } from "@/components/consultation/workspace/consult-workspace";
 import { withPageAuth } from "@/lib/auth/page";
 import { recordState } from "@/features/consultation/record-state";
@@ -58,7 +58,7 @@ async function ConsultationPage(props: ConsultationPageProps) {
   }
 
   // P1-07: the layout refuses first (it is the full-load path); the page repeats it for a client navigation.
-  if (!hasPerm(membership.role, "consultations:view")) redirect(navForRole(membership.role).home);
+  if (!hasPerm(membership.roles, "consultations:view")) redirect(navForRoles(membership.roles).home);
 
   // Not a visit id: the same answer as a visit that is not there (no call).
   if (!z.string().guid().safeParse(id).success) notFound();
@@ -71,11 +71,11 @@ async function ConsultationPage(props: ConsultationPageProps) {
     throw new Error("The consultation could not be loaded.");
   }
 
-  const screen = buildConsultScreen(data, { canEdit: hasPerm(membership.role, "consultations:edit") });
+  const screen = buildConsultScreen(data, { canEdit: hasPerm(membership.roles, "consultations:edit") });
   if (!screen) notFound();
 
   const printPayload =
-    recordState(screen.visit) === "sealed" && hasPerm(membership.role, "prescriptions:view") ? readPrintPayload(id) : null;
+    recordState(screen.visit) === "sealed" && hasPerm(membership.roles, "prescriptions:view") ? readPrintPayload(id) : null;
 
   const queryData = consultQueryData(screen);
   const queryClient = createRequestQueryClient();
@@ -94,31 +94,31 @@ async function ConsultationPage(props: ConsultationPageProps) {
         allergyContext={screen.allergyContext}
         snapshot={screen.snapshot}
         upcomingVisits={screen.upcomingVisits}
-        canBook={hasPerm(membership.role, "appointments:edit")}
+        canBook={hasPerm(membership.roles, "appointments:edit")}
         documents={screen.documents}
-        canUpload={hasPerm(membership.role, "labs:edit")}
+        canUpload={hasPerm(membership.roles, "labs:edit")}
         // 12B-03: the scribe's entry point (the database decides entitlement, the kill switch, the objection and the record state; the deploy
         // switch is the env). No extra read: consult_screen answers it.
         scribe={{
           available: screen.aiScribe.available && aiConfig() !== null,
           optedIn: screen.aiScribe.optedIn,
-          viewerIsOwner: membership.role === "owner",
+          viewerIsOwner: hasRole(membership.roles, "owner"),
         }}
         // 12B-02 (D-10): the objection switch while AI is offered here (or the patient already objected), for a role that edits patients.
         aiObjection={
-          aiConfig() !== null && (screen.aiScribe.available || screen.aiScribe.objected) && hasPerm(membership.role, "patients:edit")
+          aiConfig() !== null && (screen.aiScribe.available || screen.aiScribe.objected) && hasPerm(membership.roles, "patients:edit")
             ? { objected: screen.aiScribe.objected }
             : undefined
         }
-        canRecordAllergies={hasPerm(membership.role, "patients:edit") && hasPerm(membership.role, "consultations:view")}
-        canEditRx={hasPerm(membership.role, "prescriptions:edit")}
-        canViewRx={hasPerm(membership.role, "prescriptions:view")}
-        canCollectPayment={hasPerm(membership.role, "billing:collect")}
+        canRecordAllergies={hasPerm(membership.roles, "patients:edit") && hasPerm(membership.roles, "consultations:view")}
+        canEditRx={hasPerm(membership.roles, "prescriptions:edit")}
+        canViewRx={hasPerm(membership.roles, "prescriptions:view")}
+        canCollectPayment={hasPerm(membership.roles, "billing:collect")}
         // The commands need all three (owner, doctor); the database refuses anyone else, this only shapes the screen.
         canAmend={
-          hasPerm(membership.role, "consultations:edit") &&
-          hasPerm(membership.role, "prescriptions:edit") &&
-          hasPerm(membership.role, "appointments:edit")
+          hasPerm(membership.roles, "consultations:edit") &&
+          hasPerm(membership.roles, "prescriptions:edit") &&
+          hasPerm(membership.roles, "appointments:edit")
         }
       />
     </HydrationBoundary>
