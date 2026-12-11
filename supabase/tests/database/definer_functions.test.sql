@@ -236,6 +236,7 @@ insert into c2c_definer values
   ('public.resolve_share_token', 'exempt', 'anon, share-link token'),
   ('public.readiness_probe', 'exempt', 'anon readiness probe: booleans only'),
   ('private.ai_feature_on', 'exempt', 'signed in: one platform kill-switch boolean (no tenant data), for consult_screen (000166, 12B-03)'),
+  ('private.enabled_specialties', 'exempt', 'signed in: the platform''s released speciality keys (no tenant data), for public.enabled_specialties and session_bootstrap (000197, CLQ-18)'),
   ('public.rate_limit_hit', 'exempt', 'anon + signed in: one hit of a closed-list policy; user/tenant keys from the session, ip keys hashed (000160, 12A-02, D-14)'),
   ('public.ops_ingest_error', 'exempt', 'error ingest: ingest key, no tenant data returned'),
   ('public.ops_ingest_rum', 'exempt', 'real-user timing ingest (000122, 09E-02): signed in, closed-list samples only, stores no tenant or user'),
@@ -263,6 +264,7 @@ insert into c2c_definer values
   ('public.reminder_scan_system', 'system', 'reminder.scan job: one producer batch at the runner''s clock; service role + no session (000162, 12A-04)'),
   ('private.produce_appointment_reminders', 'internal', 'reminder producer behind reminder_scan_system: full clinics only, every read and write filtered by the visit''s tenant (000162, 12A-04)'),
   ('private.appointment_reminders_follow_queue', 'internal', 'trigger: an appointment_reminder queue row''s outcome on its reminder (000162, 12A-04)'),
+  ('public.reminder_limit_warnings_system', 'system', 'reminder.scan job: the owner''s 80 %/100 % reminder-limit warnings (list, claim, sent, release); service role + no session (000198, CLQ-16)'),
   ('public.enqueue_unmatched_reply_system', 'system', 'system message writer'),
   ('public.enqueue_webhook_event_system', 'system', 'system webhook writer'),
   ('public.get_tenant_table_rls_policies', 'system', 'RLS catalogue helper for tests'),
@@ -356,6 +358,7 @@ insert into c2c_definer values
   ('private.step_enqueue_booking_message', 'internal', 'step: the appointment_booked message in the booking transaction, with the validation public.enqueue_message applies; called by register_and_book after its guard block, no API grant (000098, 07-03)'),
   ('private.step_record_payment', 'internal', 'step: the payment body shared by record_payment and collect_payment after their guard block, no API grant (000096, 07-02)'),
   ('private.tenants_create_default_location', 'internal', 'trigger: every new clinic gets its default location (000095, 07-00, R-5)'),
+  ('private.tenants_specialties_gate', 'internal', 'trigger: a speciality added to a clinic must be released platform-wide (SPECIALTY_NOT_AVAILABLE; 000197, CLQ-18)'),
   ('private.fill_default_location', 'internal', 'trigger: visits, queue_tokens and invoices get the clinic''s default location when none is given (000095, 07-00, R-5)'),
   ('private.tenants_create_subscription', 'internal', 'trigger: every new clinic gets one incomplete tenant_subscriptions row (000082, 05-09a, R-24)'),
   ('private.tenants_timezone_audit', 'internal', 'trigger: every tenants.timezone change is audited (000092, 05-12, H-AITZ)'),
@@ -489,9 +492,11 @@ select set_eq(
     'public.enqueue_walk_in:authenticated', 'public.register_and_book:authenticated', 'public.complete_and_bill:authenticated',
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
     'private.tenants_create_default_location:', 'private.fill_default_location:',
+    'private.enabled_specialties:authenticated', 'private.tenants_specialties_gate:',
     'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:',
     'public.record_consent:authenticated', 'public.record_patient_reply_opt_out:service_role',
     'public.reminder_scan_system:service_role', 'private.produce_appointment_reminders:', 'private.appointment_reminders_follow_queue:',
+    'public.reminder_limit_warnings_system:service_role',
     'public.api_v1_slots:anon', 'public.api_v1_appointments_list:anon', 'public.api_v1_book:anon', 'public.api_v1_reschedule:anon',
     'public.api_v1_cancel:anon', 'public.api_v1_patient_lookup:anon', 'public.api_v1_set_enabled:authenticated',
     'public.webhook_secret_rotate:authenticated', 'public.api_key_create:authenticated', 'public.webhook_subscription_create:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
@@ -715,6 +720,8 @@ insert into c2c_access values
   ('public.ai_commit', 'neutral'), ('public.ai_release', 'neutral'),
   -- 12B-01: a call reserved before a lock is still recorded (and its reservation ended).
   ('public.ai_record_call', 'neutral'), ('private.ai_feature_on', 'neutral'),
+  -- 000197 (CLQ-18): the released speciality list is platform-wide (no tenant data).
+  ('private.enabled_specialties', 'neutral'),
   ('public.log_audit', 'neutral'), ('public.current_user_tenant_ids', 'neutral'), ('public.my_tenant_access', 'neutral'),
   ('public.my_entitlements', 'neutral'), ('public.consume_invitation', 'neutral'), ('public.peek_invitation', 'neutral'),
   ('public.create_clinic_with_owner', 'neutral'), ('public.readiness_probe', 'neutral'), ('public.ops_ingest_error', 'neutral'), ('public.ops_ingest_rum', 'neutral'),
@@ -726,6 +733,8 @@ insert into c2c_access values
   ('public.record_consent', 'refuses'), ('public.record_patient_reply_opt_out', 'neutral'), ('public.record_patient_reply_opt_out_by_number', 'neutral'),
   -- 000162 (12A-04): the scan produces only for full clinics (a locked clinic gets no reminder; queued ones are cancelled at claim).
   ('public.reminder_scan_system', 'claim'),
+  -- 000198 (CLQ-16): the owner warnings are a system path (counts and the owner's address; no tenant session).
+  ('public.reminder_limit_warnings_system', 'claim'),
   -- 000163 (12A-05): every API RPC answers CLINIC_LOCKED for a clinic that is not full (api_v1.test.sql); the owner's switch and the
   -- secret rotation need the active, full clinic.
   ('public.api_v1_slots', 'refuses'), ('public.api_v1_appointments_list', 'refuses'), ('public.api_v1_book', 'refuses'),

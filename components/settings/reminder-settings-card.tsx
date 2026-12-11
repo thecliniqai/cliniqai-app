@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useTransition } from "react";
+import Link from "next/link";
 import { BellRing, Save } from "lucide-react";
 import { updateReminderSettings, type ReminderSettings } from "@/features/settings/actions";
 import { REMINDER_WINDOW_MAX_HOURS, REMINDER_WINDOW_MIN_HOURS } from "@/features/settings/schema";
@@ -12,12 +13,20 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
 /**
- * "Appointment reminders" (V2-12A 12A-04; D-7, D-8, PO-8): the clinic's switch and its one or two reminder windows (hours before the
- * appointment). Reminders go on WhatsApp only to patients who agreed to them, wait out the clinic's quiet hours and stop for the month at
- * the fair-use message limit; this card says so, and shows the D-8 notice when the limit is reached. Owner and admin (`clinic:manage`).
+ * "Appointment reminders" (V2-12A 12A-04; D-7, D-8, PO-8; CLQ-16): the clinic's switch and its one or two reminder windows (hours before the
+ * appointment). Reminders go on WhatsApp only to patients who agreed to them and wait out the clinic's quiet hours. CLQ-16: the card shows
+ * this month's appointment reminders against the month's limit (only automated appointment reminders count), says that at the limit the
+ * reminders that come due are skipped (not sent later) while other messages still go, warns from 80 % and links the missed-reminder list.
+ * Owner and admin (`clinic:manage`).
  */
 export const QUOTA_REACHED_TEXT = (limit: number) =>
-  `This month's message limit (${limit}) is reached, so automated appointment reminders are paused until next month. Messages your staff send still go.`;
+  `This month's appointment reminder limit (${limit}) is reached. Reminders that come due are skipped until next month and are not sent later. Booking confirmations, receipts and other messages still go.`;
+export const QUOTA_WARNING_TEXT = (sent: number, limit: number) =>
+  `${sent} of ${limit} appointment reminders used this month. At the limit, reminders that come due are skipped; other messages still go.`;
+export const QUOTA_USAGE_TEXT = (sent: number, limit: number, credits: number) =>
+  `This month: ${sent} of ${limit} appointment reminders sent${credits > 0 ? ` (includes ${credits} extra for this month)` : ""}. ` +
+  "Only automated appointment reminders count. At the limit, reminders that come due are skipped, not sent later; booking confirmations, receipts and other messages still go.";
+export const MISSED_REMINDERS_LINK_TEXT = "See missed reminders";
 export const REMINDERS_SAVED_TEXT = "Saved. New reminders follow these settings.";
 
 interface ReminderSettingsCardProps {
@@ -68,6 +77,7 @@ export function ReminderSettingsCard({ initial }: ReminderSettingsCardProps) {
       <CardContent>
         <form onSubmit={submit} className="flex flex-col gap-4">
           {initial.quota.reached && <Alert tone="warning">{QUOTA_REACHED_TEXT(initial.quota.limit)}</Alert>}
+          {initial.quota.warning && <Alert tone="info">{QUOTA_WARNING_TEXT(initial.quota.sent, initial.quota.limit)}</Alert>}
           {status && <Alert tone={status.type === "success" ? "success" : "danger"}>{status.text}</Alert>}
           <Checkbox label="Send appointment reminders" checked={enabled} onCheckedChange={(next) => setEnabled(next === true)} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -108,8 +118,11 @@ export function ReminderSettingsCard({ initial }: ReminderSettingsCardProps) {
               />
             </Field>
           </div>
-          <p className="text-label text-fg-muted">
-            This month: {initial.quota.sent} of {initial.quota.limit} messages sent. At the limit, reminders pause until next month.
+          <p className="text-label text-fg-muted" data-reminder-usage="">
+            {QUOTA_USAGE_TEXT(initial.quota.sent, initial.quota.limit, initial.quota.credits)}{" "}
+            <Link href="/schedule/missed-reminders" className="font-medium text-accent-fg underline underline-offset-4">
+              {MISSED_REMINDERS_LINK_TEXT}
+            </Link>
           </p>
           <div>
             <Button type="submit" loading={isPending} startIcon={<Save />}>

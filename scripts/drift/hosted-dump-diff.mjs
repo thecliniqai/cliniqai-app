@@ -32,6 +32,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cliDiffError, shadowPort, waitForShadowPort } from "./cli-diff-error.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DEFAULT_OUT = join(ROOT, ".planning/phases/03-platform-hygiene/evidence/b1");
@@ -138,7 +139,10 @@ try {
   // 4. The dump.
   psql(scratch, stripForLoad(dump), "load the schema dump");
 
-  // 5. Diff against the migrations-built shadow.
+  // 5. Diff against the migrations-built shadow. The shadow container is published on [db] shadow_port: wait (bounded) for it
+  //    to be free, so a collision is reported as one, not as a bare CLI exit 1.
+  const portProblem = waitForShadowPort(shadowPort(ROOT));
+  if (portProblem) throw new Error(portProblem);
   const scratchUrl = new URL(url.href);
   scratchUrl.pathname = `/${scratch}`;
   const d = spawnSync(
@@ -146,7 +150,13 @@ try {
     ["supabase", "db", "diff", "--db-url", scratchUrl.href, "--schema", "public", "--agent", "no", "--output-format", "json"],
     { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
-  if (d.status !== 0) throw new Error(`supabase db diff failed (exit ${d.status}): ${d.stderr}`);
+  if (d.error || d.status !== 0) {
+    // CLQ batch 3: with --output-format json the CLI's error is on stdout; name it in full (and keep it with the report).
+    const cause = cliDiffError(d.stdout, d.stderr);
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, `${label}-db-diff-error.txt`), `${cause}\n`);
+    throw new Error(`supabase db diff failed (exit ${d.status}${d.error ? `, ${d.error.message}` : ""}):\n${cause}`);
+  }
   const sql = JSON.parse(d.stdout.trim()).diff;
   if (typeof sql !== "string") throw new Error("supabase db diff JSON has no string `diff` field");
 

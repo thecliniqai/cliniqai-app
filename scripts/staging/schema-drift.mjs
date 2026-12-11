@@ -27,6 +27,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { judgeSnapshot, parseSnapshot, psqlArgs } from "../drift/schema-snapshot.mjs";
+import { cliDiffError } from "../drift/cli-diff-error.mjs";
 import { REF_VAR, canonicalDbUrl, redactUrl, stagingTargetProblems, urlPassword } from "./target-guard.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -79,10 +80,11 @@ export function runSchemaDrift({ vars = process.env, out, spawnImpl = spawnSync 
     env: { ...process.env, [DB_URL_VAR]: undefined, PGSSLMODE: "require", PGPASSWORD: urlPassword(url) ?? "" },
   });
   if (diff.error || diff.status !== 0) {
-    const stderr = redact(String(diff.stderr ?? "")).trim();
+    // CLQ batch 3: with --output-format json the CLI's error is on stdout; both streams are redacted before they are printed.
+    const cause = redact(cliDiffError(diff.stdout, diff.stderr)).trim();
     return {
       exitCode: 2,
-      lines: [`schema-drift: \`supabase db diff --db-url <staging>\` failed (exit ${diff.status})`, ...(stderr ? [stderr] : [])],
+      lines: [`schema-drift: \`supabase db diff --db-url <staging>\` failed (exit ${diff.status})`, cause],
     };
   }
 

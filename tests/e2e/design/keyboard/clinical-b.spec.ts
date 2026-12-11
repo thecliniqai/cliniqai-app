@@ -433,17 +433,25 @@ test("QuickRegisterForm: errors focus the first field, duplicate hint, valid sub
   await expect(page.locator("[data-register-result]")).toHaveText("Using Synthetic Patient 01");
   await phone.fill("9000000999");
   await expect(form.getByRole("status").filter({ hasText: "Same mobile" })).toHaveCount(0);
-  // The AI-objection checkbox and its interim notice are part of the form (R-12).
-  const objection = form.getByRole("checkbox", { name: "Patient does not want AI used on their records" });
-  await expect(objection).not.toBeChecked();
-  await expect(objection).toHaveAccessibleDescription(/You can ask the clinic not to use AI for your records/);
-  await objection.check();
+  // CLQ-17 (PO D1, 2026-12-11): no AI-objection control at registration, only the patient notice as plain text.
+  await expect(form.getByRole("checkbox", { name: "Patient does not want AI used on their records" })).toHaveCount(0);
+  await expect(form.locator("[data-ai-patient-notice]")).toHaveText(/You can ask the clinic not to use AI for your records/);
+  // CLQ-17 (PO D3): the WhatsApp reminder box is one compact row, ticked by default, with the longer notice as its description.
+  const reminders = form.getByRole("checkbox", { name: "WhatsApp reminders: patient agreed" });
+  await expect(reminders).toBeChecked();
+  await expect(reminders).toHaveAccessibleDescription(/They can reply STOP at any time/);
   await form.getByRole("textbox", { name: "Full name" }).fill("Synthetic Patient 09");
   await form.getByRole("textbox", { name: "Age" }).fill("42");
   await form.getByRole("radio", { name: "Female" }).click();
+  // Keyboard order after the sex choice: the reminder box, then the submit button (the notice is not a stop).
+  await page.keyboard.press("Tab");
+  await expect(reminders).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(submit).toBeFocused();
   await submit.click();
   await expect(form.getByRole("status").filter({ hasText: "Registered" })).toHaveText("Registered");
   const values = JSON.parse((await page.locator("[data-register-result]").textContent()) ?? "{}");
-  expect(values).toMatchObject({ phone: "9000000999", name: "Synthetic Patient 09", dobApproximate: true, sex: "F", aiObjected: true });
+  expect(values).toMatchObject({ phone: "9000000999", name: "Synthetic Patient 09", dobApproximate: true, sex: "F", remindersConsent: true });
+  expect(values).not.toHaveProperty("aiObjected");
   expect(values.dob).toMatch(/^\d{4}-01-01$/);
 });

@@ -89,10 +89,10 @@ export const patientSchema = z
         const trimmed = val.trim();
         return trimmed === "" ? null : trimmed;
       }),
-    // The patient's objection to AI-assisted processing, captured at registration (V2-08 08-02, R-12, AI-03). Only the
-    // registration commands write it; clearing it later is an owner or doctor action (migration 000094).
+    // The patient's objection to AI-assisted processing (V2-08 08-02, R-12, AI-03). CLQ-17 (PO D1/D2, 2026-12-11): the app's registration
+    // form no longer sets it (always false); it stays optional here for other callers. Set/clear on the record or the consult header (000094).
     ai_processing_objected: z.boolean().optional(),
-    // V2-12A 12A-03 (D-5): the "WhatsApp appointment reminders (patient agreed)" box at registration. Only the registration commands read
+    // V2-12A 12A-03: the "WhatsApp reminders: patient agreed" box at registration (CLQ-17: ticked by default). Only the registration commands read
     // it (private.step_create_patient records a staff-attested appointment_communications consent); it is not a patients column.
     appointment_reminders_consent: z.boolean().optional(),
   })

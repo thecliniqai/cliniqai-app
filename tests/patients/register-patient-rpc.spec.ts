@@ -299,18 +299,18 @@ describe("registerPatient (service) and the form mapping", () => {
     expect(!bad.ok && Object.keys(bad.error.fieldErrors ?? {}).sort()).toEqual(["full_name", "phone"]);
   });
 
-  it("the form's values become the stored patient: an age of 34 is 1 January of the birth year, 8 months an exact date, the objection a boolean", async () => {
+  it("the form's values become the stored patient: an age of 34 is 1 January of the birth year, 8 months an exact date, the objection never set (CLQ-17)", async () => {
     const thisYear = Number(new Date().toISOString().slice(0, 4));
     const m = marker();
     const age = await registerPatient(
       ctxFor(tenantA),
-      quickRegisterToPatientInput({ phone: syntheticMobile(), name: `Synthetic ${m} Adult`, dob: `${thisYear - 34}-01-01`, dobApproximate: true, sex: "F", aiObjected: true }),
+      quickRegisterToPatientInput({ phone: syntheticMobile(), name: `Synthetic ${m} Adult`, dob: `${thisYear - 34}-01-01`, dobApproximate: true, sex: "F" }),
       randomUUID()
     );
     expect(age.ok).toBe(true);
     const infant = await registerPatient(
       ctxFor(tenantA),
-      quickRegisterToPatientInput({ phone: syntheticMobile(), name: `Synthetic ${m} Infant`, dob: "2026-03-12", dobApproximate: true, sex: "M", aiObjected: false }),
+      quickRegisterToPatientInput({ phone: syntheticMobile(), name: `Synthetic ${m} Infant`, dob: "2026-03-12", dobApproximate: true, sex: "M" }),
       randomUUID()
     );
     expect(infant.ok).toBe(true);
@@ -323,7 +323,8 @@ describe("registerPatient (service) and the form mapping", () => {
     );
     const adult = rows.find((r) => r.p.full_name.endsWith("Adult"));
     const baby = rows.find((r) => r.p.full_name.endsWith("Infant"));
-    expect(adult?.extra).toEqual({ sex: "female", date_of_birth: `${thisYear - 34}-01-01`, ai_processing_objected: true });
+    // CLQ-17 (PO D1/D2): registration never records an AI objection; it is set on the record or in the consult header.
+    expect(adult?.extra).toEqual({ sex: "female", date_of_birth: `${thisYear - 34}-01-01`, ai_processing_objected: false });
     expect(adult?.p.age).toBe(34);
     expect(baby?.extra).toEqual({ sex: "male", date_of_birth: "2026-03-12", ai_processing_objected: false });
   });

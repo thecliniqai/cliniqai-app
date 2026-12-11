@@ -13,7 +13,7 @@ export type { ConsentType, ConsentPurpose, CurrentConsentState, RecordConsentVal
 // the session (ADR-0005 D1); the server-only service does the work. Failure shapes are unchanged.
 
 /**
- * V2-12A 12A-03 (D-5): the "WhatsApp appointment reminders (patient agreed)" box on the booking sheet and the patient record. One
+ * V2-12A 12A-03 (D-5): the "WhatsApp reminders: patient agreed" box on the booking sheet and the patient record. One
  * staff-attested `appointment_communications` record through `record_consent`; `clientRequestId` is required (a retry replays).
  */
 export async function recordReminderConsent(

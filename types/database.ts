@@ -2387,6 +2387,7 @@ export type Database = {
           ai_features: NonNullable<Json>;
           api_v1_enabled: boolean;
           credit_notes_reported_through_fy: string | null;
+          enabled_specialties: string[];
           gst_retention_months: number;
           id: boolean;
           lock_window_days: number;
@@ -2407,6 +2408,7 @@ export type Database = {
           ai_features?: NonNullable<Json>;
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
+          enabled_specialties?: string[];
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2426,6 +2428,7 @@ export type Database = {
           ai_features?: NonNullable<Json>;
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
+          enabled_specialties?: string[];
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -3468,6 +3471,8 @@ export type Database = {
           quiet_hours_start: string;
           quota_warning_sent_at: string | null;
           quota_warning_threshold: number;
+          reminder_credits: number;
+          reminder_credits_month: string | null;
           reminder_windows_h: number[];
           reminders_enabled: boolean;
           sms_enabled: boolean;
@@ -3490,6 +3495,8 @@ export type Database = {
           quiet_hours_start?: string;
           quota_warning_sent_at?: string | null;
           quota_warning_threshold?: number;
+          reminder_credits?: number;
+          reminder_credits_month?: string | null;
           reminder_windows_h?: number[];
           reminders_enabled?: boolean;
           sms_enabled?: boolean;
@@ -3511,6 +3518,8 @@ export type Database = {
           quiet_hours_start?: string;
           quota_warning_sent_at?: string | null;
           quota_warning_threshold?: number;
+          reminder_credits?: number;
+          reminder_credits_month?: string | null;
           reminder_windows_h?: number[];
           reminders_enabled?: boolean;
           sms_enabled?: boolean;
@@ -4669,6 +4678,10 @@ export type Database = {
         };
         Returns: string;
       };
+      enabled_specialties: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
+      };
       enqueue_message: {
         Args: {
           p_channel: string;
@@ -4988,6 +5001,10 @@ export type Database = {
           role: string;
         }[];
       };
+      platform_add_reminder_credits: {
+        Args: { p_extra: number; p_reason: string; p_tenant: string };
+        Returns: Json;
+      };
       platform_apply_coupon_to_tenant: {
         Args: { p_code: string; p_reason: string; p_tenant: string };
         Returns: Json;
@@ -5084,6 +5101,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      platform_reminder_usage: { Args: { p_tenant: string }; Returns: Json };
       platform_replay_dead_letter: {
         Args: { p_job: string; p_reason: string };
         Returns: undefined;
@@ -5143,6 +5161,10 @@ export type Database = {
           p_purchasable: boolean;
           p_visibility: string;
         };
+        Returns: Json;
+      };
+      platform_set_reminder_limit: {
+        Args: { p_limit: number; p_reason: string; p_tenant: string };
         Returns: Json;
       };
       platform_tenant_detail: { Args: { p_tenant: string }; Returns: Json };
@@ -5336,6 +5358,16 @@ export type Database = {
       release_job: {
         Args: { p_id: string; p_lease_token: string };
         Returns: boolean;
+      };
+      reminder_limit_warnings_system: {
+        Args: {
+          p_action: string;
+          p_month: string;
+          p_now: string;
+          p_tenant: string;
+          p_threshold: number;
+        };
+        Returns: Json;
       };
       reminder_scan_system: {
         Args: { p_limit: number; p_now: string };

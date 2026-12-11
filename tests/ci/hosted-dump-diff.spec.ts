@@ -53,8 +53,9 @@ describe("hosted dump drift tool", () => {
     () => {
       const out = path.join(work, "clean");
       const r = run([localDump, "--out", out, "--label", "local"]);
+      // The whole output as the message: a failed diff names the CLI's own error (CLQ batch 3).
+      expect(r.status, `${r.stderr}\n${r.stdout}`).toBe(0);
       expect(r.stderr).not.toContain("hosted-dump-diff:");
-      expect(r.status).toBe(0);
       expect(report(out, "local")).toMatchObject({ drift_count: 0, drift: [], result: "no drift" });
       expect(scratchDatabases()).toEqual([]);
     },
@@ -71,7 +72,7 @@ describe("hosted dump drift tool", () => {
       );
       const out = path.join(work, "drifted");
       const r = run([drifted, "--out", out, "--label", "hosted"]);
-      expect(r.status).toBe(1);
+      expect(r.status, `${r.stderr}\n${r.stdout}`).toBe(1);
       const rep = report(out, "hosted");
       expect(rep.drift_count).toBe(1);
       expect(rep.drift[0]).toBe('alter table "public"."patients" add column "drift_probe_note" text;');

@@ -190,6 +190,11 @@ fresh in V2-15). For such a merge:
    of them is a contract step (a drop or revoke, such as V2-04's `000038_queue_contract.sql`: members can no longer
    write the queues, so a pre-V2-04 build cannot queue a message) do not roll back: roll forward with a fix (§11).
 
+**Deploy together (CLQ-18, 2026-12-11):** `000197_clq18_specialties.sql` and the app build that carries CLQ-18 must be
+deployed together (approve `migrate`, then promote that build at once, on staging and in production): the session
+bootstrap schema is strict both ways, so an older build refuses the new `clinic.specialties` field and the new build
+refuses an answer without it; either half alone leaves signed-in users without the app shell.
+
 No code change backs this step: the readiness gate already exists (03-13c) and `tests/api/readiness-probe-db.spec.ts`
 proves the `behind` answer.
 

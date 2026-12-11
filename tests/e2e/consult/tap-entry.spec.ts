@@ -15,6 +15,7 @@ import { istDate, run, seedPatient, seedVisit, signSeededVisit, testTag } from "
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { storageStatePath, type RunUser } from "../support/run-data";
 import { retireOwnDoctor, seedOwnDoctor, signInAsOwnDoctor } from "../support/own-doctor";
+import { psql } from "../../helpers/sql";
 
 test.use({ storageState: storageStatePath("doctor") });
 
@@ -166,7 +167,20 @@ test("@golden a follow-up is one tap, and the date follows the clinic's today", 
 });
 
 test("the exam: switching template with an abnormal finding asks first; Dental hands over to the odontogram", async ({ page }) => {
-  const { visitId } = await seedOpenConsult("switch");
+  const { tenantId, visitId } = await seedOpenConsult("switch");
+  // CLQ-18: the Dental tile is offered only to a clinic with Dental (released platform-wide, then chosen by the clinic). Both are put back after.
+  const before = psql(`select coalesce(array_to_string(specialties, ','), '') from public.tenants where id = '${tenantId}'`)[0] ?? "";
+  psql(`update public.platform_settings set enabled_specialties = '{general_physician,dental}' where id`);
+  psql(`update public.tenants set specialties = '{general_physician,dental}' where id = '${tenantId}'`);
+  try {
+    await switchToDental(page, visitId);
+  } finally {
+    psql(`update public.tenants set specialties = '{${before}}' where id = '${tenantId}'`);
+    psql(`update public.platform_settings set enabled_specialties = '{general_physician}' where id`);
+  }
+});
+
+async function switchToDental(page: Page, visitId: string) {
   await openConsult(page, visitId);
   const templates = page.getByRole("radiogroup", { name: "Examination template" });
   await templates.getByRole("radio", { name: /^Fever workup/ }).click();
@@ -191,7 +205,7 @@ test("the exam: switching template with an abnormal finding asks first; Dental h
   await expect
     .poll(async () => (await getAdminClient().from("visits").select("specialty").eq("id", visitId).single()).data?.specialty, { timeout: 12_000 })
     .toBe("dental");
-});
+}
 
 test.describe.serial("learned order from the doctor's own signed visits (R-12)", () => {
   const KNEE = "Knee pain";

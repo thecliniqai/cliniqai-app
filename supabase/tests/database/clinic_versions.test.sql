@@ -12,7 +12,7 @@
 -- A pgTAP file is one transaction: `pg_temp.fresh()` clears the once-per-transaction marker (last_xact) and the messages, which is what a
 -- new transaction would find (tests/realtime/today-signals.spec.ts proves two real transactions over the wire). Synthetic data only.
 begin;
-select plan(107);
+select plan(108);
 
 insert into auth.users (id, email) values
   ('c1230000-0000-4000-8000-000000000101', 'c123-owner-a@example.test'),
@@ -230,7 +230,9 @@ select is(pg_temp.moved($$ delete from public.memberships where user_id = 'c1230
 select is(pg_temp.moved($$ update public.tenants set name = 'Synthetic 000123 Clinic A2' where id = 'c1230000-0000-4000-8000-00000000000a' $$), 'settings', 'tenants name -> settings');
 select is(pg_temp.moved($$ update public.tenants set timezone = 'Asia/Kolkata', rx_paper_size = 'A5' where id = 'c1230000-0000-4000-8000-00000000000a' $$), 'settings', 'tenants rx_paper_size -> settings');
 select is(pg_temp.moved($$ update public.tenants set address = 'Synthetic address 1' where id = 'c1230000-0000-4000-8000-00000000000a' $$), 'settings', 'tenants address (shown on the letterhead) -> settings');
-select is(pg_temp.moved($$ update public.tenants set default_consultation_fee = 700, default_followup_fee = 300, specialties = array['general'], accepted_payment_methods = array['cash'] where id = 'c1230000-0000-4000-8000-00000000000a' $$), '-', 'tenants fees, specialties, payment methods (not listed) -> nothing');
+select is(pg_temp.moved($$ update public.tenants set default_consultation_fee = 700, default_followup_fee = 300, accepted_payment_methods = array['cash'] where id = 'c1230000-0000-4000-8000-00000000000a' $$), '-', 'tenants fees, payment methods (not listed) -> nothing');
+-- 000197 (CLQ-18): the clinic's specialities are in the bootstrap (clinic.specialties: the consult's template tiles), so they move settings.
+select is(pg_temp.moved($$ update public.tenants set specialties = array['general_physician'] where id = 'c1230000-0000-4000-8000-00000000000a' $$), 'settings', 'tenants specialties (the bootstrap''s clinic.specialties) -> settings');
 select is(pg_temp.moved($$ update public.tenants set updated_at = now() where id = 'c1230000-0000-4000-8000-00000000000b' $$), '-', 'tenants of another clinic, updated_at only -> nothing');
 select is(pg_temp.moved($$ update public.tenants set name = 'Synthetic 000123 Clinic B2' where id = 'c1230000-0000-4000-8000-00000000000b' $$), '-', 'a change in clinic B moves nothing in A (A''s versions and A''s topic stay as they were)');
 select is((select count(*)::int from realtime.messages where topic = 'today:c1230000-0000-4000-8000-00000000000b'), 1, 'and B has its own one signal');

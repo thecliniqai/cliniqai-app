@@ -35,6 +35,8 @@ const NOT_IN_NAV: Record<string, string> = {
   "/diag/client-error": "an e2e/staging diagnostic page, off in production",
   "/settings/ai": "V2-12B (12B-NOTES E-17): the owner reaches it from the consult's scribe panel while the clinic holds ai.scribe (an entitlement-dependent nav entry would need an entitlement read in the layout)",
   "/": "a redirect to /today (V2-08 R-14); the PWA start URL and old bookmarks land on it",
+  // CLQ-16 (PO 2026-12-11): a sub-view of the schedule, not a nav destination.
+  "/schedule/missed-reminders": "CLQ-16: the Missed reminders button on Schedule and the link on the reminders settings card",
 };
 
 test.beforeEach(({}, testInfo) => {

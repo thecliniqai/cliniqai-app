@@ -145,20 +145,22 @@ select is(pg_temp.gov('c1610000-0000-4000-8000-00000000000b', 'c1610000-0000-400
                       '2026-12-01 23:00+05:30'),
   'allow:-', '23:00 IST is 12:30 in New York: not quiet for that clinic');
 
--- Quota (D-8): clinic A's quota is 2 this month.
+-- Quota (D-8): clinic A's quota is 2 this month. CLQ-16: only appointment reminders count; a booking confirmation does not.
 insert into public.communication_queue (tenant_id, patient_id, channel, message_type, template_id, status, sent_at)
-values ('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'whatsapp', 'appointment_booked', 'appointment_booked', 'sent', now());
+values ('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'whatsapp', 'appointment_booked', 'appointment_booked', 'sent', now()),
+       ('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'sms', 'appointment_booked', 'appointment_booked_sms_fallback', 'delivered', now()),
+       ('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'whatsapp', 'appointment_reminder', 'appointment_reminder', 'sent', now());
 select is(pg_temp.gov('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001006', 'appointment_reminder', 'whatsapp', now() + interval '1 second'),
   case when ((now() + interval '1 second') at time zone 'Asia/Kolkata')::time >= '21:00' or ((now() + interval '1 second') at time zone 'Asia/Kolkata')::time < '08:00'
        then 'defer:QUIET_HOURS' else 'allow:-' end,
-  'quota - 1 sent: the reminder is not stopped');
+  'quota - 1 reminders sent (two confirmations do not count, CLQ-16): the reminder is not stopped');
 insert into public.communication_queue (tenant_id, patient_id, channel, message_type, template_id, status, sent_at)
-values ('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'sms', 'appointment_booked', 'appointment_booked_sms_fallback', 'delivered', now());
+values ('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'whatsapp', 'appointment_reminder', 'appointment_reminder', 'delivered', now());
 select is(pg_temp.gov('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001006', 'appointment_reminder', 'whatsapp', now()),
   'block:QUOTA_EXCEEDED', 'at the quota, automated messages stop');
 select is(pg_temp.gov('c1610000-0000-4000-8000-00000000000a', 'c1610000-0000-4000-8000-000000001001', 'receipt_issued', 'whatsapp', now()),
   'allow:-', 'at the quota, a staff send still goes (D-8)');
-select is(private.messages_sent_this_month('c1610000-0000-4000-8000-00000000000a', now() + interval '40 days', 'Asia/Kolkata'), 0,
+select is(private.reminders_sent_this_month('c1610000-0000-4000-8000-00000000000a', now() + interval '40 days', 'Asia/Kolkata'), 0,
   'the quota counts the calendar month: next month starts at 0');
 
 -- 2. At enqueue ---------------------------------------------------------------------------------------------------------------------------------

@@ -13,7 +13,9 @@ import {
   admitClientReport,
   buildClientRenderEvent,
   CLIENT_ERROR_NAMES,
+  CLIENT_KEYS,
   CLIENT_KEYS_PER_DAY,
+  CLIENT_ROUTE_ONLY_NAMES,
   CLIENT_KEYSPACE,
   CLIENT_REPEAT_WINDOW_MS,
   clientErrorName,
@@ -30,9 +32,17 @@ afterEach(() => resetClientKeyState());
 
 describe("clientErrorName", () => {
   it("keeps a listed class name, prefixed with client.", () => {
-    for (const name of CLIENT_ERROR_NAMES) expect(clientErrorName(name)).toBe(`client.${name}`);
-    expect(clientErrorName("DiagClientRenderError")).toBe("client.DiagClientRenderError");
+    for (const name of CLIENT_ERROR_NAMES) expect(clientErrorName(name, CLIENT_ROUTE_ONLY_NAMES[name] ?? "/patients")).toBe(`client.${name}`);
+    expect(clientErrorName("DiagClientRenderError", "/diag/client-error")).toBe("client.DiagClientRenderError");
     expect(clientErrorName("TypeError")).toBe("client.TypeError");
+  });
+
+  it("keeps the diag page's error only on the diag page's route; anywhere else it is client.Error", () => {
+    expect(clientErrorName("DiagClientRenderError", "/patients/[id]")).toBe("client.Error");
+    expect(clientErrorName("DiagClientRenderError")).toBe("client.Error");
+    expect(buildClientRenderEvent({ name: "DiagClientRenderError", route: "/schedule" }, META).error_name).toBe("client.Error");
+    // A refused route becomes /, so the name pinned to the diag route cannot ride on a made-up route either.
+    expect(buildClientRenderEvent({ name: "DiagClientRenderError", route: "/diag/client-error/x" }, META).error_name).toBe("client.Error");
   });
 
   it.each([
@@ -100,7 +110,19 @@ describe("reviewer reproductions (adversarial review C, M-1 and M-2)", () => {
   });
 
   it("M-1: the whole client keyspace is a bounded share of the database's daily fingerprint cap (≤ 40 %)", () => {
-    expect(CLIENT_KEYSPACE).toBe(CLIENT_ERROR_NAMES.length * (CLIENT_ROUTE_PATTERNS.length + (CLIENT_ROUTE_PATTERNS.includes("/") ? 0 : 1)));
+    const routes = CLIENT_ROUTE_PATTERNS.length + (CLIENT_ROUTE_PATTERNS.includes("/") ? 0 : 1);
+    const pinned = Object.values(CLIENT_ROUTE_ONLY_NAMES).filter((r) => (CLIENT_ROUTE_PATTERNS as readonly string[]).includes(r)).length;
+    // Every free name on every route, plus each route-only name on its one route.
+    expect(CLIENT_KEYSPACE).toBe((CLIENT_ERROR_NAMES.length - Object.keys(CLIENT_ROUTE_ONLY_NAMES).length) * routes + pinned);
+    expect(CLIENT_KEYSPACE).toBe(CLIENT_KEYS.length);
+    // Every listed key is stored as itself (distinct fingerprints), so CLIENT_KEYS is exactly what clients can produce.
+    const stored = new Set(
+      CLIENT_KEYS.map((k) => {
+        const e = buildClientRenderEvent(k, META);
+        return `${e.route_path}|${e.error_name}`;
+      }),
+    );
+    expect(stored.size).toBe(CLIENT_KEYSPACE);
     expect(CLIENT_KEYSPACE).toBeLessThanOrEqual(DB_DAILY_FINGERPRINT_CAP * 0.4);
   });
 });
@@ -130,7 +152,7 @@ describe("buildClientRenderEvent", () => {
 
 describe("admitClientReport", () => {
   /** CLIENT_KEYS_PER_DAY + 2 distinct listed keys (name × route). */
-  const keys = CLIENT_ROUTE_PATTERNS.flatMap((route) => CLIENT_ERROR_NAMES.map((name) => ({ name, route })));
+  const keys = CLIENT_KEYS;
   const event = (i: number) => buildClientRenderEvent(keys[i]!, META);
   const NOW = Date.UTC(2026, 10, 14, 12);
 

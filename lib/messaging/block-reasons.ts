@@ -29,7 +29,8 @@ export const MESSAGE_BLOCK_COPY: Record<MessageBlockReason, string> = {
   CONSENT_MISSING: "The patient has not agreed to these messages. Nothing was sent.",
   PATIENT_RESTRICTED: "Messages to this patient are restricted. Nothing was sent.",
   CLINIC_LOCKED: "Messaging is paused while the clinic's subscription is inactive. Nothing was sent.",
-  QUOTA_EXCEEDED: "This month's message limit is reached, so automated messages are paused.",
+  // CLQ-16: the limit is on automated appointment reminders only; a reminder that comes due at the limit is skipped, not sent later.
+  QUOTA_EXCEEDED: "This month's appointment reminder limit is reached, so the reminder was skipped. Other messages still go.",
   TYPE_UNKNOWN: "This message cannot be sent. Nothing was sent.",
   VISIT_CHANGED: "The appointment was rescheduled, cancelled or missed, so its reminder was not sent.",
   REMINDERS_OFF: "Appointment reminders are switched off for this clinic, so the reminder was not sent.",

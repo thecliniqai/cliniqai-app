@@ -165,6 +165,38 @@ export async function grantOverrideAction(input: unknown): Promise<PlatformActio
   return { ok: true };
 }
 
+// CLQ-16 (PO 2026-12-11): the clinic's appointment-reminder limit. platform.set_reminder_limit / platform.add_reminder_credits apply the
+// actor rule again, need the reason and audit before/after; the sending rule (private.message_governance) reads the result.
+const setReminderLimitInput = z.object({ targetTenantId: uuid, limit: z.number().int().min(1).max(100_000), reason });
+
+export async function setReminderLimitAction(input: unknown): Promise<PlatformActionResult> {
+  await markAction("platform.set_reminder_limit_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = setReminderLimitInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const { targetTenantId, limit: max, reason: why } = parsed.data;
+  const { error } = await (await createClient()).rpc("platform_set_reminder_limit", { p_tenant: targetTenantId, p_limit: max, p_reason: why });
+  if (error) return rpcFailure("platform.set_reminder_limit.failed", error);
+  revalidatePath(tenantPage(targetTenantId));
+  return { ok: true };
+}
+
+const addReminderCreditsInput = z.object({ targetTenantId: uuid, extra: z.number().int().min(1).max(10_000), reason });
+
+export async function addReminderCreditsAction(input: unknown): Promise<PlatformActionResult> {
+  await markAction("platform.add_reminder_credits_action");
+  const refused = await requireAdmin();
+  if (refused) return refused;
+  const parsed = addReminderCreditsInput.safeParse(input);
+  if (!parsed.success) return fail("invalid_input");
+  const { targetTenantId, extra, reason: why } = parsed.data;
+  const { error } = await (await createClient()).rpc("platform_add_reminder_credits", { p_tenant: targetTenantId, p_extra: extra, p_reason: why });
+  if (error) return rpcFailure("platform.add_reminder_credits.failed", error);
+  revalidatePath(tenantPage(targetTenantId));
+  return { ok: true };
+}
+
 const revokeOverrideInput = z.object({ targetTenantId: uuid, key: entitlementKey, reason });
 
 export async function revokeOverrideAction(input: unknown): Promise<PlatformActionResult> {
