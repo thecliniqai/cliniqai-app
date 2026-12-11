@@ -8,7 +8,8 @@
  * sent; each is looked up in a closed list:
  *
  * - `error_name` is `client.` + the name when it is one of {@link CLIENT_ERROR_NAMES} (the built-in classes a render
- *   can throw, Next's `ChunkLoadError`, the diag page's error), else `client.Error`.
+ *   can throw, Next's `ChunkLoadError`, the diag page's error; the diag page's error only on its own route,
+ *   {@link CLIENT_ROUTE_ONLY_NAMES}), else `client.Error`.
  * - `route_path` is the input when it is one of the dashboard's own route patterns ({@link CLIENT_ROUTE_PATTERNS},
  *   generated from `app/(dashboard)/`), else {@link CLIENT_ROUTE_FALLBACK}.
  * - `message` is `""` and `frames` is `[]`: the browser's message and stack never leave it. `digest`, `method` and
@@ -48,15 +49,37 @@ export const CLIENT_ERROR_NAMES = [
   "DiagClientRenderError",
 ] as const;
 
+/**
+ * A listed name only one page can throw is kept only on that page's route (elsewhere it is `client.Error`), so it adds one key, not
+ * one per route (CLQ batch 3: the keyspace stays a bounded share of the daily cap as pages are added). `DiagClientRenderError` is
+ * thrown only by the diagnostic page (app/(dashboard)/diag/client-error/trigger.tsx).
+ */
+export const CLIENT_ROUTE_ONLY_NAMES: Readonly<Record<string, `/${string}`>> = {
+  DiagClientRenderError: "/diag/client-error",
+};
+
 const NAMES: ReadonlySet<string> = new Set(CLIENT_ERROR_NAMES);
 const ROUTES: ReadonlySet<string> = new Set([...CLIENT_ROUTE_PATTERNS, CLIENT_ROUTE_FALLBACK]);
 
-/** Every distinct (route, name) key clients can produce: the bound on their share of the daily fingerprint cap. */
-export const CLIENT_KEYSPACE = NAMES.size * ROUTES.size;
+function keptName(name: unknown, route: string): name is string {
+  if (typeof name !== "string" || !NAMES.has(name)) return false;
+  const only = CLIENT_ROUTE_ONLY_NAMES[name];
+  return only === undefined || only === route;
+}
 
-/** The stored error name for a client-reported class name. */
-export function clientErrorName(name: unknown): string {
-  return `${CLIENT_NAME_PREFIX}${typeof name === "string" && NAMES.has(name) ? name : CLIENT_NAME_FALLBACK}`;
+/** Every distinct (name, route) key clients can produce, as stored. */
+export const CLIENT_KEYS: readonly { name: string; route: string }[] = [...ROUTES].flatMap((route) =>
+  CLIENT_ERROR_NAMES.filter((name) => keptName(name, route)).map((name) => ({ name, route })),
+);
+/** The number of those keys: the bound on the clients' share of the daily fingerprint cap. */
+export const CLIENT_KEYSPACE = CLIENT_KEYS.length;
+
+/**
+ * The stored error name for a client-reported class name on a stored route (from {@link clientRoutePattern}); a route-only
+ * name ({@link CLIENT_ROUTE_ONLY_NAMES}) on any other route is `client.Error`.
+ */
+export function clientErrorName(name: unknown, route: string = CLIENT_ROUTE_FALLBACK): string {
+  return `${CLIENT_NAME_PREFIX}${keptName(name, route) ? name : CLIENT_NAME_FALLBACK}`;
 }
 
 /** The stored route for a client-reported route pattern; anything not a dashboard route pattern becomes the fallback. */
@@ -76,13 +99,14 @@ export interface ClientEventMeta {
 
 /** The stored event for one client render error. Never throws. */
 export function buildClientRenderEvent(report: ClientRenderReport, meta: ClientEventMeta): ErrorEvent {
+  const route = clientRoutePattern(report.route);
   return {
     environment: meta.environment,
     release: meta.release && /^[0-9a-f]{7,40}$/.test(meta.release) ? meta.release : null,
-    route_path: clientRoutePattern(report.route),
+    route_path: route,
     route_type: "render",
     method: null,
-    error_name: clientErrorName(report.name),
+    error_name: clientErrorName(report.name, route),
     error_code: null,
     digest: null,
     message: "",

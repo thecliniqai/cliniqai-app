@@ -37,12 +37,14 @@ string is stored as sent (06-09a M-ERRCAP):
 
 - the name is kept only if it is a listed class (`CLIENT_ERROR_NAMES` in `lib/observability/client-render-event.ts`:
   `Error`, `TypeError`, `RangeError`, `ReferenceError`, `SyntaxError`, `AbortError`, `ChunkLoadError`,
-  `DiagClientRenderError`), otherwise `client.Error`;
+  `DiagClientRenderError`), otherwise `client.Error`; `DiagClientRenderError` is kept only on its own page's route
+  (`/diag/client-error`, `CLIENT_ROUTE_ONLY_NAMES`; anywhere else it is `client.Error`, CLQ batch 3);
 - the route is kept only if it is one of the dashboard's own route patterns (`lib/observability/client-routes.ts`,
   generated from `app/(dashboard)/` by `node scripts/observability/client-routes.mjs --write`; a test fails while it is
   out of date), otherwise `/`.
 
-So clients can create at most names × routes fingerprints a day (152 today; a test keeps it ≤ 40 % of the 500 cap),
+So clients can create at most `CLIENT_KEYSPACE` fingerprints a day (the free names × routes, plus one key per
+route-only name: 7 × 26 + 1 = 183 on 2026-12-11; a test keeps it ≤ 40 % of the 500 cap),
 whatever the number of server instances, and nothing a caller types reaches a row or a log line. Per server instance
 and UTC day: at most 50 distinct client keys; the same key again within a minute is dropped without a log line or a
 write (so `count` is "reports at least a minute apart", not every render); the first report refused by the 50-key cap
