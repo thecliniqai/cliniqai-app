@@ -69,7 +69,7 @@ function messages(clinic: SeededTenant, patientId: string, type: string, n: numb
   );
 }
 
-test("owner: the card counts reminders only, says skipped (not paused) and that other messages go; 80 % then limit notice", async ({ page }) => {
+test("@golden CLQ-16 owner: the card counts reminders only, says skipped (not paused) and that other messages go; 80 % then limit notice", async ({ page }) => {
   test.setTimeout(120_000);
   const owner = await seedTenantWithOwner(`E2E Synthetic Reminder Limit ${testTag()}`);
   psql(`insert into public.tenant_messaging_config (tenant_id, monthly_quota) values ('${id(owner.tenantId)}', 5)`);
@@ -100,7 +100,7 @@ test("owner: the card counts reminders only, says skipped (not paused) and that 
   await expect(usage).toContainText("This month: 5 of 5 appointment reminders sent.");
 });
 
-test("receptionist: Missed reminders lists the appointment skipped at the limit with name, time, reason and phone", async ({ page }) => {
+test("@golden CLQ-16 receptionist: Missed reminders lists the appointment skipped at the limit with name, time, reason and phone", async ({ page }) => {
   test.setTimeout(120_000);
   const owner = await seedTenantWithOwner(`E2E Synthetic Missed Reminders ${testTag()}`);
   const receptionist = await addMemberToTenant(owner.tenantId, "receptionist");

@@ -29,7 +29,7 @@ async function runDialog(page: Page, dialogAttr: string, reason: string, fill: (
   await expect(dialog).toHaveCount(0);
 }
 
-test("CLQ-16: a platform admin adds reminders for this month and raises the monthly limit; both audited", async ({ page }) => {
+test("@golden CLQ-16: a platform admin adds reminders for this month and raises the monthly limit; both audited", async ({ page }) => {
   test.setTimeout(240_000);
   const clinic = await seedTenantWithOwner(`E2E Synthetic Reminder Control ${Date.now()}`);
   const patient = psql(
