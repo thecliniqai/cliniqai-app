@@ -273,6 +273,8 @@ All journeys run on the **PWA device matrix** (`PWA_STRATEGY.md` §9.1: Desktop 
 | **Nightly** | Cron on `main` | Full Playwright (all journeys on the full `PWA_STRATEGY.md` §9.1 device matrix, plus PWA specs 1–11) (erratum 2026-11-10, PWA §12), live AI evals (sandbox key), visual regression, ZAP baseline on staging, `npm audit` | < 60 min | Opens an issue on failure |
 | **Pre-release** | Release candidate tag | All of the above, plus k6 load against staging, Lighthouse mobile, a **restore drill** of the staging backup with the cross-tenant pgTAP suite run against the restored DB, and a manual exploratory pass on a real low-end Android device on a 4G network | Hours | **Release checklist sign-off by a reviewer other than the implementer:** an isolated Claude reviewer agent that did not implement the change, plus the PO's real-device run (`PWA_STRATEGY.md` §9.2) (erratum 2026-11-10, PWA §12) |
 
+*(CI speed-up, PO 2026-12-11.)* The PR stage runs in parallel jobs: Vitest in 3 shards, the database checks (pgTAP, schema, lint, canary) in `test-db`, the Playwright PR lane in 6 shards and the latency budgets in `e2e-latency`; the required `test` and `e2e` gate jobs merge the shard reports and apply the same report gates (floor, 0 failed, 0 skipped, retried-test summary) to the whole run. A docs-only PR skips these jobs (`scripts/ci/classify-changes.mjs`); push and dispatch runs are always full.
+
 Flaky-test policy: quarantine within 24 h behind a tracked issue. Never use `retries` to hide failures (keep `retries: 2` only in CI for E2E, as configured, and report the retries).
 
 ---

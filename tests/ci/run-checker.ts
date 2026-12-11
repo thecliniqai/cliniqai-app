@@ -13,8 +13,13 @@ export interface CheckerResult {
   stderr: string;
 }
 
-export function runChecker(command: string, args: string[], cwd = ROOT): CheckerResult {
-  const r = spawnSync(command, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+export function runChecker(command: string, args: string[], cwd = ROOT, env?: Record<string, string>): CheckerResult {
+  const r = spawnSync(command, args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    ...(env ? { env: { ...process.env, ...env } } : {}),
+  });
   if (r.error) throw r.error;
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }

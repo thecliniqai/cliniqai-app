@@ -1,6 +1,14 @@
 # PR + push lane (V2-02 plan 02-01, P0-11; TEST_STRATEGY §8). Job names are the required-check names of the
 # `feature-v2-ci` ruleset: static, security, test, build, e2e. Keep them stable.
 #
+# CI speed-up (PO 2026-12-11, R1-R3): `test` and `e2e` are GATE jobs. The work runs in parallel jobs, each on its own
+# runner with its own local Supabase stack: `test-shard` (Vitest, 3 shards), `test-db` (pgTAP, schema, lint, canary,
+# hosted-privilege apply), `e2e-shard` (the Playwright PR lane, 6 shards) and `e2e-latency` (the latency budgets). The
+# gates need them, run `if: always()`, fail unless every needed job succeeded (scripts/ci/needs-gate.mjs), merge the
+# shard reports and run the same report gates on the whole run. `changes` classifies the diff
+# (scripts/ci/classify-changes.mjs): on a docs-only PR the heavy jobs are skipped and `test`, `e2e` and `build` pass with
+# "skipped: docs-only change"; static and security always run. push and workflow_dispatch always run in full.
+#
 # Rules for this file (rulings RL-2, RL-8):
 # - no repository secrets, no pull_request_target: every lane runs on the local Supabase stack's demo keys and
 #   offline providers; fork PRs see nothing sensitive;
@@ -30,6 +38,26 @@ env:
   CI: "true"
 
 jobs:
+  # R3: docs-only classification. Fail-closed: any path outside the allow-list, an empty diff, a git error, a push or a
+  # workflow_dispatch is a full run. Every heavy job and gate needs this job; the gates fail if it did not succeed.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the diff needs the PR base and the merge base
+      - name: Classify the change (docs-only or full run)
+        id: classify
+        run: node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+
   static:
     name: static
     runs-on: ubuntu-24.04
@@ -178,12 +206,68 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-  test:
-    name: test
+
+  # R2: the Vitest suite in 3 shards (`vitest run --shard=i/3`), each on its own runner and local stack, with coverage,
+  # into a blob report. The `test` gate merges the blobs and runs the report gate (0 failed, 0 skipped/todo, total >=
+  # floor, required files) on the whole suite. The unsharded run took 32 minutes (CI 48614093257).
+  test-shard:
+    name: test-shard ${{ matrix.shard }}/3
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    # 60 (was 45; CTO decision 2026-12-01, V2-13b E-52: runs took 30-45 min and a green run was cancelled at 45). 45 (was 30): pgTAP + full Vitest with coverage + canary reached 30 min at V2-08 08-04a (CI 44851237140, canary
-    # passed and was then cancelled by the limit).
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start the local Supabase stack (same services as npm run test:db)
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      # V2-04 04-05a: tests/ops/backup-roundtrip-db.spec.ts runs ops/backup/backup.sh with the pinned age release and
+      # the digest-pinned postgres/aws-cli images (ops/bin/pins.env); install and pull them before the lane (every shard:
+      # which shard runs that spec depends on the split).
+      - name: Backup tools (pinned age release, pinned images)
+        run: |
+          ops/bin/install-age.sh
+          # shellcheck disable=SC2016 # the variables expand in the inner `bash -c`, after pins.env is sourced
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 -- bash -c '. ops/bin/pins.env && docker pull -q "$POSTGRES_IMAGE" && docker pull -q "$AWS_CLI_IMAGE"'
+      # One run produces the blob report (results + v8 coverage) the `test` gate merges; coverage is report-only.
+      - name: Vitest shard (unit + DB lane, with coverage, blob report)
+        run: >-
+          npx vitest run --shard="$SHARD/3" --reporter=dot --reporter=blob
+          --outputFile.blob=".vitest-reports/blob-$SHARD-3.json" --coverage.enabled
+        env:
+          SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: vitest-blob-${{ matrix.shard }}
+          path: .vitest-reports/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # R2: everything the old `test` job ran besides the Vitest suite, on its own stack, in the old order.
+  test-db:
+    name: test-db
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,13 +304,6 @@ jobs:
           node scripts/ci/db-lint-gate.mjs --input db-lint.json
       - name: supabase db advisors, security (errors block; warnings reported)
         run: npx supabase db advisors --local --type security --level warn --fail-on error
-      # V2-04 04-05a: tests/ops/backup-roundtrip-db.spec.ts runs ops/backup/backup.sh with the pinned age release and
-      # the digest-pinned postgres/aws-cli images (ops/bin/pins.env); install and pull them before the lane.
-      - name: Backup tools (pinned age release, pinned images)
-        run: |
-          ops/bin/install-age.sh
-          # shellcheck disable=SC2016 # the variables expand in the inner `bash -c`, after pins.env is sourced
-          node scripts/ci/retry.mjs --attempts 3 --delay 30 -- bash -c '. ops/bin/pins.env && docker pull -q "$POSTGRES_IMAGE" && docker pull -q "$AWS_CLI_IMAGE"'
       # V2-05 05-01a: `supabase test db` runs pg_prove in this image; the tag is the one the pinned Supabase CLI
       # (package.json "supabase": "2.120.0") pulls, so bump it with the CLI. Only the image pull is retried.
       - name: Pre-pull pg_prove
@@ -246,15 +323,6 @@ jobs:
           path: pgtap-report.tap
           if-no-files-found: warn
           retention-days: 14
-      # One run produces both the JSON report and v8 coverage (02-05); coverage is report-only until V2-14.
-      - name: Vitest (full unit + DB lane, with coverage)
-        run: npx vitest run --reporter=dot --reporter=json --outputFile.json=vitest-report.json --coverage.enabled
-      - name: Report gate (0 failed, 0 skipped/todo, total >= floor)
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/assert-vitest-report.mjs vitest-report.json
-      - name: Coverage summary (report only, never fails)
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/coverage-summary.mjs coverage/coverage-summary.json
       # V2-03 03-05 (P1-21): the clinic-date helpers must not depend on the process zone. The runner is UTC, so the
       # main run cannot catch a local-zone use; this re-runs the spec in a zone that is neither UTC nor IST.
       - name: Clinic-date spec under TZ=America/New_York
@@ -273,38 +341,96 @@ jobs:
         run: |
           npx supabase db reset --local --version 000001
           node scripts/ci/hosted-privilege-apply.mjs --from 000002
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: vitest-report
-          path: vitest-report.json
-          if-no-files-found: warn
-          retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: coverage
-          path: coverage/
-          if-no-files-found: warn
-          retention-days: 14
       - name: Stop the local stack
         if: ${{ always() }}
         run: npx supabase stop --no-backup
 
-  build:
-    name: build
+  # Required check `test` (gate). Runs always (a skipped required job would report success): fails unless `changes`,
+  # every Vitest shard and `test-db` succeeded, or, on a docs-only change, they were all skipped. Then merges the shard
+  # blobs into the one JSON report and coverage the old job produced and runs the same report gate on the full total.
+  test:
+    name: test
+    needs: [changes, test-shard, test-db]
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Needed jobs passed (or all skipped on a docs-only change)
+        run: node scripts/ci/needs-gate.mjs --gate test --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        with:
+          pattern: vitest-blob-*
+          path: .vitest-reports
+          merge-multiple: true
+      # vitest.merge.config.ts: the coverage settings of vitest.config.ts without the local-stack loader (no stack here).
+      - name: Merge the shard reports (JSON report + coverage)
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: >-
+          npx vitest --config vitest.merge.config.ts --merge-reports .vitest-reports
+          --reporter=dot --reporter=json --outputFile.json=vitest-report.json --coverage.enabled
+      - name: Report gate (0 failed, 0 skipped/todo, total >= floor)
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: node scripts/ci/assert-vitest-report.mjs vitest-report.json
+      - name: Coverage summary (report only, never fails)
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: node scripts/ci/coverage-summary.mjs coverage/coverage-summary.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        with:
+          name: vitest-report
+          path: vitest-report.json
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
+  build:
+    name: build
+    needs: changes
+    # Runs unless the run is cancelled, so a failed `changes` fails this required check instead of skipping it.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # R3: on a docs-only change every later step is skipped and the job passes with the line below.
+      - name: Change classification (docs-only skips the build)
+        run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then echo "\`changes\` did not succeed ($CHANGES_RESULT): cannot classify the run" >&2; exit 1; fi
+          if [ "$DOCS_ONLY" = "true" ]; then echo "**skipped: docs-only change**" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "full run: building"; fi
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        run: npm ci
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'features/**', 'lib/**', 'proxy.ts', 'instrumentation.ts', 'next.config.ts', 'postcss.config.mjs') }}
@@ -313,6 +439,7 @@ jobs:
       # V2-03 03-01 (R-11, K-6): a production build with offline providers is the `ci` tier of the env schema
       # (loopback URLs only); next.config.ts refuses the build if any tier rule breaks.
       - name: next build (production, APP_ENV=ci, loopback Supabase URL, placeholder key, offline messaging)
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: npm run build
         env:
           NODE_ENV: production
@@ -325,8 +452,10 @@ jobs:
       # Report-only: budgets in scripts/ci/route-js-budgets.json never fail this job (V2-15 adds --enforce). Exit 2 (a
       # manifest or chunk missing from the build) does fail it: the build output is broken.
       - name: Route JS report (report-only)
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: node scripts/ci/route-js.mjs --out route-js --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           name: route-js
           path: route-js/
@@ -336,9 +465,11 @@ jobs:
   # V2-14 14-02 (SVP §7, plan D-1, CTO-1): OWASP ZAP baseline (passive scan + a two-minute spider, signed out) against
   # the LOCAL e2e server only: the guarded `e2e:build` output served on 127.0.0.1:3100 with the loopback stack. Never
   # staging or any hosted service. A High alert fails the job (scripts/security/zap-gate.mjs); the rest is reported in the
-  # step summary and the artefact. Not one of the five required checks: it runs beside them.
+  # step summary and the artefact. Not one of the five required checks: it runs beside them (skipped on a docs-only change).
   zap:
     name: zap
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -373,24 +504,27 @@ jobs:
         if: ${{ always() }}
         run: npx supabase stop --no-backup
 
+
   # Playwright PR lane (02-03a; RL-16, RL-20): desktop-chrome (all specs), pixel-7 (all but the viewport-owning a11y
   # specs), iphone-15 (@golden), pwa-ipados (V2-06 06-06 spec 10 only). The checkout has no .env by construction; the
   # app server is built and served only through the guarded `e2e:build` / `serve.ts` path on 127.0.0.1:3100.
-  # V2-06 (CI 43712054628): 45 minutes, was 30. The lane takes about 20 minutes on a normal runner; one runner was 1.5x
-  # slower on every test (median per-test ratio 1.50 against 43705726084), which puts even a green lane at the old limit
-  # and a lane with failures (three attempts each, TEST_STRATEGY §8) cancelled with no report or traces uploaded.
-  # V2-09b (CI 44924479177): 75 minutes, was 45. The lane has 1261 tests (09A: 1011) and takes 29 to 30 minutes locally;
-  # that run's runner took 1.54x the local time on desktop-chrome (26.4 against 17.1 minutes), so a green lane needs about
-  # 45 minutes. The 40-minute lane limit cut it during iphone-15 with 87 of its tests not run.
-  # V2-09b (CI 44942218223): 95 minutes, was 75. That runner took 2.1x (desktop-chrome 36.0 against 16.8 minutes, iphone-15
-  # 8.8 against 3.0): the lane ran 62.5 of its 65 minutes. Splitting the lane is the lasting fix (a PO decision).
-  # V2-10 (CI 46206896718): 125 minutes, was 95; lane limit 105, was 85. The lane grew to 1375 tests and ran 84.5 of its
-  # 85 minutes: every test finished (0 failed, 0 retried) but the global teardown had no time left. 4 setup + 105 lane +
-  # 12 latency-budget step + 4 summary/upload = 125. Splitting the lane stays the lasting fix (PO-ACTIONS 3.6).
-  e2e:
-    name: e2e
+  # R1 (PO 2026-12-11): the lane is split into 6 shards (`--shard=i/6`, whole files per shard: the config keeps one
+  # worker and sequential files because the run owns its stack and teardown deletes what it created). Each shard has its
+  # own runner, stack, e2e build and seeded run; the `setup` project (sign-in per role) is a dependency, so Playwright runs
+  # it in every shard. The unsharded lane took 108 minutes for 2,010 tests (CI 48614093257); a shard is about 340 tests.
+  # Limits: about 15 minutes of setup + the lane stops itself at 45 minutes (so the blob is still uploaded; a cancelled
+  # job runs no `!cancelled()` step) + upload = 65. Retries stay as configured: 2 on CI, reported, never a pass
+  # (TEST_STRATEGY §8); the `e2e` gate prints the retried tests of the whole run.
+  e2e-shard:
+    name: e2e-shard ${{ matrix.shard }}/6
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -429,29 +563,72 @@ jobs:
           -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
       - name: e2e build (guarded env, output marker scan, build stamp)
         run: npm run e2e:build
-      # The lane stops itself before the job limit (105 of the 125 minutes, after about 4 of setup), so the run summary
-      # and the playwright-pr artifact are produced even then (a cancelled job runs no `!cancelled()` step). Retries
-      # stay as configured: 2 on CI, reported, never a pass (TEST_STRATEGY §8).
-      - name: Playwright PR lane
-        run: npm run e2e:pr -- --global-timeout=8400000
-      - name: Run summary (retried and failed tests; report only)
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
+      # `--reporter` replaces the config's reporters for the shard: `list` for the log, `blob` (blob-report/report-<i>.zip,
+      # results and attachments such as traces) for the gate, which merges the six into the JSON and HTML reports.
+      - name: Playwright PR lane (shard)
+        run: npm run e2e:pr -- --shard="$SHARD/6" --reporter=list,blob --global-timeout=2700000
+        env:
+          SHARD: ${{ matrix.shard }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: playwright-pr
-          path: |
-            playwright-report/
-            test-results/
-          if-no-files-found: warn
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
+          if-no-files-found: error
           retention-days: 14
-      # V2-09e 09E-01 (R-4, decision 8): the latency budgets, after the PR lane (its artifacts are uploaded above, because this run clears
-      # test-results/). 300 ms is added to every Supabase call (tests/e2e/support/server-latency.cjs, the browser route); the @budget subset
-      # measures Today, Patients, the consult in draft and the Schedule day in-app, check in and Rx add, and the calibration (every recorded call
-      # lasted the injected delay; the recorded count equals Kong's). Calls and depth BLOCK a rise over the baseline ceilings
-      # (tests/e2e/perf/latency-ceilings.json); milliseconds are medians, reported in the step summary, never blocking. No retries: a failing
-      # row is root-caused, not re-run.
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # V2-09e 09E-01 (R-4, decision 8): the latency budgets, now their own job (R1) on their own runner, stack and e2e build.
+  # 300 ms is added to every Supabase call (tests/e2e/support/server-latency.cjs, the browser route); the @budget subset
+  # measures Today, Patients, the consult in draft and the Schedule day in-app, check in and Rx add, and the calibration
+  # (every recorded call lasted the injected delay; the recorded count equals Kong's). Calls and depth BLOCK a rise over
+  # the baseline ceilings (tests/e2e/perf/latency-ceilings.json); milliseconds are medians, reported in the step summary,
+  # never blocking. No retries (perf-latency has retries: 0): a failing row is root-caused, not re-run. The `setup`
+  # project runs first as the project's dependency (Desktop Chrome), so only Chromium is installed.
+  e2e-latency:
+    name: e2e-latency
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - name: Install browsers
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install browser OS dependencies (cache hit)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: nextjs-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'features/**', 'lib/**', 'proxy.ts', 'instrumentation.ts', 'next.config.ts', 'postcss.config.mjs') }}
+          restore-keys: |
+            nextjs-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Start the local Supabase stack (same services as npm run test:db)
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build (guarded env, output marker scan, build stamp)
+        run: npm run e2e:build
       - name: Latency budgets (300 ms per Supabase call; calls and depth block, milliseconds reported)
         timeout-minutes: 12
         run: npx playwright test --project=perf-latency --grep @budget
@@ -467,3 +644,48 @@ jobs:
       - name: Stop the local stack
         if: ${{ always() }}
         run: npx supabase stop --no-backup
+
+  # Required check `e2e` (gate). Runs always (a skipped required job would report success): fails unless `changes`, every
+  # e2e shard and the latency budgets succeeded, or, on a docs-only change, they were all skipped. Then merges the six
+  # shard blobs into the JSON and HTML reports the old job produced (playwright.merge.config.ts) and prints the run summary
+  # of the WHOLE lane: per project counts, "Retried to pass (flaky)", failed tests and the KNOWN-BUG expected failures.
+  e2e:
+    name: e2e
+    needs: [changes, e2e-shard, e2e-latency]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Needed jobs passed (or all skipped on a docs-only change)
+        run: node scripts/ci/needs-gate.mjs --gate e2e --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - name: Merge the shard reports (playwright-report/results.json and html)
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: npx playwright merge-reports --config playwright.merge.config.ts all-blob-reports
+      - name: Run summary (retried and failed tests; report only)
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        with:
+          name: playwright-pr
+          path: playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
