@@ -1014,3 +1014,17 @@ PO ruling, verbatim: "CLQ-9 I approve everything". D1 to D7 approved as recommen
 - D6: the marker is fixed when the visit is booked or moved (stored, kept by a trigger).
 - D7: the warning uses the design-system time format ("9:00 am to 1:00 pm").
 
+## CLQ-17 (2026-12-11): registration without the AI objection; WhatsApp reminder box ticked by default (PO risk acceptance)
+
+PO decisions (2026-12-11), quoted from the CLQ-15/17/18 plan's binding section:
+- "CLQ-17 D1: approved — remove the AI checkbox, keep the one-line AI notice as plain text on registration; add dated errata to AI_STRATEGY §4.6 / roadmap V2-08 scope."
+- "CLQ-17 D2: approved — consult-header AI toggle stays, plus the patient record control."
+- "CLQ-17 D3: **WhatsApp box TICKED by default — PO risk accepted** (2026-12-11, overrides V2-12A D-5 "default unticked"). Record a dated erratum + PO risk acceptance in VERIFICATION_LOG and DATA_HANDLING (quote the PO). Consent stays a staff-attested consent_records row (granted) on save when ticked; unticked = no consent (D4 as recommended). Compact row: official WhatsApp glyph + checkbox + short accessible label."
+- "CLQ-17 D5: official WhatsApp logo, unmodified small inline SVG, no new dependency — PO accepts the trademark risk ("we are already partners with WhatsApp")."
+
+| Item | Ruling / outcome |
+|---|---|
+| Erratum to V2-12A D-5 | "default unticked" is replaced by **ticked by default at registration** (QuickRegister: register sheet, walk-in, booking-sheet new patient). Risk accepted by the PO: a pre-ticked box is weaker evidence of a clear affirmative action (DPDP s.6(1)) and of WhatsApp's positive opt-in (⚖, PO-12: no counsel). Booking-sheet and patient-record controls still show the recorded state |
+| Consent record | Unchanged: ticked on save = one `appointment_communications` `granted` row, evidence `staff_attestation`, `recorded_by` the session user; unticked = no row, so `appointment_reminder` (`consent_required`) is skipped with `CONSENT_MISSING` (tests/patients/registration-consent-db.spec.ts, e2e journeys/reminder-consent.spec.ts) |
+| AI objection | Not captured at registration; new patients are "not objected". Set/clear on the record's Overview card and the consult header only; who may clear is unchanged (000094). Errata in AI_STRATEGY §4.6 and the roadmap V2-08 scope. No migration |
+| WhatsApp glyph | Inline SVG, `#25D366`, 16 px, `aria-hidden`, after the checkbox (not the most prominent element); no dependency |

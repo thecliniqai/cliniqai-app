@@ -182,6 +182,16 @@ DPDP s.16 currently permits cross-border transfer except to notified restricted 
 - **Problem:** Consent can be forged cross-tenant (SEC-01) and by any member (SEC-06). `recorded_by` comes from the caller.
 - **Problem:** Children: guardian fields exist, but there is no verifiable guardian-consent capture (s.9). ⚖
 - **Implemented (V2-12a, 000161 and 000164):** `consent_records` carries the five purposes with notice version, language, channel and evidence. The `appointment_communications` opt-in is recorded with evidence `staff_attestation` (registration checkbox, booking sheet, patient record; default unticked), and a patient's WhatsApp `STOP` reply withdraws it with evidence `patient_reply`. `recorded_by` is forced to the session user (no member can forge it) and members cannot insert consent rows directly. Governance (opt-out, consent, quiet hours, quota) runs in SQL at enqueue and again at send; `lib/messaging/governance.ts` is deleted. The withdrawal-history and rights UI, and guardian capture, remain V2-13.
+- **Erratum (2026-12-11, CLQ-17, PO decision D3, risk accepted):** the registration checkbox for `appointment_communications` is now
+  **ticked by default** (registration sheet, walk-in and booking-sheet new-patient forms, which share QuickRegister). This overrides
+  "default unticked" above and V2-12A D-5. PO decision, quoted: "CLQ-17 D3: **WhatsApp box TICKED by default — PO risk accepted**
+  (2026-12-11, overrides V2-12A D-5 "default unticked"). [...] Consent stays a staff-attested consent_records row (granted) on save when
+  ticked; unticked = no consent (D4 as recommended)." The plan recorded the risk the PO accepted: a pre-ticked box is weaker evidence of
+  "a clear affirmative action" (DPDP s.6(1)) and of the positive opt-in WhatsApp Business policy asks for (⚖, PO-12: no counsel).
+  Unchanged: the consent is still a staff-attested `granted` row recorded with the patient (evidence `staff_attestation`, `recorded_by` the
+  session user); staff untick it when the patient does not agree, and then nothing is recorded, so reminders (`consent_required`) are not
+  sent. The booking-sheet control for an existing patient and the patient-record control always show the recorded state (never pre-ticked).
+  The compact row carries the official WhatsApp glyph (PO D5: "we are already partners with WhatsApp", trademark risk accepted).
 - **Recommendation:** Purposes: `treatment` (legitimate use, notice only), `appointment_communications` (WhatsApp/SMS), `document_sharing_via_link`, `referral_history_sharing`, `ai_assistance`. Each record should hold notice version, language, channel and evidence (signature/OTP/staff attestation). Allow withdrawal as easily as grant. Enforce communication purposes in `governance.ts`.
 
 ---

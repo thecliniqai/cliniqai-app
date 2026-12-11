@@ -240,6 +240,13 @@ UI (labelled "AI draft") ─► Server Action / route
 | **Write protection of gating tables** | `platform_settings`, `plans`, `plan_prices`, `entitlement_keys`, `plan_entitlements`, `tenant_addons`, `tenant_entitlement_overrides`, `ai_usage_monthly` and `ai_quota_reservations` have **no INSERT/UPDATE/DELETE grants for tenant roles** (`authenticated`, `anon`). Writes happen only through SECURITY DEFINER functions (`ai_reserve`, `ai_commit`, `ai_release`, SUB platform RPCs) or the service role. `tenant_ai_settings` is updatable only by the owner role under RLS. `patients.ai_processing_objected` follows the patient-update permission | Enforced by pgTAP rows in the P1-01 matrix |
 | Failure mode | (a) An env schema makes **`next build` fail in production** when `AI_ENABLED=true` and the Vertex config (project, region `asia-south1`, model ID, credentials) is incomplete. (b) At runtime, any failed check returns "AI unavailable" with a reason, **never mock output**. (c) `/api/ready` reports AI provider status (consistent with P1-15) | Fail closed |
 
+> **Erratum (2026-12-11, CLQ-17, PO decisions D1/D2):** the patient objection is **no longer captured at registration**. The registration
+> form has no objection control; a new patient is registered "Not objected" (`ai_processing_objected = false`, the default above). The
+> objection is set or cleared only on the patient record (Overview card, which states "Allowed" / "Not allowed") and with the toggle in
+> the consult patient header (12B D-10, kept). Registration keeps the patient notice ("An AI tool may help the doctor write notes … You
+> can ask the clinic not to use AI for your records.") as plain text, so the notice duty of this row still holds. Who may set or clear
+> it is unchanged (000094; VERIFICATION_LOG V2-08 ruling). Enforcement (context builder, SQL gating) is unchanged.
+
 **AI access across the subscription lifecycle** (SUB §6.1 states; access is decided by timestamps at query time, so step 9 catches a mid-call flip):
 
 | Subscription state | AI access | Quota |
