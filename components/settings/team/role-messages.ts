@@ -44,3 +44,17 @@ export function futureVisitsWarning(count: number, name: string): string {
   const what = count === 1 ? "1 upcoming appointment stays" : `${count} upcoming appointments stay`;
   return `${what} booked with ${name}. Reassign ${count === 1 ? "it" : "them"} from the Schedule.`;
 }
+
+/** Why Save is off in the role editor: the name needs at least two characters (shown under the field, tied to it). */
+export const NAME_TOO_SHORT = "Enter a name of at least 2 characters to save.";
+
+/**
+ * Make owner (CLQ-19): an owner holds only the Owner role, so a doctor who becomes owner leaves the doctor list while the clinic's
+ * "owner is a practising doctor" setting is off. Their open work stays booked (the D6 count).
+ */
+export function transferDoctorWarning(name: string, openVisits: number): string {
+  const base = `${name} holds the Doctor role, and an owner holds only the Owner role. They stop being listed as a doctor because the clinic's "owner is a practising doctor" setting is off.`;
+  if (openVisits <= 0) return `${base} They have no upcoming appointments.`;
+  const what = openVisits === 1 ? "1 upcoming or open appointment stays" : `${openVisits} upcoming or open appointments stay`;
+  return `${base} ${what} booked with them; reassign ${openVisits === 1 ? "it" : "them"} from the Schedule, or turn the setting on.`;
+}

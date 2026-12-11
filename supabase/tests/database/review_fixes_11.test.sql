@@ -116,17 +116,18 @@ select ok((pg_temp.as_c(pg_temp.claims('106', 'aal2', 60, 5), $$select (public.m
 select is(pg_temp.as_c(pg_temp.fresh('101'), $$select public.my_totp_factor()::text$$), '{"enrolled": false, "enrolled_at": null}', 'my_totp_factor: no factor');
 
 -- 2. The commands --------------------------------------------------------------------------------------------------------------
-select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'admin')::text$$),
-  'error:P0001:RECENT_AUTH_REQUIRED', 'change_member_role: an admin grant with an 11-minute-old password is refused');
-select is(pg_temp.as_c(pg_temp.stale('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a102', 'doctor')).role$$),
-  'error:P0001:RECENT_AUTH_REQUIRED', 'change_member_role (L-2): demoting an admin with an 11-minute-old password is refused');
+-- CLQ-19 (review 2026-12-11): change_member_role is closed to every API role; roles change only through set_member_roles.
+select matches(pg_temp.as_c(pg_temp.stale('101'), $$select public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'admin')::text$$),
+  '^error:42501:', 'change_member_role: an owner cannot call it (stale session)');
+select matches(pg_temp.as_c(pg_temp.stale('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a102', 'doctor')).role$$),
+  '^error:42501:', 'change_member_role: demoting an admin through it is refused');
 select is((select role from public.memberships where id = 'c1750000-0000-4000-8000-00000000a102'), 'admin', 'and the admin is still an admin');
-select is(pg_temp.as_c(pg_temp.stale('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'doctor')).role$$),
-  'doctor', 'change_member_role: a change outside owner/admin needs no recent authentication');
-select is(pg_temp.as_c(pg_temp.fresh('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'admin')).role$$),
-  'admin', 'change_member_role: with a fresh password the admin grant passes');
-select is(pg_temp.as_c(pg_temp.fresh('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'nurse')).role$$),
-  'nurse', 'change_member_role: with a fresh password the demotion passes');
+select matches(pg_temp.as_c(pg_temp.stale('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'doctor')).role$$),
+  '^error:42501:', 'change_member_role: a change outside owner/admin is refused too');
+select matches(pg_temp.as_c(pg_temp.fresh('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'admin')).role$$),
+  '^error:42501:', 'change_member_role: a fresh password does not open it (an admin grant)');
+select matches(pg_temp.as_c(pg_temp.fresh('101'), $$select (public.change_member_role('c1750000-0000-4000-8000-00000000a103', 'owner')).role$$),
+  '^error:42501:', 'change_member_role: nor can an owner mint a co-owner through it (PO D4 point 3)');
 
 select is(pg_temp.as_c(pg_temp.stale('101'), $$select public.remove_member('c1750000-0000-4000-8000-00000000a104', 'Synthetic reason')::text$$),
   'error:P0001:RECENT_AUTH_REQUIRED', 'remove_member (L-2): removing an admin with an 11-minute-old password is refused');

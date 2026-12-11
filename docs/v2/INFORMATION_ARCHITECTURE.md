@@ -76,7 +76,7 @@ User menu (components/layout/user-dropdown.tsx): profile, sign out
 ### 3.1 Principles
 
 1. **Home is the day, not a dashboard.** Every operational role lands on `/today`, which adapts to the role.
-2. **Four primary destinations at most per role.** These fit a phone bottom bar. Everything else lives under *More* or Settings.
+2. **Four primary destinations at most per role.** These fit a phone bottom bar. Everything else lives under *More* or Settings. *Amended 2026-12-11 (PO, CLQ-19):* a member with several roles gets the union of their roles' destinations, which can exceed four; the BottomBar keeps at most four (`BOTTOM_BAR_MAX`) and the rest goes to *More*.
 3. **Patient-centric objects have stable URLs.** Patient → visit → consult/bill. Tabs are routes.
 4. **Create from anywhere.** New patient, Walk-in, Book and Collect are commands (the "+" button, ⌘K and keyboard shortcuts), not pages.
 5. **Admin is separated from operations.** Settings never compete with daily work in the primary nav.
@@ -94,6 +94,8 @@ User menu (components/layout/user-dropdown.tsx): profile, sign out
 | **Settings** `/settings/*` | – | – | ○ own profile only | ● | ● |
 
 ● primary nav · ○ secondary (More menu or user menu) · – hidden
+
+*Amended 2026-12-11 (PO, CLQ-19 D1/D11):* a staff member may hold several of these roles (any combination of admin, doctor, nurse and receptionist; the owner stays alone). Their navigation is the union of the columns: a destination is primary when any of their roles has it primary.
 
 **Assumption (validate).** Receptionists get Collections. Today, `billing:view` is owner/admin-only, but receptionists already record payments through `recordPayment` (guarded by `appointments:edit`, `features/billing/actions.ts:200`). A shift-scoped collections view needs a new, narrower permission (`collections:view_own`). Workstream D decides.
 
@@ -206,6 +208,8 @@ app/
 | Doctor | Waiting (mine) · With me · Done (mine), with "Next patient" pinned | Call / Open consult | Mark no-show (P2) |
 | Owner (practising) | Toggle front desk ↔ doctor | per mode | per mode |
 
+*Amended 2026-12-11 (PO, CLQ-19 D2):* a member with several roles gets every mode of every role, defaulting in the order doctor > front desk > triage; anyone with more than one mode gets the toggle, and the last mode chosen is remembered on the device.
+
 ### 3.7 Command palette content model
 
 | Group | Items | Visible to |
@@ -222,7 +226,7 @@ app/
 
 ```
 Clinic (tenant)
- ├── Staff (role: owner | admin | doctor | receptionist | nurse)
+ ├── Staff (roles: one or more of owner | admin | doctor | nurse | receptionist; owner only alone — CLQ-19, PO 2026-12-11)
  │     └── Doctor schedule (shifts, breaks, leave, slot length)
  └── Patient (ID, demographics, allergies, chronic conditions, consent)
        └── Visit (origin: appointment | walk_in; status: booked → confirmed → waiting → in_consultation → completed | cancelled | no_show)

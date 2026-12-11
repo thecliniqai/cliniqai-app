@@ -428,7 +428,7 @@ select set_eq(
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where p.prosecdef and n.nspname in ('public', 'private') $$,
   array[
-    'public.change_member_role:authenticated,service_role', 'public.create_share_token:authenticated,service_role',
+    'public.change_member_role:', 'public.create_share_token:authenticated,service_role',
     'public.revoke_share_token:authenticated,service_role', 'public.enqueue_message:authenticated',
     'public.enqueue_webhook_event:authenticated', 'private.outbox_payment_recorded:authenticated,service_role',
     'public.referral_source_clinics:authenticated',
@@ -543,10 +543,10 @@ select is_empty(
 -- 5. Dual-member legs: acting in A on a clinic-B subject is refused; acting in B the same call is allowed --------------
 select alike(pg_temp.as_user('c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000a',
   format('select public.change_member_role(%L, %L)', (select id from public.memberships where user_id = 'c2c00000-0000-4000-8000-000000000202' and tenant_id = 'c2c00000-0000-4000-8000-00000000000b'), 'nurse')),
-  'error:P0002:not_found%', 'change_member_role: acting in A on a B member is refused (before: owner of B, admitted)');
-select is(pg_temp.as_user('c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000b',
+  'denied:permission denied%', 'change_member_role: acting in A on a B member is refused (CLQ-19: closed to every API role)');
+select alike(pg_temp.as_user('c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000b',
   format('select public.change_member_role(%L, %L)', (select id from public.memberships where user_id = 'c2c00000-0000-4000-8000-000000000202' and tenant_id = 'c2c00000-0000-4000-8000-00000000000b'), 'nurse')),
-  '1', 'change_member_role: acting in B as its owner is allowed');
+  'denied:permission denied%', 'change_member_role: acting in B as its owner is refused too (CLQ-19: roles change only through set_member_roles)');
 select alike(pg_temp.as_user('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000a', $$select * from public.create_share_token('invoice', 'c2c00000-0000-4000-8000-000000002005')$$),
   'error:P0002:not_found%', 'create_share_token: acting in A, a link to B''s receipt is refused (05-01b wave note)');
 select is(pg_temp.as_user('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b', $$select * from public.create_share_token('invoice', 'c2c00000-0000-4000-8000-000000002005')$$),
@@ -801,7 +801,7 @@ select is(pg_temp.locked_val('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0
   'NULL', 'locked B: slot_check answers NULL (CLQ-9)');
 select alike(pg_temp.locked_as('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000b',
   format('select public.change_member_role(%L, %L)', (select id from public.memberships where user_id = 'c2c00000-0000-4000-8000-000000000202' and tenant_id = 'c2c00000-0000-4000-8000-00000000000b'), 'nurse')),
-  'error:P0002:not_found%', 'locked B: change_member_role is refused');
+  'denied:permission denied%', 'locked B: change_member_role is refused (closed to every API role, CLQ-19)');
 select alike(pg_temp.locked_as('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b', $$select * from public.create_share_token('invoice', 'c2c00000-0000-4000-8000-000000002005')$$),
   'error:P0002:not_found%', 'locked B: create_share_token is refused');
 select alike(pg_temp.locked_as('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b', $$select public.revoke_share_token('c2c00000-0000-4000-8000-000000004001')$$),

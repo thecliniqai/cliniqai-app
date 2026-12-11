@@ -13,7 +13,8 @@
 --
 -- Expand only: `role` (memberships and invitations) is still written by legacy writers and kept in step by a trigger, and
 -- the 3-argument invite_staff stays as a wrapper. The contract step (later PR) drops invite_staff(uuid,text,text) and
--- change_member_role once the app calls the new commands.
+-- change_member_role. change_member_role is already closed to every API role here (review 2026-12-11): it wrote one role,
+-- so it could collapse a multi-role member or mint a co-owner outside transfer_ownership (PO D4 point 3).
 --
 -- Function bodies replaced below are copied from their latest definitions (pg_get_functiondef on a fresh reset at
 -- 000196), with only the role reads changed. CREATE OR REPLACE keeps each one's owner, ACL and comment.
@@ -195,6 +196,28 @@ REVOKE INSERT (roles), UPDATE (roles) ON public.invitations FROM anon, authentic
 GRANT SELECT (roles) ON public.invitations TO authenticated;
 
 -- 4. set_member_roles: the role editor's command (D4, D6, D8) --------------------------------------------------------------------------------
+-- D6: the work a doctor still has in the clinic, counted when doctor is removed (set_member_roles) and shown before a Make owner
+-- (team_page): upcoming booked/confirmed/waiting visits, today's such visits whose time has passed, visits in consultation, and
+-- today's walk-ins without a time. Invoker: under RLS in team_page, the definer's view in set_member_roles.
+CREATE FUNCTION private.doctor_open_visits(p_tenant uuid, p_doctor uuid)
+RETURNS integer
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+    SELECT count(*)::integer
+      FROM public.visits v
+     WHERE v.tenant_id = p_tenant AND v.doctor_id = p_doctor
+       AND (v.status = 'in_consultation'
+            OR (v.status IN ('booked', 'confirmed', 'waiting')
+                AND (v.scheduled_at >= now()
+                     OR public.tenant_local_date(p_tenant, coalesce(v.scheduled_at, v.created_at)) = public.tenant_local_date(p_tenant, now()))))
+$$;
+REVOKE ALL ON FUNCTION private.doctor_open_visits(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.doctor_open_visits(uuid, uuid) TO authenticated, service_role;
+COMMENT ON FUNCTION private.doctor_open_visits(uuid, uuid) IS
+    'CLQ-19 D6: a doctor''s open work in the clinic (upcoming and today''s booked/confirmed/waiting visits, walk-ins of today without a time, visits in consultation); a count only.';
+
 -- Owner or admin of the session's active, full clinic (staff:invite). Owner is never in the set and an owner row is never
 -- edited here (OWNER_VIA_TRANSFER: ownership moves only through transfer_ownership). At least one role. The last active
 -- admin cannot remove their own admin role (LAST_ADMIN), and the clinic keeps at least one active owner or admin; both are
@@ -309,12 +332,9 @@ BEGIN
 
     UPDATE public.memberships m SET roles = v_roles WHERE m.id = v_target.id;
 
-    -- D6: removing doctor leaves the member's upcoming bookings in place; the answer counts them for the warning.
+    -- D6: removing doctor leaves the member's open work in place; the answer counts it for the warning.
     IF 'doctor' = ANY (v_removed) THEN
-        SELECT count(*) INTO v_future
-          FROM public.visits v
-         WHERE v.tenant_id = p_tenant_id AND v.doctor_id = v_target.user_id
-           AND v.status IN ('booked', 'confirmed', 'waiting') AND v.scheduled_at >= now();
+        v_future := private.doctor_open_visits(p_tenant_id, v_target.user_id);
     END IF;
 
     INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
@@ -1975,7 +1995,16 @@ BEGIN
         RETURN v_replay;
     END IF;
 
+    -- CLQ-19: the per-clinic member-set lock first, then the caller is read again under it (a concurrent demotion or
+    -- removal of the caller is waited for), as set_member_roles and remove_member.
     PERFORM private.lock_member_set(p_tenant_id);
+    v_caller_role := NULL;
+    SELECT m.role, m.roles INTO v_caller_role, v_caller_roles
+      FROM public.memberships m
+     WHERE m.tenant_id = p_tenant_id AND m.user_id = v_uid AND m.status = 'active';
+    IF v_caller_role IS NULL OR NOT authz.roles_have_permission(v_caller_roles, 'staff:invite') THEN
+        RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
     SELECT * INTO v_target FROM public.memberships m WHERE m.tenant_id = p_tenant_id AND m.id = p_membership_id FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
@@ -2062,6 +2091,15 @@ BEGIN
         RETURN v_replay;
     END IF;
 
+    -- CLQ-19: the per-clinic member-set lock first, then the caller is read again under it (as suspend_member).
+    PERFORM private.lock_member_set(p_tenant_id);
+    v_caller_role := NULL;
+    SELECT m.role, m.roles INTO v_caller_role, v_caller_roles
+      FROM public.memberships m
+     WHERE m.tenant_id = p_tenant_id AND m.user_id = v_uid AND m.status = 'active';
+    IF v_caller_role IS NULL OR NOT authz.roles_have_permission(v_caller_roles, 'staff:invite') THEN
+        RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
     SELECT * INTO v_target FROM public.memberships m WHERE m.tenant_id = p_tenant_id AND m.id = p_membership_id FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'MEMBER_NOT_FOUND' USING ERRCODE = 'P0002';
@@ -2774,7 +2812,9 @@ BEGIN
     SELECT coalesce(jsonb_agg(jsonb_build_object(
                'id', m.id, 'user_id', m.user_id, 'full_name', m.full_name, 'role', m.role, 'roles', to_jsonb(m.roles), 'status', m.status, 'phone', m.phone,
                'qualifications', m.qualifications, 'medical_council_reg_no', m.medical_council_reg_no, 'default_specialty', m.default_specialty,
-               'created_at', m.created_at, 'email', a.email, 'last_sign_in_at', a.last_sign_in_at, 'is_me', m.user_id = v_uid)
+               'created_at', m.created_at, 'email', a.email, 'last_sign_in_at', a.last_sign_in_at, 'is_me', m.user_id = v_uid,
+               -- CLQ-19 D6: a doctor's open work (the Make owner warning); 0 for a member without the doctor role.
+               'open_visits', CASE WHEN 'doctor' = ANY (m.roles) THEN private.doctor_open_visits(p_tenant_id, m.user_id) ELSE 0 END)
              ORDER BY (m.status = 'active') DESC,
                       array_position(ARRAY['owner', 'admin', 'doctor', 'nurse', 'receptionist'], m.role),
                       m.created_at, m.id), '[]'::jsonb)
@@ -2798,6 +2838,8 @@ BEGIN
 
     RETURN jsonb_build_object(
         'me', jsonb_build_object('membership_id', v_me.id, 'role', v_me.role, 'roles', to_jsonb(v_me.roles)),
+        -- CLQ-19: whether an owner is listed as a doctor (the clinic setting, D5 rejected: it stays); the Make owner warning reads it.
+        'owner_practises', coalesce((SELECT t.owner_is_practicing_doctor FROM public.tenants t WHERE t.id = p_tenant_id), true),
         'members', v_members,
         'invitations', v_invitations,
         'versions', v_versions);
@@ -3123,3 +3165,10 @@ ALTER POLICY in_app_notifications_update ON public.in_app_notifications
             ))
         )
     );
+
+-- 8. The legacy single-role command is closed (review 2026-12-11) -------------------------------------------------------------------------
+-- change_member_role (000090/000175) writes ONE role: through the sync trigger it collapses a multi-role member to that role
+-- (no lock, no STALE check) and, for an owner caller, can make a co-owner outside transfer_ownership (its most-sensitive
+-- recent authentication, lock and audit; PO D4 point 3). The app calls set_member_roles and transfer_ownership only, so no
+-- API role keeps EXECUTE; the contract step drops the function.
+REVOKE ALL ON FUNCTION public.change_member_role(uuid, text) FROM PUBLIC, anon, authenticated, service_role;

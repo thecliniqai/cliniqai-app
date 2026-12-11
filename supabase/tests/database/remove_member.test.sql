@@ -376,25 +376,25 @@ select is(pg_temp.try_as('c5050000-0000-4000-8000-000000000105', null,
   $$ select authz.active_tenant_id()::text || '/' || (select count(*) from public.patients) $$),
   'c5050000-0000-4000-8000-00000000000a/1', 'control: an active doctor of A is bound to A and reads the patient');
 
--- 6. change_member_role ignores non-active rows; consume_invitation refuses a revoked invitation ------------------------
-select is(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
+-- 6. change_member_role is closed to every API role (CLQ-19 review); consume_invitation refuses a revoked invitation -----
+select matches(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
   $$ select (public.change_member_role('c5050000-0000-4000-8000-00000000a106', 'doctor')).role $$),
-  'error:P0002:not_found', 'change_member_role: a removed member has no role to change');
-select is(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
+  '^denied:permission denied', 'change_member_role: an owner cannot call it (removed target)');
+select matches(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
   $$ select (public.change_member_role('c5050000-0000-4000-8000-00000000a108', 'nurse')).role $$),
-  'error:P0002:not_found', 'change_member_role: nor a suspended one');
-select is(pg_temp.try_as('c5050000-0000-4000-8000-000000000106', 'c5050000-0000-4000-8000-00000000000a',
+  '^denied:permission denied', 'change_member_role: nor on a suspended target');
+select matches(pg_temp.try_as('c5050000-0000-4000-8000-000000000106', 'c5050000-0000-4000-8000-00000000000a',
   $$ select (public.change_member_role('c5050000-0000-4000-8000-00000000a105', 'nurse')).role $$),
-  'error:P0002:not_found', 'change_member_role: a removed caller changes nothing');
-select is(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
+  '^denied:permission denied', 'change_member_role: nor a removed caller');
+select matches(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
   $$ select (public.change_member_role('c5050000-0000-4000-8000-00000000a105', 'nurse')).role $$),
-  'nurse', 'change_member_role: control, an active member''s role changes');
+  '^denied:permission denied', 'change_member_role: nor on an active member (roles change only through set_member_roles)');
 insert into c505_out values ('owner2', pg_temp.exec_as('c5050000-0000-4000-8000-000000000101', null,
   $$ select public.remove_member('c5050000-0000-4000-8000-00000000a102', 'Synthetic reason')::text $$));
 select ok((select v like '{%' from c505_out where k = 'owner2'), 'an owner removes the co-owner');
-select is(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
-  $$ select (public.change_member_role('c5050000-0000-4000-8000-00000000a101', 'admin')).role $$),
-  'error:P0001:last_owner', 'change_member_role: a removed co-owner does not count, the remaining owner is the last one');
+select is((select count(*)::int from public.memberships m
+            where m.tenant_id = 'c5050000-0000-4000-8000-00000000000a' and m.role = 'owner' and m.status = 'active'), 1,
+  'a removed co-owner does not count: one active owner remains (CLQ-19: change_member_role is closed, so this is a count)');
 select is(pg_temp.try_as('c5050000-0000-4000-8000-000000000101', null,
   $$ select public.remove_member('c5050000-0000-4000-8000-00000000a101', 'Synthetic reason')::text $$),
   'error:P0001:LAST_OWNER', 'remove_member: nor can the now-only owner be removed');

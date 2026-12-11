@@ -78,6 +78,8 @@ export const teamMemberSchema = z.object({
   email: z.string().nullable(),
   last_sign_in_at: z.string().nullable(),
   is_me: z.boolean(),
+  /** CLQ-19 D6: a doctor's open work in the clinic (upcoming and today's open visits); 0 without the doctor role. The Make owner warning. */
+  open_visits: z.number().int().min(0).default(0),
 });
 export const teamInvitationSchema = z.object({
   id: z.string().uuid(),
@@ -91,6 +93,8 @@ export const teamInvitationSchema = z.object({
 });
 export const teamPageSchema = z.object({
   me: z.object({ membership_id: z.string().uuid(), role: z.enum(["owner", "admin", "doctor", "receptionist", "nurse"]), roles: roleSetSchema }),
+  /** CLQ-19: the clinic's "owner is a practising doctor" setting (an owner is listed as a doctor only when it is on). */
+  owner_practises: z.boolean().default(true),
   members: z.array(teamMemberSchema),
   invitations: z.array(teamInvitationSchema),
   versions: z.record(z.string(), z.number()).nullable(),

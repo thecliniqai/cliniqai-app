@@ -14,7 +14,7 @@
 --   5. the catalogue scan: no function or policy decides a permission from a single stored role (fails on a new one).
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(97);
+select plan(111);
 
 -- Fixtures ----------------------------------------------------------------------------------------------------------------
 -- Clinic A: owner 101, admin 102, admin 103, admin+doctor 104, receptionist+nurse 105, doctor 106, nurse 107,
@@ -35,17 +35,23 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('c1190000-0000-4000-8000-000000000201', 'c119-owner-b@example.test', now()),
   ('c1190000-0000-4000-8000-000000000301', 'c119-dual@example.test', now()),
   ('c1190000-0000-4000-8000-000000000401', 'c119-owner-c@example.test', now()),
-  ('c1190000-0000-4000-8000-000000000402', 'c119-admin-c@example.test', now());
+  ('c1190000-0000-4000-8000-000000000402', 'c119-admin-c@example.test', now()),
+  ('c1190000-0000-4000-8000-000000000112', 'c119-workdoc-a@example.test', now()),
+  ('c1190000-0000-4000-8000-000000000113', 'c119-newowner-a@example.test', now()),
+  ('c1190000-0000-4000-8000-000000000501', 'c119-owner-d@example.test', now()),
+  ('c1190000-0000-4000-8000-000000000502', 'c119-suspended-d@example.test', now());
 insert into public.tenants (id, name) values
   ('c1190000-0000-4000-8000-00000000000a', 'Synthetic CLQ-19 Clinic A'),
   ('c1190000-0000-4000-8000-00000000000b', 'Synthetic CLQ-19 Clinic B'),
-  ('c1190000-0000-4000-8000-00000000000c', 'Synthetic CLQ-19 Clinic C');
+  ('c1190000-0000-4000-8000-00000000000c', 'Synthetic CLQ-19 Clinic C'),
+  ('c1190000-0000-4000-8000-00000000000d', 'Synthetic CLQ-19 Clinic D');
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,
        plan_price_id = (select pp.id from public.plan_prices pp join public.plans p on p.id = pp.plan_id
                          where p.code = 'standard' order by pp.active_from limit 1)
- where s.tenant_id in ('c1190000-0000-4000-8000-00000000000a', 'c1190000-0000-4000-8000-00000000000b', 'c1190000-0000-4000-8000-00000000000c');
+ where s.tenant_id in ('c1190000-0000-4000-8000-00000000000a', 'c1190000-0000-4000-8000-00000000000b', 'c1190000-0000-4000-8000-00000000000c',
+                      'c1190000-0000-4000-8000-00000000000d');
 -- Single-role rows are written the legacy way (role only); the sync trigger fills roles.
 insert into public.memberships (id, user_id, tenant_id, role, status, full_name) values
   ('c1190000-0000-4000-8000-00000000a101', 'c1190000-0000-4000-8000-000000000101', 'c1190000-0000-4000-8000-00000000000a', 'owner', 'active', 'Synthetic Owner'),
@@ -59,11 +65,15 @@ insert into public.memberships (id, user_id, tenant_id, role, status, full_name)
   ('c1190000-0000-4000-8000-00000000b201', 'c1190000-0000-4000-8000-000000000201', 'c1190000-0000-4000-8000-00000000000b', 'owner', 'active', 'Synthetic Owner B'),
   ('c1190000-0000-4000-8000-00000000b301', 'c1190000-0000-4000-8000-000000000301', 'c1190000-0000-4000-8000-00000000000b', 'admin', 'active', 'Synthetic Dual B'),
   ('c1190000-0000-4000-8000-00000000c401', 'c1190000-0000-4000-8000-000000000401', 'c1190000-0000-4000-8000-00000000000c', 'owner', 'active', 'Synthetic Owner C'),
-  ('c1190000-0000-4000-8000-00000000c402', 'c1190000-0000-4000-8000-000000000402', 'c1190000-0000-4000-8000-00000000000c', 'admin', 'active', 'Synthetic Admin C');
+  ('c1190000-0000-4000-8000-00000000c402', 'c1190000-0000-4000-8000-000000000402', 'c1190000-0000-4000-8000-00000000000c', 'admin', 'active', 'Synthetic Admin C'),
+  ('c1190000-0000-4000-8000-00000000a112', 'c1190000-0000-4000-8000-000000000112', 'c1190000-0000-4000-8000-00000000000a', 'doctor', 'active', 'Synthetic Busy Doctor'),
+  ('c1190000-0000-4000-8000-00000000d501', 'c1190000-0000-4000-8000-000000000501', 'c1190000-0000-4000-8000-00000000000d', 'owner', 'active', 'Synthetic Owner D'),
+  ('c1190000-0000-4000-8000-00000000d502', 'c1190000-0000-4000-8000-000000000502', 'c1190000-0000-4000-8000-00000000000d', 'nurse', 'suspended', 'Synthetic Suspended D');
 -- Multi-role rows are written with roles (non-canonical order on purpose); the trigger derives role.
 insert into public.memberships (id, user_id, tenant_id, roles, status, full_name) values
   ('c1190000-0000-4000-8000-00000000a104', 'c1190000-0000-4000-8000-000000000104', 'c1190000-0000-4000-8000-00000000000a', '{doctor,admin}', 'active', 'Synthetic Admin Doctor'),
-  ('c1190000-0000-4000-8000-00000000a105', 'c1190000-0000-4000-8000-000000000105', 'c1190000-0000-4000-8000-00000000000a', '{receptionist,nurse}', 'active', 'Synthetic Front Nurse');
+  ('c1190000-0000-4000-8000-00000000a105', 'c1190000-0000-4000-8000-000000000105', 'c1190000-0000-4000-8000-00000000000a', '{receptionist,nurse}', 'active', 'Synthetic Front Nurse'),
+  ('c1190000-0000-4000-8000-00000000a113', 'c1190000-0000-4000-8000-000000000113', 'c1190000-0000-4000-8000-00000000000a', '{doctor,admin}', 'active', 'Synthetic Next Owner');
 insert into public.memberships (id, user_id, tenant_id, role, status, removed_at, full_name) values
   ('c1190000-0000-4000-8000-00000000a109', 'c1190000-0000-4000-8000-000000000109', 'c1190000-0000-4000-8000-00000000000a', 'doctor', 'removed', now(), 'Synthetic Removed');
 insert into public.patients (id, tenant_id, full_name, phone, created_by) values
@@ -73,6 +83,19 @@ insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, st
 values ('c1190000-0000-4000-8000-000000002001', 'c1190000-0000-4000-8000-00000000000a', 'c1190000-0000-4000-8000-000000001001',
         'c1190000-0000-4000-8000-000000000104', 'scheduled', 'booked', date_trunc('hour', now()) + interval '3 days', 15,
         'c1190000-0000-4000-8000-000000000101');
+-- D6 open work of doctor 112 (counted: 2201 today's booking whose time passed, 2202 in consultation since yesterday, 2203 today's
+-- walk-in without a time, 2206 an upcoming booking; not counted: 2204 yesterday's booking left open, 2205 today's completed visit).
+insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, status, scheduled_at, estimated_duration_minutes, created_by, created_at)
+select v.id::uuid, 'c1190000-0000-4000-8000-00000000000a', 'c1190000-0000-4000-8000-000000001001', 'c1190000-0000-4000-8000-000000000112',
+       v.origin, v.status, v.at, 15, 'c1190000-0000-4000-8000-000000000101', coalesce(v.at, now())
+  from (select (public.tenant_local_date('c1190000-0000-4000-8000-00000000000a', now())::timestamp at time zone 'Asia/Kolkata') as day0) d,
+       lateral (values
+         ('c1190000-0000-4000-8000-000000002201', 'scheduled', 'booked', d.day0),
+         ('c1190000-0000-4000-8000-000000002202', 'scheduled', 'in_consultation', d.day0 - interval '1 day'),
+         ('c1190000-0000-4000-8000-000000002203', 'walk_in', 'waiting', null::timestamptz),
+         ('c1190000-0000-4000-8000-000000002204', 'scheduled', 'booked', d.day0 - interval '1 day' + interval '1 hour'),
+         ('c1190000-0000-4000-8000-000000002205', 'scheduled', 'completed', d.day0 + interval '20 minutes'),
+         ('c1190000-0000-4000-8000-000000002206', 'scheduled', 'booked', d.day0 + interval '2 days')) as v(id, origin, status, at);
 insert into auth.sessions (id, user_id, created_at, updated_at, aal)
 select ('c1190000-0000-4000-8000-0000000d0' || right(u.id::text, 3))::uuid, u.id, now(), now(), 'aal1'
   from auth.users u where u.email like 'c119-%@example.test';
@@ -204,13 +227,13 @@ select is(pg_temp.a('108', format($q$select count(*)::text from public.available
           'available_slots: an admin alone is not a clinician');
 -- The doctor directory: holds doctor, or the practising owner (unchanged); not the admin alone.
 select is(pg_temp.a('108', $$select string_agg(d ->> 'id', ',' order by d ->> 'id') from jsonb_array_elements(public.session_bootstrap('c1190000-0000-4000-8000-00000000000a') -> 'doctors') d$$),
-          'c1190000-0000-4000-8000-000000000101,c1190000-0000-4000-8000-000000000104,c1190000-0000-4000-8000-000000000106',
+          'c1190000-0000-4000-8000-000000000101,c1190000-0000-4000-8000-000000000104,c1190000-0000-4000-8000-000000000106,c1190000-0000-4000-8000-000000000112,c1190000-0000-4000-8000-000000000113',
           'session_bootstrap doctors: the practising owner, the admin + doctor and the doctor; not the admins, nurses or receptionists');
 select is(pg_temp.a('105', $$select (public.session_bootstrap('c1190000-0000-4000-8000-00000000000a') -> 'roles')::text$$),
           '["nurse", "receptionist"]', 'session_bootstrap returns the caller''s roles');
 update public.tenants set owner_is_practicing_doctor = false where id = 'c1190000-0000-4000-8000-00000000000a';
 select is(pg_temp.a('108', $$select string_agg(d ->> 'id', ',' order by d ->> 'id') from jsonb_array_elements(public.session_bootstrap('c1190000-0000-4000-8000-00000000000a') -> 'doctors') d$$),
-          'c1190000-0000-4000-8000-000000000104,c1190000-0000-4000-8000-000000000106',
+          'c1190000-0000-4000-8000-000000000104,c1190000-0000-4000-8000-000000000106,c1190000-0000-4000-8000-000000000112,c1190000-0000-4000-8000-000000000113',
           'the owner-is-practising setting keeps working exactly as before (off: the owner leaves the list)');
 update public.tenants set owner_is_practicing_doctor = true where id = 'c1190000-0000-4000-8000-00000000000a';
 -- Role-addressed notifications reach a member holding the role among theirs.
@@ -353,6 +376,35 @@ select is(pg_temp.a('101', $$select (i -> 'roles')::text from jsonb_array_elemen
                               where i ->> 'invited_address' = 'c119-inv3@example.test'$$),
           '["doctor"]', 'team_page lists each pending invitation''s roles');
 
+-- Review 2026-12-11 fixes.
+-- (a) change_member_role is closed to every API role (it could collapse a set or mint a co-owner outside transfer_ownership).
+select ok(not has_function_privilege('authenticated', 'public.change_member_role(uuid, text)', 'EXECUTE'), 'authenticated cannot execute change_member_role');
+select ok(not has_function_privilege('anon', 'public.change_member_role(uuid, text)', 'EXECUTE'), 'anon cannot execute change_member_role');
+select matches(pg_temp.a('101', $$select (public.change_member_role('c1190000-0000-4000-8000-00000000a112', 'owner')).role$$),
+               '^denied:', 'an owner cannot mint a co-owner through change_member_role');
+select is(pg_temp.roles_of('a112'), '{doctor}:doctor', 'and the doctor is unchanged');
+-- (b) D6 open work: upcoming and today's open visits, today's walk-ins without a time, visits in consultation; team_page shows it.
+select is(private.doctor_open_visits('c1190000-0000-4000-8000-00000000000a', 'c1190000-0000-4000-8000-000000000112'), 4,
+          'doctor_open_visits counts today''s passed bookings, visits in consultation, today''s walk-ins and upcoming bookings');
+select is(pg_temp.a('101', $$select m ->> 'open_visits' from jsonb_array_elements(public.team_page('c1190000-0000-4000-8000-00000000000a') -> 'members') m
+                              where m ->> 'id' = 'c1190000-0000-4000-8000-00000000a112'$$), '4', 'team_page carries a doctor''s open work');
+select is(pg_temp.a('101', $$select public.team_page('c1190000-0000-4000-8000-00000000000a') ->> 'owner_practises'$$), 'true',
+          'team_page carries the owner-practises setting');
+select is((pg_temp.setroles('101', 'a', 'a112', '{nurse}', '{doctor}', '040')::jsonb ->> 'future_visits'), '4',
+          'removing doctor answers the same count of open work');
+-- (c) Make owner: an admin + doctor target ends as {owner} (an owner is never combined).
+select matches(pg_temp.a('101', $$select public.transfer_ownership('c1190000-0000-4000-8000-00000000000a', 'c1190000-0000-4000-8000-00000000a113', false, 'c1190000-0000-4000-8000-00000000e041')::text$$),
+               '"role": "owner"', 'transfer_ownership to an admin + doctor');
+select is(pg_temp.roles_of('a113'), '{owner}:owner', 'the new owner holds {owner} only');
+-- (d) reactivate_member takes the member-set lock and reads the caller under it.
+select ok(not pg_temp.member_set_locked('c1190000-0000-4000-8000-00000000000d'), 'clinic D''s member-set lock is free before');
+select matches(pg_temp.exec_as('c1190000-0000-4000-8000-000000000501', 'c1190000-0000-4000-8000-00000000000d',
+                 $$select public.reactivate_member('c1190000-0000-4000-8000-00000000000d', 'c1190000-0000-4000-8000-00000000d502', 'c1190000-0000-4000-8000-00000000e042')::text$$),
+               '"status": "active"', 'reactivate_member still works');
+select ok(pg_temp.member_set_locked('c1190000-0000-4000-8000-00000000000d'), 'reactivate_member takes the member-set lock');
+select matches(pg_temp.a('102', $$select public.suspend_member('c1190000-0000-4000-8000-00000000000a', 'c1190000-0000-4000-8000-00000000a108', 'c1190000-0000-4000-8000-00000000e043')::text$$),
+               '^denied:FORBIDDEN', 'suspend_member reads the caller''s roles again (a former admin is refused)');
+
 -- 5. Catalogue scan (D12): no function or policy decides a permission from the single stored role. The patterns: a stored
 -- role (variable or column) passed to role_has_permission; a role column/variable compared with a staff-role literal, an
 -- IN list naming one, or `= ANY (...)`; and (policies) a role column compared with another role column. A new hit fails
@@ -365,6 +417,7 @@ create function pg_temp.single_role_check(p_src text) returns boolean language s
       or p_src ~* '(\m[a-z_]+\.role|\mv_[a-z_]*role|\mrole)\s*(NOT\s+)?IN\s*\([^)]*''(doctor|nurse|receptionist)'''
       or p_src ~* '(\m[a-z_]+\.role|\mv_[a-z_]*role|\mrole)\s*=\s*ANY\s*\('
       or p_src ~* '\m[a-z_]+\.role\s*=\s*[a-z_]+\.[a-z_]*role\M'
+      or p_src ~* 'CASE\s+(\m[a-z_]+\.role|\mv_[a-z_]*role|\mrole)\s+WHEN\M'
 $f$;
 select ok(pg_temp.single_role_check('AND authz.role_has_permission(m.role, ''consultations:edit'')')
           and pg_temp.single_role_check('IF v_caller_role IS NULL OR NOT authz.role_has_permission(v_caller_role, ''staff:invite'')')
@@ -373,6 +426,9 @@ select ok(pg_temp.single_role_check('AND authz.role_has_permission(m.role, ''con
           and pg_temp.single_role_check('m.role IN (''owner'', ''doctor'')')
           and pg_temp.single_role_check('m.role = ANY (v_template.request_roles)')
           and pg_temp.single_role_check('(m.role = in_app_notifications.recipient_role)')
+          and pg_temp.single_role_check('CASE m.role WHEN ''doctor'' THEN true ELSE false END')
+          and pg_temp.single_role_check('case v_caller_role when ''owner'' then 1 end')
+          and not pg_temp.single_role_check('CASE WHEN ''doctor'' = ANY (m.roles) THEN 1 END')
           and not pg_temp.single_role_check('authz.roles_have_permission(m.roles, ''consultations:edit'')')
           and not pg_temp.single_role_check('''doctor'' = ANY (m.roles) OR (m.role = ''owner'' AND x)')
           and not pg_temp.single_role_check('m.role IN (''owner'', ''admin'')')

@@ -28,7 +28,7 @@ import { formatRoleList } from "@/features/staff/formatters";
 import { sameRoles } from "@/components/staff/roles";
 import { InviteSheet } from "./invite-sheet";
 import { RoleCheckboxes } from "./role-checkboxes";
-import { DOCTOR_REMOVAL_NOTE, futureVisitsWarning, roleChangeError, ROLES_REQUIRED, ROLES_TAKE_EFFECT } from "./role-messages";
+import { DOCTOR_REMOVAL_NOTE, futureVisitsWarning, NAME_TOO_SHORT, roleChangeError, ROLES_REQUIRED, ROLES_TAKE_EFFECT, transferDoctorWarning } from "./role-messages";
 
 type Role = UserRole;
 type Member = TeamMember;
@@ -70,6 +70,7 @@ export function TeamView({ initial }: { initial: TeamPage }) {
   const [members, setMembers] = useState<Member[]>(initial.members);
   const [invitations, setInvitations] = useState<Invitation[]>(initial.invitations);
   const [viewerRoles, setViewerRoles] = useState<Role[]>(initial.me.roles);
+  const ownerPractises = initial.owner_practises;
   const [pending, setPending] = useState<Pending>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
 
@@ -198,15 +199,16 @@ export function TeamView({ initial }: { initial: TeamPage }) {
       />
       <TransferDialog
         member={pending?.kind === "transfer" ? pending.member : null}
+        ownerPractises={ownerPractises}
         onClose={() => setPending(null)}
         onDone={(id, callerRole) => {
-          // A transfer swaps the target's admin for owner and, on a step-down, the caller's owner for admin; other roles are kept (000199).
-          const swap = (roles: Role[], from: Role, to: Role) => sortRoles(roles.map((r) => (r === from ? to : r)));
-          const mine = callerRole === "admin" ? swap(viewerRoles, "owner", "admin") : viewerRoles;
+          // transfer_ownership (000199): the target becomes {owner} (an owner is never combined with other roles, PO D5/D3) and, on a
+          // step-down, the caller becomes {admin}.
+          const mine: Role[] = callerRole === "admin" ? ["admin"] : viewerRoles;
           setMembers((list) =>
             list.map((m) =>
               m.id === id
-                ? { ...m, role: "owner", roles: swap(m.roles, "admin", "owner") }
+                ? { ...m, role: "owner", roles: ["owner"], open_visits: 0 }
                 : m.is_me
                   ? { ...m, role: callerRole, roles: mine }
                   : m,
@@ -439,10 +441,13 @@ function RemoveDialog({ member, onClose, onDone }: { member: Member | null; onCl
 
 function TransferDialog({
   member,
+  ownerPractises,
   onClose,
   onDone,
 }: {
   member: Member | null;
+  /** The clinic's "owner is a practising doctor" setting: an owner is listed as a doctor only when it is on. */
+  ownerPractises: boolean;
   onClose: () => void;
   onDone: (id: string, callerRole: "owner" | "admin") => void;
 }) {
@@ -484,6 +489,19 @@ function TransferDialog({
             <Alert tone="danger" live="alert">
               {error}
             </Alert>
+          )}
+          {member && hasRole(member.roles, "doctor") && (
+            <div data-transfer-doctor-note="">
+              {ownerPractises ? (
+                <Alert tone="info" live="status">
+                  {`An owner holds only the Owner role. ${memberName(member)} stays listed as a doctor because the clinic's "owner is a practising doctor" setting is on.`}
+                </Alert>
+              ) : (
+                <Alert tone="warning" live="status" title="They stop being listed as a doctor">
+                  <span data-transfer-open-visits={member.open_visits}>{transferDoctorWarning(memberName(member), member.open_visits)}</span>
+                </Alert>
+              )}
+            </div>
           )}
           <Checkbox label="Step down to admin after the transfer" checked={stepDown} onCheckedChange={(v) => setStepDown(v === true)} />
         </DialogBody>
@@ -668,7 +686,7 @@ function RoleForm({ member, onClose, onPatch }: { member: Member; onClose: () =>
               </Alert>
             </div>
           )}
-          <Field label="Name" htmlFor="role-name" required>
+          <Field label="Name" htmlFor="role-name" required error={fullName.trim().length < 2 ? NAME_TOO_SHORT : undefined}>
             <Input id="role-name" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={120} />
           </Field>
           <RoleCheckboxes

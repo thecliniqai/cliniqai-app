@@ -18,7 +18,7 @@ import { RoleBadges } from "@/components/staff/role-badges";
 import { RoleCheckboxes } from "@/components/settings/team/role-checkboxes";
 import { inviteNotice } from "@/components/staff/invite-notice";
 import { modesOf, resolveMode } from "@/features/today/schema";
-import { futureVisitsWarning, roleChangeError } from "@/components/settings/team/role-messages";
+import { futureVisitsWarning, NAME_TOO_SHORT, roleChangeError, transferDoctorWarning } from "@/components/settings/team/role-messages";
 import { navForRole, navForRoles } from "@/lib/nav/nav-for-role";
 import type { UserRole } from "@/lib/db/types";
 
@@ -185,5 +185,17 @@ describe("the role editor's texts", () => {
   it("D6: counts the upcoming appointments that stay booked", () => {
     expect(futureVisitsWarning(1, "Synthetic Doctor")).toBe("1 upcoming appointment stays booked with Synthetic Doctor. Reassign it from the Schedule.");
     expect(futureVisitsWarning(3, "Synthetic Doctor")).toBe("3 upcoming appointments stay booked with Synthetic Doctor. Reassign them from the Schedule.");
+  });
+});
+
+describe("Make owner and the name rule", () => {
+  it("warns a doctor who becomes owner that they leave the doctor list, with their open work", () => {
+    expect(transferDoctorWarning("Synthetic Doctor", 0)).toMatch(/stop being listed as a doctor.*no upcoming appointments\.$/);
+    expect(transferDoctorWarning("Synthetic Doctor", 1)).toContain("1 upcoming or open appointment stays booked with them; reassign it");
+    expect(transferDoctorWarning("Synthetic Doctor", 3)).toContain("3 upcoming or open appointments stay booked with them; reassign them");
+  });
+
+  it("says why Save is off for a short name", () => {
+    expect(NAME_TOO_SHORT).toBe("Enter a name of at least 2 characters to save.");
   });
 });

@@ -303,4 +303,53 @@ test.describe("after integration with the server lane", () => {
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toHaveCount(0);
   });
+  test("Make owner: an Admin + Doctor is warned they leave the doctor list (setting off, with their open work) and ends as Owner only", async ({ page }) => {
+    const { owner } = await ownClinic(page, "MultiRoleTransfer");
+    const target = await addMemberToTenant(owner.tenantId, "admin");
+    const id = membershipId(owner.tenantId, target.userId);
+    setRolesInDb(id, ["admin", "doctor"]);
+    psql(`update public.tenants set owner_is_practicing_doctor = false where id = '${owner.tenantId}'`);
+    const patient = await seedPatient(owner.tenantId, owner.userId, `E2E Synthetic Transfer ${testTag()}`);
+    await seedVisit({
+      tenantId: owner.tenantId,
+      patientId: patient.id,
+      doctorId: target.userId,
+      createdBy: owner.userId,
+      status: "booked",
+      originType: "scheduled",
+      scheduledAt: istInstant(istDate(3), "10:00"),
+    });
+    await openTeam(page);
+    const row = page.locator(`[data-member-row="${id}"]`);
+    await expect(row.locator("[data-role-badges]")).toHaveAttribute("data-role-badges", "admin,doctor");
+    await row.getByRole("button", { name: /^Make owner/ }).click();
+    const dialog = page.locator("[data-transfer-dialog]");
+    await expect(dialog.locator("[data-transfer-open-visits]")).toHaveAttribute("data-transfer-open-visits", "1");
+    await expect(dialog.locator("[data-transfer-doctor-note]")).toContainText("They stop being listed as a doctor");
+    await expect(dialog.locator("[data-transfer-doctor-note]")).toContainText("1 upcoming or open appointment stays booked");
+    expect(await axeBlocking(page, "[data-transfer-dialog]")).toEqual([]);
+    await dialog.getByRole("button", { name: "Make owner" }).click();
+    await expect(page.getByText("They are now an owner of the clinic.")).toBeVisible();
+    // An owner is never combined with other roles: the database and the row both say Owner only, without a reload.
+    expect(rolesInDb(id)).toBe("owner");
+    await expect(row.locator("[data-role-badges]")).toHaveAttribute("data-role-badges", "owner");
+  });
+
+  test("role editor: Save is off while the name is under 2 characters, and the dialog says why", async ({ page }) => {
+    const { owner } = await ownClinic(page, "MultiRoleName");
+    const nurse = await addMemberToTenant(owner.tenantId, "nurse");
+    const id = membershipId(owner.tenantId, nurse.userId);
+    await openTeam(page);
+    await page.locator(`[data-member-row="${id}"]`).getByRole("button", { name: /^Change roles/ }).click();
+    const dialog = page.locator("[data-role-dialog]");
+    const name = dialog.getByRole("textbox", { name: /^Name/ });
+    await name.fill("A");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(dialog.getByText("Enter a name of at least 2 characters to save.")).toBeVisible();
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await expect(name).toHaveAccessibleDescription(/at least 2 characters/);
+    await name.fill("Synthetic Nurse");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+    await expect(dialog.getByText("Enter a name of at least 2 characters to save.")).toHaveCount(0);
+  });
 });
