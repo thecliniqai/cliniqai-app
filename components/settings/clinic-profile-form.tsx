@@ -187,11 +187,11 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
                 const checked = specialties.includes(key);
                 const released = enabledSpecialties.includes(key);
                 const soonId = `specialty-${key}-soon`;
+                // The chip sits outside the label: the checkbox's name is the speciality alone, "Coming soon" is its description.
                 return (
+                  <div key={key} data-specialty={key} className="flex min-h-control items-center gap-2">
                   <label
-                    key={key}
-                    data-specialty={key}
-                    className={`flex min-h-control items-center gap-2 text-sm select-none ${released ? "text-fg cursor-pointer" : "text-fg-muted cursor-not-allowed"}`}
+                    className={`flex items-center gap-2 text-sm select-none ${released ? "text-fg cursor-pointer" : "text-fg-muted cursor-not-allowed"}`}
                   >
                     <input
                       type="checkbox"
@@ -204,6 +204,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
                       className="w-4 h-4 rounded border-border-strong text-accent focus:ring-ring/20 cursor-pointer disabled:cursor-not-allowed"
                     />
                     <span>{label}</span>
+                  </label>
                     {!released && (
                       <span
                         id={soonId}
@@ -212,7 +213,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
                         Coming soon
                       </span>
                     )}
-                  </label>
+                  </div>
                 );
               })}
             </div>

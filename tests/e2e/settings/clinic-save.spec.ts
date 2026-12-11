@@ -35,7 +35,7 @@ async function axeClean(page: Page) {
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
-test("the save result is next to the Save button: toast and inline status in view, announced; an edit clears it; axe", async ({ page }) => {
+test("@golden the save result is next to the Save button: toast and inline status in view, announced; an edit clears it; axe", async ({ page }) => {
   await openSettings(page);
   const saveButton = page.getByRole("button", { name: "Save Clinic Settings" });
   // The owner's doctor name is required by the form's server side only when practising: fill it so the save succeeds.
@@ -68,7 +68,7 @@ test("the save result is next to the Save button: toast and inline status in vie
   await expect(status).toHaveText("");
 });
 
-test("a refused save shows the server's message as an alert directly above the Save button, in view", async ({ page }) => {
+test("@golden a refused save shows the server's message as an alert directly above the Save button, in view", async ({ page }) => {
   await openSettings(page);
   const saveButton = page.getByRole("button", { name: "Save Clinic Settings" });
   await page.getByLabel(/Operational Timezone/).fill("Not/AZone");
@@ -84,7 +84,7 @@ test("a refused save shows the server's message as an alert directly above the S
   await expect(page.getByTestId("clinic-settings-save-status")).toHaveText("");
 });
 
-test("the doctor-availability card's save shows its status next to its own button (D1)", async ({ page }) => {
+test("@golden the doctor-availability card's save shows its status next to its own button (D1)", async ({ page }) => {
   await openSettings(page);
   const button = page.getByRole("button", { name: "Save Availability Settings" });
   await button.scrollIntoViewIfNeeded();

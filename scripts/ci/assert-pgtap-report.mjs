@@ -245,8 +245,9 @@
  *           = 13769 (123 database files; lane).
  *  13857 — CLQ-9 (000196): 13769 + clq9_outside_hours_overbooking 71 (new file, required) + definer_functions 6, schedule_range 9,
  *           appointment_reminders 2 = 13857 (124 database files; lane, after a db reset).
- *  13894 — CLQ-18 (000197): 13857 + clq18_specialties 37 (new file, required); definer_functions, session_bootstrap and clinic_versions
- *           keep their counts (lists and expected values updated in place) = 13894 (125 database files).
+ *  13895 — CLQ-18 (000197): 13857 + clq18_specialties 37 (new file, required) + clinic_versions 1 (107 -> 108: tenants.specialties moves
+ *           settings); definer_functions and session_bootstrap keep their counts (lists and expected values updated in place) = 13895
+ *           (125 database files).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -258,7 +259,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 13894;
+export const FLOOR = 13895;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.

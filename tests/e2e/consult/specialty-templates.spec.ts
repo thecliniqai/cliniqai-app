@@ -49,14 +49,14 @@ const tiles = (page: Page) => page.getByRole("radiogroup", { name: "Examination 
 const tileNames = async (page: Page) =>
   (await tiles(page).evaluateAll((els) => els.map((el) => (el.textContent ?? "").trim()))).map((t) => GP_TILES.concat("Dental", "Child").find((n) => t.startsWith(n)) ?? t);
 
-test("a general physician clinic sees the four GP templates only", async ({ page }) => {
+test("@golden a general physician clinic sees the four GP templates only", async ({ page }) => {
   const clinic = await ownClinic();
   await openConsult(page, clinic);
   await expect(tiles(page)).toHaveCount(4);
   expect(await tileNames(page)).toEqual(GP_TILES);
 });
 
-test("a saved Dental visit keeps its tile, checked, with the odontogram", async ({ page }) => {
+test("@golden a saved Dental visit keeps its tile, checked, with the odontogram", async ({ page }) => {
   const clinic = await ownClinic();
   await openConsult(page, clinic, "dental");
   const group = page.getByRole("radiogroup", { name: "Examination template" });
@@ -66,7 +66,7 @@ test("a saved Dental visit keeps its tile, checked, with the odontogram", async 
   await expect(page.getByText("Interactive Odontogram (FDI Two-Digit Standard)")).toBeVisible();
 });
 
-test("releasing Dental and adding it to the clinic shows the Dental tile on the open consult without a reload", async ({ page }) => {
+test("@golden releasing Dental and adding it to the clinic shows the Dental tile on the open consult without a reload", async ({ page }) => {
   const clinic = await ownClinic();
   await openConsult(page, clinic);
   await expect(tiles(page)).toHaveCount(4);

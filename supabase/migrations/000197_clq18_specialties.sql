@@ -11,7 +11,9 @@
 --    a speciality already stored is kept (D2). RLS on tenants is unchanged.
 -- 5. public.session_bootstrap gains clinic.specialties: the clinic's effective template specialities, stored ∩ released (released order), or
 --    {general_physician} when that is empty (D5: a clinic with none is GP). CREATE OR REPLACE of the 000133 body, changed only as marked "000197".
--- Expand-only: one new column, one data rename, two CHECKs, four functions (one a migration helper), one trigger, one replaced function. Rollout: the app's zod schemas
+-- 6. private.cv_tenants_update (000175 body) also moves the clinic's settings version when tenants.specialties changes, so an open shell re-reads the
+--    bootstrap and the consult's template tiles follow without a reload (Part 2).
+-- Expand-only: one new column, one data rename, two CHECKs, four functions (one a migration helper), one trigger, two replaced functions. Rollout: the app's zod schemas
 -- accept the keys and the bootstrap field in the same release.
 
 -- 1. The released specialities ---------------------------------------------------------------------------------------------------------------
@@ -228,3 +230,47 @@ REVOKE ALL ON FUNCTION public.session_bootstrap(uuid) FROM PUBLIC, anon, authent
 GRANT EXECUTE ON FUNCTION public.session_bootstrap(uuid) TO authenticated;
 COMMENT ON FUNCTION public.session_bootstrap(uuid) IS
     'V2-09e 09E-13 (R-13), 000132 (N4), 000197 (CLQ-18): the session bootstrap of the session''s active, full clinic: {profile, clinic{id, name, zone, specialties}, role, doctors, clinics, rx_print, versions{settings}} from one statement; NULL unless the caller is an active member and the clinic is authz.full_tenant_ids (the gate of has_permission). clinic.specialties = the stored specialities that are released platform-wide, else {general_physician}. Display data only: no fee, invoice, payment, subscription, access, entitlement or permission. INVOKER.';
+
+-- 6. A speciality change moves the settings version (000175 body; changed only as marked "000197") --------------------------------------------
+CREATE OR REPLACE FUNCTION private.cv_tenants_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+    -- The owner's place among the Schedule's clinicians (schedule_range) follows owner_is_practicing_doctor. Raised BEFORE settings: the version rows are
+    -- always raised in VERSION_LOCK_ORDER (queue, schedule, billing, settings; 09E-14a E, tests/live/version-lock-order.spec.ts), so two transactions never
+    -- wait on each other's rows.
+    PERFORM private.clinic_bump(
+        (SELECT array_agg(DISTINCT n.id ORDER BY n.id)
+           FROM new_rows n JOIN old_rows o ON o.id = n.id
+          WHERE o.owner_is_practicing_doctor IS DISTINCT FROM n.owner_is_practicing_doctor),
+        'schedule');
+    PERFORM private.clinic_bump(
+        (SELECT array_agg(DISTINCT n.id ORDER BY n.id)
+           FROM new_rows n JOIN old_rows o ON o.id = n.id
+          WHERE o.name IS DISTINCT FROM n.name
+             OR o.timezone IS DISTINCT FROM n.timezone
+             OR o.owner_is_practicing_doctor IS DISTINCT FROM n.owner_is_practicing_doctor
+             OR o.rx_letterhead_mode IS DISTINCT FROM n.rx_letterhead_mode
+             OR o.rx_paper_size IS DISTINCT FROM n.rx_paper_size
+             OR o.letterhead_top_margin IS DISTINCT FROM n.letterhead_top_margin
+             OR o.letterhead_bottom_margin IS DISTINCT FROM n.letterhead_bottom_margin
+             OR o.logo_url IS DISTINCT FROM n.logo_url
+             OR o.address IS DISTINCT FROM n.address
+             OR o.phone IS DISTINCT FROM n.phone
+             OR o.email IS DISTINCT FROM n.email
+             OR o.registration_number IS DISTINCT FROM n.registration_number
+             OR o.clinical_establishment_reg_no IS DISTINCT FROM n.clinical_establishment_reg_no
+             OR o.state_medical_council_reg_no IS DISTINCT FROM n.state_medical_council_reg_no
+             OR o.drug_license_no IS DISTINCT FROM n.drug_license_no
+             OR o.gstin IS DISTINCT FROM n.gstin
+             -- V2-11 11-07 (review I L-5): the referral directory listing (setReferralDirectoryListing).
+             OR o.referral_directory_listed IS DISTINCT FROM n.referral_directory_listed
+             -- 000197 (CLQ-18): the bootstrap's clinic.specialties.
+             OR o.specialties IS DISTINCT FROM n.specialties),
+        'settings');
+    RETURN NULL;
+END;
+$function$;

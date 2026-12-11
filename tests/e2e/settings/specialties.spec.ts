@@ -48,7 +48,7 @@ async function openSettings(page: Page, opts: { stored?: string[] } = {}) {
 
 const picker = (page: Page) => page.getByRole("group", { name: "Practice Specialties" });
 
-test("all six specialities are listed; only General Physician can be chosen, the rest say Coming soon; the save stores it; axe and 360 px", async ({ page }) => {
+test("@golden all six specialities are listed; only General Physician can be chosen, the rest say Coming soon; the save stores it; axe and 360 px", async ({ page }) => {
   const owner = await openSettings(page);
   const group = picker(page);
   await expect(group.getByRole("checkbox")).toHaveCount(6);
@@ -84,11 +84,11 @@ test("all six specialities are listed; only General Physician can be chosen, the
   const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(scrolls, "horizontal scroll at 360 px").toBe(false);
   // One column at 360 px: every label starts at the same x.
-  const xs = await group.locator("label[data-specialty]").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+  const xs = await group.locator("[data-specialty]").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
   expect(new Set(xs).size).toBe(1);
 });
 
-test("a clinic that already stored Dental keeps it: ticked, disabled, Coming soon; a save keeps it (D2)", async ({ page }) => {
+test("@golden a clinic that already stored Dental keeps it: ticked, disabled, Coming soon; a save keeps it (D2)", async ({ page }) => {
   const owner = await openSettings(page, { stored: ["general_physician", "dental"] });
   const dental = picker(page).getByRole("checkbox", { name: "Dental", exact: true });
   await expect(dental).toBeChecked();
