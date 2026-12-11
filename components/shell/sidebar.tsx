@@ -5,7 +5,8 @@ import { cn } from "@/lib/utils";
 import { FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
 import { NavIcon } from "./nav-icon";
 import { ClinicSwitcher, type ClinicOption } from "./clinic-switcher";
-import { initialsOf, ROLE_LABEL, type ShellUser } from "./shell-user";
+import { initialsOf, type ShellUser } from "./shell-user";
+import { rolesText } from "@/components/staff/roles";
 
 /** A sidebar item (06-UI-SPEC §6): 32 px (44 on touch), radius-sm, icon 16, gap 10, body-sm 500; active = nav tokens + bar. */
 export const SIDEBAR_ITEM = cn(
@@ -93,7 +94,7 @@ export function Sidebar({
         </span>
         <div className="min-w-0">
           <p className="truncate text-body-sm text-fg">{user.email}</p>
-          <p data-shell-role="" className="text-label text-fg-muted">{ROLE_LABEL[user.role]}</p>
+          <p data-shell-role="" className="text-label text-fg-muted">{rolesText(user.roles ?? [user.role])}</p>
         </div>
       </div>
     </nav>

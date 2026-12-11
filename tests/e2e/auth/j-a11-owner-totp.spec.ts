@@ -4,11 +4,12 @@
  *      and key, the first code (RFC 6238 helper on the key, tests/helpers/totp.ts) turns it on (factor verified in the
  *      database, auth.mfa_enrolled recorded);
  *   2. sign out, sign in again: after the password the login asks for the code; the code lands on Today with an aal2 session;
- *   3. another device that stops after the password (aal1) asks to make a doctor an admin: the server refuses, the re-auth
- *      dialog asks for the authenticator code, and with it the same save goes through (the role in the database);
+ *   3. another device that stops after the password (aal1) invites an admin: the server refuses, the re-auth dialog asks for the
+ *      authenticator code, and with it the same invitation goes through (the invitation in the database). CLQ-19 (PO D4 point 2): a role
+ *      change no longer asks for recent authentication, so the admin invitation is the owner-only, recent-auth step exercised here;
  *   4. 11-07b: a device whose password sign-in predates the factor's enrolment by more than 10 minutes (its amr moved 30 minutes back,
  *      as a second device signed in before TOTP was turned on): the dialog asks for the password AND a code (the code alone would
- *      not do), and with both the save goes through.
+ *      not do), and with both the invitation goes through.
  * Synthetic data only. 0 retries.
  */
 import type { Page } from "@playwright/test";
@@ -17,12 +18,21 @@ import { ownClinic } from "../registers/support";
 import { awaitHydrated } from "../support/hydrated";
 import { guardedContext } from "../support/password-journeys";
 import { ageDevice } from "../support/reauth";
-import { addMemberToTenant, seededUserPassword } from "../../helpers/tenants";
-import { getAdminClient } from "../../helpers/supabase-admin";
+import { chooseRoles } from "../support/team-journey";
+import { seededUserPassword } from "../../helpers/tenants";
 import { psql } from "../../helpers/sql";
 import { totpCode } from "../../helpers/totp";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+
+/** Sends an admin invitation from the Team page's invite sheet (the re-auth dialog may open first). */
+async function inviteAdmin(page: Page, email: string): Promise<void> {
+  await page.getByRole("button", { name: "Invite staff" }).click();
+  const sheet = page.locator("[data-invite-sheet]");
+  await sheet.getByLabel(/^Email/).fill(email);
+  await chooseRoles(sheet, ["admin"]);
+  await sheet.getByRole("button", { name: "Send invitation" }).click();
+}
 
 /** A code from a 30 s window no earlier code of this test used (GoTrue may refuse a code twice); waits for the next window when needed. */
 async function nextCode(secret: string, used: Set<string>): Promise<string> {
@@ -84,41 +94,32 @@ test("@golden J-A11: an owner enrols TOTP; sign-in asks for the code; a role gra
   expect(psql(`select string_agg(aal::text, ',') from auth.sessions where user_id = '${owner.userId}'`)).toEqual(["aal2"]);
   expect(psql(`select count(*) from ops.auth_events where user_id = '${owner.userId}' and event = 'auth.sign_in' and method = 'totp' and aal = 'aal2'`)).toEqual(["1"]);
 
-  // 3. Another device stops after the password (aal1); an admin grant asks for the code.
-  const doctor = await addMemberToTenant(owner.tenantId, "doctor");
-  const { data: membership } = await getAdminClient()
-    .from("memberships")
-    .select("id")
-    .eq("tenant_id", owner.tenantId)
-    .eq("user_id", doctor.userId)
-    .single()
-    .throwOnError();
+  // 3. Another device stops after the password (aal1); an admin invitation asks for the code. CLQ-19 (PO D4 point 2): a role change no longer asks
+  // for recent authentication, so the admin invitation (owner-only, recent authentication in the action and in `invite_staff`) carries the check.
+  const adminInvites = (email: string) =>
+    psql(`select count(*) from public.invitations where tenant_id = '${owner.tenantId}' and invited_address = '${email}' and revoked_at is null`)[0];
+  const firstAdmin = `e2e-totp-admin-${Date.now()}@example.test`;
   const other = await guardedContext(browser);
   try {
     await passwordStep(other.page, owner.userEmail);
     await expect(other.page.getByLabel("Authenticator code")).toBeVisible();
     await other.page.goto("/settings/team");
     await awaitHydrated(other.page, "[data-team-view]");
-    const row = other.page.locator(`[data-member-row="${(membership as { id: string }).id}"]`);
-    await row.getByRole("button", { name: /^Change role/ }).click();
-    await other.page.locator("#role-name").fill("Synthetic Doctor");
-    await other.page.locator("#role-select").selectOption("admin");
-    await other.page.getByRole("button", { name: "Save" }).click();
+    await inviteAdmin(other.page, firstAdmin);
     const reauth = other.page.locator("[data-reauth-dialog]");
     await expect(reauth).toBeVisible();
-    expect(psql(`select role from public.memberships where id = '${(membership as { id: string }).id}'`)).toEqual(["doctor"]);
+    expect(adminInvites(firstAdmin)).toBe("0");
     await reauth.getByLabel("Authenticator code").fill(await nextCode(secret, used));
     await reauth.getByRole("button", { name: "Confirm" }).click();
-    await expect(other.page.getByText("Saved.")).toBeVisible();
-    expect(psql(`select role from public.memberships where id = '${(membership as { id: string }).id}'`)).toEqual(["admin"]);
+    await expect(other.page.getByText(`Invitation created for ${firstAdmin}.`)).toBeVisible();
+    expect(adminInvites(firstAdmin)).toBe("1");
     expect(psql(`select count(*) from ops.auth_events where user_id = '${owner.userId}' and event = 'auth.reauthenticated' and method = 'totp'`)).toEqual(["1"]);
   } finally {
     await other.context.close();
   }
 
   // 4. 11-07b: a device older than the factor: the password AND a code.
-  const nurse = await addMemberToTenant(owner.tenantId, "nurse");
-  const nurseMembership = psql(`select id from public.memberships where tenant_id = '${owner.tenantId}' and user_id = '${nurse.userId}'`)[0]!;
+  const secondAdmin = `e2e-totp-admin2-${Date.now()}@example.test`;
   const older = await guardedContext(browser);
   try {
     await passwordStep(older.page, owner.userEmail);
@@ -126,20 +127,16 @@ test("@golden J-A11: an owner enrols TOTP; sign-in asks for the code; a role gra
     await ageDevice(older.context, 30);
     await older.page.goto("/settings/team");
     await awaitHydrated(older.page, "[data-team-view]");
-    const row = older.page.locator(`[data-member-row="${nurseMembership}"]`);
-    await row.getByRole("button", { name: /^Change role/ }).click();
-    await older.page.locator("#role-name").fill("Synthetic Nurse");
-    await older.page.locator("#role-select").selectOption("admin");
-    await older.page.getByRole("button", { name: "Save" }).click();
+    await inviteAdmin(older.page, secondAdmin);
     const reauth = older.page.locator("[data-reauth-dialog]");
     await expect(reauth).toBeVisible();
     await expect(reauth).toContainText("This change needs your password and a fresh code from your authenticator app.");
-    expect(psql(`select role from public.memberships where id = '${nurseMembership}'`)).toEqual(["nurse"]);
+    expect(adminInvites(secondAdmin)).toBe("0");
     await reauth.locator("#reauth-password").fill(seededUserPassword());
     await reauth.getByLabel("Authenticator code").fill(await nextCode(secret, used));
     await reauth.getByRole("button", { name: "Confirm" }).click();
-    await expect(older.page.getByText("Saved.")).toBeVisible();
-    expect(psql(`select role from public.memberships where id = '${nurseMembership}'`)).toEqual(["admin"]);
+    await expect(older.page.getByText(`Invitation created for ${secondAdmin}.`)).toBeVisible();
+    expect(adminInvites(secondAdmin)).toBe("1");
     expect(psql(`select count(*) from ops.auth_events where user_id = '${owner.userId}' and event = 'auth.reauthenticated' and method = 'password'`)).toEqual(["1"]);
   } finally {
     await older.context.close();

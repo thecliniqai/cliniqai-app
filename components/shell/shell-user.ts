@@ -4,6 +4,8 @@ import type { UserRole } from "@/lib/db/types";
 export interface ShellUser {
   email: string;
   role: UserRole;
+  /** CLQ-19: every role the member holds, in the fixed display order (D10); `role` is the highest of them. */
+  roles?: readonly UserRole[];
 }
 
 export const ROLE_LABEL: Record<UserRole, string> = {

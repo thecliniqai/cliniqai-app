@@ -4,7 +4,7 @@ import { getSessionClaims } from "@/lib/auth/tenant";
 import { inviteTokenHash } from "@/features/staff/invite";
 import { publicEnv } from "@/lib/env";
 import { en } from "@/messages/en";
-import { roleLabel } from "@/lib/email/templates/invite";
+import { rolesText, sortRoles } from "@/components/staff/roles";
 import { JoinAcceptButton, JoinSetPasswordForm } from "./join-forms";
 
 /**
@@ -12,7 +12,7 @@ import { JoinAcceptButton, JoinSetPasswordForm } from "./join-forms";
  * it works in an in-app browser (WhatsApp, Gmail); after the password is set an install hint follows).
  *
  * GET has no side effect (link scanners open it): the page hashes the token and asks `peek_invitation` (anon) for the
- * status, the clinic's name, the role and a masked address; nothing is consumed or minted here. Then:
+ * status, the clinic's name, the roles (CLQ-19: every role the invitation grants, 000199) and a masked address; nothing is consumed or minted here. Then:
  *   - not pending (unknown, expired, revoked, used) → a fixed message;
  *   - signed in → "Accept invitation" (`acceptInvite` → `consume_invitation`: the session's confirmed address must be
  *     the invited one);
@@ -23,7 +23,7 @@ import { JoinAcceptButton, JoinSetPasswordForm } from "./join-forms";
 export const dynamic = "force-dynamic";
 
 type Peek =
-  | { status: "pending"; clinicName: string; role: string; maskedEmail: string }
+  | { status: "pending"; clinicName: string; roles: string[]; maskedEmail: string }
   | { status: "not_found" | "expired" | "revoked" | "used" | "incomplete" };
 
 async function peek(token: string | undefined): Promise<Peek> {
@@ -35,7 +35,8 @@ async function peek(token: string | undefined): Promise<Peek> {
   if (error || data === null || typeof data !== "object" || Array.isArray(data)) return { status: "not_found" };
   const d = data as Record<string, unknown>;
   if (d.status === "pending" && typeof d.clinic_name === "string" && typeof d.role === "string" && typeof d.masked_email === "string") {
-    return { status: "pending", clinicName: d.clinic_name, role: d.role, maskedEmail: d.masked_email };
+    const roles = Array.isArray(d.roles) ? sortRoles(d.roles) : [];
+    return { status: "pending", clinicName: d.clinic_name, roles: roles.length > 0 ? roles : sortRoles([d.role]), maskedEmail: d.masked_email };
   }
   if (d.status === "expired" || d.status === "revoked" || d.status === "used") return { status: d.status };
   return { status: "not_found" };
@@ -81,8 +82,10 @@ export default async function JoinClinicPage({ searchParams }: { searchParams: P
                 <dd className="font-semibold text-fg text-right break-words">{invitation.clinicName}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-fg-muted">Role</dt>
-                <dd className="font-semibold text-fg">{roleLabel(invitation.role)}</dd>
+                <dt className="text-fg-muted">{invitation.roles.length > 1 ? "Roles" : "Role"}</dt>
+                <dd className="font-semibold text-fg text-right" data-join-roles="">
+                  {rolesText(invitation.roles) || "Staff member"}
+                </dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-fg-muted">Invited address</dt>

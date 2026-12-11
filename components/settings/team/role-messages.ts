@@ -1,0 +1,37 @@
+import type { SetMemberRolesCode } from "./lane-b-actions";
+
+/**
+ * CLQ-19: the role editor's fixed texts (never database text). One place, so the dialog and its unit spec read the same words.
+ */
+const MESSAGES: Record<SetMemberRolesCode, string> = {
+  LAST_ADMIN: "You are the clinic's last admin, so you can't remove your own Admin role. Give someone else the Admin role first.",
+  STALE_ROLES: "Someone changed these roles on another device. The current roles are shown now; check them and save again.",
+  OWNER_VIA_TRANSFER: "The owner's role can't be changed here. Ownership moves only with Make owner.",
+  FORBIDDEN: "Only an owner or an admin can change roles.",
+  MEMBER_NOT_FOUND: "This staff member is no longer in the clinic. Reload the page.",
+  MEMBER_NOT_ACTIVE: "This staff member is suspended. Reactivate them before changing their roles.",
+  INPUT_INVALID: "Choose at least one role.",
+  RATE_LIMITED: "Too many changes in a short time. Wait a minute and try again.",
+  NOT_INTEGRATED: "Choosing more than one role is not available yet.",
+  INTERNAL: "The roles could not be saved. Try again.",
+};
+
+/** The text for a refused role change: ours for every known code, else the action's own fixed message, else the generic one. */
+export function roleChangeError(code: string, message?: string): string {
+  return (MESSAGES as Record<string, string>)[code] ?? message ?? MESSAGES.INTERNAL;
+}
+
+/** At least one role (the ticket's rule; the database refuses an empty set too). */
+export const ROLES_REQUIRED = "Choose at least one role.";
+
+/** PO D7: when a change reaches the person's screens. */
+export const ROLES_TAKE_EFFECT = "Changes apply within a few minutes, or straight away after they sign out and in again.";
+
+/** PO D6: shown before saving when Doctor is being removed. */
+export const DOCTOR_REMOVAL_NOTE = "Their upcoming appointments stay booked. You'll see how many after saving.";
+
+/** PO D6: after saving, when Doctor was removed from someone with future bookings. */
+export function futureVisitsWarning(count: number, name: string): string {
+  const what = count === 1 ? "1 upcoming appointment stays" : `${count} upcoming appointments stay`;
+  return `${what} booked with ${name}. Reassign ${count === 1 ? "it" : "them"} from the Schedule.`;
+}

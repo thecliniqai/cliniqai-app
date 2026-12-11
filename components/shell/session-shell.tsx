@@ -5,7 +5,8 @@ import type { UserRole } from "@/lib/db/types";
 import { clinicLabel, switcherClinics } from "@/features/session/view";
 import { resolveTimeZone } from "@/lib/datetime";
 import { ClinicTimeZoneProvider } from "@/lib/datetime/client";
-import { navForRole } from "@/lib/nav/nav-for-role";
+import { navForRoles } from "@/components/staff/lane-b-contract";
+import { sortRoles } from "@/components/staff/roles";
 import { useSessionBootstrap } from "@/lib/session/use-bootstrap";
 import { AppShell } from "./app-shell";
 
@@ -24,7 +25,7 @@ export function SessionShell({
   activeClinicId,
   children,
 }: {
-  fallback: { clinicName: string; role: UserRole; zone: string | null; clinics: { id: string; name: string }[] };
+  fallback: { clinicName: string; role: UserRole; roles?: readonly UserRole[]; zone: string | null; clinics: { id: string; name: string }[] };
   email: string;
   swEnabled: boolean;
   shellClinic: string | null;
@@ -33,14 +34,18 @@ export function SessionShell({
 }) {
   const bootstrap = useSessionBootstrap();
   const role = bootstrap?.role ?? fallback.role;
-  const model = useMemo(() => navForRole(role), [role]);
+  // CLQ-19: the navigation is the union of the member's roles (the bootstrap's `roles`, 000199); the BottomBar keeps at most four, the rest is in More.
+  const rolesKey = sortRoles(bootstrap?.roles ?? (bootstrap ? [bootstrap.role] : (fallback.roles ?? [fallback.role]))).join(",");
+  const roles = useMemo(() => rolesKey.split(",") as UserRole[], [rolesKey]);
+  // CLQ-19 lane B contract: navForRoles comes from lib/nav once the server lane lands.
+  const model = useMemo(() => navForRoles(roles), [roles]);
   const clinics = useMemo(() => (bootstrap ? switcherClinics(bootstrap) : fallback.clinics), [bootstrap, fallback.clinics]);
   return (
     <ClinicTimeZoneProvider timeZone={resolveTimeZone(bootstrap?.clinic.zone ?? fallback.zone)}>
       <AppShell
         model={model}
         clinicName={bootstrap ? clinicLabel(bootstrap.clinic.name) : fallback.clinicName}
-        user={{ email, role }}
+        user={{ email, role, roles }}
         swEnabled={swEnabled}
         shellClinic={shellClinic}
         clinics={clinics}

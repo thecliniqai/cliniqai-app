@@ -32,6 +32,7 @@ import { ResumeRefresh } from "@/components/shell/resume-refresh";
 import { LiveProvider } from "@/lib/live/provider";
 import { ReferenceSync } from "@/components/shell/reference-sync";
 import { CATALOGUE_PERMISSION, DEVICE_CATALOGUES } from "@/features/reference/catalogues";
+import { rolesOf } from "@/components/staff/lane-b-contract";
 
 /**
  * V2-06 06-05: the worker never registers under `next dev`. 06-09a (IND L-5): an environment the schema refuses makes
@@ -140,6 +141,8 @@ export default async function DashboardLayout({
             fallback={{
               clinicName: clinicLabel(null),
               role: membership.role,
+              // CLQ-19 lane B contract: `membership.roles` once ActiveMembership carries it (replace `rolesOf(membership)`).
+              roles: rolesOf(membership),
               zone: null,
               clinics: [],
             }}
