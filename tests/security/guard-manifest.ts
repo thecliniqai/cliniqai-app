@@ -652,7 +652,7 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     keys: ["profile", "clinic", "role", "doctors", "clinics", "rx_print", "versions"],
     nested: {
       profile: ["id", "full_name"],
-      clinic: ["id", "name", "zone"],
+      clinic: ["id", "name", "zone", "specialties"],
       doctors: ["id", "full_name", "specialty"],
       clinics: ["id", "name"],
       rx_print: ["paper_size", "letterhead_mode", "top_margin", "bottom_margin"],

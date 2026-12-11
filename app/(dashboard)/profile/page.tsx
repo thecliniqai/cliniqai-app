@@ -11,7 +11,7 @@ export const metadata = {
 };
 
 async function ProfilePage() {
-  const { user, membership, tenant } = await getMyProfile();
+  const { user, membership, tenant, enabledSpecialties } = await getMyProfile();
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -34,6 +34,7 @@ async function ProfilePage() {
         user={user}
         membership={membership}
         clinicName={tenant.name}
+        enabledSpecialties={enabledSpecialties}
       />
 
       {/* 03-12a (AUTH-04b): change password; FT-05 and other-device sign-out run in the server action. */}
