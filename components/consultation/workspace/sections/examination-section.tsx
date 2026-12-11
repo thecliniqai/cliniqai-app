@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import type { ChiefComplaintItem, ClinicalSpecialty, GPSpecialty, SpecialtyData } from "@/features/consultation/schema";
 import { EXAM_SIDES } from "@/features/consultation/schema";
 import { GENERAL_SIGNS } from "@/features/consultation/catalogue";
-import { EXAM_TEMPLATES, examTemplateById } from "@/features/consultation/exam-templates";
+import { examTemplateById, templatesFor } from "@/features/consultation/exam-templates";
+import { useSessionBootstrap } from "@/lib/session/use-bootstrap";
 import {
   examHasData,
   gpDataHasContent,
@@ -83,6 +84,8 @@ function specialtyHasContent(specialty: ClinicalSpecialty, data: SpecialtyData |
   );
 }
 
+const DEFAULT_SPECIALTIES = ["general_physician"] as const;
+
 const SPECIALTY_NAME: Record<ClinicalSpecialty, string> = { general_physician: "general", dental: "Dental", pediatrics: "Child" };
 
 function gpOf(data: SpecialtyData | null): GPSpecialty | undefined {
@@ -95,9 +98,12 @@ export function ExaminationSection({ specialty, specialtyData, readOnly, complai
   const exam = gp?.exam ?? null;
   const template = examTemplateById(exam?.template_id);
 
-  const ranked = rankTemplates({ templates: EXAM_TEMPLATES, context, added: complaints.map((c) => c.symptom) });
-  const anySuggested = ranked.some((r) => r.suggested);
   const selectedId = specialty === "dental" ? "dental" : specialty === "pediatrics" ? "child" : (exam?.template_id ?? "");
+  // CLQ-18 Part 2: only the clinic's specialities' templates (the bootstrap's effective list; general physician until it is held), plus the
+  // visit's current one. A speciality change on Settings moves the `settings` version, so the tiles follow without a reload.
+  const clinicSpecialties = useSessionBootstrap()?.clinic.specialties ?? DEFAULT_SPECIALTIES;
+  const ranked = rankTemplates({ templates: templatesFor(clinicSpecialties, selectedId), context, added: complaints.map((c) => c.symptom) });
+  const anySuggested = ranked.some((r) => r.suggested);
 
   const ask = (title: string, description: string, apply: () => void) => setConfirm({ title, description, apply });
 

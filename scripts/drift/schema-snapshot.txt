@@ -889,6 +889,7 @@ column public.platform_audit_log.target_tenant_id uuid not_null=f default=- iden
 column public.platform_settings.ai_features jsonb not_null=t default='{}'::jsonb identity=- generated=-
 column public.platform_settings.api_v1_enabled boolean not_null=t default=false identity=- generated=-
 column public.platform_settings.credit_notes_reported_through_fy text not_null=f default=- identity=- generated=-
+column public.platform_settings.enabled_specialties text[] not_null=t default='{general_physician}'::text[] identity=- generated=-
 column public.platform_settings.gst_retention_months integer not_null=t default=72 identity=- generated=-
 column public.platform_settings.id boolean not_null=t default=true identity=- generated=-
 column public.platform_settings.lock_window_days integer not_null=t default=30 identity=- generated=-
@@ -1856,6 +1857,7 @@ constraint public.platform_audit_log.platform_audit_log_payload_check CHECK (((j
 constraint public.platform_audit_log.platform_audit_log_pkey PRIMARY KEY (id)
 constraint public.platform_settings.platform_settings_ai_features_check CHECK ((jsonb_typeof(ai_features) = 'object'::text))
 constraint public.platform_settings.platform_settings_credit_notes_reported_through_fy_check CHECK (((credit_notes_reported_through_fy IS NULL) OR (credit_notes_reported_through_fy ~ '^\d{4}-\d{2}$'::text)))
+constraint public.platform_settings.platform_settings_enabled_specialties_check CHECK (((enabled_specialties <@ ARRAY['general_physician'::text, 'dental'::text, 'obgyn'::text, 'pediatrics'::text, 'dermatology'::text, 'orthopedics'::text]) AND ('general_physician'::text = ANY (enabled_specialties)) AND (array_position(enabled_specialties, NULL::text) IS NULL)))
 constraint public.platform_settings.platform_settings_gst_retention_months_check CHECK (((gst_retention_months >= 0) AND (gst_retention_months <= 240)))
 constraint public.platform_settings.platform_settings_lock_window_days_check CHECK (((lock_window_days >= 0) AND (lock_window_days <= 365)))
 constraint public.platform_settings.platform_settings_log_retention_days_check CHECK (((log_retention_days >= 0) AND (log_retention_days <= 3650)))
@@ -2049,6 +2051,7 @@ constraint public.tenants.tenants_letterhead_top_margin_range CHECK (((letterhea
 constraint public.tenants.tenants_pkey PRIMARY KEY (id)
 constraint public.tenants.tenants_rx_letterhead_mode_check CHECK ((rx_letterhead_mode = ANY (ARRAY['blank_paper'::text, 'preprinted_letterhead'::text])))
 constraint public.tenants.tenants_rx_paper_size_check CHECK ((rx_paper_size = ANY (ARRAY['A4'::text, 'A5'::text])))
+constraint public.tenants.tenants_specialties_catalogue CHECK (((specialties <@ ARRAY['general_physician'::text, 'dental'::text, 'obgyn'::text, 'pediatrics'::text, 'dermatology'::text, 'orthopedics'::text]) AND (array_position(specialties, NULL::text) IS NULL)))
 constraint public.tenants.tenants_timezone_iana CHECK (private.is_iana_timezone(timezone))
 constraint public.visit_revisions.uq_visit_revisions_number UNIQUE (visit_id, revision_number)
 constraint public.visit_revisions.visit_revisions_amended_by_fkey FOREIGN KEY (amended_by) REFERENCES auth.users(id)
@@ -2364,6 +2367,7 @@ function private.clinic_creation_verdict(p_uid uuid) returns text lang=sql secur
 function private.clinic_versions_seed() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=11c71c16a14a789c6789c5cd2d4166f7
 function private.clinical_notes_version_bump() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=7aefc63484c949a0d8320c7ffa8f900a
 function private.clinical_years(p_tenant uuid) returns integer lang=sql security_definer=f volatility=s config=search_path="" body_md5=996910a2eb9753b28f1091b3e7e2690d
+function private.clq18_specialty_keys(p_values text[]) returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=2b21f8e86a2cb39fdba461f87da7237d
 function private.clq9_backfill_outside_hours() returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=7708c7edf1005d7abf75d4c4f1d74d71
 function private.command_claim(p_tenant_id uuid, p_client_request_id uuid, p_command text, p_request_hash text, p_system_actor text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=0878fa043910b81ac20b7e2993173f12
 function private.command_complete(p_tenant_id uuid, p_client_request_id uuid, p_result jsonb) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=d66d78fab31e1d5380570850f95b09c2
@@ -2388,7 +2392,7 @@ function private.cv_payments() returns trigger lang=plpgsql security_definer=t v
 function private.cv_queue_tokens() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=6b8fa5b46d7aa610242675aec59ef652
 function private.cv_schedule_blocks() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=bb2d6958bfb1bfdcc9e024d11bd61d2e
 function private.cv_tenant_subscriptions_update() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=da428463d488177a97e53aeefb7a2452
-function private.cv_tenants_update() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=c6336753b27d05153f056af70eb90f24
+function private.cv_tenants_update() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=93b32dd1455d14a975e34e10e31b253c
 function private.cv_visits_insert() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=e28ee3a2033a603b9bd57a1fdad05d1f
 function private.cv_visits_update() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=994894291720e5dbe618c3960c1865ca
 function private.cv_waitlist_entries() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=bb2d6958bfb1bfdcc9e024d11bd61d2e
@@ -2399,6 +2403,7 @@ function private.doctor_display_name(p_tenant_id uuid, p_doctor_id uuid) returns
 function private.doctor_text_macros_before_insert() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=1eaf878d4a4f6f54bcaa15375a04fc41
 function private.doctor_text_macros_before_update() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=dd3aaf7aee9ddb468f5b16487f4ed9db
 function private.effective_schedule(p_schedule jsonb) returns jsonb lang=sql security_definer=f volatility=i config=search_path="" body_md5=b61b2a8b9d004b729c25fe86ee05c197
+function private.enabled_specialties() returns text[] lang=sql security_definer=t volatility=s config=search_path="" body_md5=936ebc51cc174025519e34b98d789c1c
 function private.enqueue_message_internal(p_tenant_id uuid, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text, p_created_by uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=f4db4f1aaba1ec7309eddee8d3575a51
 function private.enqueue_webhook_internal(p_tenant_id uuid, p_event_type text, p_data jsonb, p_event_key text, p_subscription_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=bfaaffc73a131e82e738b656cc1abd72
 function private.execute_privacy_request(p_request uuid, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=55cda07ecbd4b4a1a81f3808e4d83b15
@@ -2557,6 +2562,7 @@ function private.team_member_auth(p_tenant_id uuid) returns TABLE(user_id uuid, 
 function private.tenant_storage(p_tenant uuid) returns TABLE(objects integer, bytes bigint) lang=sql security_definer=f volatility=s config=search_path="" body_md5=266feb185846e2e5f64beb2c64d9ef38
 function private.tenants_create_default_location() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=76c204abc91170246f73551f6a08b87b
 function private.tenants_create_subscription() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=da1abe8986b6288346d47a4405504d48
+function private.tenants_specialties_gate() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=a2717e014eb208fad7a027727747924c
 function private.tenants_timezone_audit() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=0ccce20a1bd68bf56fc7c41c76d16da7
 function private.today_signal_send(p_tenant_id uuid, p_domain text, p_version bigint) returns void lang=sql security_definer=t volatility=v config=search_path="" body_md5=827307618d3cebd11ff982b3442be4c0
 function private.visit_outside_hours(p_tenant_id uuid, p_doctor_id uuid, p_start timestamp with time zone, p_duration_minutes integer) returns boolean lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=25b11b2a2dda0d5214e7f03b2fff7bf8
@@ -2639,6 +2645,7 @@ function public.create_reschedule_token(p_visit_id uuid) returns text lang=plpgs
 function public.create_share_token(p_resource_type text, p_resource_id uuid) returns TABLE(token text, expires_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=f5a2b44f97329bf222a224842d5c8df4
 function public.current_user_tenant_ids() returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=28e76ed00248e93c3f6838260fc44d28
 function public.defer_job(p_id uuid, p_lease_token uuid, p_error_code text, p_retry_at timestamp with time zone) returns text lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=588bfd998e2106774df3635ecc72a1b3
+function public.enabled_specialties() returns text[] lang=sql security_definer=f volatility=s config=search_path="" body_md5=fc2c8bdc2440314cb4b45249d6cdd12e
 function public.enqueue_message(p_tenant_id uuid, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6c213c32a824390f74ad60f143a8b35e
 function public.enqueue_message_system(p_system_actor text, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=4770e6d76cbf4b8e43ec30b25c7cd5ad
 function public.enqueue_unmatched_reply_system(p_system_actor text, p_to text, p_template_id text, p_dedupe_key text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a6fedc4c763a7d5fa2ee031f41948cde
@@ -2771,7 +2778,7 @@ function public.search_diagnoses(p_tenant_id uuid, p_terms text[], p_specialty t
 function public.search_medicines(p_tenant_id uuid, p_query text, p_limit integer) returns TABLE(id text, kind text, medicine_name text, generic_name text, dose_form text, substance_ids text[], dosage text, timing text, duration text) lang=plpgsql security_definer=f volatility=s config=enable_seqscan=off,pg_trgm.similarity_threshold=0.3,search_path="" body_md5=8a17da377ee7438484566210a9e1cc58
 function public.search_patients(p_query text, p_limit integer) returns TABLE(id uuid, full_name text, sex text, age integer, date_of_birth date, phone_last4 text, last_visit_at timestamp with time zone, rank integer) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=127c66d8a5f6775348e6d73e968f0087
 function public.search_substances(p_tenant_id uuid, p_query text, p_limit integer) returns TABLE(id text, substance_name text) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=ffdc9f72a8c7b5b69ca4646373a26a73
-function public.session_bootstrap(p_tenant_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=298c58e5cd97b08886a38825422ae7ff
+function public.session_bootstrap(p_tenant_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=34574bf8573d67c8159d303fa90186c3
 function public.session_is_live() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=093c2711c41fa48f9b09290978b4f826
 function public.session_status_check(p_tenant uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c943a402320f208046a780fb1275c2d0
 function public.set_ai_opt_in(p_tenant uuid, p_enabled boolean, p_terms_version text) returns tenant_ai_settings lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=2acd460ef1d6fd9bf6fe77e2e8363b98
@@ -3068,6 +3075,7 @@ grant function private.allergy_substance_ids(p_allergies text[]) EXECUTE to auth
 grant function private.audit_log_hash(p_row audit_logs) EXECUTE to anon
 grant function private.audit_log_hash(p_row audit_logs) EXECUTE to authenticated
 grant function private.audit_log_hash(p_row audit_logs) EXECUTE to service_role
+grant function private.enabled_specialties() EXECUTE to authenticated
 grant function private.invoice_balance(p_invoice_id uuid) EXECUTE to authenticated
 grant function private.is_iana_timezone(p_name text) EXECUTE to authenticated
 grant function private.is_iana_timezone(p_name text) EXECUTE to service_role
@@ -3166,6 +3174,7 @@ grant function public.create_share_token(p_resource_type text, p_resource_id uui
 grant function public.current_user_tenant_ids() EXECUTE to authenticated
 grant function public.current_user_tenant_ids() EXECUTE to service_role
 grant function public.defer_job(p_id uuid, p_lease_token uuid, p_error_code text, p_retry_at timestamp with time zone) EXECUTE to service_role
+grant function public.enabled_specialties() EXECUTE to authenticated
 grant function public.enqueue_message(p_tenant_id uuid, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) EXECUTE to authenticated
 grant function public.enqueue_message_system(p_system_actor text, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) EXECUTE to service_role
 grant function public.enqueue_unmatched_reply_system(p_system_actor text, p_to text, p_template_id text, p_dedupe_key text) EXECUTE to service_role
@@ -4730,6 +4739,7 @@ trigger public.tenants.tenants_clinic_version_update CREATE TRIGGER tenants_clin
 trigger public.tenants.tenants_clinic_versions_seed CREATE TRIGGER tenants_clinic_versions_seed AFTER INSERT ON public.tenants FOR EACH ROW EXECUTE FUNCTION private.clinic_versions_seed()
 trigger public.tenants.tenants_create_default_location CREATE TRIGGER tenants_create_default_location AFTER INSERT ON public.tenants FOR EACH ROW EXECUTE FUNCTION private.tenants_create_default_location()
 trigger public.tenants.tenants_create_subscription CREATE TRIGGER tenants_create_subscription AFTER INSERT ON public.tenants FOR EACH ROW EXECUTE FUNCTION private.tenants_create_subscription()
+trigger public.tenants.tenants_specialties_gate CREATE TRIGGER tenants_specialties_gate BEFORE INSERT OR UPDATE OF specialties ON public.tenants FOR EACH ROW EXECUTE FUNCTION private.tenants_specialties_gate()
 trigger public.tenants.tenants_timezone_audit CREATE TRIGGER tenants_timezone_audit AFTER UPDATE OF timezone ON public.tenants FOR EACH ROW WHEN ((new.timezone IS DISTINCT FROM old.timezone)) EXECUTE FUNCTION private.tenants_timezone_audit()
 trigger public.visit_revisions.visit_revisions_actor_guard CREATE TRIGGER visit_revisions_actor_guard BEFORE INSERT ON public.visit_revisions FOR EACH ROW EXECUTE FUNCTION private.visit_revisions_actor_guard()
 trigger public.visit_revisions.visit_revisions_append_only CREATE TRIGGER visit_revisions_append_only BEFORE DELETE OR UPDATE ON public.visit_revisions FOR EACH ROW EXECUTE FUNCTION private.visit_revisions_append_only()

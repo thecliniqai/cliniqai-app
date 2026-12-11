@@ -4,7 +4,8 @@ import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Tenant, Membership } from "@/lib/db/types";
 import { updateClinicSettings } from "@/features/settings/actions";
-import { ALLOWED_SPECIALTIES } from "@/features/clinics/constants";
+import { DOCTOR_SPECIALTY_KEYS, SPECIALTIES, isSpecialtyKey, specialtyLabel, type SpecialtyKey } from "@/features/clinics/specialties";
+import { SaveError, SavedStatus, useSaveConfirmation } from "@/components/settings/save-confirmation";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { DoctorAvailabilityCard } from "@/components/profile/doctor-availability-card";
 import { StatutoryFieldsCard } from "@/components/settings/statutory-fields-card";
@@ -18,8 +19,6 @@ import {
   Stethoscope,
   IndianRupee,
   Save,
-  CheckCircle2,
-  AlertCircle,
   CreditCard,
   QrCode,
   Banknote,
@@ -32,16 +31,18 @@ import {
 interface ClinicProfileFormProps {
   initialTenant: Tenant;
   initialOwnerMembership?: Membership | null;
+  /** CLQ-18: the specialities released platform-wide (`public.enabled_specialties()`); the others are shown as "Coming soon". */
+  enabledSpecialties: readonly string[];
 }
 
-export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: ClinicProfileFormProps) {
+export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabledSpecialties }: ClinicProfileFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   const [name, setName] = useState(initialTenant.name || "");
   const [address, setAddress] = useState(initialTenant.address || "");
   const [timezone, setTimezone] = useState(initialTenant.timezone || "Asia/Kolkata");
-  const [specialties, setSpecialties] = useState<string[]>(initialTenant.specialties || []);
+  const [specialties, setSpecialties] = useState<SpecialtyKey[]>((initialTenant.specialties || []).filter(isSpecialtyKey));
   
   const [ownerIsPracticing, setOwnerIsPracticing] = useState<boolean>(
     initialTenant.owner_is_practicing_doctor ?? true
@@ -60,9 +61,11 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
   const [qualifications, setQualifications] = useState(
     initialOwnerMembership?.qualifications || ""
   );
-  const [defaultSpecialty, setDefaultSpecialty] = useState(
-    initialOwnerMembership?.default_specialty || "general_physician"
-  );
+  // CLQ-18 D3: the stored doctor speciality is kept even when it is not released; anything outside the keys reads as general physician.
+  const storedDoctorSpecialty = (DOCTOR_SPECIALTY_KEYS as readonly string[]).includes(initialOwnerMembership?.default_specialty ?? "")
+    ? (initialOwnerMembership?.default_specialty as string)
+    : "general_physician";
+  const [defaultSpecialty, setDefaultSpecialty] = useState(storedDoctorSpecialty);
 
   const [consultationFee, setConsultationFee] = useState<number>(
     initialTenant.default_consultation_fee ?? 500
@@ -74,12 +77,10 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
     initialTenant.accepted_payment_methods ?? ["cash", "upi", "card"]
   );
 
-  const [statusMessage, setStatusMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+  // CLQ-15: the save result next to the Save button (toast + inline "Saved · time"; errors inline, role=alert).
+  const save = useSaveConfirmation();
 
-  const handleSpecialtyToggle = (spec: string) => {
+  const handleSpecialtyToggle = (spec: SpecialtyKey) => {
     setSpecialties((prev) =>
       prev.includes(spec) ? prev.filter((s) => s !== spec) : [...prev, spec]
     );
@@ -104,7 +105,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMessage(null);
+    save.reset();
 
     startTransition(async () => {
       const res = await updateClinicSettings({
@@ -124,39 +125,17 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
       });
 
       if (res.success) {
-        setStatusMessage({
-          type: "success",
-          text: "Clinic profile, doctor credentials, and OPD fee settings saved successfully.",
-        });
+        save.saved("Clinic settings saved");
         router.refresh();
       } else {
-        setStatusMessage({
-          type: "error",
-          text: res.error || "Failed to update settings.",
-        });
+        save.failed(res.error || "Failed to update settings.");
       }
     });
   };
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleSubmit} className="space-y-6">
-      {statusMessage && (
-        <div
-          className={`p-4 rounded-xl flex items-center gap-2.5 text-sm font-medium border ${
-            statusMessage.type === "success"
-              ? "bg-success-bg text-success-fg border-success-border/30"
-              : "bg-danger-bg text-danger-fg border-danger-border/30"
-          }`}
-        >
-          {statusMessage.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-success-fg shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-danger-fg shrink-0" />
-          )}
-          <span>{statusMessage.text}</span>
-        </div>
-      )}
+      <form onSubmit={handleSubmit} onChange={save.edited} className="space-y-6" data-clinic-settings-form="">
 
       {/* Card 1: Clinic Identity & Organization */}
       <Card>
@@ -197,31 +176,48 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
             />
           </Field>
 
-          <Field
-            label="Practice Specialties"
-            htmlFor="specialties"
-            help="Select all medical disciplines offered at this clinic."
-          >
+          {/* CLQ-18 Part 1: every speciality is listed; only the released ones can be chosen. A stored one that is not released stays ticked (D2). */}
+          <fieldset aria-describedby="specialties-help">
+            <legend className="block text-sm font-semibold text-fg">Practice Specialties</legend>
+            <p id="specialties-help" className="text-xs text-fg-muted mt-1">
+              Select the medical disciplines offered at this clinic. Specialities marked Coming soon are not available yet.
+            </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2 p-3 bg-surface-soft/70 rounded-xl border border-border">
-              {ALLOWED_SPECIALTIES.map((spec) => {
-                const checked = specialties.includes(spec);
+              {SPECIALTIES.map(({ key, label }) => {
+                const checked = specialties.includes(key);
+                const released = enabledSpecialties.includes(key);
+                const soonId = `specialty-${key}-soon`;
+                // The chip sits outside the label: the checkbox's name is the speciality alone, "Coming soon" is its description.
                 return (
+                  <div key={key} data-specialty={key} className="flex min-h-control items-center gap-2">
                   <label
-                    key={spec}
-                    className="flex items-center gap-2 text-sm text-fg cursor-pointer select-none"
+                    className={`flex items-center gap-2 text-sm select-none ${released ? "text-fg cursor-pointer" : "text-fg-muted cursor-not-allowed"}`}
                   >
                     <input
                       type="checkbox"
+                      name="specialties"
+                      value={key}
                       checked={checked}
-                      onChange={() => handleSpecialtyToggle(spec)}
-                      className="w-4 h-4 rounded border-border-strong text-accent focus:ring-ring/20 cursor-pointer"
+                      disabled={!released}
+                      aria-describedby={released ? undefined : soonId}
+                      onChange={() => handleSpecialtyToggle(key)}
+                      className="w-4 h-4 rounded border-border-strong text-accent focus:ring-ring/20 cursor-pointer disabled:cursor-not-allowed"
                     />
-                    <span>{spec}</span>
+                    <span>{label}</span>
                   </label>
+                    {!released && (
+                      <span
+                        id={soonId}
+                        className="ms-auto shrink-0 rounded-pill border border-border px-2 py-0.5 text-caption font-medium text-fg-secondary"
+                      >
+                        Coming soon
+                      </span>
+                    )}
+                  </div>
                 );
               })}
             </div>
-          </Field>
+          </fieldset>
 
           <Field label="Operational Timezone" htmlFor="timezone" required>
             <Input
@@ -340,9 +336,15 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
                     onChange={(e) => setDefaultSpecialty(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-border-strong bg-surface text-sm font-medium text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                   >
-                    <option value="general_physician">General Physician</option>
-                    <option value="dental">Dental</option>
-                    <option value="pediatrics">Pediatrics</option>
+                    {DOCTOR_SPECIALTY_KEYS.map((key) => {
+                      // CLQ-18 D3: an unreleased speciality cannot be newly chosen; the stored one stays selectable.
+                      const offered = enabledSpecialties.includes(key) || key === storedDoctorSpecialty;
+                      return (
+                        <option key={key} value={key} disabled={!offered}>
+                          {offered ? specialtyLabel(key) : `${specialtyLabel(key)} (Coming soon)`}
+                        </option>
+                      );
+                    })}
                   </select>
                 </Field>
               </div>
@@ -502,8 +504,10 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership }: Cli
         </CardContent>
       </Card>
 
-      {/* Save Button */}
-      <div className="flex justify-end pt-2">
+      {/* Save: the result is shown here, next to the button (CLQ-15) */}
+      <SaveError state={save} />
+      <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+        <SavedStatus state={save} testId="clinic-settings-save-status" />
         <Button
           type="submit"
           disabled={isPending}

@@ -2387,6 +2387,7 @@ export type Database = {
           ai_features: NonNullable<Json>;
           api_v1_enabled: boolean;
           credit_notes_reported_through_fy: string | null;
+          enabled_specialties: string[];
           gst_retention_months: number;
           id: boolean;
           lock_window_days: number;
@@ -2407,6 +2408,7 @@ export type Database = {
           ai_features?: NonNullable<Json>;
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
+          enabled_specialties?: string[];
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2426,6 +2428,7 @@ export type Database = {
           ai_features?: NonNullable<Json>;
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
+          enabled_specialties?: string[];
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -4668,6 +4671,10 @@ export type Database = {
           p_retry_at: string;
         };
         Returns: string;
+      };
+      enabled_specialties: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
       };
       enqueue_message: {
         Args: {
