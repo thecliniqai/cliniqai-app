@@ -29,6 +29,15 @@ import { queryKeys } from "@/lib/query/keys";
  * without `?mode=`, the mode last chosen on this device (`today_mode` cookie) opens when they may use it. Every action offered is the union of
  * the roles' permissions; the server and the database decide again on each request.
  */
+/** The mode last chosen on this device (D2); none outside a request (a render without one keeps the default). */
+async function rememberedTodayMode(): Promise<string | undefined> {
+  try {
+    return (await cookies()).get(TODAY_MODE_COOKIE)?.value;
+  } catch {
+    return undefined;
+  }
+}
+
 async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
   const { mode: requested } = await props.searchParams;
   let ctx;
@@ -43,7 +52,7 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
   // CLQ-19 lane B contract: `ctx.roles` (replace `rolesOf(ctx)`), `todayModesFor(roles)` and `hasPerm(roles, …)` come from the server lane.
   const roles = rolesOf(ctx);
   const modes = todayModesFor(roles);
-  const remembered = (await cookies()).get(TODAY_MODE_COOKIE)?.value;
+  const remembered = await rememberedTodayMode();
   const mode = pickTodayMode(modes, requested, remembered);
   // CLQ-13 B1: the "Finish setup" list for owner and admin (`readSetupChecklist` checks `clinic:manage` itself; null otherwise).
   // Started beside the board read, so it adds no round trip of its own.
