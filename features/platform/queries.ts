@@ -260,6 +260,36 @@ export async function tenantDetail(tenantId: string): Promise<TenantDetail | nul
   return parseTenantDetail(data);
 }
 
+/** CLQ-16: one clinic's appointment reminders this calendar month (clinic zone): counts only. */
+export interface ReminderUsage {
+  month: string;
+  sent: number;
+  monthlyLimit: number;
+  credits: number;
+  limit: number;
+}
+
+const int = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+
+/** The clinic's reminder figures (`platform.reminder_usage`), or null when they cannot be read (the section then says so). */
+export async function reminderUsage(tenantId: string): Promise<ReminderUsage | null> {
+  if (!UUID.test(tenantId)) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_reminder_usage", { p_tenant: tenantId });
+  if (error) {
+    log.warn({ event: "platform.reminder_usage.failed", code: errorTag(error), requestId: await getRequestId() });
+    return null;
+  }
+  const d = (data ?? {}) as Record<string, unknown>;
+  const sent = int(d.sent);
+  const monthlyLimit = int(d.monthly_limit);
+  const credits = int(d.credits);
+  const limit = int(d.limit);
+  const month = typeof d.month === "string" && /^\d{4}-\d{2}-01$/.test(d.month) ? d.month : null;
+  if (sent === null || monthlyLimit === null || credits === null || limit === null || month === null) return null;
+  return { month, sent, monthlyLimit, credits, limit };
+}
+
 export interface CataloguePrice {
   id: string;
   billingModel: string;

@@ -24,6 +24,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { cliDiffError, shadowPort, waitForShadowPort } from "../drift/cli-diff-error.mjs";
 
 const ALLOWLIST = ['drop extension if exists "pg_net";'];
 
@@ -54,13 +55,19 @@ const input = arg("--input");
 if (input) {
   raw = readFileSync(resolve(input), "utf8");
 } else {
+  const portProblem = waitForShadowPort(shadowPort(process.cwd()));
+  if (portProblem) {
+    console.error(`local-drift: ${portProblem}`);
+    process.exit(2);
+  }
   const r = spawnSync("npx", ["supabase", "db", "diff", "--local", "--agent", "no", "--output-format", "json"], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
   if (r.error || r.status !== 0) {
     console.error(`local-drift: \`supabase db diff --local\` failed (exit ${r.status}): ${r.error?.message ?? ""}`);
-    console.error(r.stderr);
+    // CLQ batch 3: with --output-format json the CLI's error is on stdout, not stderr.
+    console.error(cliDiffError(r.stdout, r.stderr));
     process.exit(2);
   }
   raw = r.stdout;

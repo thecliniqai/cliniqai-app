@@ -336,7 +336,8 @@ test("two devices: the owner stops practising in Settings on A; B's open doctor 
     const save = async (on: boolean) => {
       await practising.setChecked(on, { force: true });
       await a.getByRole("button", { name: "Save Clinic Settings" }).click();
-      await expect(a.getByText(/saved successfully/i)).toBeVisible({ timeout: 15_000 });
+      // CLQ-15: the result is the inline status next to the Save button (empty while saving; an edit or a new save clears it first).
+      await expect(a.getByTestId("clinic-settings-save-status")).toHaveText(/^Saved · /, { timeout: 15_000 });
     };
 
     // Device B: the receptionist on Today with the walk-in sheet open on the doctor picker.

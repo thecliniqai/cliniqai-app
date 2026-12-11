@@ -25,6 +25,14 @@ import {
 } from "./schema";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
+import {
+  DEFAULT_SPECIALTY,
+  DOCTOR_SPECIALTY_KEYS,
+  SPECIALTY_COMING_SOON_MESSAGE,
+  SPECIALTY_NOT_AVAILABLE,
+  doctorSpecialtyAllowed,
+  normaliseEnabled,
+} from "@/features/clinics/specialties";
 
 // Clinic, profile and staff settings use-cases. Tenant and actor come only from `ctx` (ADR-0005 D1); each use-case
 // checks the permission its server action checked before the move (some only require a clinic membership).
@@ -46,6 +54,28 @@ export const CREDENTIALS_SELF_OR_OWNER_MESSAGE =
 function sameText(a: unknown, b: unknown): boolean {
   const norm = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   return norm(a) === norm(b);
+}
+
+/** CLQ-18: the specialities released platform-wide (`public.enabled_specialties()`); general physician only when it cannot be read (fail closed). */
+export async function releasedSpecialties(db: ServiceContext["db"]): Promise<string[]> {
+  const { data, error } = await db.rpc("enabled_specialties");
+  if (error || !Array.isArray(data)) return [DEFAULT_SPECIALTY];
+  return normaliseEnabled(data);
+}
+
+/**
+ * CLQ-18 D3: a doctor-level speciality newly chosen must be released; the stored one is kept as it is. The message to show, or null when allowed.
+ * General physician is always released, so it needs no read.
+ */
+async function doctorSpecialtyRefusal(db: ServiceContext["db"], next: string, current: string | null | undefined): Promise<string | null> {
+  if (next === current || next === DEFAULT_SPECIALTY) return null;
+  if (!doctorSpecialtyAllowed(next, current, [DEFAULT_SPECIALTY, ...DOCTOR_SPECIALTY_KEYS])) return "Choose a speciality from the list.";
+  return doctorSpecialtyAllowed(next, current, await releasedSpecialties(db)) ? null : SPECIALTY_COMING_SOON_MESSAGE;
+}
+
+/** The gate trigger's refusal (000197, P0001 SPECIALTY_NOT_AVAILABLE) on a tenants write. */
+export function isSpecialtyRefusal(err: { code?: string | null; message?: string | null } | null | undefined): boolean {
+  return !!err && err.code === "P0001" && err.message === SPECIALTY_NOT_AVAILABLE;
 }
 
 function canManageOthers(ctx: ServiceContext): boolean {
@@ -76,6 +106,18 @@ export async function updateClinicSettings(
     }
     const data = parseResult.data;
 
+    // CLQ-18 D3: the owner's own speciality, checked before any write (a refusal never leaves the clinic row half-saved).
+    if (data.owner_is_practicing_doctor && data.doctor_name) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: own } = await (supabase.from("memberships") as any)
+        .select("default_specialty")
+        .eq("tenant_id", session.tenantId)
+        .eq("user_id", session.userId)
+        .maybeSingle();
+      const refusal = await doctorSpecialtyRefusal(supabase, data.default_specialty, own?.default_specialty);
+      if (refusal) return { success: false, error: refusal, fieldErrors: { default_specialty: [refusal] } };
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: updatedTenant, error: updateError } = await (supabase.from("tenants") as any)
       .update({
@@ -97,6 +139,9 @@ export async function updateClinicSettings(
       .select("*")
       .single();
 
+    if (isSpecialtyRefusal(updateError)) {
+      return { success: false, error: SPECIALTY_COMING_SOON_MESSAGE, fieldErrors: { specialties: [SPECIALTY_COMING_SOON_MESSAGE] } };
+    }
     if (updateError || !updatedTenant) {
       log.error({ event: "settings.clinic_update_query.failed", code: errorTag(updateError), requestId: await getRequestId(), tenantId: ctx.tenantId });
       return { success: false, error: "Failed to update clinic profile in database." };
@@ -294,6 +339,18 @@ export async function updateUserProfile(ctx: ServiceContext, input: UserProfileI
     }
     const data = parseResult.data;
 
+    // CLQ-18 D3: a newly chosen speciality must be released; the stored one is kept.
+    if (data.default_specialty !== DEFAULT_SPECIALTY) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: own } = await (supabase.from("memberships") as any)
+        .select("default_specialty")
+        .eq("tenant_id", session.tenantId)
+        .eq("user_id", session.userId)
+        .maybeSingle();
+      const refusal = await doctorSpecialtyRefusal(supabase, data.default_specialty, own?.default_specialty);
+      if (refusal) return { success: false, error: refusal, fieldErrors: { default_specialty: [refusal] } };
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updatePayload: Record<string, any> = {
       full_name: data.full_name.trim(),
@@ -386,6 +443,10 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
     if (fetchErr || !existing) {
       return { success: false, error: "Staff member not found or access denied." };
     }
+
+    // CLQ-18 D3: a newly chosen speciality must be released; the stored one is kept.
+    const specialtyRefusal = await doctorSpecialtyRefusal(supabase, data.default_specialty, existing.default_specialty);
+    if (specialtyRefusal) return { success: false, error: specialtyRefusal, fieldErrors: { default_specialty: [specialtyRefusal] } };
 
     // CLQ-19: a profile edit only. Roles change only through the role editor (`setMemberRoles` / `set_member_roles`, 000199);
     // the input has no role, so this edit can never collapse a multi-role member to one role. The target's role SET decides

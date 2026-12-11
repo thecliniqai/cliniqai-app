@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseRoleSet } from "@/lib/permissions";
+import { SPECIALTY_KEYS } from "@/features/clinics/specialties";
 
 /**
  * The session bootstrap's view model (V2-09e 09E-13, R-13, T-09E-10): the allow-list of what the signed-in shell holds in the browser's memory for the
@@ -18,7 +19,8 @@ const version = z.number().int().nonnegative();
 export const sessionBootstrapSchema = z
   .object({
     profile: z.object({ id: uuid, full_name: z.string().nullable() }).strict(),
-    clinic: z.object({ id: uuid, name: z.string(), zone: z.string().min(1) }).strict(),
+    // CLQ-18 (000197): the clinic's effective template specialities (stored and released; general physician when none), catalogue keys only.
+    clinic: z.object({ id: uuid, name: z.string(), zone: z.string().min(1), specialties: z.array(z.enum(SPECIALTY_KEYS)).min(1) }).strict(),
     role: z.enum(ROLES),
     // CLQ-19 (000199): every role the member holds, canonical order (`role` is the highest of them, display only). Display and
     // navigation use the set (`navForRoles`); a list that is not a valid set (duplicate, owner with another role) is refused.

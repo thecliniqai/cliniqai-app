@@ -11,7 +11,7 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       const input = {
         name: "Apollo Clinic Bangalore",
         address: "123 Indiranagar, 100ft Road",
-        specialties: ["General Physician", "Dental"],
+        specialties: ["general_physician", "dental"],
         timezone: "Asia/Kolkata",
         owner_is_practicing_doctor: true,
         default_consultation_fee: 600,
@@ -37,7 +37,7 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       const input = {
         name: "City Diagnostics",
         address: "MG Road",
-        specialties: ["General Physician"],
+        specialties: ["general_physician"],
         timezone: "Asia/Kolkata",
         owner_is_practicing_doctor: false,
         default_consultation_fee: 400,
@@ -58,7 +58,7 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       const validData = {
         name: "Sunrise Family Clinic",
         address: "123 Main Road, Pune",
-        specialties: ["General Physician"],
+        specialties: ["general_physician"],
         timezone: "Asia/Kolkata",
         owner_is_practicing_doctor: true,
         default_consultation_fee: 600,

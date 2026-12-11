@@ -166,6 +166,8 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // CLQ-9 (migration 000196, D1): the doctor's day off (a disabled weekday, a day with no shifts, or an all-day block) refuses a
   // booking whatever the overrides; walk-ins are not affected.
   SLOT_DAY_OFF: "CONFLICT",
+  // CLQ-18 (migration 000197): the tenants gate trigger refuses a practice speciality that is not released platform-wide.
+  SPECIALTY_NOT_AVAILABLE: "VALIDATION_FAILED",
   ALREADY_BILLED: "CONFLICT",
   // V2-10 10-01 (migration 000140, D-8): private.step_create_invoice refuses a new bill for a cancelled or no-show visit.
   VISIT_NOT_BILLABLE: "CONFLICT",

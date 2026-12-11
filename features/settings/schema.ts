@@ -1,6 +1,20 @@
 import { z } from "zod";
 import { INDIAN_MOBILE_REGEX, toE164, extractTenDigits } from "@/lib/utils/phone";
 import { isIanaZoneName } from "@/lib/datetime";
+import { SPECIALTY_KEYS } from "@/features/clinics/specialties";
+
+/** CLQ-18: the clinic's practice specialities, catalogue keys only (released or not is the database gate's answer, 000197). */
+export const clinicSpecialtiesSchema = z
+  .array(z.enum(SPECIALTY_KEYS, "Choose a speciality from the list."))
+  .max(SPECIALTY_KEYS.length)
+  .refine((list) => new Set(list).size === list.length, "Each speciality can be chosen once.")
+  .default([]);
+
+/**
+ * CLQ-18 D3: the doctor-level speciality. A text here (a stored older value is re-saved as it is); the service allows only the stored value or a
+ * released key of DOCTOR_SPECIALTY_KEYS (`doctorSpecialtyAllowed`).
+ */
+export const doctorSpecialtySchema = z.string().trim().min(1).max(64).default("general_physician");
 
 export const optionalIndianPhone = z
   .string()
@@ -89,7 +103,7 @@ export type RxPrintSettingsInput = z.input<typeof rxPrintSettingsSchema>;
 export const clinicSettingsSchema = z.object({
   name: z.string().min(2, "Clinic name must be at least 2 characters."),
   address: z.string().optional().nullable(),
-  specialties: z.array(z.string()).default([]),
+  specialties: clinicSpecialtiesSchema,
   timezone: z.string().default("Asia/Kolkata").refine(isIanaZoneName, "Enter a time zone name such as Asia/Kolkata."),
   owner_is_practicing_doctor: z.boolean().default(true),
   default_consultation_fee: z.coerce.number().min(0, "Fee cannot be negative").default(500),
@@ -107,7 +121,7 @@ export const clinicSettingsSchema = z.object({
   doctor_phone: optionalIndianPhone,
   medical_council_reg_no: z.string().optional().nullable(),
   qualifications: z.string().optional().nullable(),
-  default_specialty: z.string().default("general_physician"),
+  default_specialty: doctorSpecialtySchema,
 });
 
 export type ClinicSettingsInput = z.infer<typeof clinicSettingsSchema>;
@@ -176,7 +190,7 @@ export const userProfileSchema = z.object({
   phone: optionalIndianPhone,
   medical_council_reg_no: z.string().optional().nullable(),
   qualifications: z.string().optional().nullable(),
-  default_specialty: z.string().default("general_physician"),
+  default_specialty: doctorSpecialtySchema,
   default_slot_duration_minutes: slotDurationSchema.optional(),
   availability_schedule: doctorWeeklyScheduleSchema.optional().nullable(),
 });
@@ -190,7 +204,7 @@ export const staffEditSchema = z.object({
   // CLQ-19: no role here. Roles change only through the role editor (`setMemberRoles`); a `role` key sent anyway is stripped.
   medical_council_reg_no: z.string().optional().nullable(),
   qualifications: z.string().optional().nullable(),
-  default_specialty: z.string().default("general_physician"),
+  default_specialty: doctorSpecialtySchema,
   default_slot_duration_minutes: slotDurationSchema.optional(),
   availability_schedule: doctorWeeklyScheduleSchema.optional().nullable(),
 });

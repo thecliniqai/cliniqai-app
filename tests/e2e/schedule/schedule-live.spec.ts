@@ -179,7 +179,14 @@ test("B-9: the next day and the next week show with no read of their range; B-10
   expect(reads.filter((r) => r === `${farWeek}..${addDays(farWeek, 6)}`), "B-10: one read of the far week").toHaveLength(1);
   const rangeCalls = Object.entries(window.serverByPath).filter(([k]) => k.includes("rpc/schedule_range")).reduce((n, [, c]) => n + c, 0);
   expect(rangeCalls, `B-10: the far week is one call (prefetches of its neighbours may follow it): ${JSON.stringify(window.serverByPath)}`).toBeGreaterThanOrEqual(1);
-  expect(Object.keys(window.serverByPath).filter((k) => !k.includes("rpc/schedule_range")), "no other read").toEqual([]);
+  // The route's session check (resolveServiceContext) reads the membership and the clinic's access whenever the signed context
+  // cookie is renewed (its 300 s cache, or after an auth hiccup); that can fall inside this window (PR #59 run 48778639974). It is
+  // not a read of the far week, so only data reads count here, as in the 42-day test below.
+  const SESSION_CHECK = new Set(["GET /rest/v1/memberships", "POST /rest/v1/rpc/my_tenant_access"]);
+  expect(
+    Object.keys(window.serverByPath).filter((k) => !k.includes("rpc/schedule_range") && !SESSION_CHECK.has(k)),
+    "no other read",
+  ).toEqual([]);
 });
 
 test("the range route serves 42 days in one call, and slots=0 leaves the slots out", async ({ page }) => {

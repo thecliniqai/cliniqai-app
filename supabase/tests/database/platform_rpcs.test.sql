@@ -138,7 +138,11 @@ insert into c9b_calls values
   ('open_alerts', $$select platform.open_alerts(%s)$$),
   ('reset_member_mfa_record', $$select platform.reset_member_mfa_record('c9b00000-0000-4000-8000-000000000004', 'synthetic', %s)$$),
   ('plans_catalogue', $$select platform.plans_catalogue(%s)$$),
-  ('tenant_list', $$select platform.tenant_list('{}'::jsonb, %s)$$);
+  ('tenant_list', $$select platform.tenant_list('{}'::jsonb, %s)$$),
+  -- CLQ-16 (000198): the appointment-reminder limit of one clinic.
+  ('reminder_usage', $$select platform.reminder_usage('c9b00000-0000-4000-8000-00000000000a', %s)$$),
+  ('set_reminder_limit', $$select platform.set_reminder_limit('c9b00000-0000-4000-8000-00000000000a', 400, 'synthetic', %s)$$),
+  ('add_reminder_credits', $$select platform.add_reminder_credits('c9b00000-0000-4000-8000-00000000000a', 50, 'synthetic', %s)$$);
 
 -- Outcome of every call as (role, user, aal) with p_actor = p_actor, rolled back; one row per fn.
 create function pg_temp.calls_as(p_role text, p_user uuid, p_aal text, p_actor uuid)
@@ -239,7 +243,10 @@ select set_eq(
         'register_provider_offer:true:true:authenticated,service_role', 'set_coupon_status:true:true:authenticated,service_role',
         'apply_coupon_to_tenant:true:true:authenticated,service_role', 'revoke_redemption:true:true:authenticated,service_role',
         'refund_payment:true:true:authenticated,service_role',
-        'tenant_list:true:true:authenticated,service_role']::text[],
+        'tenant_list:true:true:authenticated,service_role',
+        -- CLQ-16 (000198): the appointment-reminder limit.
+        'reminder_usage:true:true:authenticated,service_role', 'set_reminder_limit:true:true:authenticated,service_role',
+        'add_reminder_credits:true:true:authenticated,service_role']::text[],
   'platform has exactly its RPCs (V2-13, V2-13b, V2-13c): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||

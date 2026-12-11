@@ -17,7 +17,8 @@
 -- so it could collapse a multi-role member or mint a co-owner outside transfer_ownership (PO D4 point 3).
 --
 -- Function bodies replaced below are copied from their latest definitions (pg_get_functiondef on a fresh reset at
--- 000196), with only the role reads changed. CREATE OR REPLACE keeps each one's owner, ACL and comment.
+-- 000196), with only the role reads changed; session_bootstrap is the 000197 body (CLQ-18 specialties), since 000197 and 000198
+-- run before this file. CREATE OR REPLACE keeps each one's owner, ACL and comment.
 
 -- 1. Role-list helpers ------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION private.role_rank(p_role text)
@@ -2411,23 +2412,25 @@ BEGIN
 END;
 $function$;
 
--- public.session_bootstrap
+-- public.session_bootstrap: rebased on 000197 (CLQ-18 `clinic.specialties`), which runs first; only the role reads and `roles` are added.
 CREATE OR REPLACE FUNCTION public.session_bootstrap(p_tenant_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- STABLE
- SET search_path TO ''
-AS $function$
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
 DECLARE
     v_uid uuid := auth.uid();
     v_role text;
-    v_roles text[];
     v_name text;
     v_tenant record;
     v_zone text;
     v_doctors jsonb;
     v_clinics jsonb;
     v_settings bigint;
+    v_specialties text[]; -- 000197
+    v_roles text[]; -- 000199
 BEGIN
     IF v_uid IS NULL OR p_tenant_id IS NULL THEN
         RETURN NULL;
@@ -2446,7 +2449,7 @@ BEGIN
     END IF;
 
     SELECT t.id, t.name, t.timezone, t.owner_is_practicing_doctor, t.rx_paper_size, t.rx_letterhead_mode,
-           t.letterhead_top_margin, t.letterhead_bottom_margin
+           t.letterhead_top_margin, t.letterhead_bottom_margin, t.specialties -- 000197: t.specialties
       INTO v_tenant
       FROM public.tenants t
      WHERE t.id = p_tenant_id;
@@ -2456,6 +2459,15 @@ BEGIN
     -- The database's own resolution of the stored zone (case-insensitive IANA name, else Asia/Kolkata), as today_board and schedule_range read it.
     SELECT z.name INTO v_zone FROM pg_catalog.pg_timezone_names z WHERE lower(z.name) = lower(v_tenant.timezone) ORDER BY z.name LIMIT 1;
     v_zone := coalesce(v_zone, 'Asia/Kolkata');
+
+    -- 000197 (CLQ-18 D2, D5): the effective template specialities: the stored ones that are released, in the released order; none = general physician.
+    v_specialties := ARRAY(SELECT e.s
+                             FROM unnest(private.enabled_specialties()) WITH ORDINALITY AS e(s, ord)
+                            WHERE e.s = ANY (coalesce(v_tenant.specialties, '{}'::text[]))
+                            ORDER BY e.ord);
+    IF cardinality(v_specialties) = 0 THEN
+        v_specialties := ARRAY['general_physician']::text[];
+    END IF;
 
     SELECT coalesce(jsonb_agg(jsonb_build_object(
                'id', m.user_id,
@@ -2478,9 +2490,9 @@ BEGIN
 
     RETURN jsonb_build_object(
         'profile', jsonb_build_object('id', v_uid, 'full_name', nullif(btrim(v_name), '')),
-        'clinic', jsonb_build_object('id', v_tenant.id, 'name', v_tenant.name, 'zone', v_zone),
+        'clinic', jsonb_build_object('id', v_tenant.id, 'name', v_tenant.name, 'zone', v_zone, 'specialties', to_jsonb(v_specialties)), -- 000197: specialties
+        'roles', to_jsonb(v_roles), -- 000199
         'role', v_role,
-        'roles', to_jsonb(v_roles),
         'doctors', v_doctors,
         'clinics', v_clinics,
         'rx_print', jsonb_build_object(
@@ -2490,7 +2502,7 @@ BEGIN
             'bottom_margin', v_tenant.letterhead_bottom_margin),
         'versions', jsonb_build_object('settings', coalesce(v_settings, 0)));
 END;
-$function$;
+$$;
 
 -- public.enqueue_message
 CREATE OR REPLACE FUNCTION public.enqueue_message(p_tenant_id uuid, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone DEFAULT now(), p_dedupe_key text DEFAULT NULL::text)

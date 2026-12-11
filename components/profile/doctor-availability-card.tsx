@@ -19,12 +19,11 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { BlockTimeDialog } from "@/components/schedule/block-time-dialog";
+import { SaveError, SavedStatus, useSaveConfirmation } from "@/components/settings/save-confirmation";
 import {
   Clock,
   Calendar,
   Save,
-  CheckCircle2,
-  AlertCircle,
   Plus,
   Trash2,
   Copy,
@@ -115,10 +114,11 @@ export function DoctorAvailabilityCard({
 
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+  // CLQ-15 (D1): the standalone save's result next to its Save button (toast + inline "Saved · time"; errors inline, role=alert).
+  const save = useSaveConfirmation();
+  // The inline "Saved" stays only while the schedule and slot length are the ones saved (an edit hides it).
+  const [savedFor, setSavedFor] = useState<{ schedule: DoctorWeeklySchedule; slotDuration: number } | null>(null);
+  const savedShown = savedFor !== null && savedFor.schedule === schedule && savedFor.slotDuration === slotDuration;
 
   // Load upcoming blocks
   useEffect(() => {
@@ -235,7 +235,7 @@ export function DoctorAvailabilityCard({
   };
 
   const handleSaveStandalone = () => {
-    setStatusMessage(null);
+    save.reset();
     startTransition(async () => {
       // 1. Update availability schedule
       const resSchedule = await updateDoctorAvailability({
@@ -244,7 +244,7 @@ export function DoctorAvailabilityCard({
       });
 
       if (!resSchedule.success) {
-        setStatusMessage({ type: "error", text: resSchedule.error });
+        save.failed(resSchedule.error);
         return;
       }
 
@@ -255,14 +255,12 @@ export function DoctorAvailabilityCard({
       });
 
       if (!resDuration.success) {
-        setStatusMessage({ type: "error", text: resDuration.error });
+        save.failed(resDuration.error);
         return;
       }
 
-      setStatusMessage({
-        type: "success",
-        text: "Weekly shifts and appointment slot duration saved successfully.",
-      });
+      setSavedFor({ schedule, slotDuration });
+      save.saved("Availability saved");
     });
   };
 
@@ -316,23 +314,6 @@ export function DoctorAvailabilityCard({
       </CardHeader>
 
       <CardContent className="pt-5 space-y-6">
-        {statusMessage && (
-          <div
-            className={`p-3.5 rounded-xl text-xs flex items-center gap-2.5 ${
-              statusMessage.type === "success"
-                ? "bg-success-bg border border-success-border/30 text-success-fg"
-                : "bg-danger-bg border border-danger-border/30 text-danger-fg"
-            }`}
-          >
-            {statusMessage.type === "success" ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-success-fg" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 text-danger-fg" />
-            )}
-            <span className="font-medium">{statusMessage.text}</span>
-          </div>
-        )}
-
         {/* Quick Presets */}
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-surface-soft border border-border-subtle rounded-xl">
           <span className="text-xs font-medium text-fg-secondary">Quick Shortcuts:</span>
@@ -541,7 +522,10 @@ export function DoctorAvailabilityCard({
 
         {/* Standalone Save Button */}
         {standaloneSave && (
-          <div className="flex justify-end pt-3 border-t border-border-subtle">
+          <div className="space-y-3 pt-3 border-t border-border-subtle">
+          <SaveError state={save} />
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <SavedStatus state={savedShown ? save : { ...save, savedAt: null }} testId="availability-save-status" />
             <Button
               type="button"
               onClick={handleSaveStandalone}
@@ -551,6 +535,7 @@ export function DoctorAvailabilityCard({
               <Save className="w-4 h-4" />
               <span>{isPending ? "Saving..." : "Save Availability Settings"}</span>
             </Button>
+          </div>
           </div>
         )}
       </CardContent>

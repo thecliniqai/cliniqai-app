@@ -242,6 +242,8 @@ const FINAL_DELETE: Record<string, string> = {
   "public.purge_batches": "rpc_only",
   "public.deletion_certificates": "rpc_only",
   "ops.backup_requests": "rpc_only",
+  // CLQ-16 (000198): the owner reminder-limit warning claims; written only by public.reminder_limit_warnings_system.
+  "ops.reminder_limit_warnings": "rpc_only",
 };
 
 describe("the DELETE column (final since 05-04)", () => {

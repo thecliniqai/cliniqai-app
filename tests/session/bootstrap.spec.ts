@@ -12,7 +12,7 @@ const D = "c1310000-0000-4000-8000-000000000102";
 
 const valid = () => ({
   profile: { id: U, full_name: "Synthetic Owner" },
-  clinic: { id: T, name: "Synthetic Clinic", zone: "Asia/Kolkata" },
+  clinic: { id: T, name: "Synthetic Clinic", zone: "Asia/Kolkata", specialties: ["general_physician"] },
   role: "owner",
   roles: ["owner"],
   doctors: [{ id: D, full_name: "Synthetic Doctor", specialty: "general_medicine" }],
@@ -46,6 +46,10 @@ describe("parseSessionBootstrap: the allow-list", () => {
     ["an unknown role", (b: Record<string, unknown>) => ({ ...b, role: "superuser" })],
     ["a negative version", (b: Record<string, unknown>) => ({ ...b, versions: { settings: -1 } })],
     ["an id that is not a uuid", (b: Record<string, unknown>) => ({ ...b, clinic: { ...(b.clinic as object), id: "clinic-a" } })],
+    // CLQ-18 (000197): the clinic's specialities are catalogue keys, at least one (the database answers general_physician for none).
+    ["no specialities", (b: Record<string, unknown>) => ({ ...b, clinic: { ...(b.clinic as object), specialties: undefined } })],
+    ["an empty speciality list", (b: Record<string, unknown>) => ({ ...b, clinic: { ...(b.clinic as object), specialties: [] } })],
+    ["a speciality label instead of a key", (b: Record<string, unknown>) => ({ ...b, clinic: { ...(b.clinic as object), specialties: ["Dental"] } })],
   ])("refuses a malformed answer (%s)", (_name, change) => {
     expect(parseSessionBootstrap(change(valid()))).toBeNull();
   });

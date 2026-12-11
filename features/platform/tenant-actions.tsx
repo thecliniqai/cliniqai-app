@@ -9,12 +9,14 @@ import { DEFAULT_CLINIC_TZ, isYmd, zonedDateTimeToUtcIso } from "@/lib/datetime"
 import { en } from "@/messages/en";
 import { ActionDialog } from "./action-dialog";
 import {
+  addReminderCreditsAction,
   extendTrialAction,
   grantOverrideAction,
   requestReconcileAction,
   resetMemberMfaAction,
   revokeOverrideAction,
   setCompAction,
+  setReminderLimitAction,
 } from "./actions";
 import { formatPlatformDate } from "./format";
 import type { EntitlementKey, TenantOverride } from "./queries";
@@ -195,6 +197,56 @@ export function ResetMemberMfaDialog({ tenantId, userId, name }: { tenantId: str
     >
       <Field label={t.reset_mfa.confirm} required>
         <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+      </Field>
+    </ActionDialog>
+  );
+}
+
+/** CLQ-16: the clinic's monthly appointment-reminder limit (1..100000), with the reason and a before/after preview. */
+export function SetReminderLimitDialog({ tenantId, monthlyLimit }: { tenantId: string; monthlyLimit: number }) {
+  const r = t.reminders.set_limit;
+  const [value, setValue] = useState(String(monthlyLimit));
+  const n = intOrNull(value);
+  const valid = n !== null && n >= 1 && n <= 100_000;
+  return (
+    <ActionDialog
+      triggerLabel={r.open}
+      title={r.title}
+      description={r.body}
+      submitLabel={r.submit}
+      ready={valid}
+      onOpen={() => setValue(String(monthlyLimit))}
+      dataAttr="set-reminder-limit-dialog"
+      preview={fill(r.preview, { before: String(monthlyLimit), after: valid ? String(n) : en.platform.action.none })}
+      onSubmit={(reason) => setReminderLimitAction({ targetTenantId: tenantId, limit: n, reason })}
+    >
+      <Field label={r.field} hint={r.hint} required>
+        <Input kind="numeric" value={value} onChange={(e) => setValue(e.target.value)} maxLength={6} />
+      </Field>
+    </ActionDialog>
+  );
+}
+
+/** CLQ-16: extra appointment reminders for the clinic's current calendar month only (1..10000), with the reason and a preview. */
+export function AddReminderCreditsDialog({ tenantId, limit }: { tenantId: string; limit: number }) {
+  const r = t.reminders.add_credits;
+  const [value, setValue] = useState("");
+  const n = intOrNull(value);
+  const valid = n !== null && n >= 1 && n <= 10_000;
+  return (
+    <ActionDialog
+      triggerLabel={r.open}
+      title={r.title}
+      description={r.body}
+      submitLabel={r.submit}
+      ready={valid}
+      onOpen={() => setValue("")}
+      dataAttr="add-reminder-credits-dialog"
+      preview={fill(r.preview, { before: String(limit), after: valid ? String(limit + n) : en.platform.action.none })}
+      onSubmit={(reason) => addReminderCreditsAction({ targetTenantId: tenantId, extra: n, reason })}
+    >
+      <Field label={r.field} hint={r.hint} required>
+        <Input kind="numeric" value={value} onChange={(e) => setValue(e.target.value)} maxLength={5} />
       </Field>
     </ActionDialog>
   );

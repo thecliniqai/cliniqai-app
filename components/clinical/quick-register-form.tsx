@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import type { Result } from "@/lib/errors/app-error";
 import type { DuplicateReason, DuplicateStrength } from "@/features/patients/search";
 import { ReminderConsentField } from "@/components/patients/reminder-consent";
-import { AiObjectionField } from "./ai-objection-field";
+import { AiPatientNotice } from "./ai-objection-field";
 import { SmartAssistLabel } from "./smart-assist-label";
 import { maskPhone, type PatientSex } from "./patient-identity-header";
 import { SaveStatus, type SaveStatusProps } from "./save-status";
@@ -20,8 +20,9 @@ import { SaveStatus, type SaveStatusProps } from "./save-status";
 /**
  * QuickRegisterForm (V2-06 06-03b, V2-08 08-02; 06-UI-SPEC QuickRegisterForm, CD-32; DESIGN_SYSTEM §6.2 forms): the four facts
  * a walk-in needs — mobile number (PhoneInput, "+91"), full name (`kind="name"`), age or date of birth (AgeOrDobInput),
- * sex (SegmentedControl "Male / Female / Other") — the patient's AI-objection checkbox with its interim notice
- * (`AiObjectionField`, R-12) and "Register patient".
+ * sex (SegmentedControl "Male / Female / Other") — the WhatsApp reminder opt-in (one compact row, TICKED by default: CLQ-17,
+ * PO D3 2026-12-11, risk accepted), the patient AI notice as plain text (`AiPatientNotice`; CLQ-17 D1: the objection itself is
+ * set only on the patient record or in the consult header, never at registration) and "Register patient".
  *
  * Validation runs on blur and then on every change of a field already in error. Submitting with errors focuses the
  * first invalid field and shows a summary; the submit button is never disabled for validation (only while submitting,
@@ -52,9 +53,10 @@ export interface QuickRegisterValues {
   dob: string;
   dobApproximate: boolean;
   sex: PatientSex;
-  /** The patient objects to AI-assisted processing (R-12). */
-  aiObjected: boolean;
-  /** V2-12A 12A-03 (D-5): the patient agreed to WhatsApp appointment reminders (staff attestation; default unticked). */
+  /**
+   * V2-12A 12A-03: the patient agreed to WhatsApp appointment reminders (staff attestation). CLQ-17 (PO D3, 2026-12-11): the box starts
+   * ticked; unticked records no consent.
+   */
   remindersConsent?: boolean;
 }
 
@@ -137,8 +139,7 @@ export function QuickRegisterForm({
   const [name, setName] = useState(defaultValues?.name ?? "");
   const [age, setAge] = useState<AgeOrDobValue>({ mode: "age", dob: null, approximate: true });
   const [sex, setSex] = useState<PatientSex | "">("");
-  const [aiObjected, setAiObjected] = useState(false);
-  const [remindersConsent, setRemindersConsent] = useState(false);
+  const [remindersConsent, setRemindersConsent] = useState(true);
   const [checked, setChecked] = useState<Set<FieldName>>(new Set());
   const [summary, setSummary] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -217,7 +218,6 @@ export function QuickRegisterForm({
         dob: age.dob!,
         dobApproximate: age.approximate,
         sex: sex as PatientSex,
-        aiObjected,
         remindersConsent,
       });
       if (outcome && typeof outcome === "object" && "ok" in outcome && !outcome.ok) {
@@ -355,13 +355,6 @@ export function QuickRegisterForm({
           </p>
         )}
       </div>
-      <AiObjectionField
-        checked={aiObjected}
-        onCheckedChange={(next) => {
-          setAiObjected(next);
-          edited();
-        }}
-      />
       <ReminderConsentField
         checked={remindersConsent}
         onCheckedChange={(next) => {
@@ -369,6 +362,7 @@ export function QuickRegisterForm({
           edited();
         }}
       />
+      <AiPatientNotice />
       <div className="flex flex-wrap items-center justify-end gap-3">
         {saveStatus ? (
           <SaveStatus {...saveStatus} />

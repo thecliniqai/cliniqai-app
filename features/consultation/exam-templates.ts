@@ -98,3 +98,13 @@ export const GP_EXAM_TEMPLATES: readonly ExamTemplate[] = EXAM_TEMPLATES.filter(
 export function examTemplateById(id: string | null | undefined): ExamTemplate | null {
   return EXAM_TEMPLATES.find((t) => t.id === id) ?? null;
 }
+
+/**
+ * CLQ-18 Part 2: the templates a clinic sees, by its effective specialities (the session bootstrap's `clinic.specialties`: stored and released,
+ * general physician when none). A template without a `specialty` is a general physician one. The visit's current template is always kept, also
+ * when it is outside the list (a saved Dental or Child visit still shows its tile, checked, and opens its tool). Catalogue order is kept.
+ */
+export function templatesFor(specialties: readonly string[], currentId: string | null | undefined): readonly ExamTemplate[] {
+  const allowed = specialties.length > 0 ? specialties : ["general_physician"];
+  return EXAM_TEMPLATES.filter((t) => allowed.includes(t.specialty ?? "general_physician") || (!!currentId && t.id === currentId));
+}

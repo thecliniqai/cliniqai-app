@@ -117,10 +117,14 @@ describe("sealed: a signed consultation is read-only", () => {
     expect(html).not.toContain('id="follow-up-date-input"');
     // 09B-03: the specialty is chosen with the exam template tiles (the header select is gone); every one is disabled on a sealed record.
     const tileButtons = [...html.matchAll(/(<button\b[^>]*>)([\s\S]*?)<\/button>/g)];
-    for (const name of ["Fever workup", "GP general", "Respiratory", "Abdomen", "Dental", "Child"]) {
+    // CLQ-18 Part 2: with no bootstrap held the clinic reads as general physician: the four GP tiles only (Dental and Child are not offered).
+    for (const name of ["Fever workup", "GP general", "Respiratory", "Abdomen"]) {
       const tile = tileButtons.find((m) => text(m[2]).startsWith(name));
       expect(tile, `template tile ${name}`).toBeTruthy();
       expect(isDisabled(tile![1]), `template tile ${name}`).toBe(true);
+    }
+    for (const name of ["Dental", "Child"]) {
+      expect(tileButtons.find((m) => text(m[2]).startsWith(name)), `template tile ${name}`).toBeUndefined();
     }
     // Every investigation and advice tile and every follow-up interval tile (the referral is a separate record and stays available). They are the
     // toggle tiles of the Plan section (`data-state`); 14 + 10 + 6 of them.

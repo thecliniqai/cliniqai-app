@@ -18,8 +18,7 @@ import { createClient } from "@supabase/supabase-js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { publicEnv } from "@/lib/env";
-import { CLIENT_ERROR_NAMES, CLIENT_KEYS_PER_DAY, CLIENT_REPEAT_WINDOW_MS, resetClientKeyState } from "@/lib/observability/client-render-event";
-import { CLIENT_ROUTE_PATTERNS } from "@/lib/observability/client-routes";
+import { CLIENT_KEYS, CLIENT_KEYS_PER_DAY, CLIENT_REPEAT_WINDOW_MS, resetClientKeyState } from "@/lib/observability/client-render-event";
 import { resetSinkFloodState } from "@/lib/observability/sink";
 import { LOCAL_ERROR_INGEST_KEY } from "../setup/test-env";
 import { psql } from "../helpers/sql";
@@ -167,7 +166,7 @@ describe("reportClientRenderError → ops.error_events", () => {
 
   it("C L-2: the first report over the instance's daily key cap writes one counter line; later ones write nothing", async () => {
     vi.stubEnv("ERROR_INGEST_KEY", undefined); // the counting is per instance; no rows needed
-    const keys = CLIENT_ROUTE_PATTERNS.flatMap((route) => CLIENT_ERROR_NAMES.map((n) => ({ name: n, route })));
+    const keys = CLIENT_KEYS;
     for (const key of keys.slice(0, CLIENT_KEYS_PER_DAY)) expect(await reportClientRenderError(key)).toEqual({ ok: true });
     const capLines = () => logged().split("\n").filter((l) => l.includes('"event":"observability.sink.client_cap_reached"'));
     expect(capLines()).toEqual([]);

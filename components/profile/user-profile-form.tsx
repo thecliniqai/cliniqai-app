@@ -12,6 +12,7 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { Field } from "@/components/ui/field";
 import { RoleBadges } from "@/components/staff/role-badges";
 import { hasAnyRole, parseRoleSet } from "@/lib/permissions";
+import { DOCTOR_SPECIALTY_KEYS, specialtyLabel } from "@/features/clinics/specialties";
 import {
   User,
   Phone,
@@ -34,9 +35,11 @@ interface UserProfileFormProps {
   };
   membership: Membership;
   clinicName: string;
+  /** CLQ-18 D3: the specialities released platform-wide; the others are offered as "Coming soon" (disabled). */
+  enabledSpecialties: readonly string[];
 }
 
-export function UserProfileForm({ user, membership, clinicName }: UserProfileFormProps) {
+export function UserProfileForm({ user, membership, clinicName, enabledSpecialties }: UserProfileFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -46,9 +49,10 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
     membership.medical_council_reg_no || ""
   );
   const [qualifications, setQualifications] = useState(membership.qualifications || "");
-  const [defaultSpecialty, setDefaultSpecialty] = useState(
-    membership.default_specialty || "general_physician"
-  );
+  const storedSpecialty = (DOCTOR_SPECIALTY_KEYS as readonly string[]).includes(membership.default_specialty ?? "")
+    ? (membership.default_specialty as string)
+    : "general_physician";
+  const [defaultSpecialty, setDefaultSpecialty] = useState(storedSpecialty);
 
   const [statusMessage, setStatusMessage] = useState<{
     type: "success" | "error";
@@ -249,9 +253,15 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                     onChange={(e) => setDefaultSpecialty(e.target.value)}
                     className="w-full h-10 ps-9 pe-3 rounded-xl border border-border-strong bg-surface text-sm font-medium text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                   >
-                    <option value="general_physician">General Physician</option>
-                    <option value="dental">Dental</option>
-                    <option value="pediatrics">Pediatrics</option>
+                    {DOCTOR_SPECIALTY_KEYS.map((key) => {
+                      // CLQ-18 D3: an unreleased speciality cannot be newly chosen; the stored one stays selectable.
+                      const offered = enabledSpecialties.includes(key) || key === storedSpecialty;
+                      return (
+                        <option key={key} value={key} disabled={!offered}>
+                          {offered ? specialtyLabel(key) : `${specialtyLabel(key)} (Coming soon)`}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </Field>
