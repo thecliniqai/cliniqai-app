@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePlatformPortal } from "@/features/platform/guard";
-import { plansCatalogue, tenantDetail, type TenantDetail } from "@/features/platform/queries";
+import { plansCatalogue, reminderUsage, tenantDetail, type ReminderUsage, type TenantDetail } from "@/features/platform/queries";
 import { formatPlatformDate, formatPlatformDateTime } from "@/features/platform/format";
+import { formatMonthYear } from "@/lib/datetime/format";
 import {
   CompDialog,
   ExtendTrialDialog,
   GrantOverrideDialog,
   ReconcileDialog,
+  AddReminderCreditsDialog,
   ResetMemberMfaDialog,
   RevokeOverrideDialog,
+  SetReminderLimitDialog,
 } from "@/features/platform/tenant-actions";
 import { ApplyCouponDialog, RefundDialog } from "@/features/platform/coupon-forms";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +33,7 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
   const { id } = await params;
   const detail = await tenantDetail(id);
   if (!detail) notFound();
-  const { entitlementKeys } = await plansCatalogue();
+  const [{ entitlementKeys }, reminders] = await Promise.all([plansCatalogue(), reminderUsage(id)]);
   const t = en.platform.tenant;
   const sub = detail.subscription;
   const tenantId = detail.tenant.id;
@@ -95,6 +98,8 @@ export default async function PlatformTenantPage({ params }: { params: Promise<{
           </section>
         </div>
       </div>
+
+      <ReminderSection tenantId={tenantId} usage={reminders} purged={sub?.status === "purged"} />
 
       <section aria-labelledby="tenant-overrides" className="space-y-2" data-tenant-overrides>
         <h2 id="tenant-overrides" className="text-title-3 font-semibold">
@@ -399,5 +404,41 @@ function RefundActions({ tenantId, payments }: { tenantId: string; payments: Ten
         />
       ))}
     </div>
+  );
+}
+
+/** CLQ-16: this month's appointment reminders of the clinic and the two controls (monthly limit, extra reminders this month). */
+function ReminderSection({ tenantId, usage, purged }: { tenantId: string; usage: ReminderUsage | null; purged: boolean }) {
+  const r = en.platform.tenant.reminders;
+  return (
+    <section aria-labelledby="tenant-reminders" className="space-y-2" data-tenant-reminders>
+      <h2 id="tenant-reminders" className="text-title-3 font-semibold">
+        {r.section}
+      </h2>
+      {usage ? (
+        <>
+          <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
+            <dt className="text-fg-muted">{r.month}</dt>
+            <dd className="tabular-nums">{formatMonthYear(usage.month)}</dd>
+            <dt className="text-fg-muted">{r.sent}</dt>
+            <dd className="tabular-nums" data-reminder-sent>{usage.sent}</dd>
+            <dt className="text-fg-muted">{r.monthly_limit}</dt>
+            <dd className="tabular-nums" data-reminder-monthly-limit>{usage.monthlyLimit}</dd>
+            <dt className="text-fg-muted">{r.credits}</dt>
+            <dd className="tabular-nums" data-reminder-credits>{usage.credits}</dd>
+            <dt className="text-fg-muted">{r.limit}</dt>
+            <dd className="tabular-nums" data-reminder-limit>{usage.limit}</dd>
+          </dl>
+          {!purged ? (
+            <div className="flex flex-wrap gap-2">
+              <SetReminderLimitDialog tenantId={tenantId} monthlyLimit={usage.monthlyLimit} />
+              <AddReminderCreditsDialog tenantId={tenantId} limit={usage.limit} />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <p className="text-body-sm text-fg-muted">{r.unavailable}</p>
+      )}
+    </section>
   );
 }

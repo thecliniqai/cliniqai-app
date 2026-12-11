@@ -3,7 +3,7 @@
  *
  * - The owner sets the reminder windows to 12 h and 3 h: the save confirms and tenant_messaging_config holds {12,3} with reminders on;
  *   two equal windows are refused with the field message and nothing changes; switching reminders off is stored.
- * - D-8: at the month's message limit the owner sees the "limit is reached" notice on the card.
+ * - D-8 / CLQ-16: at the month's appointment-reminder limit the owner sees the "limit is reached" notice on the card (skipped, not paused).
  * - axe (0 serious or critical) on the card at 360, 820 and 1280 px, no horizontal scroll at 360 px.
  * Desktop-chrome only (one clinic setting; the device does not matter). The clinic's messaging row is put back afterwards.
  */
@@ -93,14 +93,14 @@ test("the owner sets the reminder windows and the switch; equal windows are refu
   await axeClean(page);
 });
 
-test("D-8: at the month's message limit the owner sees the paused-reminders notice", async ({ page }) => {
+test("D-8 / CLQ-16: at the month's reminder limit the owner sees the skipped-reminders notice", async ({ page }) => {
   psql(
     `insert into public.tenant_messaging_config (tenant_id, monthly_quota) values ('${tenantId}', 0) ` +
       `on conflict (tenant_id) do update set monthly_quota = 0`
   );
   await page.goto("/settings/clinic");
   const card = page.locator(CARD);
-  await expect(card.getByText("This month's message limit (0) is reached, so automated appointment reminders are paused until next month.", { exact: false })).toBeVisible({
+  await expect(card.getByText("This month's appointment reminder limit (0) is reached. Reminders that come due are skipped until next month and are not sent later.", { exact: false })).toBeVisible({
     timeout: 20_000,
   });
   await axeClean(page);

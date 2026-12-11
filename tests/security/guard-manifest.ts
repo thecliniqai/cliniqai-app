@@ -279,6 +279,11 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
     { platform: "V2-13c 13C-02: platform.set_comp(target clinic, until | null, reason) under the admin's JWT; audited with before/after." },
   "features/platform/actions.ts#grantOverrideAction":
     { platform: "V2-13c 13C-02: platform.grant_override(target clinic, key, enabled, limit, expiry, reason) under the admin's JWT; audited." },
+  // CLQ-16 (PO 2026-12-11): the clinic's appointment-reminder limit; platform-admin only, reason required, audited in the RPC.
+  "features/platform/actions.ts#setReminderLimitAction":
+    { platform: "CLQ-16: platform.set_reminder_limit(target clinic, monthly limit 1..100000, reason) under the admin's JWT; audited with before/after; the sending rule reads it." },
+  "features/platform/actions.ts#addReminderCreditsAction":
+    { platform: "CLQ-16: platform.add_reminder_credits(target clinic, 1..10000 extra reminders for the clinic's current month, reason) under the admin's JWT; audited with before/after." },
   "features/platform/actions.ts#revokeOverrideAction":
     { platform: "V2-13c 13C-02: platform.revoke_override(target clinic, key, reason) under the admin's JWT; event + audit row." },
   "features/platform/actions.ts#requestReconcileAction":
@@ -572,6 +577,8 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
       ["revokeRedemptionAction", "supabase/tests/database/coupons.test.sql (the RPC; the action maps its inputs only)"],
       ["applyCouponToTenantAction", "tests/e2e/platform/coupons.spec.ts"],
       ["refundPaymentAction", "tests/e2e/platform/refund.spec.ts"],
+      ["setReminderLimitAction", "tests/e2e/platform/reminder-limit.spec.ts and supabase/tests/database/clq16_reminder_limit.test.sql"],
+      ["addReminderCreditsAction", "tests/e2e/platform/reminder-limit.spec.ts and supabase/tests/database/clq16_reminder_limit.test.sql"],
     ].map(([name, where]) => [
       `features/platform/actions.ts#${name}`,
       `V2-13c 13C-02: a successful control needs a platform admin (platform_admins row, aal2 session, two verified TOTP factors), which the guard world has no caller for; covered by ${where}. The forged-id variants still run (refused: not an admin).`,

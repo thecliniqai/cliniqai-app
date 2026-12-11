@@ -263,6 +263,7 @@ insert into c2c_definer values
   ('public.reminder_scan_system', 'system', 'reminder.scan job: one producer batch at the runner''s clock; service role + no session (000162, 12A-04)'),
   ('private.produce_appointment_reminders', 'internal', 'reminder producer behind reminder_scan_system: full clinics only, every read and write filtered by the visit''s tenant (000162, 12A-04)'),
   ('private.appointment_reminders_follow_queue', 'internal', 'trigger: an appointment_reminder queue row''s outcome on its reminder (000162, 12A-04)'),
+  ('public.reminder_limit_warnings_system', 'system', 'reminder.scan job: the owner''s 80 %/100 % reminder-limit warnings (list, claim, sent, release); service role + no session (000198, CLQ-16)'),
   ('public.enqueue_unmatched_reply_system', 'system', 'system message writer'),
   ('public.enqueue_webhook_event_system', 'system', 'system webhook writer'),
   ('public.get_tenant_table_rls_policies', 'system', 'RLS catalogue helper for tests'),
@@ -492,6 +493,7 @@ select set_eq(
     'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:',
     'public.record_consent:authenticated', 'public.record_patient_reply_opt_out:service_role',
     'public.reminder_scan_system:service_role', 'private.produce_appointment_reminders:', 'private.appointment_reminders_follow_queue:',
+    'public.reminder_limit_warnings_system:service_role',
     'public.api_v1_slots:anon', 'public.api_v1_appointments_list:anon', 'public.api_v1_book:anon', 'public.api_v1_reschedule:anon',
     'public.api_v1_cancel:anon', 'public.api_v1_patient_lookup:anon', 'public.api_v1_set_enabled:authenticated',
     'public.webhook_secret_rotate:authenticated', 'public.api_key_create:authenticated', 'public.webhook_subscription_create:authenticated', 'private.api_principal:', 'private.api_usage_error:', 'private.api_act_as:',
@@ -726,6 +728,8 @@ insert into c2c_access values
   ('public.record_consent', 'refuses'), ('public.record_patient_reply_opt_out', 'neutral'), ('public.record_patient_reply_opt_out_by_number', 'neutral'),
   -- 000162 (12A-04): the scan produces only for full clinics (a locked clinic gets no reminder; queued ones are cancelled at claim).
   ('public.reminder_scan_system', 'claim'),
+  -- 000198 (CLQ-16): the owner warnings are a system path (counts and the owner's address; no tenant session).
+  ('public.reminder_limit_warnings_system', 'claim'),
   -- 000163 (12A-05): every API RPC answers CLINIC_LOCKED for a clinic that is not full (api_v1.test.sql); the owner's switch and the
   -- secret rotation need the active, full clinic.
   ('public.api_v1_slots', 'refuses'), ('public.api_v1_appointments_list', 'refuses'), ('public.api_v1_book', 'refuses'),
