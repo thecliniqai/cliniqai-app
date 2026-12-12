@@ -180,10 +180,13 @@ describe("concurrent refunds over the cap", () => {
     const u = await createUnlinkedUser();
     rpcAdminId = u.userId;
     psql(`insert into public.platform_admins (user_id) values ('${rpcAdminId}')`);
+    // V2-14 D-9 (000201): recent_auth_ok also needs a live session, so the claims name a real auth.sessions row.
+    const sessionId = randomUUID();
+    psql(`insert into auth.sessions (id, user_id) values ('${sessionId}', '${rpcAdminId}')`);
     const left = 176882 - heldPaise();
     const amount = Math.floor(left / 4) + 1; // three fit, the fourth would exceed
     const claims = () =>
-      JSON.stringify({ sub: rpcAdminId, role: "authenticated", aal: "aal2", amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] });
+      JSON.stringify({ sub: rpcAdminId, role: "authenticated", aal: "aal2", session_id: sessionId, amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] });
     const answers = await Promise.allSettled(
       Array.from({ length: 10 }, () =>
         psqlAsync(
