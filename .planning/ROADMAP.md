@@ -541,7 +541,7 @@ See `milestones/v1.0-ROADMAP.md`.
 | 13 | V2-13 | G4 | Not started |
 | 13B | V2-13b | G4 (adversarial security review) | Not started |
 | 13C | V2-13c | G4 (adversarial security review) | Not started |
-| 14 | V2-14 | G5 | Not started |
-| 15 | V2-15 | G6 (UAT start) | Not started |
-| 16 | V2-16 | G7 (paid launch) | Not started |
+| 14 | V2-14 | G5 | In progress (about one third): lane 14a merged (PR #22: headers + nonce CSP 14-01, P2-06 hardening 14-02 mostly, scanners + unauthenticated ZAP); 000200 CLQ-16 reminder-limit lock in PR-1 (2026-12-12); open: 14-03 auth/MFA verification pass, 14-04 generated authZ matrix + authenticated ZAP, 14-05 consolidated abuse tests, 14-06 adversarial review + risk register + coverage thresholds (planned as PR-2) |
+| 15 | V2-15 | G6 (UAT start) | In progress (about one third): lane 15a merged (PR #21: runbooks, UAT kit, secret inventory, release-notes draft, G6 checklist script); open: 15-01 readiness checker + approval-gated production migrate, 15-02 webhook/email verify scripts, 15-03 alert drill + realtime sizing, 15-04 production backups, 15-05 k6 + blocking LHCI/route budgets, 15-06 in-app help, public legal pages (planned as PR-3); G6 also waits on PO account actions |
+| 16 | V2-16 | G7 (paid launch) | Not started (operations after G6: UAT onboarding, forward fixes, Pro + PITR, exit checklist); the CLQ-16 exact-limit lock was pulled forward into PR-1 |
 | DX (parallel) | V2-DX | G2-D | Signed off 2026-11-13/14 (PR #7): CliniQ AI brand theme (Claude Design) + Inter/Manrope; ready to merge |

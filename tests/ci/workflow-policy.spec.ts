@@ -629,3 +629,123 @@ function evaluateIf(expr: string, context: Record<string, unknown>): boolean {
   if (i !== tokens.length) throw new Error(`evaluateIf: could not parse ${src}`);
   return Boolean(result);
 }
+
+/**
+ * R4 (PR-1 lane A1): every Playwright step runs inside the digest-pinned image through scripts/ci/playwright-image.mjs,
+ * and no e2e path installs OS packages (no apt/apt-get, no `playwright install` with or without `--with-deps`, no
+ * `install-deps`). A job is an e2e path when any of its non-comment lines runs Playwright (`playwright test`,
+ * `npm run e2e:*` other than `e2e:build`, `npm run perf:lhci|latency|roundtrips`) or the image script.
+ */
+const APT_OR_BROWSER_INSTALL = /\bapt(?:-get)?\b|\binstall-deps\b|--with-deps|\bplaywright(?:@[\w.-]+)?\s+install\b|\bdpkg\b/;
+/** Every npm script whose body runs Playwright (read from package.json, so a new script is covered without editing this test). */
+const PLAYWRIGHT_SCRIPTS = Object.entries(
+  (JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts
+)
+  .filter(([, body]) => /\bplaywright\s+test\b/.test(body))
+  .map(([name]) => name);
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const RUNS_PLAYWRIGHT = new RegExp(
+  [
+    String.raw`\bplaywright(?:@[\w.-]+)?\s+test\b`,
+    String.raw`\bnpm\s+(?:run|run-script)\s+"?\$SCRIPT"?`,
+    String.raw`\bnpm\s+(?:run|run-script)\s+"?(?:${PLAYWRIGHT_SCRIPTS.map(escapeRe).join("|")})"?(?![\w:-])`,
+  ].join("|")
+);
+const IMAGE_RUN = "node scripts/ci/playwright-image.mjs run -- ";
+/** A Playwright command must BE the image run (the `run:` value starts with it), not merely contain it. */
+const IMAGE_RUN_LINE = new RegExp(String.raw`^\s*(?:-\s+)?run:\s+${escapeRe(IMAGE_RUN)}[^&|;]*$`);
+
+/** Job name -> its lines with full-line comments dropped (block-style workflows: jobs at two spaces under `jobs:`). */
+function jobsOf(text: string): Map<string, string[]> {
+  const jobs = new Map<string, string[]>();
+  let inJobs = false;
+  let current: string | null = null;
+  for (const line of text.split("\n")) {
+    if (/^\S/.test(line)) {
+      inJobs = line.startsWith("jobs:");
+      current = null;
+      continue;
+    }
+    if (!inJobs) continue;
+    const m = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
+    if (m) {
+      current = m[1];
+      jobs.set(current, []);
+      continue;
+    }
+    if (current && !/^\s*#/.test(line)) jobs.get(current)!.push(line);
+  }
+  return jobs;
+}
+
+/** Problems for one workflow: an apt/browser install in an e2e job, or a Playwright command outside the image. */
+function playwrightContainerProblems(file: string, text: string): string[] {
+  const problems: string[] = [];
+  for (const [job, lines] of jobsOf(text)) {
+    const e2e = lines.some((l) => RUNS_PLAYWRIGHT.test(l) || l.includes("playwright-image.mjs"));
+    if (!e2e) continue;
+    for (const l of lines) {
+      if (APT_OR_BROWSER_INSTALL.test(l)) problems.push(`${file} ${job}: OS/browser install step: ${l.trim()}`);
+      if (RUNS_PLAYWRIGHT.test(l) && !IMAGE_RUN_LINE.test(l)) {
+        problems.push(`${file} ${job}: Playwright runs outside the pinned image: ${l.trim()}`);
+      }
+    }
+    if (!lines.some((l) => l.includes("node scripts/ci/playwright-image.mjs pull"))) {
+      problems.push(`${file} ${job}: no pinned-image pull step`);
+    }
+  }
+  return problems;
+}
+
+describe("workflow policy: Playwright in the digest-pinned container, no apt in any e2e path (R4)", () => {
+  it("ci.yml and nightly.yml pass, and the scan finds every Playwright job", () => {
+    for (const name of ["ci.yml", "nightly.yml"]) expect(playwrightContainerProblems(name, workflow(name))).toEqual([]);
+    const e2eJobs = (name: string) =>
+      [...jobsOf(workflow(name))].filter(([, lines]) => lines.some((l) => l.includes(IMAGE_RUN))).map(([job]) => job);
+    expect(e2eJobs("ci.yml").sort()).toEqual(["e2e-latency", "e2e-shard"]);
+    expect(e2eJobs("nightly.yml").sort()).toEqual(["design", "e2e-nightly", "latency", "lhci", "sw-update"]);
+  });
+
+  it("no workflow file installs Playwright browsers or their OS packages anywhere", () => {
+    for (const name of fs.readdirSync(path.join(ROOT, ".github/workflows")).filter((f) => /\.ya?ml$/.test(f))) {
+      for (const [job, lines] of jobsOf(workflow(name))) {
+        for (const l of lines) expect(/--with-deps|\binstall-deps\b|\bplaywright\s+install\b/.test(l), `${name} ${job}: ${l.trim()}`).toBe(false);
+      }
+    }
+  });
+
+  it("the required checks and the shard, merge and flaky gates are unchanged", () => {
+    const ci = workflow("ci.yml");
+    for (const name of ["static", "security", "test", "build", "e2e"]) expect(ci).toMatch(new RegExp(`^ {4}name: ${name}$`, "m"));
+    expect(ci).toMatch(/^ {8}shard: \[1, 2, 3, 4, 5, 6\]$/m);
+    expect(ci).toContain("--shard=\"$SHARD/6\" --reporter=list,blob --global-timeout=2700000");
+    expect(ci).toContain("npx playwright merge-reports --config playwright.merge.config.ts all-blob-reports");
+    expect(ci).toContain("node scripts/ci/playwright-summary.mjs playwright-report/results.json");
+    expect(ci).toContain("node scripts/ci/assert-playwright-report.mjs playwright-report/results.json");
+    expect(ci).toContain("needs: [changes, e2e-shard, e2e-latency]");
+  });
+
+  it("catches the regressions: a --with-deps install, an apt-get step, install-deps, a bare Playwright run", () => {
+    const ci = workflow("ci.yml");
+    const pull =
+      "        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull";
+    expect(ci).toContain(pull);
+    const withDeps = ci.replace(pull, `${pull}\n      - run: npx playwright install --with-deps chromium webkit`);
+    expect(playwrightContainerProblems("ci.yml", withDeps).join("\n")).toMatch(/e2e-shard: OS\/browser install step: .*--with-deps/);
+    const apt = ci.replace(pull, `${pull}\n      - run: sudo apt-get install -y libnss3`);
+    expect(playwrightContainerProblems("ci.yml", apt).join("\n")).toMatch(/OS\/browser install step: .*apt-get/);
+    const deps = ci.replace(pull, `${pull}\n      - run: npx playwright install-deps chromium`);
+    expect(playwrightContainerProblems("ci.yml", deps).join("\n")).toMatch(/install-deps/);
+    const bare = ci.replace(`${IMAGE_RUN}npm run e2e:pr`, "npm run e2e:pr");
+    expect(playwrightContainerProblems("ci.yml", bare).join("\n")).toMatch(/e2e-shard: Playwright runs outside the pinned image/);
+    const noPull = ci.split(pull).join("        run: echo skipped");
+    expect(playwrightContainerProblems("ci.yml", noPull).join("\n")).toMatch(/no pinned-image pull step/);
+    // A Playwright run chained after the image run, a run-script spelling, and a versioned npx all count.
+    const chained = ci.replace(`${IMAGE_RUN}npm run e2e:pr`, `${IMAGE_RUN}true && npm run e2e:pr`);
+    expect(playwrightContainerProblems("ci.yml", chained).join("\n")).toMatch(/e2e-shard: Playwright runs outside the pinned image/);
+    const runScript = ci.replace(`${IMAGE_RUN}npm run e2e:pr`, "npm run-script e2e:pr");
+    expect(playwrightContainerProblems("ci.yml", runScript).join("\n")).toMatch(/Playwright runs outside the pinned image/);
+    const versioned = ci.replace(`${IMAGE_RUN}npx playwright test`, "npx playwright@1.63.0 test");
+    expect(playwrightContainerProblems("ci.yml", versioned).join("\n")).toMatch(/e2e-latency: Playwright runs outside the pinned image/);
+  });
+});

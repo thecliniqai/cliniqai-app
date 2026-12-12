@@ -54,15 +54,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - name: Install browsers
-        run: npx playwright install --with-deps chromium webkit
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
       - name: Start the local Supabase stack
         # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
         run: >-
@@ -71,7 +66,7 @@ jobs:
       - name: e2e build
         run: npm run e2e:build
       - name: Run the lane
-        run: npm run "$SCRIPT"
+        run: node scripts/ci/playwright-image.mjs run -- npm run "$SCRIPT"
         env:
           SCRIPT: ${{ steps.lane.outputs.script }}
       - name: Run summary (retried and failed tests; report only)
@@ -116,8 +111,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Install Chromium (Lighthouse drives Playwright's build)
-        run: npx playwright install --with-deps chromium
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
       - name: Start the local Supabase stack
         # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
         run: >-
@@ -126,7 +123,7 @@ jobs:
       - name: e2e build
         run: npm run e2e:build
       - name: Lighthouse CI (report-only, loopback only)
-        run: npm run perf:lhci
+        run: node scripts/ci/playwright-image.mjs run -- npm run perf:lhci
       - name: Summary (four routes)
         if: ${{ !cancelled() }}
         run: |
@@ -164,8 +161,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
       - name: Start the local Supabase stack
         # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
         run: >-
@@ -174,7 +173,7 @@ jobs:
       - name: e2e build
         run: npm run e2e:build
       - name: Latency lane (300 ms per Supabase call; calls and depth block, milliseconds reported)
-        run: npm run perf:latency
+        run: node scripts/ci/playwright-image.mjs run -- npm run perf:latency
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('test-results/perf-latency/summary.json') != '' }}
         with:
@@ -207,8 +206,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
       - name: Start the local Supabase stack
         # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
         run: >-
@@ -217,7 +218,7 @@ jobs:
       - name: e2e build
         run: npm run e2e:build
       - name: Design lane (four widths, G3 set included)
-        run: npm run e2e:design
+        run: node scripts/ci/playwright-image.mjs run -- npm run e2e:design
       - name: G3 index (fails on a missing capture)
         run: node scripts/design/screenshot-index.mjs
       - name: Run summary (retried and failed tests; report only)
@@ -251,15 +252,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
       - name: Start the local Supabase stack
         # The lane reads the local stack's keys for the guarded server env (no seeded data is used).
         run: >-
           node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
           -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
       - name: Service-worker update across two builds
-        run: npm run e2e:sw-update
+        run: node scripts/ci/playwright-image.mjs run -- npm run e2e:sw-update
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

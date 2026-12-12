@@ -18,7 +18,7 @@ If a task conflicts with an approved decision, STOP and raise it with the PO. Ne
 architecture, requirements, schema or design.
 
 ## Stack
-Next.js 15 App Router · React 19 · TypeScript (strict) · Tailwind v4 · Supabase (Postgres, Auth, RLS,
+Next.js 16 App Router · React 19 · TypeScript (strict) · Tailwind v4 · Supabase (Postgres, Auth, RLS,
 Storage) via @supabase/ssr · zod · Vitest · Playwright. Code: `app/` (routes), `features/<domain>/`,
 `lib/` (cross-cutting), `components/`, `supabase/migrations/`, `tests/`.
 

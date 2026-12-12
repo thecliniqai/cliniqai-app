@@ -2,9 +2,9 @@
 gsd_state_version: "1.0"
 milestone: v2.0
 milestone_name: V2 Master Roadmap
-status: planning
-last_updated: "2026-11-12T15:30:00.000Z"
-last_activity: 2026-11-12
+status: executing
+last_updated: "2026-12-12T12:00:00.000Z"
+last_activity: 2026-12-12
 progress:
   total_phases: 0
   completed_phases: 0
@@ -20,18 +20,20 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-11)
 
 **Core value:** Every core clinic action is obviously faster than the paper/WhatsApp status quo, and no clinic can ever see or change another clinic's data.
-**Current focus:** Milestone v2.0 — V2-01 merged (PR #3); V2-02 CI & e2e foundations complete, PR #4 awaiting PO gate; next phase 03 (V2-03 Platform hygiene).
+**Current focus:** Milestone v2.0. V2-01 to V2-13c and the CLQ Jira batches are merged into feature/v2 (latest: PR #60 CLQ-19
+multi-role staff, dc31063f). Remaining: V2-14 (G5), V2-15 (G6) and V2-16 (G7), worked as PR batches.
 
 ## Current Position
 
-Phase: 02 (V2-02) complete — `.planning/phases/02-ci-e2e-foundations/02-SUMMARY.md`, `02-VERIFICATION.md`
-Plan: next = 03 (V2-03)
-Status: V2-02 PR #4 into feature/v2 awaiting PO gate
-Last activity: 2026-11-13 — V2-02 verified (102 files / 1899 Vitest tests ×2, Playwright 122, CI 5 jobs green)
+Phase: 14 (V2-14) and 15 (V2-15) in progress, about one third each (lanes 14a PR #22 and 15a PR #21 merged); 16 (V2-16) not started.
+Plan: PR-1 "Quick wins" (CI R4 Playwright container, 000200 CLQ-16 reminder-limit lock, docs) -> PR-2 V2-14 close (G5) -> PR-3 V2-15
+code (production readiness) -> PR-4 signup polish (blocked on the PO's mock approval).
+Status: PR-1 in flight on v2/phase-14-quick-wins. After PR-3, G6 waits on the PO's account work (Razorpay KYC has the longest lead).
+Last activity: 2026-12-12 — PR-1 built (CI ~28 min wall since PR #58: 6 e2e shards, 3 Vitest shards, docs-only skip).
 
 ## Performance Metrics
 
-No v2.0 plans executed yet. (v1.0 metrics and decisions: `milestones/v1.0-STATE-CONTEXT.md`.)
+Per-phase evidence lives in each phase's VERIFICATION.md (CI run link + commit SHA). (v1.0 metrics and decisions: `milestones/v1.0-STATE-CONTEXT.md`.)
 
 ## Accumulated Context
 
@@ -49,9 +51,9 @@ None.
 
 ### Blockers/Concerns
 
-- Until V2-01a lands, no vitest/playwright/script runs without PO approval, and then only the CLAUDE.md override form.
-- Approved prerequisite §12.1 step 5: run `/gsd-map-codebase` after this milestone is created (existing
-  `.planning/codebase/` map is from v1, 2026-10).
+- PO decision D1 (retire the unused `messaging.monthly_quota` entitlement) is open; the retire step goes in a later migration.
+- G6 needs PO actions outside the code: Razorpay live KYC (needs the public legal pages), Resend production domain, platform admin
+  bootstrap, production Supabase project.
 
 ## Deferred Items
 
