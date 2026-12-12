@@ -273,6 +273,10 @@
  *           + security_fixes_b_14 14 (new, required) + schedule_range 1 (87 -> 88: case 19c) = 22315 (133 database files;
  *           measured on the integration stack after a db reset). REQUIRED_FILES + authz_matrix_access, authz_surfaces (B1),
  *           security_fixes_b_14.
+ *  22386 — PR-2 fix round (000204): 22315 + review_fixes_14 71 (new, required: ADV-01/02 column-write cells, ADV-04, ADV-03
+ *           CSP cap, 45-minute DST overlap) = 22386 (134 database files; measured on the integration stack after a db reset;
+ *           actor_bindings_audit, ai_quota, definer_functions, front_desk_review_fixes and reverify_integrity restate one
+ *           expectation each for the column grant, same counts). REQUIRED_FILES + review_fixes_14.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -284,7 +288,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 22315;
+export const FLOOR = 22386;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -505,6 +509,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/authz_surfaces.test.sql",
   // PR-2 integration (000203): the client-error limiter and the 09E N7 DST gap.
   "supabase/tests/database/security_fixes_b_14.test.sql",
+  // PR-2 fix round (000204): the adversarial review fixes (ADV-01..04) and the DST slot overlap.
+  "supabase/tests/database/review_fixes_14.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

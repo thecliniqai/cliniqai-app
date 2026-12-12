@@ -159,6 +159,9 @@
  *   9884 — V2-14 close (PR-2 integration, 000203): the full suite on the integration stack after a db reset had 10404 tests in 533
  *          files, 0 skipped (14-INTEGRATION-NOTES.md); 10404 × 0.95 = 9883.8 → 9884. REQUIRED_FILES + the 19 specs PR-2 added
  *          outside tests/e2e (B2 abuse suite, B4 CSP report / limiter / semgrep vendor check, B5 verification specs).
+ *   9919 — V2-14 close (PR-2 fix round, 000204): the full suite on the integration stack had 10441 tests in 536 files,
+ *          0 skipped (14-FIXROUND-NOTES.md); 10441 × 0.95 = 9918.95 → 9919. REQUIRED_FILES + the coverage gate spec and the
+ *          two scheduling coverage specs (D-5).
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -167,7 +170,7 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-const FLOOR = 9884;
+const FLOOR = 9919;
 
 /** Security and acceptance specs that must be present with at least one passed test (IR-F5; V2-03 and V2-04 phase close). */
 const REQUIRED_FILES = [
@@ -695,6 +698,10 @@ const REQUIRED_FILES = [
   "tests/auth/verify-realtime-public-channel-db.spec.ts",
   "tests/auth/verify-session-liveness-db.spec.ts",
   "tests/auth/verify-today-max-rows-db.spec.ts",
+  // PR-2 fix round: the G2 coverage gate (D-5) and the scheduling coverage specs (route-js.spec.ts, the D-7 ceiling, is listed above).
+  "tests/ci/coverage-summary.spec.ts",
+  "tests/scheduling/appointment-system-db.spec.ts",
+  "tests/waitlist/waitlist-service-db.spec.ts",
 ];
 
 const file = process.argv[2];
