@@ -14,6 +14,7 @@ import type { SetPasswordResult } from "./password-flows";
 import { changePasswordSchema, setNewPasswordSchema } from "./schemas";
 import { recordAuthEvent } from "./security";
 import { publicEnv } from "@/lib/env";
+import { enforce } from "@/lib/rate-limit/limit";
 
 /**
  * Password changes on the session user's own account (V2-03 03-12a: AUTH-04b change password, FT-05, A00-5, R-5).
@@ -85,6 +86,25 @@ async function refusedUnlessLive(db: AuthDb, op: Operation, userId: string): Pro
   if (verdict === "live") return null;
   log.info({ event: "auth.password.rejected", action: op, reason: verdict === "revoked" ? "session_not_live" : "liveness_unavailable", userId });
   return verdict === "revoked" ? fail("session_not_found") : fail("unknown");
+}
+
+/**
+ * V2-14 SEC-14-020 (inherited 03-13 D L-1): every change-password attempt carries the current password to GoTrue, so it is a
+ * password guess like a re-authentication. It spends the same per-session and per-user buckets as re-authentication
+ * (`auth.reauth.session` 10 and `auth.reauth.user` 20 per 10 minutes, 11-07 MEDIUM-1; keys derived by the database from the
+ * session), before the breached-password check and before GoTrue; closed when the limiter cannot answer. A legitimate change
+ * is one attempt.
+ */
+async function currentPasswordAttemptLimited(db: AuthDb, userId: string): Promise<Failure | null> {
+  const client = db as unknown as SupabaseClient;
+  for (const policy of ["auth.reauth.session", "auth.reauth.user"] as const) {
+    const decision = await enforce(client, policy);
+    if (!decision.ok) {
+      log.info({ event: "auth.password.rejected", action: "change_password", reason: "rate_limited", userId });
+      return fail("over_request_rate_limit");
+    }
+  }
+  return null;
 }
 
 async function sessionUser(db: AuthDb): Promise<{ userId: string; amr: unknown } | null> {
@@ -206,6 +226,9 @@ export async function changePassword(input: unknown, deps: PasswordServiceDeps =
     log.info({ event: "auth.password.rejected", action: "change_password", reason: "reauth_required", userId: user.userId });
     return fail("reauth_required");
   }
+
+  const limited = await currentPasswordAttemptLimited(db, user.userId);
+  if (limited) return limited;
 
   return updatePassword(
     "change_password",

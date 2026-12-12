@@ -358,7 +358,8 @@ describe("09D-01a ruling R-S: sensitive actions get a fresh check (local stack)"
     const changed = await outcome(CASES["features/auth/actions.ts#changePasswordAction"]!);
     expect(changed.text, changed.text).toContain('"ok":true');
     // V2-11 11-04 (D-10): then the auth.password_changed event, written with this session.
-    expect(state.calls).toEqual(["rpc:session_is_live", "auth:updateUser", "rpc:log_auth_event"]);
+    // V2-14 SEC-14-020: the two re-authentication buckets before GoTrue.
+    expect(state.calls).toEqual(["rpc:session_is_live", "rpc:rate_limit_hit", "rpc:rate_limit_hit", "auth:updateUser", "rpc:log_auth_event"]);
     expect(psql(`select count(*) from ops.auth_events where user_id = '${changer.userId}' and event = 'auth.password_changed' and method = 'password'`)).toEqual(["1"]);
 
     // The reset completion needs an emailed-code session made minutes ago; a live password session gets past the
