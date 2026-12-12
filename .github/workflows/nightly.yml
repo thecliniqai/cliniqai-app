@@ -276,6 +276,55 @@ jobs:
         if: ${{ always() }}
         run: npx supabase stop --no-backup
 
+  # V2-14 14-02 step 2 (plan D-1; 14-NOTES D-14a-10, F-2): the ZAP baselines against the LOCAL e2e server only, signed out and signed in
+  # as clinic A's receptionist and owner (scripts/security/zap-local.mjs --auth: tests/fixtures/security-seed.ts seeds two synthetic clinics
+  # with every role; each session's Cookie header goes in through a replacer rule from .zap-auth/, which is never uploaded; webhooks, the
+  # job runner, the API and sign-out are never spidered; no form is posted). Blocking on High for every report (zap-gate.mjs). The PR
+  # `zap` job in ci.yml stays the signed-out baseline (report in the PR lane; not a required check).
+  zap-auth:
+    name: zap-auth
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Pull the pinned ZAP image
+        run: node scripts/ci/retry.mjs --attempts 3 --delay 30 -- docker pull -q "zaproxy/zap-stable:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af"
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build (guarded env, output marker scan, build stamp)
+        run: npm run e2e:build
+      - name: ZAP baselines (signed out, receptionist, owner) against the local e2e server
+        run: node scripts/security/zap-local.mjs --out zap-out --minutes 2 --auth
+      - name: ZAP gate (High blocks), every report
+        run: |
+          status=0
+          node scripts/security/zap-gate.mjs zap-out/zap-report.json --summary "$GITHUB_STEP_SUMMARY" --label "signed out" || status=$?
+          for role in receptionist owner; do
+            node scripts/security/zap-gate.mjs "zap-out/zap-report-$role.json" --summary "$GITHUB_STEP_SUMMARY" --label "signed in $role" || status=$?
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: zap-auth-baseline
+          path: zap-out/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
   # Full dependency audit including dev dependencies: report only (the PR gate is production deps, high/critical).
   audit-full:
     name: audit-full
@@ -349,7 +398,7 @@ jobs:
   # One open "Nightly failing" issue opened by this bot: created on the first failure, commented on every later one.
   report-failure:
     name: report-failure
-    needs: [e2e-nightly, lhci, latency, design, sw-update, audit-full, backup-roundtrip]
+    needs: [e2e-nightly, lhci, latency, design, sw-update, zap-auth, audit-full, backup-roundtrip]
     if: ${{ failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

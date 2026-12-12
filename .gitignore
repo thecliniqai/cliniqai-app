@@ -93,6 +93,7 @@ ops/restore-drill/supabase/.temp/
 /features/__guard_canary__/
 # V2-14 14-02: scanner outputs (CI artefacts, never committed)
 /zap-out
+/.zap-auth
 /semgrep.sarif
 /semgrep.json
 /semgrep-findings.txt
