@@ -57,14 +57,63 @@ export function cookieHeaderFor(cookies, url) {
     .join("; ");
 }
 
-/** The cookie values (and the whole header) that must never appear in a report. */
+/** `sb-<ref>-auth-token` and its chunks `sb-<ref>-auth-token.0`, `.1`, … (@supabase/ssr). */
+const SUPABASE_AUTH_COOKIE = /^(sb-[A-Za-z0-9_-]+-auth-token)(?:\.(\d+))?$/;
+const JWT_SHAPED = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+/**
+ * V2-14 (06-09a C Info I-2): the tokens inside a Supabase session cookie. @supabase/ssr stores the session as
+ * `base64-<base64url(JSON)>`, split into chunks `name.0`, `name.1`, … when long; the chunks are joined in order before
+ * decoding (a single chunk decodes to nothing). The access and refresh tokens (and the access token's three parts, which
+ * a report could carry apart, e.g. a decoded JWT payload) are secrets in their own right: a page can echo the access
+ * token in a request header or URL that no longer contains the cookie text.
+ * @param {Array<[string, string]>} pairs cookie name/value pairs
+ * @returns {string[]}
+ */
+function sessionTokensOf(pairs) {
+  /** @type {Map<string, Array<[number, string]>>} */
+  const sessions = new Map();
+  for (const [name, value] of pairs) {
+    const m = SUPABASE_AUTH_COOKIE.exec(name);
+    if (!m) continue;
+    const parts = sessions.get(m[1]) ?? [];
+    parts.push([m[2] === undefined ? -1 : Number(m[2]), value]);
+    sessions.set(m[1], parts);
+  }
+  /** @type {string[]} */
+  const out = [];
+  for (const parts of sessions.values()) {
+    const joined = parts.sort((a, b) => a[0] - b[0]).map(([, v]) => v).join("");
+    const raw = joined.startsWith("base64-") ? Buffer.from(joined.slice(7), "base64url").toString("utf8") : joined;
+    let session;
+    try {
+      session = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (joined !== raw) out.push(joined, raw);
+    for (const key of ["access_token", "refresh_token", "provider_token", "provider_refresh_token"]) {
+      const token = session?.[key];
+      if (typeof token !== "string" || token.length === 0) continue;
+      out.push(token);
+      if (JWT_SHAPED.test(token)) out.push(...token.split("."));
+    }
+  }
+  return out;
+}
+
+/** The cookie values (and the whole header, and the decoded session tokens) that must never appear in a report. */
 export function secretsOf(cookieHeader) {
   if (!cookieHeader) return [];
-  const values = cookieHeader
+  /** @type {Array<[string, string]>} */
+  const pairs = cookieHeader
     .split(";")
-    .map((pair) => pair.slice(pair.indexOf("=") + 1).trim())
-    .filter((v) => v.length >= MIN_SECRET_LENGTH);
-  return [cookieHeader, ...values];
+    .filter((pair) => pair.includes("="))
+    .map((pair) => [pair.slice(0, pair.indexOf("=")).trim(), pair.slice(pair.indexOf("=") + 1).trim()]);
+  const values = pairs.map(([, v]) => v);
+  const all = [cookieHeader, ...values, ...sessionTokensOf(pairs)].filter((v) => v.length >= MIN_SECRET_LENGTH);
+  // Longest first, so a whole value is replaced before any part of it.
+  return [...new Set(all)].sort((a, b) => b.length - a.length);
 }
 
 /**
