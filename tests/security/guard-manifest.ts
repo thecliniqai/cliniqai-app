@@ -229,6 +229,8 @@ export const D14_RATE_LIMITED_ACTIONS: Readonly<Record<string, AppRateLimitPolic
   "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
   "features/staff/actions.ts#resendInvite": "invite.tenant",
   "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+  // V2-14 000203 (06-04a): client render-error reports per user, dropped silently when over.
+  "features/observability/actions.ts#reportClientRenderError": "client_error.user",
 };
 
 /** V2-12A 12A-02: the rate-limit policy each limited action enforces (the action rows' `rateLimit`; see {@link D14_RATE_LIMITED_ACTIONS}). */
@@ -237,6 +239,8 @@ export const ACTION_RATE_LIMITS: Readonly<Record<string, AppRateLimitPolicyName>
   "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
   "features/staff/actions.ts#resendInvite": "invite.tenant",
   "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+  // V2-14 000203 (06-04a): client render-error reports per user, dropped silently when over.
+  "features/observability/actions.ts#reportClientRenderError": "client_error.user",
 };
 
 export const ACTION_GUARDS: Record<string, ActionGuard> = {

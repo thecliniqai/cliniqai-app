@@ -37,6 +37,11 @@ vi.mock("next/cache", async (importOriginal) => {
 
 import { inviteStaff, inviteStaffMemberAction, resendInvite } from "@/features/staff/actions";
 import { searchTodayQueueForPalette } from "@/features/queue/actions";
+import { reportClientRenderError } from "@/features/observability/actions";
+import { resetClientKeyState } from "@/lib/observability/client-render-event";
+import { resetSinkFloodState } from "@/lib/observability/sink";
+import { LOCAL_ERROR_INGEST_KEY } from "../setup/test-env";
+import { psql } from "../helpers/sql";
 
 const ROOT = path.resolve(__dirname, "../..");
 const INVITE_LIMITED = "This clinic has sent too many invitations in the last hour. Try again later.";
@@ -149,6 +154,28 @@ describe("D-14 actions refuse once their bucket is full", () => {
       expect(await searchTodayQueueForPalette("Synthetic")).toEqual({ ok: false });
       clearBucket("palette.user", owner.userId);
       expect(await searchTodayQueueForPalette("Synthetic")).toMatchObject({ ok: true });
+    },
+    // V2-14 000203 (06-04a): over the per-user budget the report is accepted silently and nothing reaches ops.error_events.
+    "features/observability/actions.ts#reportClientRenderError": async () => {
+      const report = { name: "TypeError", route: "/diag/client-error" };
+      const stored = () =>
+        Number(psql(`select count(*) from ops.error_events where environment = 'test' and error_name = 'client.TypeError' and route_path = '/diag/client-error'`)[0]);
+      vi.stubEnv("ERROR_INGEST_KEY", LOCAL_ERROR_INGEST_KEY);
+      try {
+        psql(`delete from ops.error_events where environment = 'test' and error_name like 'client.%'`);
+        resetSinkFloodState();
+        resetClientKeyState();
+        fillBucket("client_error.user", owner.userId);
+        expect(await reportClientRenderError(report)).toEqual({ ok: true });
+        expect(stored()).toBe(0);
+        clearBucket("client_error.user", owner.userId);
+        expect(await reportClientRenderError(report)).toEqual({ ok: true });
+        expect(stored()).toBe(1);
+      } finally {
+        clearBucket("client_error.user", owner.userId);
+        psql(`delete from ops.error_events where environment = 'test' and error_name like 'client.%'`);
+        vi.unstubAllEnvs();
+      }
     },
   };
 
