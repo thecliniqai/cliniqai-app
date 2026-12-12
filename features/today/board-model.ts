@@ -11,8 +11,7 @@ import { clockOf, resolveTimeZone, todayInTz } from "@/lib/datetime";
 import { formatAge } from "@/lib/ui/age";
 import { formatDoctorDisplayName } from "@/features/staff/formatters";
 import { rowActions } from "@/features/visits/state-machine";
-import { hasPerm, ROLE_PERMISSIONS } from "@/lib/permissions";
-import type { UserRole } from "@/lib/db/types";
+import { hasPerm, permissionsOf, type RoleSet } from "@/lib/permissions";
 import { LIVE_DOMAINS, type Versions } from "@/lib/live/domains";
 import type { TodayBoard, TodayPriority, TodayRow } from "./schema";
 
@@ -103,18 +102,18 @@ export interface BuiltBoard {
 }
 
 /** `null` for a NULL answer (no permission, another clinic) or one that is not the documented shape. */
-export function buildTodayBoard(raw: unknown, role: UserRole, options: { now?: Date; today?: string } = {}): BuiltBoard | null {
+export function buildTodayBoard(raw: unknown, roles: RoleSet, options: { now?: Date; today?: string } = {}): BuiltBoard | null {
   const parsed = answerSchema.safeParse(raw);
   if (!parsed.success) return null;
   const answer = parsed.data;
   const now = options.now ?? new Date();
   const timeZone = resolveTimeZone(answer.time_zone);
   const todayYmd = todayInTz(timeZone, now);
-  const permissions = ROLE_PERMISSIONS[role];
+  const permissions = [...permissionsOf(roles)];
   const sees = {
-    allergies: hasPerm(role, "vitals:view") || hasPerm(role, "consultations:view"),
-    vitals: hasPerm(role, "consultations:view"),
-    billing: hasPerm(role, "billing:view"),
+    allergies: hasPerm(roles, "vitals:view") || hasPerm(roles, "consultations:view"),
+    vitals: hasPerm(roles, "consultations:view"),
+    billing: hasPerm(roles, "billing:view"),
   };
 
   // The directory's numbering of a doctor with no name is the position in the list.
@@ -168,7 +167,7 @@ export function buildTodayBoard(raw: unknown, role: UserRole, options: { now?: D
       balanceDue: sees.billing && completed ? (invoice ? Math.max(0, (Number(invoice.total_amount) || 0) - (Number(invoice.paid) || 0)) : 0) : null,
       billed: sees.billing && completed ? invoice !== null : null,
       actions: rowActions(permissions, { status, scheduledAt: v.scheduled_at, signed: v.signed_at != null }, now, timeZone),
-      followUp: hasPerm(role, "appointments:edit") ? (v.follow_up ?? null) : null,
+      followUp: hasPerm(roles, "appointments:edit") ? (v.follow_up ?? null) : null,
       rowVersion: v.row_version,
       invoiceVersion: sees.billing && completed ? (invoice?.row_version ?? null) : null,
       invoiceId: sees.billing && completed ? (invoice?.id ?? null) : null,

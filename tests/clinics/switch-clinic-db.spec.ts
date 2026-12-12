@@ -109,9 +109,9 @@ describe("the clinic switcher (local stack)", () => {
     });
     expect(ACTIVE_TENANT_COOKIE_MAX_AGE_SECONDS).toBe(400 * 24 * 60 * 60);
     // The chosen clinic is the one the next request resolves, with that clinic's role.
-    await expect(getActiveMembership()).resolves.toMatchObject({ tenantId: b.tenantId, role: "doctor" });
+    await expect(getActiveMembership()).resolves.toMatchObject({ tenantId: b.tenantId, roles: ["doctor"] });
     expect(await switchClinic(a.tenantId)).toEqual({ success: true });
-    await expect(getActiveMembership()).resolves.toMatchObject({ tenantId: a.tenantId, role: "receptionist" });
+    await expect(getActiveMembership()).resolves.toMatchObject({ tenantId: a.tenantId, roles: ["receptionist"] });
   });
 
   it("the cookie is Secure on https (a proxy's x-forwarded-proto, or the origin)", async () => {

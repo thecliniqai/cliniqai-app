@@ -34,7 +34,7 @@ export async function getTodayBoard(
   ctx: ServiceContext,
   options: TodayBoardOptions = {}
 ): Promise<{ ok: true; board: TodayBoard; versions: Versions | null } | { ok: false }> {
-  assertPerm(ctx.role, "appointments:view");
+  assertPerm(ctx.roles, "appointments:view");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db as any).rpc("today_board", {
     p_tenant_id: ctx.tenantId,
@@ -46,7 +46,7 @@ export async function getTodayBoard(
     log.error({ event: "today.board.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
     return { ok: false };
   }
-  const built = buildTodayBoard(data, ctx.role, { now: options.now, today: options.date });
+  const built = buildTodayBoard(data, ctx.roles, { now: options.now, today: options.date });
   if (!built) {
     // NULL: the database refused (no permission or not a member), or the answer was not the documented shape.
     log.error({ event: "today.board.failed", code: "empty", requestId: await getRequestId(), tenantId: ctx.tenantId });
@@ -73,7 +73,7 @@ export interface OpenAmendment {
  * T-09A-07 (an abandoned amendment) is accepted with a safe exit (Finalize with no change); this is what makes one findable.
  */
 export async function getOpenAmendments(ctx: ServiceContext): Promise<OpenAmendment[]> {
-  if (!hasPerm(ctx.role, "consultations:view")) return [];
+  if (!hasPerm(ctx.roles, "consultations:view")) return [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db.from("visits") as any)
     .select("id, updated_at, patients(full_name)")

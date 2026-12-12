@@ -39,7 +39,7 @@ type PageWithoutTotals = Omit<CollectionsPage, "totals"> & { totals: Collections
 
 /** One page; `withTotals: false` asks the database not to compute the whole-filter totals (10-06: the CSV reads them once, on its first page). */
 async function readPage(ctx: ServiceContext, query: CollectionsQuery, withTotals: boolean): Promise<Result<PageWithoutTotals>> {
-  if (!hasPerm(ctx.role, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: COLLECTIONS_MESSAGES.FORBIDDEN }) };
+  if (!hasPerm(ctx.roles, "billing:view")) return { ok: false, error: appError("FORBIDDEN", { message: COLLECTIONS_MESSAGES.FORBIDDEN }) };
   if (query.from !== undefined || query.to !== undefined) {
     const from = query.from ?? query.to!;
     const to = query.to ?? query.from!;

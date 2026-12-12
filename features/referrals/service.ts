@@ -59,7 +59,7 @@ export async function createReferral(
   }
 
   const supabase = ctx.db;
-  assertPerm(ctx.role, "consultations:edit");
+  assertPerm(ctx.roles, "consultations:edit");
   const session = ctx;
 
   try {
@@ -311,7 +311,7 @@ export async function getOutboundReferrals(
   ctx: ServiceContext
 ): Promise<{ success: boolean; referrals: ReferralItem[]; error?: string }> {
   const supabase = ctx.db;
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
   const session = ctx;
 
   try {
@@ -348,7 +348,7 @@ export async function getInboundReferrals(
   ctx: ServiceContext
 ): Promise<{ success: boolean; referrals: ReferralItem[]; error?: string }> {
   const supabase = ctx.db;
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
   const session = ctx;
 
   try {
@@ -414,7 +414,7 @@ export async function acknowledgeReferral(
   }
 
   const supabase = ctx.db;
-  assertPerm(ctx.role, "consultations:edit");
+  assertPerm(ctx.roles, "consultations:edit");
   const session = ctx;
 
   try {
@@ -468,7 +468,7 @@ export async function closeReferralLoop(
   }
 
   const supabase = ctx.db;
-  assertPerm(ctx.role, "consultations:edit");
+  assertPerm(ctx.roles, "consultations:edit");
   const session = ctx;
 
   try {
@@ -518,7 +518,7 @@ export async function getReferralSignedUrl(
   referralId: string
 ): Promise<{ success: boolean; signedUrl?: string; error?: string }> {
   const supabase = ctx.db;
-  assertPerm(ctx.role, "consultations:view");
+  assertPerm(ctx.roles, "consultations:view");
   const session = ctx;
 
   try {
@@ -566,7 +566,7 @@ export async function getPatientReferrals(
   patientId: string
 ): Promise<{ success: boolean; referrals: Referral[]; error?: string }> {
   const supabase = ctx.db;
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
   const session = ctx;
 
   try {
@@ -603,7 +603,7 @@ export async function shareReferralLetterViaWhatsApp(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
     const session = ctx;
 
     // 1. Fetch referral record joined with patient and tenant
@@ -686,7 +686,7 @@ export async function setReferralDirectoryListing(
   ctx: ServiceContext,
   listed: boolean,
 ): Promise<{ success: boolean; listed?: boolean; error?: string }> {
-  assertPerm(ctx.role, "clinic:manage");
+  assertPerm(ctx.roles, "clinic:manage");
   if (typeof listed !== "boolean") return { success: false, error: "Choose whether the clinic is listed." };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (ctx.db.from("tenants") as any)

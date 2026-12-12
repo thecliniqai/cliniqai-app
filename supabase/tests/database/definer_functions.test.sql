@@ -313,6 +313,7 @@ insert into c2c_definer values
   ('private.share_token_document_live', 'internal', 'trigger: BEFORE INSERT on document_share_tokens, refuses a link to a voided patient document; definer to read the document FOR SHARE (000172, 11-02, D-5)'),
   ('public.suspend_member', 'bound', 'p_tenant_id = active full clinic with staff:invite; the membership is locked in that clinic only; owner/admin targets need an owner; self refused; last-owner guard (000173, 11-03, D-6)'),
   ('public.reactivate_member', 'bound', 'p_tenant_id = active full clinic with staff:invite; the membership is locked in that clinic only; owner/admin targets need an owner (000173, 11-03, D-6)'),
+  ('public.set_member_roles', 'bound', 'p_tenant_id = active full clinic with staff:invite (any of the caller''s roles); the membership is locked in that clinic only; never owner; STALE_ROLES; LAST_ADMIN under the member-set lock (000199, CLQ-19)'),
   ('public.transfer_ownership', 'bound', 'p_tenant_id = active full clinic; the caller an active owner there; the target an active admin of that clinic; owners locked (000173, 11-03, D-7)'),
   ('private.team_member_auth', 'bound', 'has_permission(p_tenant_id, staff:invite): the active full clinic; only that clinic''s active and suspended members'' email and last sign-in (000173, 11-03)'),
   ('public.record_patient_allergies', 'bound', 'p_tenant_id = active clinic with patients:edit AND consultations:view (the front desk cannot); the patient is locked in that clinic only (an erased or deleted one is not found); the list is validated and de-duplicated; a stored list other than p_expected is refused (000118, 09C-02, R-8; 000120, A-8, S-6)'),
@@ -430,7 +431,7 @@ select set_eq(
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where p.prosecdef and n.nspname in ('public', 'private') $$,
   array[
-    'public.change_member_role:authenticated,service_role', 'public.create_share_token:authenticated,service_role',
+    'public.change_member_role:', 'public.create_share_token:authenticated,service_role',
     'public.revoke_share_token:authenticated,service_role', 'public.enqueue_message:authenticated',
     'public.enqueue_webhook_event:authenticated', 'private.outbox_payment_recorded:authenticated,service_role',
     'public.referral_source_clinics:authenticated',
@@ -488,7 +489,7 @@ select set_eq(
     'public.cancel_invoice:authenticated', 'public.refund_payment:authenticated', 'public.void_invoice:authenticated',
     'private.invoice_correction_open:', 'private.invoice_correction_result:', 'private.step_record_refund:', 'private.cv_invoice_refunds:',
     'public.void_patient_document:authenticated', 'private.share_token_document_live:',
-    'public.suspend_member:authenticated', 'public.reactivate_member:authenticated', 'public.transfer_ownership:authenticated', 'private.team_member_auth:authenticated',
+    'public.suspend_member:authenticated', 'public.set_member_roles:authenticated', 'public.reactivate_member:authenticated', 'public.transfer_ownership:authenticated', 'private.team_member_auth:authenticated',
     'public.enqueue_walk_in:authenticated', 'public.register_and_book:authenticated', 'public.complete_and_bill:authenticated',
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
     'private.tenants_create_default_location:', 'private.fill_default_location:',
@@ -547,10 +548,10 @@ select is_empty(
 -- 5. Dual-member legs: acting in A on a clinic-B subject is refused; acting in B the same call is allowed --------------
 select alike(pg_temp.as_user('c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000a',
   format('select public.change_member_role(%L, %L)', (select id from public.memberships where user_id = 'c2c00000-0000-4000-8000-000000000202' and tenant_id = 'c2c00000-0000-4000-8000-00000000000b'), 'nurse')),
-  'error:P0002:not_found%', 'change_member_role: acting in A on a B member is refused (before: owner of B, admitted)');
-select is(pg_temp.as_user('c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000b',
+  'denied:permission denied%', 'change_member_role: acting in A on a B member is refused (CLQ-19: closed to every API role)');
+select alike(pg_temp.as_user('c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000b',
   format('select public.change_member_role(%L, %L)', (select id from public.memberships where user_id = 'c2c00000-0000-4000-8000-000000000202' and tenant_id = 'c2c00000-0000-4000-8000-00000000000b'), 'nurse')),
-  '1', 'change_member_role: acting in B as its owner is allowed');
+  'denied:permission denied%', 'change_member_role: acting in B as its owner is refused too (CLQ-19: roles change only through set_member_roles)');
 select alike(pg_temp.as_user('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000a', $$select * from public.create_share_token('invoice', 'c2c00000-0000-4000-8000-000000002005')$$),
   'error:P0002:not_found%', 'create_share_token: acting in A, a link to B''s receipt is refused (05-01b wave note)');
 select is(pg_temp.as_user('c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b', $$select * from public.create_share_token('invoice', 'c2c00000-0000-4000-8000-000000002005')$$),
@@ -705,7 +706,7 @@ insert into c2c_access values
   ('public.start_consultation', 'refuses'), ('public.save_consultation_draft', 'refuses'), ('public.change_prescription', 'refuses'), ('public.record_patient_allergies', 'refuses'), ('public.repeat_visit_plan', 'refuses'), ('public.complete_visit', 'refuses'),
   ('public.add_invoice_item', 'refuses'), ('public.update_invoice_item', 'refuses'), ('public.remove_invoice_item', 'refuses'), ('public.set_invoice_discount', 'refuses'), ('public.register_patient', 'refuses'),
   ('public.cancel_invoice', 'refuses'), ('public.refund_payment', 'refuses'), ('public.void_invoice', 'refuses'), ('public.void_patient_document', 'refuses'),
-  ('public.suspend_member', 'refuses'), ('public.reactivate_member', 'refuses'), ('public.transfer_ownership', 'refuses'), ('private.team_member_auth', 'refuses'),
+  ('public.suspend_member', 'refuses'), ('public.set_member_roles', 'refuses'), ('public.reactivate_member', 'refuses'), ('public.transfer_ownership', 'refuses'), ('private.team_member_auth', 'refuses'),
   ('public.enqueue_walk_in', 'refuses'), ('public.register_and_book', 'refuses'), ('public.complete_and_bill', 'refuses'),
   ('public.has_permission', 'refuses'),
   ('public.referral_directory_search', 'refuses'), ('public.invite_staff', 'refuses'),
@@ -809,7 +810,7 @@ select is(pg_temp.locked_val('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0
   'NULL', 'locked B: slot_check answers NULL (CLQ-9)');
 select alike(pg_temp.locked_as('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000303', 'c2c00000-0000-4000-8000-00000000000b',
   format('select public.change_member_role(%L, %L)', (select id from public.memberships where user_id = 'c2c00000-0000-4000-8000-000000000202' and tenant_id = 'c2c00000-0000-4000-8000-00000000000b'), 'nurse')),
-  'error:P0002:not_found%', 'locked B: change_member_role is refused');
+  'denied:permission denied%', 'locked B: change_member_role is refused (closed to every API role, CLQ-19)');
 select alike(pg_temp.locked_as('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b', $$select * from public.create_share_token('invoice', 'c2c00000-0000-4000-8000-000000002005')$$),
   'error:P0002:not_found%', 'locked B: create_share_token is refused');
 select alike(pg_temp.locked_as('c2c00000-0000-4000-8000-00000000000b', 'c2c00000-0000-4000-8000-000000000301', 'c2c00000-0000-4000-8000-00000000000b', $$select public.revoke_share_token('c2c00000-0000-4000-8000-000000004001')$$),

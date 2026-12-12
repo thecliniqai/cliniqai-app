@@ -84,7 +84,7 @@ describe("a deduped invitation names the stored role (re-verification N-2)", () 
     );
     expect(firstId).toMatch(UUID);
 
-    expect(second).toEqual({ success: true, inviteId: firstId, outcome: "already_pending", role: "admin" });
+    expect(second).toEqual({ success: true, inviteId: firstId, outcome: "already_pending", role: "admin", roles: ["admin"] });
     if (!second.success) return;
     // What the staff form shows: the stored role, not the one owner 2 picked.
     const notice = inviteNotice(email, second);

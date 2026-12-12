@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { requireServiceContext } from "@/lib/auth/context";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
-import { hasPerm } from "@/lib/permissions";
 import { getOpenAmendments, getTodayBoard } from "@/features/today/queries";
-import { groupIntoLanes, modesOf, nextUp, resolveMode } from "@/features/today/schema";
+import { groupIntoLanes, nextUp } from "@/features/today/schema";
+import { hasPerm } from "@/lib/permissions";
+import { resolveTodayMode } from "@/features/today/mode";
 import { getPatientSnapshot } from "@/features/consultation/service";
 import { activeEntitlements } from "@/lib/entitlements/require-entitlement";
 import type { SnapshotPanelData } from "@/components/today/patient-snapshot-panel";
@@ -24,6 +25,9 @@ import { queryKeys } from "@/lib/query/keys";
  * dashboard (`/`), queue (`/queue`) and cabin (`/cabin`), which now redirect here.
  * V2-09e 09E-03 (R-14): the page still reads the board once on the server (first paint, no spinner) and hands it to the client's
  * query for this clinic and mode (`HydrationBoundary`); every later refresh is one `GET /api/today/board` into the same query.
+ * CLQ-19 (PO D2): a member with several roles gets the union of their modes (doctor > front desk > triage, the first is the default) and the switch;
+ * without `?mode=`, the mode last chosen on this device (`today_mode` cookie) opens when they may use it. Every action offered is the union of
+ * the roles' permissions; the server and the database decide again on each request.
  */
 async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
   const { mode: requested } = await props.searchParams;
@@ -36,10 +40,11 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
     redirect("/login");
   }
 
-  const mode = resolveMode(ctx.role, requested);
+  // CLQ-19 D2: the union of the member's modes (doctor > front > triage); `?mode=`, else the mode remembered on this device.
+  const { mode, modes } = await resolveTodayMode(ctx.roles, requested);
   // CLQ-13 B1: the "Finish setup" list for owner and admin (`readSetupChecklist` checks `clinic:manage` itself; null otherwise).
   // Started beside the board read, so it adds no round trip of its own.
-  const setupChecklistRead = hasPerm(ctx.role, "clinic:manage") ? readSetupChecklist(ctx).catch(() => null) : Promise.resolve(null);
+  const setupChecklistRead = hasPerm(ctx.roles, "clinic:manage") ? readSetupChecklist(ctx).catch(() => null) : Promise.resolve(null);
   // 09E-06 (R-9, R-12): one SQL read (`today_board`) answers the board and the clinic versions it reflects in the same snapshot, so the versions are the
   // exact basis of the live core (no lower bound, no second call). A read whose versions could not be given hands the screen no basis (one extra re-read).
   const result = await getTodayBoard(ctx, { mode, doctorId: mode === "doctor" ? ctx.userId : undefined });
@@ -78,12 +83,13 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
           key={mode}
           tenantId={ctx.tenantId}
           mode={mode}
-          modes={modesOf(ctx.role)}
-          canRegister={hasPerm(ctx.role, "patients:edit")}
-          canWalkIn={hasPerm(ctx.role, "appointments:edit")}
-          canConsult={hasPerm(ctx.role, "consultations:edit")}
-          canCollect={hasPerm(ctx.role, "billing:collect")}
-          canRefund={hasPerm(ctx.role, "billing:refund")}
+          modes={modes}
+          roles={ctx.roles}
+          canRegister={hasPerm(ctx.roles, "patients:edit")}
+          canWalkIn={hasPerm(ctx.roles, "appointments:edit")}
+          canConsult={hasPerm(ctx.roles, "consultations:edit")}
+          canCollect={hasPerm(ctx.roles, "billing:collect")}
+          canRefund={hasPerm(ctx.roles, "billing:refund")}
           snapshotPanel={snapshotPanel}
           openAmendments={openAmendments}
           versions={versions ?? undefined}

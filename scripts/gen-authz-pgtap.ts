@@ -32,12 +32,15 @@ import {
   accessSql,
   activeMemberships,
   OPS,
+  primaryRole,
+  rolesOf,
   PRINCIPALS,
   TARGETS,
   TENANT_IDS,
   q,
   targetName,
   type Op,
+  type MemberRole,
   type Principal,
   type Row,
   type Rule,
@@ -119,8 +122,8 @@ export function admits(rule: Rule, p: Principal, t: Target, row: Row): boolean {
     case "billing": {
       // 05-10a: authz.billing_tenant_ids admits a full, locked or onboarding clinic (every level the matrix uses).
       const tenant = rowTenant(t, row, rule.tenantColumn);
-      const role = tenant ? activeMemberships(p)[tenant] : undefined;
-      return tenant !== null && activeTenant(p) === tenant && (role === "owner" || role === "admin");
+      const roles = tenant ? activeMemberships(p)[tenant] : undefined;
+      return tenant !== null && activeTenant(p) === tenant && (roles?.includes("owner") === true || roles?.includes("admin") === true);
     }
     case "full": {
       // 05-10a: authz.full_tenant_ids admits the active clinic only while its access level is `full`.
@@ -129,9 +132,14 @@ export function admits(rule: Rule, p: Principal, t: Target, row: Row): boolean {
     }
     case "perm": {
       const tenant = rowTenant(t, row, rule.tenantColumn);
-      const role = tenant ? activeMemberships(p)[tenant] : undefined;
+      // CLQ-19 (D11): the union of the member's roles.
+      const roles = tenant ? activeMemberships(p)[tenant] : undefined;
       return (
-        tenant !== null && role !== undefined && activeTenant(p) === tenant && accessOf(p, tenant) === "full" && hasPerm(role, rule.perm)
+        tenant !== null &&
+        roles !== undefined &&
+        activeTenant(p) === tenant &&
+        accessOf(p, tenant) === "full" &&
+        roles.some((role) => hasPerm(role, rule.perm))
       );
     }
   }
@@ -278,14 +286,21 @@ function baseFixtures(): string[] {
   // 05-05: every membership carries its status; a removed one also its removal time (CHECK memberships_removed_at_status).
   const memberships = new Map<string, string>();
   for (const p of PRINCIPALS) {
-    for (const [tenant, role] of Object.entries(p.memberships) as [TenantKey, string][]) {
+    for (const [tenant, role] of Object.entries(p.memberships) as [TenantKey, MemberRole | readonly MemberRole[]][]) {
       const status = p.statuses?.[tenant] ?? "active";
       const removedAt = status === "removed" ? "now()" : "null";
-      memberships.set(`${p.userId}/${tenant}`, `  ('${p.userId}', '${TENANT_IDS[tenant]}', '${role}', '${status}', ${removedAt})`);
+      // CLQ-19 (000199): the role set, and its derived highest role (memberships_role_is_primary).
+      const roles = rolesOf(role);
+      memberships.set(
+        `${p.userId}/${tenant}`,
+        `  ('${p.userId}', '${TENANT_IDS[tenant]}', '${primaryRole(roles)}', '{${roles.join(",")}}', '${status}', ${removedAt})`,
+      );
     }
   }
   lines.push(
-    "insert into public.memberships (user_id, tenant_id, role, status, removed_at) values\n" + [...memberships.values()].join(",\n") + ";",
+    "insert into public.memberships (user_id, tenant_id, role, roles, status, removed_at) values\n" +
+      [...memberships.values()].join(",\n") +
+      ";",
   );
   return lines;
 }

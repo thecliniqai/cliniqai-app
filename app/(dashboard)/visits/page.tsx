@@ -43,8 +43,8 @@ async function VisitsPage(props: VisitsPageProps) {
         pageNumber={pageNumber}
         data={result.ok ? result.value : null}
         error={result.ok ? null : result.error.message}
-        canOpenConsult={hasPerm(ctx.role, "consultations:view")}
-        canShareRx={hasPerm(ctx.role, "prescriptions:view")}
+        canOpenConsult={hasPerm(ctx.roles, "consultations:view")}
+        canShareRx={hasPerm(ctx.roles, "prescriptions:view")}
       />
     </div>
   );

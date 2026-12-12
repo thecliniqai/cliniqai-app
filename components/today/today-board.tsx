@@ -30,6 +30,7 @@ import {
   type TodayMode,
   type TodayRow,
 } from "@/features/today/schema";
+import type { UserRole } from "@/lib/db/types";
 import { toVitalsReading } from "@/features/today/board-model";
 import { createAnnouncer, announcementsFor, type Announcer } from "./announcer";
 import { toCheckoutTarget } from "./checkout-target";
@@ -100,6 +101,8 @@ export interface TodayBoardViewProps {
   mode: TodayMode;
   /** The modes the role may open (an owner has two). */
   modes: readonly TodayMode[];
+  /** CLQ-19: the member's role set (the mode switch remembers only a mode these roles may open). */
+  roles: readonly UserRole[];
   /** Doctor mode (V2-09b 09B-04a): the snapshot of the patient the server saw as Next (`assist.snapshot`), shown beside the Next card at 768 px and up. */
   snapshotPanel?: SnapshotPanelData | null;
   /** Doctor mode: the doctor's own signed visits that are reopened and not finalized. */
@@ -146,7 +149,7 @@ export function TodayBoardView(props: TodayBoardViewProps) {
   return <TodayBoardLoaded {...props} board={data} />;
 }
 
-function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult, canCollect = false, canRefund = false, mode, modes, snapshotPanel = null, openAmendments = [] }: TodayBoardViewProps & { board: TodayBoard }) {
+function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult, canCollect = false, canRefund = false, mode, modes, roles, snapshotPanel = null, openAmendments = [] }: TodayBoardViewProps & { board: TodayBoard }) {
   const router = useRouter();
   const zone = board.timeZone === "Asia/Kolkata" ? "IST" : board.timeZone;
   const dateLine = `${formatClinicDateWithWeekday(board.today)} · clinic time (${zone})`;
@@ -304,6 +307,7 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
         canWalkIn={canWalkIn}
         mode={mode}
         modes={modes}
+        roles={roles}
       />
       <div role="status" aria-live="polite" data-today-announcer="" className="sr-only">
         {message}

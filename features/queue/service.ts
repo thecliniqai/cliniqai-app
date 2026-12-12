@@ -66,7 +66,7 @@ export async function checkInVisit(
   expectedVersion?: number | null
 ): Promise<CheckInResult> {
   try {
-    assertPerm(ctx.role, "appointments:edit");
+    assertPerm(ctx.roles, "appointments:edit");
   } catch (err: unknown) {
     return {
       success: false,
@@ -178,7 +178,7 @@ export async function enqueueWalkIn(
   }
   const data = parsed.data;
 
-  if (!hasPerm(ctx.role, "appointments:edit") || (data.new_patient && !hasPerm(ctx.role, "patients:edit"))) {
+  if (!hasPerm(ctx.roles, "appointments:edit") || (data.new_patient && !hasPerm(ctx.roles, "patients:edit"))) {
     return { ok: false, error: appError("FORBIDDEN", { message: WALK_IN_COMMAND_MESSAGES.FORBIDDEN }) };
   }
 
@@ -284,7 +284,7 @@ export async function startConsultation(
   if (!input.success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: START_CONSULTATION_MESSAGES.VALIDATION_FAILED }) };
   }
-  if (!hasPerm(ctx.role, "consultations:edit") || !hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "consultations:edit") || !hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: START_CONSULTATION_MESSAGES.FORBIDDEN }) };
   }
   const outcome = await callCommand(
@@ -347,7 +347,7 @@ export async function completeVisit(
   if (!input.success) {
     return { ok: false, error: appError("VALIDATION_FAILED", { message: COMPLETE_VISIT_MESSAGES.VALIDATION_FAILED }) };
   }
-  if (!hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: COMPLETE_VISIT_MESSAGES.FORBIDDEN }) };
   }
   const outcome = await callCommand(
@@ -390,7 +390,7 @@ export const PALETTE_QUEUE_KEYS = ["visitId", "token", "name", "status"] as cons
 export const PALETTE_QUEUE_LIMIT = 5;
 
 export async function searchTodayQueueForPalette(ctx: ServiceContext, query: string): Promise<PaletteQueueMatch[]> {
-  assertPerm(ctx.role, "appointments:view");
+  assertPerm(ctx.roles, "appointments:view");
   const q = typeof query === "string" ? query.trim().slice(0, 100) : "";
   if (!q) return [];
   // Today's visits, three columns of the patient and the token only (V2-08 08-03b: the v1 `select *` day list is gone). The

@@ -34,7 +34,7 @@ export const SETUP_ITEM_HREFS: Record<Exclude<SetupItemKey, "plan">, string> = {
 };
 
 export async function readSetupChecklist(ctx: ServiceContext): Promise<SetupChecklist | null> {
-  if (!hasPerm(ctx.role, "clinic:manage")) return null;
+  if (!hasPerm(ctx.roles, "clinic:manage")) return null;
   const db = ctx.db;
   const [tenant, subscription, doctors, members, invitations] = await Promise.all([
     db.from("tenants").select("name, address").eq("id", ctx.tenantId).maybeSingle(),

@@ -2,7 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 import { DEFAULT_VISIT_DURATION_MINUTES, visitDurationSchema } from "./duration";
-import { assertPerm } from "@/lib/permissions";
+import { assertPerm, hasRole, parseRoleSet } from "@/lib/permissions";
+import { isDirectoryDoctor } from "@/features/staff/doctors";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
 import { memberOfTenant, patientInTenant } from "@/lib/auth/tenant-refs";
@@ -53,7 +54,7 @@ export async function getVisitsForDate(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
     const session = ctx;
 
     // The date is interpolated into a PostgREST filter string below, so only YYYY-MM-DD is accepted.
@@ -107,10 +108,10 @@ export async function getActiveClinicDoctors(ctx: ServiceContext): Promise<Activ
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
     const session = ctx;
 
-    // V2-08 R-2: a doctor, or the owner when the owner practises. An admin is never offered, credentials or not.
+    // V2-08 R-2, CLQ-19 D1: a member holding doctor, or the owner when the owner practises. The admin role alone is never offered.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: tenant } = await (supabase.from("tenants") as any)
       .select("owner_is_practicing_doctor")
@@ -120,10 +121,11 @@ export async function getActiveClinicDoctors(ctx: ServiceContext): Promise<Activ
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: allRows, error } = await (supabase.from("memberships") as any)
-      .select("id, user_id, full_name, qualifications, default_specialty, role")
+      .select("id, user_id, full_name, qualifications, default_specialty, roles")
       .eq("tenant_id", session.tenantId)
       .eq("status", "active")
-      .in("role", ["doctor", "owner"])
+      // CLQ-19: anyone HOLDING doctor (with any other roles), or the owner (filtered below by the practising setting).
+      .overlaps("roles", ["doctor", "owner"])
       .order("created_at", { ascending: true });
 
     if (error || !allRows) {
@@ -131,13 +133,13 @@ export async function getActiveClinicDoctors(ctx: ServiceContext): Promise<Activ
       return [];
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rows = allRows.filter((r: any) => r.role === "doctor" || ownerPracticing);
+    const rows = allRows.filter((r: any) => isDirectoryDoctor(parseRoleSet(r.roles) ?? [], ownerPracticing));
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return rows.map((r: any) => ({
       id: r.id,
       user_id: r.user_id,
-      full_name: r.full_name || (r.role === "doctor" ? "Doctor" : "Clinic Doctor"),
+      full_name: r.full_name || (hasRole(parseRoleSet(r.roles) ?? [], "doctor") ? "Doctor" : "Clinic Doctor"),
       qualifications: r.qualifications || null,
       specialty: r.default_specialty || null,
     }));
@@ -161,7 +163,7 @@ export async function recordVisitVitals(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "vitals:edit");
+    assertPerm(ctx.roles, "vitals:edit");
     const session = ctx;
 
     // Validate vitals schema (a caller-sent recorded_by is stripped here)

@@ -24,7 +24,7 @@ async function PatientRecordLayout({ children, params }: { children: ReactNode; 
   let read: ProfileRead = { status: "missing" };
   try {
     const membership = await getActiveMembership();
-    if (hasPerm(membership.role, "patients:view")) {
+    if (hasPerm(membership.roles, "patients:view")) {
       ctx = await requireServiceContext("patients:view");
       read = await readPatientProfile(ctx, id, true);
       if (read.status === "error") throw new RecordLookupError();
@@ -36,7 +36,7 @@ async function PatientRecordLayout({ children, params }: { children: ReactNode; 
   }
   if (read.status !== "ok" || !ctx) notFound();
   return (
-    <ProfileProvider key={`${read.profile.patient.id}:${read.profile.patient.updatedAt ?? ""}`} profile={read.profile} role={ctx.role} tenantId={ctx.tenantId}>
+    <ProfileProvider key={`${read.profile.patient.id}:${read.profile.patient.updatedAt ?? ""}`} profile={read.profile} roles={ctx.roles} tenantId={ctx.tenantId}>
       <ChangedElsewhere domains={["schedule", "billing"]} basis={read.versions ?? undefined} />
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4" data-patient-record={read.profile.patient.id}>
         <ProfileHeader />

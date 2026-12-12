@@ -27,7 +27,7 @@ const CONTEXT: SessionContext = {
   userId: "11111111-1111-4111-8111-111111111111",
   sessionId: "22222222-2222-4222-8222-222222222222",
   tenantId: "33333333-3333-4333-8333-333333333333",
-  role: "receptionist",
+  roles: ["receptionist"],
   level: "full",
   pin: "33333333-3333-4333-8333-333333333333",
 };
@@ -49,7 +49,36 @@ describe("V2-09d session-context cookie", () => {
     const value = signContext(CONTEXT, SECRET, NOW);
     const verdict = verifyContext(value, SECRET, EXPECT, NOW + 10);
     expect(verdict).toEqual({ ok: true, context: CONTEXT, expiresAt: NOW + CONTEXT_COOKIE_TTL_SECONDS });
-    expect(Object.keys(payloadOf(value)).sort()).toEqual(["exp", "iat", "lvl", "pin", "role", "sid", "tid", "uid", "v"].sort());
+    expect(Object.keys(payloadOf(value)).sort()).toEqual(["exp", "iat", "lvl", "pin", "roles", "sid", "tid", "uid", "v"].sort());
+  });
+
+  it("CLQ-19: format 2 carries the role SET in the fixed order; a format-1 cookie (one role, v1 MAC domain) is refused", () => {
+    const multi = signContext({ ...CONTEXT, roles: ["receptionist", "nurse"] }, SECRET, NOW);
+    expect(payloadOf(multi)).toMatchObject({ v: 2, roles: ["nurse", "receptionist"] });
+    expect(verifyContext(multi, SECRET, EXPECT, NOW)).toMatchObject({ ok: true, context: { roles: ["nurse", "receptionist"] } });
+
+    // A cookie the previous release issued: v1, a single `role`, MAC under "clinicos.session-context.v1.".
+    const { roles: _r, ...rest } = payloadOf(multi);
+    void _r;
+    const v1Text = Buffer.from(JSON.stringify({ ...rest, v: 1, role: "owner" }), "utf8").toString("base64url");
+    const v1Mac = createHmac("sha256", SECRET).update("clinicos.session-context.v1.").update(v1Text).digest("base64url");
+    expect(verifyContext(`${v1Text}.${v1Mac}`, SECRET, EXPECT, NOW)).toEqual({ ok: false, reason: "signature" });
+    // Even signed under the v2 domain, a v1 shape is malformed.
+    const v1Under2 = createHmac("sha256", SECRET).update("clinicos.session-context.v2.").update(v1Text).digest("base64url");
+    expect(verifyContext(`${v1Text}.${v1Under2}`, SECRET, EXPECT, NOW)).toEqual({ ok: false, reason: "malformed" });
+  });
+
+  it("CLQ-19: a signed set that is not a valid, canonical role set is refused (never repaired)", () => {
+    const signWith = (roles: unknown) => {
+      const text = Buffer.from(JSON.stringify({ ...payloadOf(signContext(CONTEXT, SECRET, NOW)), roles }), "utf8").toString("base64url");
+      return `${text}.${createHmac("sha256", SECRET).update("clinicos.session-context.v2.").update(text).digest("base64url")}`;
+    };
+    for (const roles of [[], ["superuser"], ["nurse", "nurse"], ["owner", "doctor"], ["receptionist", "nurse"], "nurse", null]) {
+      expect(verifyContext(signWith(roles), SECRET, EXPECT, NOW), JSON.stringify(roles)).toEqual({ ok: false, reason: "malformed" });
+    }
+    expect(verifyContext(signWith(["nurse", "receptionist"]), SECRET, EXPECT, NOW).ok).toBe(true);
+    // An invalid set is signed as [] and so never verifies.
+    expect(verifyContext(signContext({ ...CONTEXT, roles: ["owner", "admin"] }, SECRET, NOW), SECRET, EXPECT, NOW)).toEqual({ ok: false, reason: "malformed" });
   });
 
   it("the pin is compared case-insensitively, and an absent pin binds to no pin", () => {
@@ -63,7 +92,7 @@ describe("V2-09d session-context cookie", () => {
 
   it("signature: a changed payload, a changed MAC or another key is refused", () => {
     const value = signContext(CONTEXT, SECRET, NOW);
-    const escalated = resign({ ...payloadOf(value), role: "owner" });
+    const escalated = resign({ ...payloadOf(value), roles: ["owner"] });
     expect(verifyContext(escalated, SECRET, EXPECT, NOW)).toEqual({ ok: false, reason: "signature" });
     const otherClinic = resign({ ...payloadOf(value), tid: "44444444-4444-4444-8444-444444444444" });
     expect(verifyContext(otherClinic, SECRET, EXPECT, NOW)).toEqual({ ok: false, reason: "signature" });
@@ -90,7 +119,7 @@ describe("V2-09d session-context cookie", () => {
     const long = signContext(CONTEXT, SECRET, NOW);
     const p = payloadOf(long);
     const text = Buffer.from(JSON.stringify({ ...p, exp: NOW + CONTEXT_COOKIE_TTL_SECONDS + 1 }), "utf8").toString("base64url");
-    const mac = createHmac("sha256", SECRET).update("clinicos.session-context.v1.").update(text).digest("base64url");
+    const mac = createHmac("sha256", SECRET).update("clinicos.session-context.v2.").update(text).digest("base64url");
     expect(verifyContext(`${text}.${mac}`, SECRET, EXPECT, NOW)).toEqual({ ok: false, reason: "expired" });
   });
 

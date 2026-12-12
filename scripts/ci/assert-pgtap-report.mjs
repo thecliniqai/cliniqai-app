@@ -253,6 +253,15 @@
  *           14 were already on feature/v2 above its 13857 floor (every other file's count equals its 62eb38c5 plan).
  *  14053 — CLQ batch 3 review fixes: 14051 + clq16_reminder_limit 2 (46 -> 48: a processing reminder counts toward the limit, a failed one
  *           does not) = 14053 (126 database files; measured after a db reset).
+ *  14704 — CLQ-19 (000199 multi-role staff): 13857 + clq19_multi_role 97 (new file, required) + authz_matrix 736 (8832 -> 9568: the
+ *           multi-role principal legs, generated) + 14 from files changed since the last measurement without a floor raise = 14704
+ *           (125 database files; measured on the lane stack after a db reset).
+ *  14718 — CLQ-19 review fixes (000199 edited in place before any shared apply): clq19_multi_role 97 -> 111 (change_member_role closed,
+ *           D6 open work, Make owner to {owner}, reactivate lock, CASE role scan); remove_member, review_fixes_11 and definer_functions
+ *           rewritten in place for the closed change_member_role (same counts) = 14718 (125 database files; lane, after a db reset).
+ *  14908 — feature/v2 (CLQ batch 3, 14053) merged into CLQ-19: 14053 + CLQ-19's 847 (14718 - 13857 less the 14 both lines counted)
+ *           + authz_matrix 8 (9664 -> 9672: the multi-role principal legs on ops.reminder_limit_warnings, generated) = 14908
+ *           (127 database files; measured on the lane stack after a db reset).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -264,7 +273,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 14053;
+export const FLOOR = 14908;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -473,6 +482,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/clq18_specialties.test.sql",
   // CLQ-16 (000198)
   "supabase/tests/database/clq16_reminder_limit.test.sql",
+  // CLQ-19 (000199)
+  "supabase/tests/database/clq19_multi_role.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

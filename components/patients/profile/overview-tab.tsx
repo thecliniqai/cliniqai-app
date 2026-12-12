@@ -17,7 +17,7 @@ import {
 import { reloadPatientAllergies, setPatientAiObjectionAction } from "@/features/patients/profile-actions";
 import { clinicDateText } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
-import { hasPerm } from "@/lib/permissions";
+import { hasAnyRole, hasPerm } from "@/lib/permissions";
 import { useConfirmedCommand } from "@/lib/query/mutations";
 import { formatTenDigitsDisplay } from "@/lib/utils/phone";
 import { useProfile } from "./profile-context";
@@ -39,15 +39,15 @@ const NOT_RECORDED = <span className="text-fg-muted">Not recorded</span>;
  * record.
  */
 export function OverviewTab() {
-  const { profile, role, setPatient } = useProfile();
+  const { profile, roles, setPatient } = useProfile();
   const timeZone = useClinicTimeZone();
   const p = profile.patient;
   const [allergyOpen, setAllergyOpen] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
-  const canEditAllergies = p.clinical && hasPerm(role, "patients:edit") && !p.erased;
+  const canEditAllergies = p.clinical && hasPerm(roles, "patients:edit") && !p.erased;
   // Setting an objection: anyone who edits patients; clearing one: a doctor, the front desk or the owner (AI §4.6; database rule, 000092 / 000094).
-  const canClearObjection = role === "doctor" || role === "receptionist" || role === "owner";
-  const canToggleAi = hasPerm(role, "patients:edit") && !p.erased && (!p.aiObjected || canClearObjection);
+  const canClearObjection = hasAnyRole(roles, ["doctor", "receptionist", "owner"]);
+  const canToggleAi = hasPerm(roles, "patients:edit") && !p.erased && (!p.aiObjected || canClearObjection);
 
   const ai = useConfirmedCommand<boolean, { aiObjected: boolean; aiObjectedAt: string | null }>({
     call: (objected, clientRequestId) => setPatientAiObjectionAction({ patientId: p.id, objected }, clientRequestId),

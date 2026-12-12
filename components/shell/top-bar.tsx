@@ -105,7 +105,7 @@ export function TopBar({
         className="md:hidden"
       />
       <NotificationBell />
-      <UserMenu userEmail={user.email} role={user.role} tenantName={clinicName} clinics={clinics} activeClinicId={activeClinicId} />
+      <UserMenu userEmail={user.email} roles={user.roles} tenantName={clinicName} clinics={clinics} activeClinicId={activeClinicId} />
     </header>
   );
 }

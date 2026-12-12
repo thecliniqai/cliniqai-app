@@ -226,7 +226,7 @@ describe("delete paths: no silent no-ops (05-04)", () => {
       dualCtx = async (actingIn) => ({
         userId: dual.userId,
         tenantId: owner.tenantId,
-        role: "doctor",
+        roles: ["doctor"],
         actorType: "user",
         db: await signInActingIn(dual.userEmail, actingIn),
       });

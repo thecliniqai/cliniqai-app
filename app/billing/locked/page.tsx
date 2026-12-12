@@ -10,6 +10,7 @@ import { InvoiceList, type InvoiceRow } from "@/components/subscription/invoice-
 import { DeleteClinicSection, ExportSection } from "@/components/subscription/export-section";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
+import { hasRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +66,7 @@ export default async function LockedOwnerPage() {
       <p className="rounded-lg bg-sunken px-3 py-2" role="note">
         {t.data_safe}
       </p>
-      {membership.role === "owner" && subscription && (subscription.status === "expired" || subscription.status === "archived") ? (
+      {hasRole(membership.roles, "owner") && subscription && (subscription.status === "expired" || subscription.status === "archived") ? (
         <BillingActions
           provider={serverEnv().BILLING_PROVIDER === "fake" ? "fake" : "razorpay"}
           status={subscription.status}
@@ -78,7 +79,7 @@ export default async function LockedOwnerPage() {
         <p>{t.renewal}</p>
       )}
       <InvoiceList invoices={(invoices ?? []) as InvoiceRow[]} />
-      {membership.role === "owner" && subscription && (subscription.status === "expired" || subscription.status === "archived") ? (
+      {hasRole(membership.roles, "owner") && subscription && (subscription.status === "expired" || subscription.status === "archived") ? (
         <>
           <ExportSection />
           <DeleteClinicSection tenantId={membership.tenantId} />

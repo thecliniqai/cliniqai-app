@@ -102,7 +102,7 @@ describe("Doctor Availability & Shifts Management UI (REQ-appointment-booking, R
       } as any;
 
       const res = await updateDoctorAvailability(
-        mockCtx(mockSupabase, { userId: "user-1", tenantId: "tenant-1", role: "doctor" }),
+        mockCtx(mockSupabase, { userId: "user-1", tenantId: "tenant-1", roles: ["doctor"] }),
         {
           membership_id: "membership-1",
           availability_schedule: DEFAULT_WEEKLY_SCHEDULE,
@@ -138,7 +138,7 @@ describe("Doctor Availability & Shifts Management UI (REQ-appointment-booking, R
       } as any;
 
       const res = await updateDoctorAvailability(
-        mockCtx(mockSupabase, { userId: "doctor-1-uuid", tenantId: "tenant-1", role: "doctor" }),
+        mockCtx(mockSupabase, { userId: "doctor-1-uuid", tenantId: "tenant-1", roles: ["doctor"] }),
         {
           membership_id: "membership-2",
           availability_schedule: DEFAULT_WEEKLY_SCHEDULE,
@@ -202,7 +202,7 @@ describe("Doctor Availability & Shifts Management UI (REQ-appointment-booking, R
       } as any;
 
       const res = await updateDoctorAvailability(
-        mockCtx(mockSupabase, { userId: "owner-uuid", tenantId: "tenant-1", role: "owner" }),
+        mockCtx(mockSupabase, { userId: "owner-uuid", tenantId: "tenant-1", roles: ["owner"] }),
         {
           membership_id: "membership-2",
           availability_schedule: DEFAULT_WEEKLY_SCHEDULE,
@@ -216,19 +216,19 @@ describe("Doctor Availability & Shifts Management UI (REQ-appointment-booking, R
   describe("3. Slot Duration Configuration", () => {
     it("validates slot duration boundaries (5 to 120 mins; AR-L3)", async () => {
       const resJustAbove = await updateDoctorSlotDuration(
-        mockCtx({}, { userId: "u1", tenantId: "t1", role: "doctor" }),
+        mockCtx({}, { userId: "u1", tenantId: "t1", roles: ["doctor"] }),
         { membership_id: "mem-1", default_slot_duration_minutes: 121 }
       );
       expect(resJustAbove.success).toBe(false);
 
       const resTooLow = await updateDoctorSlotDuration(
-        mockCtx({}, { userId: "u1", tenantId: "t1", role: "doctor" }),
+        mockCtx({}, { userId: "u1", tenantId: "t1", roles: ["doctor"] }),
         { membership_id: "mem-1", default_slot_duration_minutes: 2 }
       );
       expect(resTooLow.success).toBe(false);
 
       const resTooHigh = await updateDoctorSlotDuration(
-        mockCtx({}, { userId: "u1", tenantId: "t1", role: "doctor" }),
+        mockCtx({}, { userId: "u1", tenantId: "t1", roles: ["doctor"] }),
         { membership_id: "mem-1", default_slot_duration_minutes: 240 }
       );
       expect(resTooHigh.success).toBe(false);
@@ -266,7 +266,7 @@ describe("Doctor Availability & Shifts Management UI (REQ-appointment-booking, R
       } as any;
 
       const res = await updateDoctorSlotDuration(
-        mockCtx(mockSupabase, { userId: "user-1", tenantId: "tenant-1", role: "doctor" }),
+        mockCtx(mockSupabase, { userId: "user-1", tenantId: "tenant-1", roles: ["doctor"] }),
         { membership_id: "membership-1", default_slot_duration_minutes: 30 }
       );
 

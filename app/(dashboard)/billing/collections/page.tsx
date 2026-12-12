@@ -49,8 +49,8 @@ async function BillingCollectionsPage(props: CollectionsPageProps) {
         pageNumber={pageNumber}
         data={result.ok ? result.value : null}
         error={result.ok ? null : result.error.message}
-        canCollect={hasPerm(ctx.role, "billing:collect")}
-        canRefund={hasPerm(ctx.role, "billing:refund")}
+        canCollect={hasPerm(ctx.roles, "billing:collect")}
+        canRefund={hasPerm(ctx.roles, "billing:refund")}
       />
     </div>
   );

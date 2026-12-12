@@ -1,5 +1,6 @@
 "use server";
 
+import { primaryRole } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { forgetSessionContext, getActiveMembership, getSessionClaims } from "@/lib/auth/tenant";
@@ -24,7 +25,6 @@ import type {
 } from "./service";
 import { markAction } from "@/lib/observability/db-timing";
 import { DEFAULT_SPECIALTY, normaliseEnabled } from "@/features/clinics/specialties";
-import { requireRecentAuth } from "@/lib/auth/recent-auth";
 
 export type { ReminderSettings, UpdateReminderSettingsResult } from "./reminders-service";
 export type {
@@ -114,13 +114,8 @@ export async function updateStaffMember(input: StaffEditInput): Promise<UpdateSt
   await markAction("settings.update_staff_member");
   const resolved = await resolveServiceContext("clinic:manage", "full", { sensitive: "staff.role_edit" });
   if (!resolved.ok) return { success: false, error: resolved.error };
-  // D-11 (V2-11 11-04): an owner or admin grant needs recent authentication (lib/auth/recent-auth.ts).
-  if (input?.role === "owner" || input?.role === "admin") {
-    const recent = await requireRecentAuth("staff.role_edit", "sensitive");
-    if (!recent.ok) return { success: false, error: recent.error };
-  }
   const result = await settingsService.updateStaffMember(resolved.ctx, input);
-  // V2-09d: a role may have changed (the caller's own included): this device's session context is read again.
+  // CLQ-19: a profile edit (no role change); the caller's own name may have changed, so this device's session context is read again.
   if (result.success) await forgetSessionContext();
   return result;
 }
@@ -146,7 +141,7 @@ export async function getMyProfile() {
   const [{ data: member }, { data: tenant }, enabled] = await Promise.all([
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (supabase.from("memberships") as any)
-      .select("id, user_id, tenant_id, role, full_name, phone, qualifications, medical_council_reg_no, default_specialty, default_slot_duration_minutes, availability_schedule, created_at")
+      .select("id, user_id, tenant_id, role, roles, full_name, phone, qualifications, medical_council_reg_no, default_specialty, default_slot_duration_minutes, availability_schedule, created_at")
       .eq("tenant_id", membership.tenantId)
       .eq("user_id", membership.userId)
       .single(),
@@ -167,8 +162,9 @@ export async function getMyProfile() {
       id: "",
       user_id: membership.userId,
       tenant_id: membership.tenantId,
-      role: membership.role,
+      role: primaryRole(membership.roles) ?? "receptionist",
       created_at: new Date().toISOString(),
+      roles: [...membership.roles],
     }) as Membership,
     tenant: (tenant || { id: membership.tenantId, name: "Clinic" }) as { id: string; name: string },
     enabledSpecialties: enabled.error || !Array.isArray(enabled.data) ? [DEFAULT_SPECIALTY] : normaliseEnabled(enabled.data),

@@ -114,7 +114,7 @@ async function handleGet(request?: NextRequest) {
     {
       deploymentId: deploymentInfo().deploymentId,
       accessLevel,
-      redirect: accessRedirect(membership.role, accessLevel),
+      redirect: accessRedirect(membership.roles, accessLevel),
     },
     { status: 200, headers: NO_STORE },
   );

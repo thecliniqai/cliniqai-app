@@ -12,6 +12,7 @@ import { parseRefunds, RefundList } from "@/components/subscription/refund-list"
 import { DeleteClinicSection, ExportSection } from "@/components/subscription/export-section";
 import { AiComingSoonRow } from "@/components/clinical/ai-coming-soon-row";
 import { couponLine } from "@/features/subscriptions/coupon-copy";
+import { hasRole, parseRoleSet } from "@/lib/permissions";
 
 /**
  * Settings → Plan & billing (V2-13b 13B-05; SUB §5.1 step 5, §5.3, §8.2; DR7 the owner manages billing alone). Owner/admin read it;
@@ -89,14 +90,15 @@ async function BillingSettingsPage() {
   const charge = formatINR(overview.price?.chargePaise ?? 176_882);
   const { data: me } = await supabase.auth.getClaims();
   const userId = (me?.claims as { sub?: string } | undefined)?.sub;
-  const { data: role } = await supabase
+  const { data: membership } = await supabase
     .from("memberships")
-    .select("role")
+    .select("roles")
     .eq("tenant_id", overview.tenantId)
     .eq("user_id", userId ?? "")
     .eq("status", "active")
-    .maybeSingle<{ role: string }>();
-  const isOwner = role?.role === "owner";
+    .maybeSingle<{ roles: unknown }>();
+  // CLQ-19: decided on the role set (owner is never combined with another role).
+  const isOwner = hasRole(parseRoleSet(membership?.roles) ?? [], "owner");
 
   return (
     <div className="space-y-6 max-w-3xl" data-testid="billing-settings">

@@ -64,7 +64,7 @@ const searchRowSchema = z.object({
  */
 export async function searchMedicines(ctx: ServiceContext, query: string, limit = MEDICINE_SEARCH_LIMIT): Promise<SearchMedicinesResult> {
   try {
-    assertPerm(ctx.role, "prescriptions:edit");
+    assertPerm(ctx.roles, "prescriptions:edit");
     const cleanQuery = query.trim().slice(0, MEDICINE_QUERY_MAX).trim();
     if (cleanQuery === "") return { success: true, results: [] };
 
@@ -127,7 +127,7 @@ export type ChangePrescriptionResult =
  */
 export async function changePrescription(ctx: ServiceContext, input: ChangePrescriptionInput): Promise<ChangePrescriptionResult> {
   try {
-    assertPerm(ctx.role, "prescriptions:edit");
+    assertPerm(ctx.roles, "prescriptions:edit");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to update the prescription.", "prescriptions.change.failed") };
   }
@@ -223,8 +223,8 @@ async function readSkippedItems(ctx: ServiceContext, ids: string[]): Promise<Pre
  */
 export async function repeatVisitPlan(ctx: ServiceContext, input: RepeatVisitPlanInput): Promise<RepeatVisitPlanResult> {
   try {
-    assertPerm(ctx.role, "prescriptions:edit");
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "prescriptions:edit");
+    assertPerm(ctx.roles, "consultations:edit");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to repeat the last visit.", "prescriptions.repeat.failed") };
   }
@@ -274,7 +274,7 @@ export async function saveDoctorProtocolTemplate(
   input: ProtocolTemplateInput
 ): Promise<SaveDoctorProtocolTemplateResult> {
   try {
-    assertPerm(ctx.role, "consultations:edit");
+    assertPerm(ctx.roles, "consultations:edit");
   } catch (err: unknown) {
     return { success: false, error: clientErrorMessage(err, "Failed to save protocol template.", "prescriptions.save_doctor_protocol_template.failed") };
   }
@@ -347,7 +347,7 @@ export async function getDoctorProtocolTemplates(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
 
     if (specialty && !SPECIALTY_SLUG.test(specialty)) {
       return { success: false, error: "Invalid specialty." };
@@ -398,7 +398,7 @@ export async function getVisitPrescription(ctx: ServiceContext, visitId: string)
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: rx, error: rxErr } = await (supabase.from("prescriptions") as any)
@@ -475,7 +475,7 @@ export async function sharePrescriptionViaWhatsApp(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "prescriptions:view");
+    assertPerm(ctx.roles, "prescriptions:view");
 
     // 1. Fetch prescription record joined with patient and tenant
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -585,7 +585,7 @@ export type GetRxAllergyContextResult = { success: true; context: RxAllergyConte
  */
 export async function getRxAllergyContext(ctx: ServiceContext, visitId: string): Promise<GetRxAllergyContextResult> {
   try {
-    assertPerm(ctx.role, "consultations:view");
+    assertPerm(ctx.roles, "consultations:view");
     if (!z.string().guid().safeParse(visitId).success) return { success: true, context: null };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (ctx.db as any).rpc("rx_allergy_context", { p_tenant_id: ctx.tenantId, p_visit_id: visitId });

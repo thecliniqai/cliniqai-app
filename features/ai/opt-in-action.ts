@@ -1,5 +1,6 @@
 "use server";
 
+import { hasRole } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { resolveServiceContext } from "@/lib/auth/context";
@@ -28,7 +29,7 @@ export async function setAiOptIn(input: unknown): Promise<AiOptInResult> {
   const resolved = await resolveServiceContext(undefined, undefined, { sensitive: "ai.opt_in" });
   // The guard's fixed texts (signed out, locked, no membership); a non-owner is refused below.
   if (!resolved.ok) return { ok: false, message: resolved.reason === "forbidden" ? OWNER_ONLY : resolved.error };
-  if (resolved.ctx.role !== "owner") return { ok: false, message: OWNER_ONLY };
+  if (!hasRole(resolved.ctx.roles, "owner")) return { ok: false, message: OWNER_ONLY };
   const recent = await requireRecentAuth("ai.opt_in", "sensitive");
   if (!recent.ok) return recent.reason === "RECENT_AUTH_REQUIRED" ? { ok: false, message: recent.error, code: "recent_auth_required" } : { ok: false, message: recent.error };
   const parsed = optInSchema.safeParse(input);

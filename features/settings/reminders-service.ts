@@ -35,7 +35,7 @@ export const REMINDER_WARNING_PERCENT = 80;
  * `private.reminder_month_limit` (migration 000198), read through RLS.
  */
 export async function getReminderSettings(ctx: ServiceContext): Promise<ReminderSettings | null> {
-  assertPerm(ctx.role, "clinic:manage");
+  assertPerm(ctx.roles, "clinic:manage");
   const db = ctx.db;
   const [{ data: config, error: configError }, { data: tenant }] = await Promise.all([
     db
@@ -105,7 +105,7 @@ export type UpdateReminderSettingsResult =
 
 export async function updateReminderSettings(ctx: ServiceContext, input: ReminderSettingsInput): Promise<UpdateReminderSettingsResult> {
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const parsed = reminderSettingsSchema.safeParse(input);
     if (!parsed.success) {
       const fieldErrors: Record<string, string[]> = {};

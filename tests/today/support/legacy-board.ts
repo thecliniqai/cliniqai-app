@@ -3,7 +3,7 @@
  * the model built in TypeScript. Test-only; the product reads `public.today_board`. Kept verbatim (renamed `legacyTodayBoard`) so the parity is checked
  * against the old behaviour for every role, not against a description of it.
  */
-import { assertPerm, hasPerm, ROLE_PERMISSIONS } from "@/lib/permissions";
+import { assertPerm, hasPerm, permissionsOf } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import type { VisitStatus } from "@/lib/db/types";
 import { clinicalNotesEmbed, embeddedClinicalNotes, CLINICAL_NOTES_EMBED_KEY } from "@/lib/db/clinical-notes";
@@ -105,16 +105,16 @@ export async function legacyTodayBoard(
   ctx: ServiceContext,
   options: LegacyBoardOptions = {}
 ): Promise<{ ok: true; board: TodayBoard } | { ok: false }> {
-  assertPerm(ctx.role, "appointments:view");
+  assertPerm(ctx.roles, "appointments:view");
   const now = options.now ?? new Date();
   const timeZone = options.timeZone ?? (await getTenantTimeZone(ctx.db, ctx.tenantId));
   const today = options.date ?? todayInTz(timeZone, now);
   const { startIso, endIsoExclusive } = dayWindowUtc(today, timeZone);
 
   const sees = {
-    allergies: hasPerm(ctx.role, "vitals:view") || hasPerm(ctx.role, "consultations:view"),
-    vitals: hasPerm(ctx.role, "consultations:view"),
-    billing: hasPerm(ctx.role, "billing:view"),
+    allergies: hasPerm(ctx.roles, "vitals:view") || hasPerm(ctx.roles, "consultations:view"),
+    vitals: hasPerm(ctx.roles, "consultations:view"),
+    billing: hasPerm(ctx.roles, "billing:view"),
   };
 
   const patientColumns = ["full_name", "phone", "sex", "age", "date_of_birth", ...(sees.allergies ? ["allergies"] : [])].join(", ");
@@ -167,10 +167,10 @@ export async function legacyTodayBoard(
     }
   }
 
-  const followUps = hasPerm(ctx.role, "appointments:edit") ? await readFollowUps(ctx, data, startIso, timeZone) : new Map<string, { date: string; booked: boolean }>();
+  const followUps = hasPerm(ctx.roles, "appointments:edit") ? await readFollowUps(ctx, data, startIso, timeZone) : new Map<string, { date: string; booked: boolean }>();
 
   const doctors = await getTenantDoctorMap(ctx);
-  const permissions = ROLE_PERMISSIONS[ctx.role];
+  const permissions = [...permissionsOf(ctx.roles)];
   const todayYmd = todayInTz(timeZone, now);
 
   const rows: TodayRow[] = data.map((v) => {

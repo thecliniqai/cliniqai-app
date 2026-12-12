@@ -95,7 +95,10 @@ describe("evidence --check", () => {
   it("CLI: --listing writes the artifact; --check exits 0 on it and 1 on a tampered copy", () => {
     const listingFile = path.join(tmp, "listing.json");
     const out = path.join(tmp, "out/backup-evidence.json");
-    fs.writeFileSync(listingFile, JSON.stringify(listing(FOUR)));
+    // The CLI stamps real time, so the fixture is dated relative to today (a fixed date ages out of retention).
+    const istDay = (back: number) => new Date(Date.now() + 330 * 60_000 - back * 86_400_000).toISOString().slice(0, 10);
+    const recent = [obj(istDay(2), "02:04"), obj(istDay(2), "14:05"), obj(istDay(1), "02:03"), obj(istDay(1), "14:06")];
+    fs.writeFileSync(listingFile, JSON.stringify(listing(recent)));
     const w = spawnSync("npx", ["tsx", "ops/backup/evidence.ts", "--listing", listingFile, "--prefix", "staging/", "--out", out], { cwd: ROOT, encoding: "utf8" });
     expect(w.status).toBe(0);
     const ok = spawnSync("npx", ["tsx", "ops/backup/evidence.ts", "--check", out, "--require", "keys_ok,retention_ok"], { cwd: ROOT, encoding: "utf8" });

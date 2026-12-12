@@ -49,6 +49,8 @@ const RAW_TOKEN = /^[0-9a-f]{64}$/;
 const INVITATION = z.object({
   id: z.string().guid(),
   role: z.string(),
+  // CLQ-19 (D9): every role the invitation grants (000199).
+  roles: z.array(z.string()).nullable().optional(),
   invited_address: z.string().email(),
   expires_at: z.string(),
   token_version: z.number().int(),
@@ -78,7 +80,7 @@ export function joinUrl(appUrl: string, rawToken: string): string {
 async function loadInvitation(db: JobsDb, id: string) {
   return db
     .from("invitations")
-    .select("id, role, invited_address, expires_at, token_version, consumed_at, revoked_at, tenants(name)")
+    .select("id, role, roles, invited_address, expires_at, token_version, consumed_at, revoked_at, tenants(name)")
     .eq("id", id)
     .maybeSingle();
 }
@@ -132,6 +134,7 @@ export function createEmailInviteHandler(options: EmailInviteOptions = {}): JobH
 
       const rendered = renderInviteEmail({
         clinicName: invitation.tenants?.name ?? "",
+        roles: invitation.roles ?? undefined,
         role: invitation.role,
         joinUrl: joinUrl(env.NEXT_PUBLIC_APP_URL, token),
         expiresAt: invitation.expires_at,

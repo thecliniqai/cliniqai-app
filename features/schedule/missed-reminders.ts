@@ -52,7 +52,7 @@ export async function listMissedReminders(
   ctx: ServiceContext,
   now: Date = new Date(),
 ): Promise<{ ok: true; zone: string; items: MissedReminder[] } | { ok: false }> {
-  assertPerm(ctx.role, "appointments:view");
+  assertPerm(ctx.roles, "appointments:view");
   const db = ctx.db;
   const { data: tenant } = await db.from("tenants").select("timezone").eq("id", ctx.tenantId).maybeSingle();
   const zone = resolveTimeZone((tenant as { timezone?: string | null } | null)?.timezone ?? null);

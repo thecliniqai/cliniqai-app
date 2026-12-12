@@ -168,7 +168,7 @@ describe("ADR-0005 V1: every \"use server\" export rejects an unauthenticated ca
 
     forgedClient = recording(getAdminClient() as object, forgedClientLog, "forgedClient");
     forgedSession = recording(
-      { userId: tenantB.userId, tenantId: tenantB.tenantId, role: "owner", actorType: "user" },
+      { userId: tenantB.userId, tenantId: tenantB.tenantId, roles: ["owner"], actorType: "user" },
       forgedSessionLog,
       "forgedSession"
     );

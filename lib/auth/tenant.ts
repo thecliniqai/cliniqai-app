@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { ACTIVE_TENANT_COOKIE, createClient } from "@/lib/supabase/server";
-import { UserRole } from "@/lib/db/types";
+import { parseRoleSet, type RoleSet } from "@/lib/permissions";
 import { DEFAULT_APP_ERROR_MESSAGES } from "@/lib/errors/app-error";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -98,7 +98,8 @@ const ACCESS_LEVELS: readonly TenantAccessLevel[] = ["full", "locked", "onboardi
 
 export interface ActiveMembership {
   tenantId: string;
-  role: UserRole;
+  /** CLQ-19: every role the member holds, canonical order; permissions are their union (`hasPerm(roles, …)`). */
+  roles: RoleSet;
   userId: string;
 }
 
@@ -303,14 +304,14 @@ export async function assertSessionLive(action: SensitiveAction): Promise<void> 
 /** One active membership of the caller, with its clinic's name and zone (RLS: own rows; the caller's clinics). */
 export interface ActiveMembershipRow {
   tenantId: string;
-  role: UserRole;
+  roles: RoleSet;
   clinicName: string | null;
   timeZone: string | null;
 }
 
 type MembershipQueryRow = {
   tenant_id: string;
-  role: UserRole;
+  roles: unknown;
   tenants: { name: string | null; timezone: string | null } | { name: string | null; timezone: string | null }[] | null;
 };
 
@@ -324,7 +325,7 @@ export async function listActiveMemberships(userId: string): Promise<ActiveMembe
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("memberships")
-      .select("tenant_id, role, tenants(name, timezone)")
+      .select("tenant_id, roles, tenants(name, timezone)")
       .eq("user_id", userId)
       .eq("status", "active")
       .returns<MembershipQueryRow[]>();
@@ -333,9 +334,13 @@ export async function listActiveMemberships(userId: string): Promise<ActiveMembe
       log.error({ event: "auth.membership_lookup.failed", code: errorTag(error), requestId: await getRequestId(), userId });
       throw new Error("Failed to resolve clinic membership.");
     }
-    return (data ?? []).map((m) => {
+    // CLQ-19: a row whose role list is not a valid set (never written by the database's CHECK) is not a membership the
+    // app acts on (fail closed: no roles, no clinic).
+    return (data ?? []).flatMap((m) => {
+      const roles = parseRoleSet(m.roles);
+      if (!roles) return [];
       const t = Array.isArray(m.tenants) ? m.tenants[0] : m.tenants;
-      return { tenantId: m.tenant_id, role: m.role, clinicName: t?.name ?? null, timeZone: t?.timezone ?? null };
+      return [{ tenantId: m.tenant_id, roles, clinicName: t?.name ?? null, timeZone: t?.timezone ?? null }];
     });
   });
 }
@@ -390,7 +395,7 @@ export async function contextCookieFor(
   const claims = await getSessionClaims();
   if (!claims.sessionId || claims.userId !== membership.userId) return null;
   const value = signContext(
-    { userId: membership.userId, sessionId: claims.sessionId, tenantId: membership.tenantId, role: membership.role, level, pin: normalisePin(pin) },
+    { userId: membership.userId, sessionId: claims.sessionId, tenantId: membership.tenantId, roles: membership.roles, level, pin: normalisePin(pin) },
     secret,
   );
   const secure = cookieSecureFor(await headers());
@@ -445,7 +450,7 @@ export async function getActiveMembership(
   if (!options.fresh && !options.fromDatabase) {
     const context = await contextFromCookie();
     if (context && (!targetTenantId || context.tenantId === targetTenantId.toLowerCase())) {
-      return { tenantId: context.tenantId, role: context.role, userId: claims.userId };
+      return { tenantId: context.tenantId, roles: context.roles, userId: claims.userId };
     }
   }
 
@@ -468,11 +473,11 @@ function selectMembership(memberships: ActiveMembershipRow[], targetTenantId: st
     if (!match) {
       throw new ActiveClinicMembershipEndedError();
     }
-    return { tenantId: match.tenantId, role: match.role, userId };
+    return { tenantId: match.tenantId, roles: match.roles, userId };
   }
 
   if (memberships.length === 1) {
-    return { tenantId: memberships[0].tenantId, role: memberships[0].role, userId };
+    return { tenantId: memberships[0].tenantId, roles: memberships[0].roles, userId };
   }
 
   // Multiple memberships: require explicit tenant selection rather than guessing (Plan 02 / Plan 05)

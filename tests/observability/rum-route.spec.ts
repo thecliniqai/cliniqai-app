@@ -38,7 +38,7 @@ beforeEach(() => {
   mocks.resolve.mockReset();
   mocks.rpc.mockReset();
   mocks.rpc.mockResolvedValue({ error: null });
-  mocks.resolve.mockResolvedValue({ ok: true, ctx: { userId: USER, tenantId: TENANT, role: "receptionist", actorType: "user", db: { rpc: mocks.rpc } } });
+  mocks.resolve.mockResolvedValue({ ok: true, ctx: { userId: USER, tenantId: TENANT, roles: ["receptionist"], actorType: "user", db: { rpc: mocks.rpc } } });
   rumBatchLimiter.reset();
 });
 
@@ -145,7 +145,7 @@ describe("POST /api/rum: flooding", () => {
   it(`429 past ${RUM_BATCHES_PER_MINUTE} batches a minute per user, and another user is not affected`, async () => {
     for (let i = 0; i < RUM_BATCHES_PER_MINUTE; i++) expect((await post({ samples: [SAMPLE] })).status).toBe(204);
     expect((await post({ samples: [SAMPLE] })).status).toBe(429);
-    mocks.resolve.mockResolvedValue({ ok: true, ctx: { userId: "00000000-0000-4000-8000-00000000a002", tenantId: TENANT, role: "doctor", actorType: "user", db: { rpc: mocks.rpc } } });
+    mocks.resolve.mockResolvedValue({ ok: true, ctx: { userId: "00000000-0000-4000-8000-00000000a002", tenantId: TENANT, roles: ["doctor"], actorType: "user", db: { rpc: mocks.rpc } } });
     expect((await post({ samples: [SAMPLE] })).status).toBe(204);
   });
 

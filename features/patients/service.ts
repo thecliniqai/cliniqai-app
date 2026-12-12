@@ -61,7 +61,7 @@ export async function updatePatient(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "patients:edit");
+    assertPerm(ctx.roles, "patients:edit");
     const session = ctx;
     const data = parseResult.data;
 
@@ -93,7 +93,7 @@ export async function updatePatient(
     const chronicChanged = chronicConditions !== undefined && !sameList(existing.chronic_conditions, chronicConditions);
     const allergiesAreChanged = allergiesChanged(existing.allergies, allergies);
     const clinicalFieldsChanged = allergiesAreChanged || chronicChanged;
-    const mayEditClinicalFields = hasPerm(ctx.role, "consultations:view");
+    const mayEditClinicalFields = hasPerm(ctx.roles, "consultations:view");
     if (clinicalFieldsChanged && !mayEditClinicalFields) {
       return { success: false, error: PATIENT_CLINICAL_FIELDS_FORBIDDEN_MESSAGE };
     }
@@ -176,7 +176,7 @@ async function readPatient(
   patientId: string,
   includeErased: boolean,
 ): Promise<{ patient: Patient } | null> {
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let query = (ctx.db.from("patients") as any).select("*").eq("id", patientId).eq("tenant_id", ctx.tenantId);
@@ -276,7 +276,7 @@ export type PatientSearchResult = { ok: true; patients: PatientHit[] } | { ok: f
  * empty list (the function decides). `{ ok: false }` when the database could not answer (logged by tag only).
  */
 export async function searchPatients(ctx: ServiceContext, query: string): Promise<PatientSearchResult> {
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
   const q = typeof query === "string" ? query.trim().slice(0, PATIENT_SEARCH_MAX_QUERY) : "";
   if (!q) return { ok: true, patients: [] };
   const { data, error } = await (ctx.db as any).rpc("search_patients", { p_query: q, p_limit: PATIENT_SEARCH_LIMIT });
@@ -309,7 +309,7 @@ export interface FindDuplicatesParams {
  * applies the 08-02 rules and every row is `possible`. Minimal projection plus the reasons; an unusable input is dropped, never an error.
  */
 export async function findDuplicates(ctx: ServiceContext, params: FindDuplicatesParams): Promise<DuplicateCandidate[]> {
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
   const phone = typeof params.phone === "string" ? params.phone.trim().slice(0, 30) : "";
   const name = typeof params.fullName === "string" ? params.fullName.trim().slice(0, 120) : "";
   const dob = typeof params.dob === "string" && isYmd(params.dob) ? params.dob : null;
@@ -336,7 +336,7 @@ export async function findDuplicates(ctx: ServiceContext, params: FindDuplicates
 
 export async function getPatients(ctx: ServiceContext): Promise<Patient[]> {
   const supabase = ctx.db;
-  assertPerm(ctx.role, "patients:view");
+  assertPerm(ctx.roles, "patients:view");
   const session = ctx;
 
   const { data, error } = await (supabase.from("patients") as any)

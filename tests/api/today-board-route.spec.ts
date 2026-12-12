@@ -13,13 +13,26 @@ import { TODAY_ROW_KEYS } from "@/features/today/schema";
 import { seedAccessFixtureClinic, seedTenantWithOwner, signInSeededUser, addMemberToTenant, type SeededTenant } from "../helpers/tenants";
 import { seedVisit } from "../helpers/billing-commands";
 
-const mockState = vi.hoisted(() => ({ client: null as unknown }));
+const mockState = vi.hoisted(() => ({ client: null as unknown, modes: [] as string[] }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => mockState.client,
 }));
 
+// CLQ-19 (D2): records the mode the route resolved for each read (the board itself is the real database read).
+vi.mock("@/features/today/queries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/today/queries")>();
+  return {
+    ...actual,
+    getTodayBoard: (ctx: Parameters<typeof actual.getTodayBoard>[0], options: Parameters<typeof actual.getTodayBoard>[1]) => {
+      mockState.modes.push(options?.mode ?? "front");
+      return actual.getTodayBoard(ctx, options);
+    },
+  };
+});
+
 import { GET } from "@/app/api/today/board/route";
+import { getAdminClient } from "../helpers/supabase-admin";
 
 const board = (query = "", headers: Record<string, string> = {}) => GET(new NextRequest(`http://localhost/api/today/board${query}`, { headers }));
 
@@ -27,6 +40,7 @@ let a: SeededTenant;
 let b: SeededTenant;
 let doctor: SeededTenant;
 let receptionist: SeededTenant;
+let frontAndTriage: SeededTenant;
 let visitOfOwner: string;
 let visitOfDoctor: string;
 let visitOfB: string;
@@ -36,6 +50,10 @@ beforeAll(async () => {
   b = await seedTenantWithOwner("Route Board B");
   doctor = await addMemberToTenant(a.tenantId, "doctor");
   receptionist = await addMemberToTenant(a.tenantId, "receptionist");
+  // CLQ-19: one member holding Receptionist + Nurse (the sync trigger derives `role`).
+  frontAndTriage = await addMemberToTenant(a.tenantId, "receptionist");
+  const { error } = await getAdminClient().from("memberships").update({ roles: ["nurse", "receptionist"] } as never).eq("tenant_id", a.tenantId).eq("user_id", frontAndTriage.userId);
+  if (error) throw new Error("could not give the synthetic member two roles");
   visitOfOwner = (await seedVisit(a, a.userId)).visitId;
   visitOfDoctor = (await seedVisit(a, doctor.userId)).visitId;
   visitOfB = (await seedVisit(b, b.userId)).visitId;
@@ -99,6 +117,19 @@ describe("GET /api/today/board", () => {
     expect(asReception.rows.map((r) => r.visitId).sort()).toEqual([visitOfOwner, visitOfDoctor].sort());
     const junk = await board("?mode=%00;drop");
     expect(junk.status).toBe(200);
+  });
+
+  it("CLQ-19 D2: a Receptionist + Nurse refreshing in front mode gets the front desk, whatever mode this device remembered", async () => {
+    mockState.client = frontAndTriage.client;
+    mockState.modes = [];
+    const front = await board("?mode=front", { cookie: "today_mode=triage" });
+    expect(front.status).toBe(200);
+    const triage = await board("?mode=triage", { cookie: "today_mode=front" });
+    expect(triage.status).toBe(200);
+    // No ?mode=: the mode remembered on this device, when the member may use it; else the first of their modes (front desk).
+    await board("", { cookie: "today_mode=triage" });
+    await board("", { cookie: "today_mode=doctor" });
+    expect(mockState.modes).toEqual(["front", "triage", "triage", "front"]);
   });
 
   it("09E-14a: a read made for another clinic (x-clinicos-tenant) is 409 CLINIC_CHANGED with a fixed body and no rows; the session's own clinic reads", async () => {

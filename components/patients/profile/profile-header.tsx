@@ -28,14 +28,14 @@ function countText(n: number | null, capped = false): string {
  * sub-routes; never prefetched: each tab's page reads on its own and only when opened). The counts come from the one profile read of the opening.
  */
 export function ProfileHeader() {
-  const { profile, role } = useProfile();
+  const { profile, roles } = useProfile();
   const pathname = usePathname();
   const p = profile.patient;
   const base = `/patients/${p.id}`;
   const [editOpen, setEditOpen] = useState(false);
   const [referOpen, setReferOpen] = useState(false);
-  const canEdit = hasPerm(role, "patients:edit") && !p.erased;
-  const canRefer = hasPerm(role, "consultations:edit") && !p.erased;
+  const canEdit = hasPerm(roles, "patients:edit") && !p.erased;
+  const canRefer = hasPerm(roles, "consultations:edit") && !p.erased;
 
   const facts = [
     p.age !== null ? `${p.age} yrs` : null,
@@ -46,10 +46,10 @@ export function ProfileHeader() {
   const tabs = [
     { href: base, current: pathname === base, label: "Overview", prefetch: false },
     { href: `${base}/visits`, current: pathname.startsWith(`${base}/visits`), label: `Visits${countText(profile.counts.visits, profile.counts.visitsCapped)}`, prefetch: false },
-    ...(hasPerm(role, "labs:view")
+    ...(hasPerm(roles, "labs:view")
       ? [{ href: `${base}/documents`, current: pathname.startsWith(`${base}/documents`), label: `Documents${countText(profile.counts.documents)}`, prefetch: false }]
       : []),
-    ...(hasPerm(role, "billing:view")
+    ...(hasPerm(roles, "billing:view")
       ? [{ href: `${base}/billing`, current: pathname.startsWith(`${base}/billing`), label: `Billing${countText(profile.counts.invoices)}`, prefetch: false }]
       : []),
     { href: `${base}/consent`, current: pathname.startsWith(`${base}/consent`), label: "Consent", prefetch: false },
@@ -81,7 +81,7 @@ export function ProfileHeader() {
               Edit details
             </Button>
           )}
-          {hasPerm(role, "appointments:edit") && !p.erased && (
+          {hasPerm(roles, "appointments:edit") && !p.erased && (
             <>
               <Link href={`/schedule?book=1&patient=${p.id}`} className={buttonClassName({ variant: "secondary", size: "sm" })}>
                 <CalendarPlus aria-hidden="true" className="size-4" />

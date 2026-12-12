@@ -39,7 +39,7 @@ export async function requireAccessDestination(path: AccessDestination): Promise
     throw err;
   }
   const level = await getTenantAccessLevel(membership.tenantId, { fresh: true });
-  const destination = accessRedirect(membership.role, level);
+  const destination = accessRedirect(membership.roles, level);
   if (destination !== path) redirect(destination ?? "/today");
   return { membership, level };
 }

@@ -173,6 +173,8 @@ describe("Staff Invitations & Join Flow (REQ-multi-tenancy, REQ-nfr-security)", 
   /**
    * V2-05 05-11b, H-INVITE (05a review RLS H-1, migration 000071). Before: an admin read the pending owner invitation's
    * token_hash through the Data API and redeemed it from a second account of their own, which became an owner.
+   * CLQ-19 (000199): a new owner invitation is refused for every writer, so the fixtures are admin invitations (the highest
+   * role an invitation can still grant); the bearer property under test does not depend on the role.
    */
   describe("H-INVITE: the invitation hash is not a bearer credential", () => {
     it("an admin cannot read token_hash through the Data API, but still lists the pending invitations", async () => {
@@ -182,7 +184,7 @@ describe("Staff Invitations & Join Flow (REQ-multi-tenancy, REQ-nfr-security)", 
         .from("invitations")
         .insert({
           tenant_id: tenantA.tenantId,
-          role: "owner",
+          role: "admin",
           invited_address: "partner-h-invite@example.com",
           token_hash: tokenHash,
           expires_at: expiresAt,
@@ -203,14 +205,14 @@ describe("Staff Invitations & Join Flow (REQ-multi-tenancy, REQ-nfr-security)", 
         .select("id, invited_address, role, expires_at, consumed_at")
         .eq("id", inv!.id);
       expect(list.error).toBeNull();
-      expect(list.data).toEqual([expect.objectContaining({ id: inv!.id, role: "owner" })]);
+      expect(list.data).toEqual([expect.objectContaining({ id: inv!.id, role: "admin" })]);
     });
 
     it("a second account holding the hash cannot redeem an invitation addressed to someone else", async () => {
       const { tokenHash, expiresAt } = generateInviteToken(7);
       await admin.from("invitations").insert({
         tenant_id: tenantA.tenantId,
-        role: "owner",
+        role: "admin",
         invited_address: "partner-h-invite-2@example.com",
         token_hash: tokenHash,
         expires_at: expiresAt,

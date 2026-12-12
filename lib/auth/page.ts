@@ -13,7 +13,7 @@ import {
 import { MembershipEnded } from "@/components/shell/membership-ended";
 import { DataReady } from "@/components/shell/data-ready";
 import { accessRedirect, LOCKED_STAFF_PATH } from "@/lib/auth/access-redirect";
-import type { UserRole } from "@/lib/db/types";
+import type { RoleSet } from "@/lib/permissions";
 
 /**
  * Dashboard page loaders and a session that is gone (V2-05 05-11c; root cause in the 05-02a record, "Open items").
@@ -62,13 +62,13 @@ export function isTenantLocked(err: unknown): err is TenantLockedError {
  */
 export async function redirectIfTenantLocked(err: unknown): Promise<void> {
   if (!isTenantLocked(err)) return;
-  let role: UserRole | null = null;
+  let roles: RoleSet | null = null;
   try {
-    role = (await getActiveMembership()).role;
+    roles = (await getActiveMembership()).roles;
   } catch {
     // The destination page resolves the membership again.
   }
-  redirect((role && accessRedirect(role, err.accessLevel)) || LOCKED_STAFF_PATH);
+  redirect((roles && accessRedirect(roles, err.accessLevel)) || LOCKED_STAFF_PATH);
 }
 
 /**

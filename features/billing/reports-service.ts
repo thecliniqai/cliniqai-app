@@ -63,7 +63,7 @@ export async function getDailyCollectionReport(
   endDateStr: string
 ): Promise<GetCollectionReportResult> {
   try {
-    assertPerm(ctx.role, "billing:view");
+    assertPerm(ctx.roles, "billing:view");
     // Two empty dates: the clinic's today (the database reads it in the clinic's zone; the page needs no zone read of its own).
     const today = startDateStr === "" && endDateStr === "";
     if (!today && (!isYmd(startDateStr) || !isYmd(endDateStr))) {

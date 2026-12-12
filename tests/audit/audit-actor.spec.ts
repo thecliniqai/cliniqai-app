@@ -94,7 +94,7 @@ describe("recordAudit through log_audit", () => {
     const inA = await signInActingIn(dual.userEmail, A.tenantId);
     const inB = await signInActingIn(dual.userEmail, B.tenantId);
     const entityId = randomUUID();
-    const ctxB = { userId: dual.userId, tenantId: B.tenantId, role: "receptionist" as const, actorType: "user" as const };
+    const ctxB = { userId: dual.userId, tenantId: B.tenantId, roles: ["receptionist"] as const, actorType: "user" as const };
 
     await expect(recordAudit({ ...ctxB, db: inA }, { action: "patient.view", entityType: "patient", entityId })).rejects.toThrow(
       "Audit log recording failed"

@@ -3,19 +3,29 @@
  * mints the token and sends through the e2e server's Mailpit sender), the link read from Mailpit, and the invitee's set-password on `/join`.
  * Synthetic addresses only (`@example.test`); the token is never printed.
  */
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect } from "../fixtures";
 import { mintRunnerToken } from "@/lib/jobs/auth";
 import { LOCAL_MAILPIT_API_URL } from "../../setup/test-env";
 import { E2E_JOBS_RUNNER_SECRET } from "./app-env";
 
-/** Opens the Invite sheet on the Team page and sends an invitation; waits for the confirmation toast. */
-export async function inviteFromTeam(page: Page, email: string, role: "doctor" | "nurse" | "receptionist" | "admin"): Promise<void> {
+export type InviteRole = "doctor" | "nurse" | "receptionist" | "admin";
+
+const ROLE_NAME: Record<InviteRole, string> = { admin: "Admin", doctor: "Doctor", nurse: "Nurse", receptionist: "Receptionist" };
+
+/** Ticks the given roles in the invite sheet's (or the role editor's) "Roles" checkbox group (CLQ-19). */
+export async function chooseRoles(scope: Locator, roles: readonly InviteRole[]): Promise<void> {
+  const group = scope.getByRole("group", { name: /^Roles/ });
+  for (const role of roles) await group.getByRole("checkbox", { name: ROLE_NAME[role], exact: true }).check();
+}
+
+/** Opens the Invite sheet on the Team page and sends an invitation for one or more roles (CLQ-19); waits for the confirmation toast. */
+export async function inviteFromTeam(page: Page, email: string, roles: InviteRole | readonly InviteRole[]): Promise<void> {
   await page.getByRole("button", { name: "Invite staff" }).click();
   const sheet = page.locator("[data-invite-sheet]");
   await expect(sheet).toBeVisible();
   await sheet.getByLabel(/^Email/).fill(email);
-  await sheet.getByLabel(/^Role/).selectOption(role);
+  await chooseRoles(sheet, typeof roles === "string" ? [roles] : roles);
   await sheet.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.getByText(`Invitation created for ${email}.`)).toBeVisible();
   await expect(page.locator("[data-invitation-row]").filter({ hasText: email })).toBeVisible();

@@ -1,12 +1,12 @@
-import { UserRole } from "@/lib/db/types";
 import type { RequiredAccess } from "@/lib/auth/tenant";
 import { resolveGuardedMembership } from "@/lib/auth/context";
 import type { GuardOptions } from "@/lib/auth/sensitive-actions";
-import { Permission } from "./index";
+import type { Permission, RoleSet } from "./index";
 
 export interface GuardedSession {
   tenantId: string;
-  role: UserRole;
+  /** CLQ-19: every role the member holds; permissions are their union. */
+  roles: RoleSet;
   userId: string;
 }
 
@@ -33,7 +33,7 @@ export async function requirePermission(
 
   return {
     tenantId: membership.tenantId,
-    role: membership.role,
+    roles: membership.roles,
     userId: membership.userId,
   };
 }

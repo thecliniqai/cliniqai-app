@@ -41,7 +41,7 @@ type Change = Partial<Record<keyof typeof HISTORY_FILTER_SPEC, string | undefine
 export function HistoryTab({ filters, pageNumber, data, error }: { filters: Filters; pageNumber: number; data: HistoryPage | null; error: string | null }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { role } = useProfile();
+  const { roles } = useProfile();
   const [addOpen, setAddOpen] = useState(false);
 
   const go = (changes: Change) => {
@@ -92,7 +92,7 @@ export function HistoryTab({ filters, pageNumber, data, error }: { filters: Filt
           ) : (
             <ol className="flex flex-col gap-3" aria-label="Visits">
               {data.rows.map((v) => (
-                <VisitCard key={v.id} visit={v} canOpenConsult={hasPerm(role, "consultations:view")} canPrintRx={hasPerm(role, "prescriptions:edit")} canReceipt={hasPerm(role, "billing:view")} />
+                <VisitCard key={v.id} visit={v} canOpenConsult={hasPerm(roles, "consultations:view")} canPrintRx={hasPerm(roles, "prescriptions:edit")} canReceipt={hasPerm(roles, "billing:view")} />
               ))}
             </ol>
           )}

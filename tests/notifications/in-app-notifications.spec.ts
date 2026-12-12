@@ -18,10 +18,10 @@ import {
 import { InAppNotificationItem } from "@/lib/db/types";
 
 describe("In-App Notification Center & Real-Time Alerts (REQ-reminders-notifications, T-05-08, T-05-09)", () => {
-  const doctorSession = { userId: "doc-1", tenantId: "tenant-A", role: "doctor" as const };
-  const receptionistSession = { userId: "rec-1", tenantId: "tenant-A", role: "receptionist" as const };
-  const ownerSession = { userId: "owner-1", tenantId: "tenant-A", role: "owner" as const };
-  const tenantBSession = { userId: "doc-2", tenantId: "tenant-B", role: "doctor" as const };
+  const doctorSession = { userId: "doc-1", tenantId: "tenant-A", roles: ["doctor"] as const };
+  const receptionistSession = { userId: "rec-1", tenantId: "tenant-A", roles: ["receptionist"] as const };
+  const ownerSession = { userId: "owner-1", tenantId: "tenant-A", roles: ["owner"] as const };
+  const tenantBSession = { userId: "doc-2", tenantId: "tenant-B", roles: ["doctor"] as const };
 
   const mockNotifications: InAppNotificationItem[] = [
     {

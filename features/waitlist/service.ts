@@ -66,7 +66,7 @@ export async function addToWaitlist(
     return { ok: false, error: appError("VALIDATION_FAILED", { message: parsed.error.issues[0]?.message ?? WAITLIST_COMMAND_MESSAGES.VALIDATION_FAILED }) };
   }
   if (!id.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: WAITLIST_COMMAND_MESSAGES.VALIDATION_FAILED }) };
-  if (!hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: WAITLIST_COMMAND_MESSAGES.FORBIDDEN }) };
   }
   const data = parsed.data;
@@ -109,7 +109,7 @@ export async function getWaitlistForDate(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "appointments:view");
+    assertPerm(ctx.roles, "appointments:view");
     const session = ctx;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -205,7 +205,7 @@ export async function promoteWaitlistEntry(
     return { ok: false, error: appError("VALIDATION_FAILED", { message: parsed.error.issues[0]?.message ?? WAITLIST_COMMAND_MESSAGES.VALIDATION_FAILED }) };
   }
   if (!id.success) return { ok: false, error: appError("VALIDATION_FAILED", { message: WAITLIST_COMMAND_MESSAGES.VALIDATION_FAILED }) };
-  if (!hasPerm(ctx.role, "appointments:edit")) {
+  if (!hasPerm(ctx.roles, "appointments:edit")) {
     return { ok: false, error: appError("FORBIDDEN", { message: WAITLIST_COMMAND_MESSAGES.FORBIDDEN }) };
   }
   const data = parsed.data;

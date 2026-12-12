@@ -146,7 +146,7 @@ describe("Supabase Auth unavailable (local stack, real session, failing /auth/v1
   it("getActiveMembership: AuthUnavailableError on an outage, UnauthenticatedError on a refusal (fresh check); V2-09d: the claims path needs no Auth call", async () => {
     blip.setMode("503");
     // V2-09d: the session comes from the verified JWT claims; an outage of GET /auth/v1/user does not reach it.
-    await expect(getActiveMembership()).resolves.toMatchObject({ tenantId: owner.tenantId, role: "owner" });
+    await expect(getActiveMembership()).resolves.toMatchObject({ tenantId: owner.tenantId, roles: ["owner"] });
     await expect(getActiveMembership(undefined, { fresh: true })).rejects.toBeInstanceOf(AuthUnavailableError);
     blip.setMode("network");
     await expect(getActiveMembership(undefined, { fresh: true })).rejects.toBeInstanceOf(AuthUnavailableError);
@@ -154,7 +154,7 @@ describe("Supabase Auth unavailable (local stack, real session, failing /auth/v1
     await expect(getActiveMembership(undefined, { fresh: true })).rejects.toBeInstanceOf(UnauthenticatedError);
     blip.setMode("ok");
     await blip.restoreSession();
-    await expect(getActiveMembership(undefined, { fresh: true })).resolves.toMatchObject({ tenantId: owner.tenantId, role: "owner" });
+    await expect(getActiveMembership(undefined, { fresh: true })).resolves.toMatchObject({ tenantId: owner.tenantId, roles: ["owner"] });
 
     // When the claims check itself needs Auth (an expired token's refresh, the JWKS fetch) and Auth cannot answer.
     for (const error of CLAIMS_OUTAGES) {

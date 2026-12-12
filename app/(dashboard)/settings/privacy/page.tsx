@@ -5,7 +5,7 @@ import { PRIVACY_SETTINGS_TITLE, registerFilterSchema } from "@/features/privacy
 import { getRetentionYears, listRequests } from "@/features/privacy/service";
 import { requireServiceContext } from "@/lib/auth/context";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
-import { hasPerm } from "@/lib/permissions";
+import { hasAnyRole, hasPerm } from "@/lib/permissions";
 
 export const metadata = {
   title: PRIVACY_SETTINGS_TITLE,
@@ -32,7 +32,7 @@ async function PrivacySettingsPage(props: PrivacySettingsPageProps) {
     await redirectIfTenantLocked(err);
     throw err;
   }
-  if ((ctx.role !== "owner" && ctx.role !== "admin") || !hasPerm(ctx.role, "privacy:request")) {
+  if (!hasAnyRole(ctx.roles, ["owner", "admin"]) || !hasPerm(ctx.roles, "privacy:request")) {
     return (
       <Card className="max-w-2xl" data-testid="privacy-settings-denied">
         <CardContent className="p-6">
@@ -47,7 +47,7 @@ async function PrivacySettingsPage(props: PrivacySettingsPageProps) {
 
   const params = await props.searchParams;
   const filter = registerFilterSchema.parse({ view: first(params.view), page: first(params.page) });
-  const isOwner = hasPerm(ctx.role, "privacy:decide");
+  const isOwner = hasPerm(ctx.roles, "privacy:decide");
   const [register, years] = await Promise.all([listRequests(ctx, filter), getRetentionYears(ctx)]);
 
   return (

@@ -530,7 +530,7 @@ describe("the subscription tables (SUB-01, since 05-09a)", () => {
     // 05-10a (Pitfall 7): a locked or onboarding owner/admin still reads the subscription (authz.billing_tenant_ids).
     for (const target of ["public.tenant_subscriptions", "public.subscription_events"]) {
       const readers = PRINCIPALS.filter((p) => outcome(target, "select", p.id) === "1").map((p) => p.id);
-      expect(readers, target).toEqual(["owner_a", "admin_a", "owner_a_locked", "admin_a_locked", "owner_a_onboarding", "admin_a_onboarding"]);
+      expect(readers, target).toEqual(["owner_a", "admin_a", "admin_doctor_a", "owner_a_locked", "admin_a_locked", "owner_a_onboarding", "admin_a_onboarding"]);
     }
   });
 
@@ -646,7 +646,7 @@ describe("the AI gating tables (AI-03, since 05-10c)", () => {
       for (const p of PRINCIPALS) expect(outcome(target, "select", p.id), `${target} ${p.id}`).toBe("denied");
     }
     const readers = PRINCIPALS.filter((p) => outcome("public.tenant_ai_settings", "select", p.id) === "1").map((p) => p.id);
-    expect(readers).toEqual(["owner_a", "admin_a", "doctor_a", "doctor2_a", "nurse_a", "receptionist_a", "dual_hdr_a"]);
+    expect(readers).toEqual(["owner_a", "admin_a", "doctor_a", "doctor2_a", "nurse_a", "receptionist_a", "admin_doctor_a", "front_nurse_a", "dual_hdr_a"]);
   });
 });
 

@@ -1,8 +1,8 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, DocumentShareResourceType, ShareTokenResourceType, UserRole } from "@/lib/db/types";
-import { hasPerm, type Permission } from "@/lib/permissions";
+import type { Database, DocumentShareResourceType, ShareTokenResourceType } from "@/lib/db/types";
+import { hasPerm, type Permission, type RoleSet } from "@/lib/permissions";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -27,8 +27,8 @@ export const SHARE_LINK_PERMISSIONS: Record<ShareTokenResourceType, readonly Per
   appointment: ["appointments:edit"],
 };
 
-export function canManageShareLink(role: UserRole, type: ShareTokenResourceType): boolean {
-  return SHARE_LINK_PERMISSIONS[type].some((perm) => hasPerm(role, perm));
+export function canManageShareLink(roles: RoleSet, type: ShareTokenResourceType): boolean {
+  return SHARE_LINK_PERMISSIONS[type].some((perm) => hasPerm(roles, perm));
 }
 
 /**

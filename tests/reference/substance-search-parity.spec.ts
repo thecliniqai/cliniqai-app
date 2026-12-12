@@ -146,7 +146,7 @@ describe("the helpers the twin rests on", () => {
 describe("the device path answers what the route's server path answers", () => {
   const typed = ["qzxref", "  Qzxref Al ", "QZXREF\u0007ALPHA", "qzxref   alpha", "ämoxqzxref", "qzxref%a", "qzxreflim", `qzxreflim${"x".repeat(70)}`, "  "];
   it.each(typed)("typed %j", async (value) => {
-    const ctx = { userId: doctor.userId, tenantId: clinic.tenantId, role: "doctor", actorType: "user", db: doctor.client } as unknown as ServiceContext;
+    const ctx = { userId: doctor.userId, tenantId: clinic.tenantId, roles: ["doctor"], actorType: "user", db: doctor.client } as unknown as ServiceContext;
     const server = await searchSubstances(ctx, value.trim().slice(0, 60), 12);
     if (!server.success) throw new Error("the server path failed");
     // The route answers [] without calling the service when the cleaned query is empty; the device path does too.

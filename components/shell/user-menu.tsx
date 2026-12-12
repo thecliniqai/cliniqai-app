@@ -10,10 +10,14 @@ import { InstallMenuItem } from "@/components/shell/install-entry";
 import { useUpdateCheck } from "@/components/shell/use-update-check";
 import { initialsOf } from "@/components/shell/shell-user";
 import { ClinicSwitchItems, type ClinicOption } from "@/components/shell/clinic-switcher";
+import { formatRoleList } from "@/features/staff/formatters";
+import { hasAnyRole } from "@/lib/permissions";
+import type { UserRole } from "@/lib/db/types";
 
 export interface UserMenuProps {
   userEmail: string;
-  role: string;
+  /** CLQ-19: every role held, shown in the fixed order (D10). */
+  roles: readonly UserRole[];
   tenantName: string;
   /** Every clinic the user belongs to and the open one: with two or more, the menu offers the others (V2-08 08-05, R-17). */
   clinics?: readonly ClinicOption[];
@@ -65,7 +69,7 @@ function SignOutForm({
   );
 }
 
-export function UserMenu({ userEmail, role, tenantName, clinics = [], activeClinicId = "" }: UserMenuProps) {
+export function UserMenu({ userEmail, roles, tenantName, clinics = [], activeClinicId = "" }: UserMenuProps) {
   const [signingOut, setSigningOut] = useState<"local" | "global" | "switch" | null>(null);
   // V2-11 11-05 (PWA_STRATEGY :473): "Check for updates" on every width (the More sheet has it on a phone too); the menu closes, the toast answers.
   const updates = useUpdateCheck();
@@ -103,9 +107,9 @@ export function UserMenu({ userEmail, role, tenantName, clinics = [], activeClin
     <Dropdown trigger={trigger} align="right" menuClassName="w-56">
       <div role="none" className="mb-1 border-b border-border px-2.5 py-2">
         <p className="truncate text-label font-semibold text-fg">{userEmail}</p>
-        <p className="mt-0.5 flex items-center gap-1 text-caption text-fg-muted capitalize">
+        <p className="mt-0.5 flex items-center gap-1 text-caption text-fg-muted">
           <Shield className="size-3 text-fg-icon" aria-hidden="true" />
-          <span>{role} · {tenantName}</span>
+          <span data-user-menu-roles="">{formatRoleList(roles) || "Staff member"} · {tenantName}</span>
         </p>
       </div>
 
@@ -113,7 +117,7 @@ export function UserMenu({ userEmail, role, tenantName, clinics = [], activeClin
         My Profile
       </DropdownLink>
 
-      {(role === "owner" || role === "admin") && (
+      {hasAnyRole(roles, ["owner", "admin"]) && (
         <DropdownLink href="/settings/clinic" icon={<Building aria-hidden="true" />}>
           Clinic Profile
         </DropdownLink>

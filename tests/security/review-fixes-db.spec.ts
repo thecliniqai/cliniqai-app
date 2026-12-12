@@ -223,14 +223,14 @@ describe("01-08 review fixes (000021)", () => {
         });
         // V2-05 05-02c: without billing:view an invoice link also needs the invoice's visit to be the caller's own
         // (a doctor's Sign & Bill message, R-7); the fixture invoice is the owner's visit.
-        const ownVisitOnly = type === "invoice" && !hasPerm(role, "billing:view");
-        if (canManageShareLink(role, type) && !ownVisitOnly) {
+        const ownVisitOnly = type === "invoice" && !hasPerm([role], "billing:view");
+        if (canManageShareLink([role], type) && !ownVisitOnly) {
           expect(error, `${role} ${type}`).toBeNull();
           expect((data as Array<{ token: string }>)[0].token).toMatch(/^[0-9a-f]{64}$/);
         } else {
           expect(error?.code, `${role} ${type}`).toBe("42501");
         }
-        if (canManageShareLink(role, type) && ownVisitOnly) {
+        if (canManageShareLink([role], type) && ownVisitOnly) {
           const ownVisit = await insertRow("visits", {
             tenant_id: A.owner.tenantId,
             patient_id: A.patient2Id,

@@ -96,7 +96,7 @@ import { ACCOUNT_SENSITIVE_ACTIONS, sensitiveEntryPoints, type SensitiveAction }
 import { CONTEXT_COOKIE } from "@/lib/auth/context-cookie";
 import { GET as sessionStatus } from "@/app/api/session-status/route";
 import { GET as dpdpExport } from "@/app/api/patients/[id]/export/route";
-import { inviteStaff, reactivateStaffAction, removeStaff, resendInvite, revokeInvite, suspendStaffAction, transferOwnershipAction } from "@/features/staff/actions";
+import { inviteStaff, reactivateStaffAction, removeStaff, resendInvite, revokeInvite, setMemberRoles, suspendStaffAction, transferOwnershipAction } from "@/features/staff/actions";
 import { updateClinicSettings, updateReminderSettings, updateRxPrintSettings, updateStaffMember, updateStatutorySettings } from "@/features/settings/actions";
 import { setReferralDirectoryListing } from "@/features/referrals/actions";
 import { createApiKey, listApiKeys, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
@@ -145,15 +145,16 @@ type Call = () => Promise<unknown>;
  * is what is under test; later validation may refuse them, which the control accepts as "past the guard").
  */
 const CASES: Record<string, Call> = {
-  "features/staff/actions.ts#inviteStaff": () => inviteStaff({ email: `sensitive-${randomUUID().slice(0, 8)}@example.com`, role: "doctor" }),
+  "features/staff/actions.ts#inviteStaff": () => inviteStaff({ email: `sensitive-${randomUUID().slice(0, 8)}@example.com`, roles: ["doctor"] }),
   "features/staff/actions.ts#resendInvite": () => resendInvite({ invitationId: randomUUID() }),
   "features/staff/actions.ts#revokeInvite": () => revokeInvite({ invitationId: randomUUID() }),
   "features/staff/actions.ts#removeStaff": () => removeStaff({ membershipId: randomUUID(), reason: "Synthetic removal" }),
   "features/staff/actions.ts#suspendStaffAction": () => suspendStaffAction({ membershipId: randomUUID() }, randomUUID()),
   "features/staff/actions.ts#reactivateStaffAction": () => reactivateStaffAction({ membershipId: randomUUID() }, randomUUID()),
   "features/staff/actions.ts#transferOwnershipAction": () => transferOwnershipAction({ membershipId: randomUUID(), stepDown: false }, randomUUID()),
+  "features/staff/actions.ts#setMemberRoles": () => setMemberRoles({ membershipId: randomUUID(), roles: ["doctor"], expectedRoles: ["nurse"] }, randomUUID()),
   "features/settings/actions.ts#updateStaffMember": () =>
-    updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", role: "doctor", default_specialty: "general_physician" } as never),
+    updateStaffMember({ membership_id: randomUUID(), full_name: "Synthetic Staff", default_specialty: "general_physician" } as never),
   "features/api-keys/actions.ts#createApiKey": () => createApiKey("Synthetic sensitive key", ["slots:read"]),
   "features/api-keys/actions.ts#revokeApiKey": () => revokeApiKey(randomUUID()),
   "features/api-keys/actions.ts#setApiEnabled": () => setApiEnabled(true),

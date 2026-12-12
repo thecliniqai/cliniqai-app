@@ -32,7 +32,7 @@ vi.mock("@/lib/permissions/guards", () => ({
   requirePermission: vi.fn().mockResolvedValue({
     tenantId: "00000000-0000-0000-0000-000000000001",
     userId: "00000000-0000-0000-0000-000000000002",
-    role: "owner",
+    roles: ["owner"],
   }),
 }));
 
@@ -62,7 +62,7 @@ describe("inviteStaff never exposes the invitation token", () => {
     async (nodeEnv) => {
       (process.env as Record<string, string | undefined>).NODE_ENV = nodeEnv;
 
-      const result = await inviteStaffMemberAction({ email: "colleague@example.com", role: "doctor" });
+      const result = await inviteStaffMemberAction({ email: "colleague@example.com", roles: ["doctor"] });
 
       expect(result).toEqual({ success: true, inviteId: "inv-mock-uuid-456", outcome: "sent" });
       // One invite_staff call with the session clinic, the address and the role; no token, hash or link is sent, and
@@ -71,7 +71,7 @@ describe("inviteStaff never exposes the invitation token", () => {
         { name: "rate_limit_hit", args: { p_policy: "invite.tenant" } },
         {
           name: "invite_staff",
-          args: { p_tenant: "00000000-0000-0000-0000-000000000001", p_email: "colleague@example.com", p_role: "doctor" },
+          args: { p_tenant: "00000000-0000-0000-0000-000000000001", p_email: "colleague@example.com", p_roles: ["doctor"] },
         },
       ]);
       expect(inserted).toHaveLength(0);

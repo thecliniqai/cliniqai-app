@@ -1,5 +1,6 @@
 "use server";
 
+import { hasRole } from "@/lib/permissions";
 import { resolveServiceContext } from "@/lib/auth/context";
 import { requireRecentAuth } from "@/lib/auth/recent-auth";
 import { headers } from "next/headers";
@@ -105,7 +106,7 @@ export async function validateCouponAction(input: unknown): Promise<ValidateCoup
   const resolved = await resolveServiceContext("clinic:manage", "billing");
   if (!resolved.ok) return { ok: false, message: resolved.error };
   const { ctx } = resolved;
-  if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
+  if (!hasRole(ctx.roles, "owner")) return { ok: false, message: t().owner_only };
   const code = codeOf(input);
   if (!code) return { ok: false, message: c().invalid };
   if (!(await couponBudget(ctx.db))) return { ok: false, message: c().invalid };
@@ -125,7 +126,7 @@ export async function startTrialCheckoutAction(input?: unknown): Promise<StartCh
   const resolved = await resolveServiceContext("clinic:manage", "billing");
   if (!resolved.ok) return { ok: false, message: resolved.error };
   const { ctx } = resolved;
-  if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
+  if (!hasRole(ctx.roles, "owner")) return { ok: false, message: t().owner_only };
   const code = codeOf(input);
   if (code === false) return { ok: false, message: c().invalid };
 
@@ -255,7 +256,7 @@ export async function verifyCheckoutAction(input: unknown): Promise<ConfirmCheck
   const resolved = await resolveServiceContext("clinic:manage", "billing");
   if (!resolved.ok) return refusedCheckout(resolved);
   const { ctx } = resolved;
-  if (ctx.role !== "owner") return { ok: false, message: t().owner_only };
+  if (!hasRole(ctx.roles, "owner")) return { ok: false, message: t().owner_only };
   const parsed = verifyCheckoutSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: t().verify_failed };
 
@@ -287,7 +288,7 @@ export type OwnerBillingResult = { ok: true; message: string } | Msg;
 const ownerOnly = async (sensitive: "billing.subscription.cancel" | "billing.mandate.change") => {
   const resolved = await resolveServiceContext("clinic:manage", "billing", { sensitive });
   if (!resolved.ok) return { ok: false as const, message: resolved.error };
-  if (resolved.ctx.role !== "owner") return { ok: false as const, message: t().owner_only };
+  if (!hasRole(resolved.ctx.roles, "owner")) return { ok: false as const, message: t().owner_only };
   const recent = await requireRecentAuth(sensitive, "sensitive");
   if (!recent.ok) {
     return recent.reason === "RECENT_AUTH_REQUIRED"

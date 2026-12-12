@@ -12,7 +12,7 @@ const B = "22222222-2222-4222-8222-222222222222";
 
 describe("query keys", () => {
   it("start with the tenant id and hold only ids and modes", () => {
-    for (const mode of modesOf("owner")) {
+    for (const mode of modesOf(["owner"])) {
       const key = queryKeys.today(A, mode);
       expect(key[0]).toBe(A);
       for (const part of key) expect(part).toMatch(/^[A-Za-z0-9-]+$/);

@@ -5,10 +5,10 @@
  * hiding a slot whose start has passed, by the device clock corrected by its offset to the server's `server_now` (display only; the commands refuse a past
  * or taken slot themselves).
  */
-import type { UserRole, VisitStatus } from "@/lib/db/types";
+import type { VisitStatus } from "@/lib/db/types";
 import { addDaysYmd, clockOf, isYmd, resolveTimeZone, todayInTz, weekdayOfYmd, ymdOf, zonedDateTimeToUtcIso } from "@/lib/datetime";
 import { emptyVersions, type Versions } from "@/lib/live/domains";
-import { hasPerm, ROLE_PERMISSIONS } from "@/lib/permissions";
+import { hasPerm, permissionsOf, type Permission, type RoleSet } from "@/lib/permissions";
 import { formatDoctorDisplayName } from "@/features/staff/formatters";
 import { rowActions } from "@/features/visits/state-machine";
 import { buildMonthDays, buildWeekGrid, rangeOfMonth, shiftMonth } from "./calendar";
@@ -184,7 +184,8 @@ export interface BuildOptions {
   week: boolean;
   /** Build the month grid (V2-09f; the range holds the month's six weeks). */
   month?: boolean;
-  role: UserRole;
+  /** CLQ-19: every role the viewer holds (permissions are their union). */
+  roles: RoleSet;
   userId: string;
   /** The device's clock now, corrected by its offset to the server (display only). */
   now: Date;
@@ -257,7 +258,7 @@ export function slotLoadOf(range: ScheduleRange, doctorId: string, date: string,
 interface DayContext {
   timeZone: string;
   nameOf: Map<string, string>;
-  permissions: (typeof ROLE_PERMISSIONS)[UserRole];
+  permissions: readonly Permission[];
   canEdit: boolean;
   now: Date;
 }
@@ -325,9 +326,10 @@ export function buildScheduleData(range: ScheduleRange, options: BuildOptions): 
   const doctorFilter = known.has(options.doctor) ? options.doctor : "all";
   const nameOf = new Map(doctors.map((d) => [d.id, d.name]));
   const shown = doctorFilter === "all" ? doctors : doctors.filter((d) => d.id === doctorFilter);
-  const permissions = ROLE_PERMISSIONS[options.role];
-  const canEdit = hasPerm(options.role, "appointments:edit");
-  const manages = hasPerm(options.role, "clinic:manage");
+  const roles: RoleSet = options.roles;
+  const permissions = [...permissionsOf(roles)];
+  const canEdit = hasPerm(roles, "appointments:edit");
+  const manages = hasPerm(roles, "clinic:manage");
   const ownsColumn = canEdit && known.has(options.userId);
   const block = { allowed: manages || ownsColumn, doctorId: manages || !ownsColumn ? null : options.userId };
   const ctx: DayContext = { timeZone, nameOf, permissions, canEdit, now: options.now };

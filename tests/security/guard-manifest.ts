@@ -485,6 +485,8 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/staff/actions.ts#reactivateStaffAction": "staff:invite",
   "features/staff/actions.ts#transferOwnershipAction": "staff:invite",
   "features/staff/actions.ts#reloadTeamPageAction": "staff:invite",
+  // CLQ-19 (D4; migration 000199): set_member_roles binds p_tenant_id to the active full clinic and re-reads the caller under the per-clinic lock.
+  "features/staff/actions.ts#setMemberRoles": "staff:invite",
   "features/terminology/actions.ts#addConsultationDiagnosis": "consultations:edit",
   "features/terminology/actions.ts#getVisitDiagnoses": "consultations:view",
   "features/terminology/actions.ts#removeConsultationDiagnosis": "consultations:edit",
@@ -592,6 +594,8 @@ export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
     "V2-11 11-03: the world's tenant-A membership is the caller's own, which suspend_member refuses (SELF_SUSPENSION), and suspending another member of the shared world would change the later legs; the success path, the role matrix and the other clinic are covered by supabase/tests/database/staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run (B's membership: not found).",
   "features/staff/actions.ts#reactivateStaffAction":
     "V2-11 11-03: the world holds no suspended member (reactivate_member answers MEMBER_NOT_SUSPENDED for an active one); covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
+  "features/staff/actions.ts#setMemberRoles":
+    "CLQ-19: the world's tenant-A membership is the caller's own and an owner (set_member_roles answers OWNER_VIA_TRANSFER: an owner row is never edited here), and changing another member of the shared world would change the later legs' roles; the success path, the role matrix, STALE_ROLES, LAST_ADMIN and the other clinic are covered by supabase/tests/database/clq19_multi_role.test.sql and tests/staff/multi-role-db.spec.ts. The forged-id variants still run (B's membership: not found).",
   "features/staff/actions.ts#transferOwnershipAction":
     "V2-11 11-03: the world's membership is the caller's own (TRANSFER_TARGET_INVALID) and a transfer would change the shared world's roles; covered by staff_lifecycle.test.sql and tests/staff/staff-lifecycle-db.spec.ts. The forged-id variants still run.",
   "features/privacy/actions.ts#decidePrivacyRequest":
@@ -656,7 +660,7 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   // V2-09e 09E-13 (R-13): the session bootstrap the shell holds in memory; any active member of a full clinic, display data only (allow-listed).
   "app/api/session/bootstrap/route.ts#GET": {
     kind: "session-bootstrap",
-    keys: ["profile", "clinic", "role", "doctors", "clinics", "rx_print", "versions"],
+    keys: ["profile", "clinic", "role", "roles", "doctors", "clinics", "rx_print", "versions"],
     nested: {
       profile: ["id", "full_name"],
       clinic: ["id", "name", "zone", "specialties"],

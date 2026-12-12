@@ -337,7 +337,7 @@ select is(pg_temp.seq(
                                 from public.invitations where tenant_id = 'c5120000-0000-4000-8000-00000000000c' and invited_address = 'c512-reinvite@example.test') || '|'
                           || (select count(*) from ops.jobs j join public.invitations i on j.payload ->> 'invitation_id' = i.id::text
                                where i.invited_address = 'c512-reinvite@example.test' and j.kind = 'email.invite')::text $$),
-  '{"role": "receptionist", "deduped": false, "replaced_role": "admin"}|admin:true,receptionist:false|2',
+  '{"role": "receptionist", "roles": ["receptionist"], "deduped": false, "replaced_role": "admin", "replaced_roles": ["admin"]}|admin:true,receptionist:false|2',
   'M-REINVITE: re-inviting as receptionist replaces the pending admin invitation (revoked), a new one is created and emailed');
 select is(pg_temp.seq(
     'c5120000-0000-4000-8000-000000000301', $$ select set_config('c512.first', public.invite_staff('c5120000-0000-4000-8000-00000000000c', 'c512-same@example.test', 'nurse') ->> 'id', true) $$,

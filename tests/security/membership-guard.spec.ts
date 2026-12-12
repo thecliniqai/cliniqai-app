@@ -114,144 +114,47 @@ describe("P0-02 membership guard (000019)", () => {
     });
   });
 
-  describe("TC-RLS-MEM-02/03: change_member_role", () => {
-    it("an admin cannot grant owner or admin", async () => {
+  // CLQ-19 (review 2026-12-11): the legacy single-role command is closed to every API role. It could collapse a multi-role
+  // member to one role and let an owner mint a co-owner outside transfer_ownership (PO D4 point 3); roles change only
+  // through set_member_roles, ownership only through transfer_ownership.
+  describe("TC-RLS-MEM-02/03: change_member_role is closed", () => {
+    it("no caller can execute it (owner, admin, receptionist, another clinic's owner) and nothing changes", async () => {
       const doctorRow = await membershipOf(doctor);
-      for (const target of ["owner", "admin"]) {
-        const { error } = await rpc(adminMember.client, "change_member_role", {
-          p_membership_id: doctorRow.id,
-          p_role: target,
-        });
-        expect(error?.message).toContain("owner_required");
-        expect(error?.code).toBe("42501");
+      const ownerRow = await membershipOf(owner);
+      const attempts: Array<[SeededTenant, string, string]> = [
+        [owner, doctorRow.id, "owner"],
+        [owner, ownerRow.id, "admin"],
+        [adminMember, doctorRow.id, "admin"],
+        [adminMember, doctorRow.id, "receptionist"],
+        [receptionist, (await membershipOf(receptionist)).id, "owner"],
+        [ownerB, doctorRow.id, "owner"],
+      ];
+      for (const [caller, id, role] of attempts) {
+        const { error } = await rpc(caller.client, "change_member_role", { p_membership_id: id, p_role: role });
+        expect(error?.code, `${role} by ${caller.userId}`).toBe("42501");
       }
       expect((await membershipOf(doctor)).role).toBe("doctor");
-    });
-
-    it("an admin cannot demote an owner", async () => {
-      const ownerRow = await membershipOf(owner);
-      const { error } = await rpc(adminMember.client, "change_member_role", {
-        p_membership_id: ownerRow.id,
-        p_role: "doctor",
-      });
-      expect(error?.message).toContain("owner_required");
       expect((await membershipOf(owner)).role).toBe("owner");
-    });
-
-    it("an admin can move a staff member between non-admin roles", async () => {
-      const nurseRow = await membershipOf(nurse);
-      const { error } = await rpc(adminMember.client, "change_member_role", {
-        p_membership_id: nurseRow.id,
-        p_role: "receptionist",
-      });
-      expect(error).toBeNull();
-      expect((await membershipOf(nurse)).role).toBe("receptionist");
-
-      const { error: backErr } = await rpc(adminMember.client, "change_member_role", {
-        p_membership_id: nurseRow.id,
-        p_role: "nurse",
-      });
-      expect(backErr).toBeNull();
-      expect((await membershipOf(nurse)).role).toBe("nurse");
-    });
-
-    it("a receptionist cannot change any role (including their own)", async () => {
-      const own = await membershipOf(receptionist);
-      const { error } = await rpc(receptionist.client, "change_member_role", {
-        p_membership_id: own.id,
-        p_role: "owner",
-      });
-      expect(error?.message).toContain("forbidden");
-      expect(error?.code).toBe("42501");
       expect((await membershipOf(receptionist)).role).toBe("receptionist");
-    });
-
-    it("an owner of another tenant gets not_found and nothing changes", async () => {
-      const doctorRow = await membershipOf(doctor);
-      const { error } = await rpc(ownerB.client, "change_member_role", {
-        p_membership_id: doctorRow.id,
-        p_role: "owner",
-      });
-      expect(error?.message).toContain("not_found");
-      expect((await membershipOf(doctor)).role).toBe("doctor");
-    });
-
-    it("rejects an unknown role", async () => {
-      const doctorRow = await membershipOf(doctor);
-      const { error } = await rpc(owner.client, "change_member_role", {
-        p_membership_id: doctorRow.id,
-        p_role: "superuser",
-      });
-      expect(error?.message).toContain("invalid_role");
-    });
-
-    it("the sole owner cannot demote themselves; with a second owner they can, and the change is audited", async () => {
-      const ownerRow = await membershipOf(owner);
-      const { error: lastErr } = await rpc(owner.client, "change_member_role", {
-        p_membership_id: ownerRow.id,
-        p_role: "admin",
-      });
-      expect(lastErr?.message).toContain("last_owner");
-      expect((await membershipOf(owner)).role).toBe("owner");
-
-      // Owner promotes the doctor to owner (happy path)...
-      const doctorRow = await membershipOf(doctor);
-      const { error: promoteErr } = await rpc(owner.client, "change_member_role", {
-        p_membership_id: doctorRow.id,
-        p_role: "owner",
-      });
-      expect(promoteErr).toBeNull();
-      expect((await membershipOf(doctor)).role).toBe("owner");
-
-      const { data: audit } = await admin
-        .from("audit_logs")
-        .select("actor_id, action, entity_id, metadata")
-        .eq("tenant_id", owner.tenantId)
-        .eq("action", "staff.member.role_change")
-        .eq("entity_id", doctorRow.id);
-      expect(audit).toHaveLength(1);
-      expect(audit![0].actor_id).toBe(owner.userId);
-      expect(audit![0].metadata).toMatchObject({ from_role: "doctor", to_role: "owner" });
-
-      // ...then the first owner may step down, and the second owner restores the original roles.
-      const { error: stepDownErr } = await rpc(owner.client, "change_member_role", {
-        p_membership_id: ownerRow.id,
-        p_role: "admin",
-      });
-      expect(stepDownErr).toBeNull();
-      expect((await membershipOf(owner)).role).toBe("admin");
-
-      const { error: restoreErr } = await rpc(doctor.client, "change_member_role", {
-        p_membership_id: ownerRow.id,
-        p_role: "owner",
-      });
-      expect(restoreErr).toBeNull();
-      const { error: restoreDocErr } = await rpc(owner.client, "change_member_role", {
-        p_membership_id: doctorRow.id,
-        p_role: "doctor",
-      });
-      expect(restoreDocErr).toBeNull();
-      expect((await membershipOf(owner)).role).toBe("owner");
-      expect((await membershipOf(doctor)).role).toBe("doctor");
     });
   });
 
-  describe("action level: updateStaffMember goes through the RPC", () => {
-    it("an admin setting role 'owner' gets success:false and the row is unchanged", async () => {
+  // CLQ-19: updateStaffMember is a profile edit only (roles change through set_member_roles); a role in its input is stripped.
+  describe("action level: updateStaffMember never changes a role", () => {
+    it("an admin sending role 'owner' with a name edit: the name saves, the role does not change", async () => {
       const doctorRow = await membershipOf(doctor);
       const res = await updateStaffMember(ctxFor(adminMember), {
         membership_id: doctorRow.id,
         full_name: "Changed By Admin",
         role: "owner",
       } as never);
-      expect(res.success).toBe(false);
-      if (!res.success) expect(res.error).toMatch(/owner/i);
+      expect(res.success).toBe(true);
       const after = await membershipOf(doctor);
       expect(after.role).toBe("doctor");
-      expect(after.full_name).not.toBe("Changed By Admin");
+      expect(after.full_name).toBe("Changed By Admin");
     });
 
-    it("an owner changing a role and profile through the service succeeds", async () => {
+    it("an owner sending another role for a nurse: the profile saves, the role stays nurse", async () => {
       const nurseRow = await membershipOf(nurse);
       const res = await updateStaffMember(ctxFor(owner), {
         membership_id: nurseRow.id,
@@ -260,29 +163,19 @@ describe("P0-02 membership guard (000019)", () => {
       } as never);
       expect(res.success).toBe(true);
       const after = await membershipOf(nurse);
-      expect(after.role).toBe("receptionist");
+      expect(after.role).toBe("nurse");
       expect(after.full_name).toBe("Synthetic Front Desk");
-
-      const back = await updateStaffMember(ctxFor(owner), {
-        membership_id: nurseRow.id,
-        full_name: "Synthetic Nurse",
-        role: "nurse",
-      } as never);
-      expect(back.success).toBe(true);
-      expect((await membershipOf(nurse)).role).toBe("nurse");
+      expect((await updateStaffMember(ctxFor(owner), { membership_id: nurseRow.id, full_name: "Synthetic Nurse" } as never)).success).toBe(true);
     });
 
-    it("the sole owner demoting themselves through the service is refused", async () => {
+    it("the sole owner sending role 'doctor' for themselves stays the owner", async () => {
       const ownerRow = await membershipOf(owner);
       const res = await updateStaffMember(ctxFor(owner), {
         membership_id: ownerRow.id,
         full_name: "Synthetic Owner",
         role: "doctor",
       } as never);
-      expect(res.success).toBe(false);
-      // V2-11 11-07 (D-11, review L-2): an owner's role change needs recent authentication first; this direct service call has no request
-      // session, so the gate refuses before the database's last-owner rule (still covered in remove_member.test.sql). Nothing changed.
-      if (!res.success) expect(res.error).toMatch(/sole clinic owner|confirm it's you/i);
+      expect(res.success).toBe(true);
       expect((await membershipOf(owner)).role).toBe("owner");
     });
   });
@@ -300,10 +193,11 @@ describe("P0-02 membership guard (000019)", () => {
     }
 
     it("an admin cannot invite an owner or an admin", async () => {
-      for (const role of ["owner", "admin"]) {
-        const { error } = await invite(adminMember, role);
-        expect(error?.code).toBe("42501");
-      }
+      // CLQ-19 (000199): an owner invitation is refused for everyone (ownership moves only by transfer).
+      const owner = await invite(adminMember, "owner");
+      expect([owner.error?.code, owner.error?.message]).toEqual(["P0001", "OWNER_VIA_TRANSFER"]);
+      const { error } = await invite(adminMember, "admin");
+      expect(error?.code).toBe("42501");
     });
 
     it("an admin can invite a doctor; an owner can invite an admin", async () => {

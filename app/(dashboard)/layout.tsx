@@ -107,7 +107,7 @@ export default async function DashboardLayout({
       : readSessionBootstrap(bootstrapDb, membership.tenantId);
   const [accessLevel, bootstrapResult] = await Promise.all([getTenantAccessLevel(membership.tenantId), bootstrapRead]);
   const bootstrap = bootstrapResult.ok ? bootstrapResult.bootstrap : null;
-  const destination = accessRedirect(membership.role, accessLevel);
+  const destination = accessRedirect(membership.roles, accessLevel);
   if (destination) {
     redirect(destination);
   }
@@ -139,7 +139,7 @@ export default async function DashboardLayout({
           <SessionShell
             fallback={{
               clinicName: clinicLabel(null),
-              role: membership.role,
+              roles: membership.roles,
               zone: null,
               clinics: [],
             }}
@@ -152,12 +152,12 @@ export default async function DashboardLayout({
               <LiveProvider tenantId={membership.tenantId}>
                 <BootstrapLiveBasis settings={bootstrap?.versions.settings ?? null} />
                 <ResumeRefresh />
-                <ReferenceSync catalogues={DEVICE_CATALOGUES.filter((c) => hasPerm(membership.role, CATALOGUE_PERMISSION[c]))} />
+                <ReferenceSync catalogues={DEVICE_CATALOGUES.filter((c) => hasPerm(membership.roles, CATALOGUE_PERMISSION[c]))} />
                 {children}
                 <FrontDeskSheets
-                  canRegister={hasPerm(membership.role, "patients:edit")}
-                  canWalkIn={hasPerm(membership.role, "appointments:edit")}
-                  canBook={hasPerm(membership.role, "appointments:edit")}
+                  canRegister={hasPerm(membership.roles, "patients:edit")}
+                  canWalkIn={hasPerm(membership.roles, "appointments:edit")}
+                  canBook={hasPerm(membership.roles, "appointments:edit")}
                 />
               </LiveProvider>
             </QueryScreens>

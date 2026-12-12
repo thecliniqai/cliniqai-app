@@ -106,7 +106,7 @@ describe("AR-M2b: a member of clinics A and C, acting in A, cannot reach C's row
     ctxA = {
       userId: member.userId,
       tenantId: ownerA.tenantId,
-      role: "doctor",
+      roles: ["doctor"],
       actorType: "user",
       db: await signInActingIn(member.userEmail, ownerA.tenantId),
     };

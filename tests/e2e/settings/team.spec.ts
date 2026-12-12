@@ -17,7 +17,7 @@ import { addMemberToTenant, seededUserPassword } from "../../helpers/tenants";
 import { psql } from "../../helpers/sql";
 import { guardedContext, switchUser, uiSignIn } from "../support/password-journeys";
 import { expectAxeClean, ownClinic, settled, WIDTHS } from "../registers/support";
-import { invitationLink, inviteFromTeam } from "../support/team-journey";
+import { chooseRoles, invitationLink, inviteFromTeam } from "../support/team-journey";
 import { ageDevice, completePasswordReauth, staleDevice } from "../support/reauth";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -132,7 +132,7 @@ test("D-11 (11-07b): an admin invitation, its resend, and suspending / reactivat
     await d.getByRole("button", { name: "Invite staff" }).click();
     const sheet = d.locator("[data-invite-sheet]");
     await sheet.getByLabel(/^Email/).fill(email);
-    await sheet.getByLabel(/^Role/).selectOption("admin");
+    await chooseRoles(sheet, ["admin"]);
     await sheet.getByRole("button", { name: "Send invitation" }).click();
     await expect(reauth(d)).toBeVisible({ timeout: 20_000 });
     expect(invitations()).toBe("0:0");

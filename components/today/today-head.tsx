@@ -9,6 +9,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { ModeSwitch } from "./doctor-mode";
 import { LiveBadge } from "@/components/shell/live-badge";
 import type { TodayMode } from "@/features/today/schema";
+import type { UserRole } from "@/lib/db/types";
 
 /**
  * The head of Today (V2-08 08-03a; 06-UI-SPEC §7): the date line ("Fri, 13 Nov 2026 · clinic time (IST)") with the live
@@ -28,6 +29,7 @@ export interface TodayHeadProps {
   canWalkIn: boolean;
   mode: TodayMode;
   modes: readonly TodayMode[];
+  roles: readonly UserRole[];
 }
 
 export function TodayHead({
@@ -41,6 +43,7 @@ export function TodayHead({
   canWalkIn,
   mode,
   modes,
+  roles,
 }: TodayHeadProps) {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -79,7 +82,7 @@ export function TodayHead({
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2 max-md:w-full md:ml-auto">
-          <ModeSwitch mode={mode} modes={modes} />
+          <ModeSwitch mode={mode} modes={modes} roles={roles} />
           {canWalkIn && (
             <Link href={sheetHref("walkin")} className={buttonClassName({ variant: "primary", size: "md" })} data-today-action="walk-in">
               <Users aria-hidden="true" className="size-4" />

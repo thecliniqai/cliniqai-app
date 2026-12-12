@@ -1,6 +1,7 @@
 /**
  * The staff invitation email (V2-05 05-07b, AUTH-06, AUTH_REDESIGN §3.2; R-30). Sent only by the `email.invite` job
- * handler, with a token minted at send time. Link-only: the clinic's name, the invited role, the `/join` link and the
+ * handler, with a token minted at send time. Link-only: the clinic's name, the invited roles (CLQ-19 D9: every role, "as
+ * Nurse and Receptionist"), the `/join` link and the
  * expiry (IST). No patient data, no storage URL, no inviter identity, no address other than the recipient's own.
  *
  * Every interpolated value is escaped in the HTML part; the clinic name is clamped to one line of at most 120
@@ -20,7 +21,10 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
 
 export interface InviteEmailInput {
   clinicName: string;
-  role: string;
+  /** CLQ-19 (D9): every role the invitation grants. */
+  roles?: readonly string[];
+  /** The single role of an invitation read without `roles` (pre-CLQ-19 rows); used only when `roles` is absent or empty. */
+  role?: string;
   /** The absolute `/join?token=…` link. */
   joinUrl: string;
   expiresAt: string;
@@ -67,9 +71,23 @@ export function roleLabel(role: string): string {
   return Object.hasOwn(ROLE_LABELS, role) ? ROLE_LABELS[role] : "Staff member";
 }
 
+/** Fixed display order (CLQ-19 D10): owner, admin, doctor, nurse, receptionist. */
+const ROLE_ORDER = ["owner", "admin", "doctor", "nurse", "receptionist"] as const;
+
+/**
+ * CLQ-19 (D9, D10): the invited roles as words, in the fixed order: "Doctor", "Nurse and Receptionist", "Administrator, Doctor
+ * and Nurse". Unknown values are left out; nothing known gives "Staff member". Only fixed labels, never input text.
+ */
+export function roleListLabel(roles: readonly string[]): string {
+  const words = ROLE_ORDER.filter((r) => roles.includes(r)).map((r) => ROLE_LABELS[r]!);
+  if (words.length === 0) return "Staff member";
+  if (words.length === 1) return words[0]!;
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
 export function renderInviteEmail(input: InviteEmailInput): RenderedInviteEmail {
   const clinic = oneLine(input.clinicName);
-  const role = roleLabel(input.role);
+  const role = input.roles && input.roles.length > 0 ? roleListLabel(input.roles) : roleLabel(input.role ?? "");
   const expiry = formatInviteExpiry(input.expiresAt);
   const subject = `You're invited to join ${clinic} on ClinicOS`;
 

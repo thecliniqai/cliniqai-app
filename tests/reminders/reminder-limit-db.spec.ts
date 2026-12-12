@@ -31,7 +31,7 @@ let a: SeededTenant;
 let b: SeededTenant;
 let patientA: string;
 
-const ctxOf = (t: SeededTenant): ServiceContext => ({ userId: t.userId, tenantId: t.tenantId, role: "owner", actorType: "user", db: t.client });
+const ctxOf = (t: SeededTenant): ServiceContext => ({ userId: t.userId, tenantId: t.tenantId, roles: ["owner"], actorType: "user", db: t.client });
 
 function recorder(fail = false): { sender: EmailSender; sent: EmailMessage[] } {
   const sent: EmailMessage[] = [];

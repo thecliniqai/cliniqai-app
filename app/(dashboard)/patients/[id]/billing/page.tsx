@@ -12,7 +12,7 @@ async function PatientBillingPage(props: { params: Promise<{ id: string }> }) {
   let read: Awaited<ReturnType<typeof readPatientInvoices>> | null = null;
   try {
     const membership = await getActiveMembership();
-    if (hasPerm(membership.role, "billing:view")) read = await readPatientInvoices(await requireServiceContext("billing:view"), id);
+    if (hasPerm(membership.roles, "billing:view")) read = await readPatientInvoices(await requireServiceContext("billing:view"), id);
   } catch (err) {
     redirectIfUnauthenticated(err);
     await redirectIfTenantLocked(err);

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { getActiveMembership } from "@/lib/auth/tenant";
 import { withPageAuth } from "@/lib/auth/page";
-import { hasPerm, type Permission } from "@/lib/permissions";
+import { hasPerm, hasRole, type Permission } from "@/lib/permissions";
 import { SettingsTabs } from "@/components/settings/settings-tabs";
 import { AI_SETTINGS_TITLE } from "@/lib/integrations/ai/terms";
 
@@ -21,8 +21,8 @@ const GROUPS: ReadonlyArray<{ href: string; label: string; permission: Permissio
 ];
 
 async function SettingsLayout({ children }: { children: ReactNode }) {
-  const { role } = await getActiveMembership();
-  const items = GROUPS.filter((g) => hasPerm(role, g.permission) && (!g.ownerOnly || role === "owner")).map(({ href, label }) => ({ href, label }));
+  const { roles } = await getActiveMembership();
+  const items = GROUPS.filter((g) => hasPerm(roles, g.permission) && (!g.ownerOnly || hasRole(roles, "owner"))).map(({ href, label }) => ({ href, label }));
   return (
     <div className="flex flex-col">
       <SettingsTabs items={items} />

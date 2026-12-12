@@ -1,9 +1,8 @@
 import "server-only";
 
-import { assertPerm } from "@/lib/permissions";
+import { assertPerm, hasAnyRole, hasRole, parseRoleSet, primaryRole, type RoleSet } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { recordAudit } from "@/lib/audit/audit";
-import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
 import { isUuid } from "@/lib/utils/filter-values";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { Tenant, Membership, ScheduleBlock } from "@/lib/db/types";
@@ -48,26 +47,6 @@ function toFieldErrors(issues: readonly { path: readonly PropertyKey[]; message:
   return fieldErrors;
 }
 
-/** Maps a change_member_role error (000019) to a message safe to show; never echoes database text. */
-function roleChangeErrorMessage(err: { message?: string; code?: string }): string {
-  const msg = err.message ?? "";
-  if (msg.includes("last_owner")) {
-    return "Cannot change role of the sole clinic owner. Assign another owner first.";
-  }
-  if (msg.includes("owner_required")) {
-    return "Only a clinic owner can grant or change the owner and admin roles.";
-  }
-  if (msg.includes("not_found")) {
-    return "Staff member not found or access denied.";
-  }
-  if (msg.includes("forbidden") || err.code === "42501") {
-    return "You do not have permission to change staff roles.";
-  }
-  return "Failed to update staff member role.";
-}
-
-const OWNER_ADMIN = new Set(["owner", "admin"]);
-
 /** Equal after trimming, with null/undefined/"" treated as the same empty value. */
 export const CREDENTIALS_SELF_OR_OWNER_MESSAGE =
   "Only the clinic owner or the staff member can change medical credentials.";
@@ -100,7 +79,7 @@ export function isSpecialtyRefusal(err: { code?: string | null; message?: string
 }
 
 function canManageOthers(ctx: ServiceContext): boolean {
-  return ctx.role === "owner" || ctx.role === "admin";
+  return hasAnyRole(ctx.roles, ["owner", "admin"]);
 }
 
 export type UpdateClinicSettingsResult =
@@ -114,7 +93,7 @@ export async function updateClinicSettings(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
 
     const parseResult = clinicSettingsSchema.safeParse(input);
@@ -240,7 +219,7 @@ export async function updateStatutorySettings(
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
 
     const parseResult = statutorySettingsSchema.safeParse(input);
@@ -301,7 +280,7 @@ export type UpdateRxPrintSettingsResult =
 export async function updateRxPrintSettings(ctx: ServiceContext, input: RxPrintSettingsInput): Promise<UpdateRxPrintSettingsResult> {
   const supabase = ctx.db;
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const parseResult = rxPrintSettingsSchema.safeParse(input);
     if (!parseResult.success) {
       return {
@@ -440,7 +419,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
   const supabase = ctx.db;
 
   try {
-    assertPerm(ctx.role, "clinic:manage");
+    assertPerm(ctx.roles, "clinic:manage");
     const session = ctx;
 
     const parseResult = staffEditSchema.safeParse(input);
@@ -469,21 +448,13 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
     const specialtyRefusal = await doctorSpecialtyRefusal(supabase, data.default_specialty, existing.default_specialty);
     if (specialtyRefusal) return { success: false, error: specialtyRefusal, fieldErrors: { default_specialty: [specialtyRefusal] } };
 
-    const roleChanging = data.role !== existing.role;
+    // CLQ-19: a profile edit only. Roles change only through the role editor (`setMemberRoles` / `set_member_roles`, 000199);
+    // the input has no role, so this edit can never collapse a multi-role member to one role. The target's role SET decides
+    // who may edit an owner's or admin's profile (the stored `role` is only its highest role).
+    const existingRoles: RoleSet = parseRoleSet(existing.roles) ?? [];
+    const existingOwnerOrAdmin = hasAnyRole(existingRoles, ["owner", "admin"]);
     const isSelf = existing.user_id === session.userId;
-    const isOwner = ctx.role === "owner";
-
-    // Owner/admin grants and changes to an owner/admin row are owner-only (change_member_role enforces it too); refuse
-    // before any write so a refused role change never leaves a half-applied edit (IR-L3).
-    if (roleChanging && !isOwner && (OWNER_ADMIN.has(data.role) || OWNER_ADMIN.has(existing.role))) {
-      return { success: false, error: roleChangeErrorMessage({ message: "owner_required" }) };
-    }
-    // V2-11 11-07 (D-11, review L-2): changing the role of an owner or an admin (a demotion included) needs recent authentication,
-    // before any write; the database repeats it (change_member_role, migration 000175).
-    if (roleChanging && (OWNER_ADMIN.has(data.role) || OWNER_ADMIN.has(existing.role))) {
-      const recent = await requireRecentAuth("staff.role_edit", "sensitive");
-      if (!recent.ok) return { success: false, error: recent.error };
-    }
+    const isOwner = hasRole(ctx.roles, "owner");
 
     // Profile columns only: `role`, `tenant_id` and `user_id` are not writable by `authenticated` (000019).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -517,7 +488,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       delete updatePayload.qualifications;
       delete updatePayload.medical_council_reg_no;
 
-      if (OWNER_ADMIN.has(existing.role)) {
+      if (existingOwnerOrAdmin) {
         if (
           !sameText(updatePayload.full_name, existing.full_name) ||
           !sameText(updatePayload.phone, existing.phone)
@@ -536,8 +507,6 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       updatePayload.availability_schedule = data.availability_schedule;
     }
 
-    // The profile update runs first: it is reversible and the more likely to fail (validation, RLS), so a failure
-    // here leaves the role unchanged (IR-L3).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: updated, error: updateErr } = await (supabase.from("memberships") as any)
       .update(updatePayload)
@@ -551,26 +520,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       return { success: false, error: "Failed to update staff member in database." };
     }
 
-    // Role changes go only through the change_member_role RPC (P0-02): it re-derives the tenant from the target row,
-    // allows owner/admin grants to owners only, enforces the last-owner guard under a lock and audits the change.
-    let membership = updated as Membership;
-    if (roleChanging) {
-      const { data: roleRow, error: roleErr } = await (
-        supabase.rpc as unknown as (
-          name: "change_member_role",
-          args: { p_membership_id: string; p_role: string }
-        ) => Promise<{ data: Membership | null; error: { message?: string; code?: string } | null }>
-      )("change_member_role", { p_membership_id: data.membership_id, p_role: data.role });
-
-      if (roleErr) {
-        if (roleErr.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("staff.role_edit") };
-        return {
-          success: false,
-          error: `Profile details were saved, but the role was not changed: ${roleChangeErrorMessage(roleErr)}`,
-        };
-      }
-      if (roleRow) membership = roleRow;
-    }
+    const membership = updated as Membership;
 
     await recordAudit(ctx, {
       action: "staff.member.update",
@@ -578,7 +528,7 @@ export async function updateStaffMember(ctx: ServiceContext, input: StaffEditInp
       entityId: data.membership_id,
       metadata: {
         target_user_id: existing.user_id,
-        role: data.role,
+        role: primaryRole(existingRoles),
         full_name: data.full_name,
       },
     });

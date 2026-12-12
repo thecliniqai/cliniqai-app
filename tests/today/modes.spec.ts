@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   groupIntoLanes,
   lanesOf,
+  hasModeToggle,
   modesOf,
+  todayModeCookieString,
+  TODAY_MODE_COOKIE,
   nextUp,
   resolveMode,
   rowButtons,
@@ -15,7 +18,7 @@ import {
   type TodayRow,
 } from "@/features/today/schema";
 import { rowActions } from "@/features/visits/state-machine";
-import { hasPerm, ROLE_PERMISSIONS } from "@/lib/permissions";
+import { hasPerm, permissionsOf } from "@/lib/permissions";
 import { readingToVitalsInput } from "@/features/visits/vitals-input";
 import { recordVitalsInputSchema } from "@/features/consultation/schema";
 import { toVitalsReading } from "@/features/today/queries";
@@ -29,7 +32,7 @@ const ROLES: UserRole[] = ["owner", "admin", "doctor", "receptionist", "nurse"];
 const STATUSES: VisitStatus[] = ["booked", "confirmed", "waiting", "in_consultation", "completed", "cancelled", "no_show"];
 
 function buttons(role: UserRole, status: VisitStatus, mode: "front" | "triage" | "doctor"): RowButton["kind"][] {
-  const actions = rowActions(ROLE_PERMISSIONS[role], { status, scheduledAt: status === "waiting" ? null : TODAY_SLOT }, NOW);
+  const actions = rowActions([...permissionsOf([role])], { status, scheduledAt: status === "waiting" ? null : TODAY_SLOT }, NOW);
   return rowButtons(mode, { status, actions }, hasPerm(role, "consultations:edit")).map((b) => b.kind);
 }
 
@@ -70,21 +73,55 @@ function row(over: Partial<TodayRow>): TodayRow {
 
 describe("modes by role (R-14)", () => {
   it("the doctor has the doctor's queue, the nurse triage, the owner toggles front and doctor, the desk has the front", () => {
-    expect(modesOf("doctor")).toEqual(["doctor"]);
-    expect(modesOf("nurse")).toEqual(["triage"]);
-    expect(modesOf("owner")).toEqual(["front", "doctor"]);
-    expect(modesOf("receptionist")).toEqual(["front"]);
-    expect(modesOf("admin")).toEqual(["front"]);
+    expect(modesOf(["doctor"])).toEqual(["doctor"]);
+    expect(modesOf(["nurse"])).toEqual(["triage"]);
+    expect(modesOf(["owner"])).toEqual(["front", "doctor"]);
+    expect(modesOf(["receptionist"])).toEqual(["front"]);
+    expect(modesOf(["admin"])).toEqual(["front"]);
   });
 
   it("?mode= is honoured only when the role may use it; otherwise the role's default", () => {
-    expect(resolveMode("owner", "doctor")).toBe("doctor");
-    expect(resolveMode("owner", undefined)).toBe("front");
-    expect(resolveMode("owner", "triage")).toBe("front");
-    expect(resolveMode("receptionist", "doctor")).toBe("front");
-    expect(resolveMode("doctor", "front")).toBe("doctor");
-    expect(resolveMode("nurse", "doctor")).toBe("triage");
-    expect(resolveMode("nurse", null)).toBe("triage");
+    expect(resolveMode(["owner"], "doctor")).toBe("doctor");
+    expect(resolveMode(["owner"], undefined)).toBe("front");
+    expect(resolveMode(["owner"], "triage")).toBe("front");
+    expect(resolveMode(["receptionist"], "doctor")).toBe("front");
+    expect(resolveMode(["doctor"], "front")).toBe("doctor");
+    expect(resolveMode(["nurse"], "doctor")).toBe("triage");
+    expect(resolveMode(["nurse"], null)).toBe("triage");
+  });
+});
+
+describe("CLQ-19 D2: a member with several roles gets every mode, doctor > front > triage", () => {
+  it("the union of the modes, in the fixed precedence; the first is the default", () => {
+    expect(modesOf(["admin", "doctor"])).toEqual(["doctor", "front"]);
+    expect(modesOf(["nurse", "receptionist"])).toEqual(["front", "triage"]);
+    expect(modesOf(["doctor", "nurse"])).toEqual(["doctor", "triage"]);
+    expect(modesOf(["admin", "doctor", "nurse", "receptionist"])).toEqual(["doctor", "front", "triage"]);
+    expect(modesOf(["admin", "receptionist"])).toEqual(["front"]);
+    expect(resolveMode(["admin", "doctor"], undefined)).toBe("doctor");
+    expect(resolveMode(["nurse", "receptionist"], undefined)).toBe("front");
+    expect(hasModeToggle(["nurse", "receptionist"])).toBe(true);
+    expect(hasModeToggle(["admin", "receptionist"])).toBe(false);
+    expect(hasModeToggle(["owner"])).toBe(true);
+    expect(modesOf([])).toEqual(["front"]);
+  });
+
+  it("?mode= wins when allowed, then the mode remembered on the device when still allowed, then the default", () => {
+    expect(resolveMode(["nurse", "receptionist"], "triage", "front")).toBe("triage");
+    expect(resolveMode(["nurse", "receptionist"], undefined, "triage")).toBe("triage");
+    expect(resolveMode(["nurse", "receptionist"], "doctor", "triage")).toBe("triage");
+    // A remembered mode the member can no longer open (a role was removed) is ignored.
+    expect(resolveMode(["receptionist"], undefined, "triage")).toBe("front");
+    expect(resolveMode(["admin", "doctor"], undefined, "nonsense")).toBe("doctor");
+  });
+
+  it("the device cookie is written only for a mode the member may open, and holds only the mode", () => {
+    expect(todayModeCookieString(["nurse", "receptionist"], "triage", true)).toBe(
+      `${TODAY_MODE_COOKIE}=triage; Path=/; Max-Age=31536000; SameSite=Lax; Secure`,
+    );
+    expect(todayModeCookieString(["nurse", "receptionist"], "front", false)).toBe(`${TODAY_MODE_COOKIE}=front; Path=/; Max-Age=31536000; SameSite=Lax`);
+    expect(todayModeCookieString(["receptionist"], "doctor", true)).toBeNull();
+    expect(todayModeCookieString(["doctor"], "front; Path=/x", true)).toBeNull();
   });
 });
 
@@ -136,7 +173,7 @@ describe("row buttons come from the state machine, per mode", () => {
   it("never a button the state machine did not list", () => {
     for (const role of ROLES) {
       for (const status of STATUSES) {
-        const listed = rowActions(ROLE_PERMISSIONS[role], { status, scheduledAt: TODAY_SLOT }, NOW);
+        const listed = rowActions([...permissionsOf([role])], { status, scheduledAt: TODAY_SLOT }, NOW);
         for (const mode of ["front", "triage", "doctor"] as const) {
           for (const kind of buttons(role, status, mode)) {
             if (kind === "open_consult") continue;

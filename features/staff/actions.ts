@@ -9,7 +9,8 @@ import { forgetSessionContext, MultipleClinicsSelectionRequiredError, NoClinicMe
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import * as staffService from "./service";
 import type { RemoveStaffResult, TenantDoctorInfo, TenantStaffInfo } from "./service";
-import { removeStaffSchema } from "./schema";
+import { assignableRolesSchema, removeStaffSchema, type SetMemberRolesInput } from "./schema";
+import { hasAnyRole, hasRole, parseRoleSet, primaryRole } from "@/lib/permissions";
 import { UserRole } from "@/lib/db/types";
 import { errorTag, log, logWord } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -20,11 +21,10 @@ import { appError, type Result } from "@/lib/errors/app-error";
 import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
 import { enforce } from "@/lib/rate-limit/limit";
 
+// CLQ-19 (D1, D3, D9): any non-empty set of admin, doctor, nurse and receptionist; owner is never invitable.
 const inviteStaffSchema = z.object({
   email: z.string().email("Please enter a valid email address."),
-  role: z.enum(["admin", "doctor", "receptionist", "nurse"] as const, {
-    error: "Please select a valid role.",
-  }),
+  roles: assignableRolesSchema,
 });
 
 /**
@@ -40,8 +40,25 @@ const inviteStaffSchema = z.object({
 export type InviteStaffOutcome = "sent" | "replaced" | "already_pending";
 
 export type InviteStaffResult =
-  | { success: true; inviteId: string; outcome: InviteStaffOutcome; role?: UserRole; previousRole?: UserRole }
+  | {
+      success: true;
+      inviteId: string;
+      outcome: InviteStaffOutcome;
+      /** The highest of `roles` (display; kept for the notice until it names every role). */
+      role?: UserRole;
+      /** CLQ-19 (D9): every role the stored invitation grants (never the roles requested, N-2). */
+      roles?: UserRole[];
+      previousRole?: UserRole;
+      /** CLQ-19: every role of the pending invitation that was replaced. */
+      previousRoles?: UserRole[];
+    }
   | { success: false; error: string };
+
+/**
+ * CLQ-19: the invite input. `roles` is the role list; a single `role` (or FormData `role`) is the pre-CLQ-19 form, read as a
+ * one-role list until the invite sheet sends `roles`.
+ */
+export type InviteStaffInput = FormData | { email: string; roles: readonly string[] } | { email: string; role: string };
 
 /**
  * V2-12A 12A-02 (D-14): invitation sends (invite and resend) are limited per clinic, 20 per hour (`invite.tenant`); the
@@ -49,26 +66,39 @@ export type InviteStaffResult =
  */
 const INVITE_RATE_LIMITED_MESSAGE = "This clinic has sent too many invitations in the last hour. Try again later.";
 
-const STAFF_ROLES: readonly UserRole[] = ["owner", "admin", "doctor", "receptionist", "nurse"];
 
 /** Fixed texts for the `invite_staff` refusals (V2-05 05-07a); never database text. */
 const INVITE_STAFF_MESSAGES: DbErrorMessages = {
   ALREADY_MEMBER: "This person is already a member of the clinic.",
-  INPUT_INVALID: "Please enter a valid email address and role.",
+  INPUT_INVALID: "Please enter a valid email address and at least one role.",
+  OWNER_VIA_TRANSFER: "The owner role cannot be given by invitation. Invite them, then use Make owner.",
   FORBIDDEN: "You do not have permission to invite staff.",
   INTERNAL: "Unable to create staff invitation. Please try again.",
 };
 
-export async function inviteStaff(
-  input: FormData | { email: string; role: string }
-): Promise<InviteStaffResult> {
+function rawInviteRoles(input: InviteStaffInput): unknown {
+  if (input instanceof FormData) {
+    const many = input.getAll("roles");
+    if (many.length > 0) return many;
+    const one = input.get("role");
+    return one === null ? undefined : [one];
+  }
+  if (input && typeof input === "object" && "roles" in input) return input.roles;
+  if (input && typeof input === "object" && "role" in input) return [input.role];
+  return undefined;
+}
+
+export async function inviteStaff(input: InviteStaffInput): Promise<InviteStaffResult> {
   await markAction("staff.invite_staff");
-  const rawEmail = input instanceof FormData ? input.get("email") : input.email;
-  const rawRole = input instanceof FormData ? input.get("role") : input.role;
+  const rawEmail = input instanceof FormData ? input.get("email") : input?.email;
+  const rawRoles = rawInviteRoles(input);
+  if (Array.isArray(rawRoles) && rawRoles.includes("owner")) {
+    return { success: false, error: INVITE_STAFF_MESSAGES.OWNER_VIA_TRANSFER as string };
+  }
 
   const parseResult = inviteStaffSchema.safeParse({
     email: rawEmail,
-    role: rawRole,
+    roles: rawRoles,
   });
 
   if (!parseResult.success) {
@@ -78,7 +108,8 @@ export async function inviteStaff(
     };
   }
 
-  const { email, role } = parseResult.data;
+  const { email, roles } = parseResult.data;
+  const withAdmin = roles.includes("admin");
   const supabase = await createClient();
 
   try {
@@ -86,12 +117,12 @@ export async function inviteStaff(
     const session = await requirePermission(supabase, "staff:invite", "full", { sensitive: "staff.invite" });
 
     // Owner/admin invitations are owner-only (P0-02). The invitations INSERT policy (000019) enforces the same rule.
-    if (role === "admin" && session.role !== "owner") {
+    if (withAdmin && !hasRole(session.roles, "owner")) {
       return { success: false, error: "Only a clinic owner can invite an admin." };
     }
     // V2-11 11-07b (D-11): an admin invitation grants the role when it is consumed: recent authentication first (before the
     // limiter is spent and before anything is written; `invite_staff` repeats it in the database for owner/admin roles).
-    if (role === "admin") {
+    if (withAdmin) {
       const recent = await requireRecentAuth("staff.invite", "sensitive");
       if (!recent.ok) return { success: false, error: recent.error };
     }
@@ -107,9 +138,9 @@ export async function inviteStaff(
     const { data, error } = await (
       supabase.rpc as unknown as (
         name: "invite_staff",
-        args: { p_tenant: string; p_email: string; p_role: UserRole }
+        args: { p_tenant: string; p_email: string; p_roles: UserRole[] }
       ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>
-    )("invite_staff", { p_tenant: session.tenantId, p_email: email, p_role: role as UserRole });
+    )("invite_staff", { p_tenant: session.tenantId, p_email: email, p_roles: roles });
 
     if (error) {
       if (error.message === "RECENT_AUTH_REQUIRED") return { success: false, error: await recentAuthRefusalAfterDb("staff.invite") };
@@ -124,18 +155,19 @@ export async function inviteStaff(
       return { success: false, error: mapped.message };
     }
 
-    const row = (data ?? {}) as { id?: unknown; deduped?: unknown; role?: unknown; replaced_role?: unknown };
+    const row = (data ?? {}) as { id?: unknown; deduped?: unknown; roles?: unknown; replaced_roles?: unknown };
     const inviteId = row.id;
     if (typeof inviteId !== "string" || typeof row.deduped !== "boolean") {
       log.error({ event: "staff.invite_insert.failed", code: "result_shape", requestId: await getRequestId() });
       return { success: false, error: INVITE_STAFF_MESSAGES.INTERNAL as string };
     }
-    // N-2 (000094): the stored role, as the database answered it; never the requested `role`.
-    const stored = typeof row.role === "string" && STAFF_ROLES.includes(row.role as UserRole) ? (row.role as UserRole) : undefined;
-    const withRole = stored ? { role: stored } : {};
+    // N-2 (000094): the stored roles, as the database answered them; never the requested `roles`.
+    const stored = parseRoleSet(row.roles);
+    const withRole = stored ? { role: primaryRole(stored), roles: stored } : {};
     if (row.deduped) return { success: true, inviteId, outcome: "already_pending", ...withRole };
-    if (typeof row.replaced_role === "string" && STAFF_ROLES.includes(row.replaced_role as UserRole)) {
-      return { success: true, inviteId, outcome: "replaced", ...withRole, previousRole: row.replaced_role as UserRole };
+    const replaced = parseRoleSet(row.replaced_roles);
+    if (replaced) {
+      return { success: true, inviteId, outcome: "replaced", ...withRole, previousRole: primaryRole(replaced), previousRoles: replaced };
     }
     return { success: true, inviteId, outcome: "sent", ...withRole };
   } catch (err: unknown) {
@@ -213,12 +245,12 @@ async function manageInvitation(
     // session's clinic; `resend_invitation` repeats it in the database).
     const { data: invitation } = await resolved.ctx.db
       .from("invitations")
-      .select("role")
+      .select("roles")
       .eq("id", parsed.data.invitationId)
       .eq("tenant_id", resolved.ctx.tenantId)
       .maybeSingle();
-    const invitedRole = (invitation as { role?: unknown } | null)?.role;
-    if (invitedRole === "owner" || invitedRole === "admin") {
+    // CLQ-19: an invitation that grants owner or admin among its roles.
+    if (hasAnyRole(parseRoleSet((invitation as { roles?: unknown } | null)?.roles) ?? [], ["owner", "admin"])) {
       const recent = await requireRecentAuth("staff.invite.resend", "sensitive");
       if (!recent.ok) return { ok: false, error: recent.error };
     }
@@ -287,7 +319,7 @@ export async function removeStaff(input: { membershipId: string; reason: string 
     // V2-05 05-12 (IND L-5): the OWNER of a locked or onboarding clinic may still remove staff, so a dismissed member
     // does not regain access on renewal. `remove_member` enforces the same rule (owner only, same checks, audited).
     const billing = await resolveServiceContext("staff:invite", "billing", { sensitive: "staff.remove" });
-    if (billing.ok && billing.ctx.role === "owner") resolved = billing;
+    if (billing.ok && hasRole(billing.ctx.roles, "owner")) resolved = billing;
   }
   if (!resolved.ok) return { success: false, error: resolved.error };
 
@@ -402,4 +434,24 @@ export async function reloadTeamPageAction(): Promise<Result<staffService.TeamPa
   const resolved = await resolveServiceContext("staff:invite");
   if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
   return staffService.readTeamPage(resolved.ctx);
+}
+
+/**
+ * CLQ-19 (D4, D6, D8): the role editor. Owner or admin (staff:invite) of the session's clinic, with the sensitive-action checks
+ * (`staff.roles_set`: live session, fresh membership and role from the database); the clinic is the session's, never input.
+ * No recent-authentication step (PO 2026-12-11, D4 point 2 rejected). `set_member_roles` decides under the per-clinic lock:
+ * never owner (OWNER_VIA_TRANSFER), at least one role, STALE_ROLES when `expectedRoles` is not the stored set, and the last
+ * admin cannot drop their own admin role (LAST_ADMIN). The answer carries `futureVisits` for the D6 warning.
+ */
+export async function setMemberRoles(
+  input: SetMemberRolesInput,
+  clientRequestId: string,
+): Promise<Result<staffService.SetMemberRolesValue>> {
+  await markAction("staff.set_member_roles");
+  const resolved = await resolveServiceContext("staff:invite", "full", { sensitive: "staff.roles_set" });
+  if (!resolved.ok) return { ok: false, error: contextFailureToAppError(resolved) };
+  const result = await staffService.updateMemberRoles(resolved.ctx, input, clientRequestId);
+  // D7: the caller's own roles changed: this device's session context is read again at once (others catch up within 5 minutes).
+  if (result.ok && result.value.changed && result.value.userId === resolved.ctx.userId) await forgetSessionContext();
+  return result;
 }

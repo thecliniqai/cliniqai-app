@@ -124,7 +124,7 @@ describe("search_patients (service)", () => {
     await seedPatient({ tenantId: locked.tenantId, userId: locked.users[0].userId }, { full_name: "Zorya Quill Locked", phone: "+919812340077" });
     const client = await signInSeededUser(locked.users[0].email);
     const r = await searchPatients(
-      { userId: locked.users[0].userId, tenantId: locked.tenantId, role: "owner", actorType: "user", db: client as never },
+      { userId: locked.users[0].userId, tenantId: locked.tenantId, roles: ["owner"], actorType: "user", db: client as never },
       "Zorya"
     );
     expect(r).toEqual({ ok: true, patients: [] });

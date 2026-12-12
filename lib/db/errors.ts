@@ -96,6 +96,12 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   SELF_REMOVAL: "VALIDATION_FAILED",
   MEMBER_NOT_ACTIVE: "CONFLICT",
   INVITATION_REVOKED: "CONFLICT",
+  // CLQ-19 (migration 000199): set_member_roles and invite_staff(roles). Owner is never set or invited here (ownership moves
+  // only through transfer_ownership); the role set changed on another device since the editor read it; the last active
+  // admin removing their own admin role, or a change that would leave the clinic with no active owner or admin.
+  OWNER_VIA_TRANSFER: "VALIDATION_FAILED",
+  STALE_ROLES: "CONFLICT",
+  LAST_ADMIN: "CONFLICT",
   // V2-05 05-07a (migration 000088): invitations v2. An address that is already a member; resend/revoke of an invitation
   // that is no longer pending. INVITATION_NOT_FOUND is P0002 (→ NOT_FOUND); STAFF_INVITE_FORBIDDEN and SYSTEM_ONLY are
   // 42501 (→ FORBIDDEN by SQLSTATE).

@@ -283,7 +283,7 @@ describe("record_payment: one transaction under the caller's RLS", () => {
     expect(await auditByInvoice(invoiceId)).toEqual([]);
 
     // Through the service the active tenant comes from the context, never from the input.
-    const ctxInB = { userId: dual.userId, tenantId: tenantB.tenantId, role: "receptionist" as const, actorType: "user" as const, db: dual.client };
+    const ctxInB = { userId: dual.userId, tenantId: tenantB.tenantId, roles: ["receptionist"] as const, actorType: "user" as const, db: dual.client };
     expect(await recordPayment(ctxInB, { invoice_id: invoiceId, amount: 100, payment_method: "cash" })).toEqual({
       success: false,
       error: RECORD_PAYMENT_MESSAGES.NOT_FOUND,

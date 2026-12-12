@@ -170,7 +170,7 @@ describe("the week time grid", () => {
       waitlist: [],
       slots: [{ doctor_id: A, date: "2031-03-05", slots: [[600, 20]] }],
     };
-    const opts = { date: "2031-03-03", doctor: A, week: true, role: "receptionist" as const, userId: B, now: new Date("2031-03-03T02:30:00Z") };
+    const opts = { date: "2031-03-03", doctor: A, week: true, roles: ["receptionist"] as const, userId: B, now: new Date("2031-03-03T02:30:00Z") };
     const data = buildScheduleData(parseScheduleRange(raw, "2031-03-03", "2031-03-09")!, opts);
     const grid = data.week!.grid!;
     expect(grid.slotMinutes).toBe(20);
@@ -223,7 +223,7 @@ describe("CLQ-9: the range's slot load, the outside-hours marker and booking ord
   });
 
   it("maps the marker and orders same-time cards by booking order on the day grid and the agenda", () => {
-    const opts = { date: "2031-03-04", doctor: A, week: true, role: "receptionist" as const, userId: B, now };
+    const opts = { date: "2031-03-04", doctor: A, week: true, roles: ["receptionist"] as const, userId: B, now };
     const data = buildScheduleData(parseScheduleRange(raw, "2031-03-03", "2031-03-09")!, opts);
     const byId = Object.fromEntries(data.appointments.map((a) => [a.visitId, a]));
     expect(byId.out!.outsideHours).toBe(true);

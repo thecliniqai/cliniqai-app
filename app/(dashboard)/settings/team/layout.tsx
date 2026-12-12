@@ -6,8 +6,8 @@ import { withPageAuth } from "@/lib/auth/page";
 
 /** V2-11 11-03: the Team page's permission redirect (no staff:invite -> Today) runs above the segment's `loading.tsx`, so a full load answers 307. */
 async function TeamLayout({ children }: { children: ReactNode }) {
-  const { role } = await getActiveMembership();
-  if (!hasPerm(role, "staff:invite")) redirect("/today");
+  const { roles } = await getActiveMembership();
+  if (!hasPerm(roles, "staff:invite")) redirect("/today");
   return <>{children}</>;
 }
 
