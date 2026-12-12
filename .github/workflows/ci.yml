@@ -152,10 +152,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       # V2-14 14-02 (SVP §2, plan D-2; T-14-01): Semgrep OSS from the digest-pinned image, metrics off, no login, so no
-      # repository content leaves the runner (the community packs are downloaded from the registry). First the custom
-      # rules' own tests (lint-fixtures/semgrep: every `ruleid:` line must match, every `ok:` line must not), then the scan:
-      # custom rules + p/typescript, p/react, p/nextjs, p/secrets, p/owasp-top-ten; any ERROR finding blocks, the rest
-      # is in the SARIF/JSON artefact. A reviewed exception is a `nosemgrep: <rule> -- <reason>` comment at the line.
+      # repository content leaves the runner. V2-14 F-7 (14a review L8): the community packs p/typescript, p/react,
+      # p/nextjs, p/owasp-top-ten are a reviewed, vendored snapshot (semgrep/vendor; each file's header names the source,
+      # date and sha256, checked first), so a pack update is a reviewed diff. p/secrets is still read from the registry:
+      # its rule file holds key-shaped examples the gitleaks gate flags (a path allowlist for it is a PO decision).
+      # First the custom rules' own tests (lint-fixtures/semgrep: every `ruleid:` line must match, every `ok:` line must
+      # not), then the scan: custom rules + the vendored packs; any ERROR finding blocks, the rest is in the SARIF/JSON
+      # artefact. A reviewed exception is a `nosemgrep: <rule> -- <reason>` comment at the line.
+      - name: Semgrep vendored community packs (hash check)
+        run: node scripts/ci/semgrep-vendor-check.mjs semgrep/vendor
       - name: Semgrep custom rules (rule tests against lint-fixtures/semgrep)
         run: >-
           node scripts/ci/retry.mjs --attempts 3 --delay 30 -- docker pull -q "$SEMGREP_IMAGE" &&
@@ -166,8 +171,7 @@ jobs:
       - name: Semgrep scan (custom + community rules; ERROR blocks)
         run: |
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" \
-            semgrep scan --metrics=off --disable-version-check --config semgrep/rules \
-            --config p/typescript --config p/react --config p/nextjs --config p/secrets --config p/owasp-top-ten \
+            semgrep scan --metrics=off --disable-version-check --config semgrep/rules --config semgrep/vendor --config p/secrets \
             --sarif-output=semgrep.sarif --json-output=semgrep.json --quiet
           jq -r '.results[] | "\(.extra.severity) \(.check_id) \(.path):\(.start.line)"' semgrep.json | sort | tee semgrep-findings.txt
           echo "scanned files: $(jq '.paths.scanned | length' semgrep.json); scan errors: $(jq '.errors | length' semgrep.json)"

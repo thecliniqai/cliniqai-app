@@ -46,11 +46,14 @@ function wrongCurrentPassword(client: TestDb): { db: TestDb; updates: () => numb
   return { db, updates: () => updates };
 }
 
-const attempt = (db: TestDb, i: number) =>
-  changePassword(
+/** The result's code (`ok` for a success). */
+const attempt = async (db: TestDb, i: number): Promise<string> => {
+  const r = await changePassword(
     { currentPassword: `Synthetic-wrong-current-${i}`, newPassword: "Synthetic-new-pass-SEC14-020" },
     { db: db as never, checkPwned: async () => "clear" as const },
   );
+  return r.ok ? "ok" : String(r.code);
+};
 
 describe("SEC-14-020: change password is limited per session and per user", () => {
   let owner: SeededTenant;
@@ -62,10 +65,7 @@ describe("SEC-14-020: change password is limited per session and per user", () =
   it("the 11th attempt of one session is over_request_rate_limit and never reaches GoTrue; the user bucket stops the account at 20", async () => {
     const first = wrongCurrentPassword(await signIn(owner.userEmail));
     const codes: string[] = [];
-    for (let i = 0; i < 11; i++) {
-      const r = await attempt(first.db, i);
-      codes.push(r.ok ? "ok" : String(r.code));
-    }
+    for (let i = 0; i < 11; i++) codes.push(await attempt(first.db, i));
     expect(codes.slice(0, 10)).toEqual(Array(10).fill("current_password_invalid"));
     expect(codes[10]).toBe("over_request_rate_limit");
     expect(first.updates()).toBe(10);
@@ -73,9 +73,9 @@ describe("SEC-14-020: change password is limited per session and per user", () =
     // A second session has its own session bucket; the user bucket (20) is shared: 10 more reach GoTrue (the refused 11th attempt
     // above spent no user hit), then a third, fresh session of the account is refused on its first attempt.
     const second = wrongCurrentPassword(await signIn(owner.userEmail));
-    for (let i = 0; i < 10; i++) expect((await attempt(second.db, 100 + i)).code).toBe("current_password_invalid");
+    for (let i = 0; i < 10; i++) expect(await attempt(second.db, 100 + i)).toBe("current_password_invalid");
     const third = wrongCurrentPassword(await signIn(owner.userEmail));
-    expect((await attempt(third.db, 200)).code).toBe("over_request_rate_limit");
+    expect(await attempt(third.db, 200)).toBe("over_request_rate_limit");
     expect(first.updates() + second.updates() + third.updates()).toBe(20);
   }, 90_000);
 });

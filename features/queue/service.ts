@@ -401,6 +401,7 @@ export async function searchTodayQueueForPalette(ctx: ServiceContext, query: str
     .select("id, status, patients(full_name, phone), queue_tokens(token_number)")
     .eq("tenant_id", ctx.tenantId)
     .or(
+      // nosemgrep: postgrest-or-tainted -- startIso/endIsoExclusive are Date#toISOString() of the server's own clinic-day window (dayWindowUtc), never input
       `and(scheduled_at.gte.${startIso},scheduled_at.lt.${endIsoExclusive}),` +
         `and(scheduled_at.is.null,created_at.gte.${startIso},created_at.lt.${endIsoExclusive})`
     )) as { data: PaletteVisitRow[] | null; error: { message: string } | null };
