@@ -12,9 +12,10 @@
 -- 6. vault.decrypted_secrets: the only app-schema readers are two postgres-owned definer functions; no API role but the
 --    platform-granted service_role can read Vault (residual, see the lane notes).
 -- 7. 000202: the redundant ops.jobs index jobs_tenant_id is gone; jobs_tenant_last_claimed_at leads with tenant_id.
+-- 8. SEC-14-B2-01 (PO-21): a provider sync never puts a clinic with no stored price on an add-on price; a base plan still fills it.
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(59);
+select plan(62);
 
 -- Fixtures -----------------------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -269,6 +270,39 @@ select hasnt_index('ops', 'jobs', 'jobs_tenant_id', '000202: the redundant singl
 select is((select indexdef from pg_indexes where schemaname = 'ops' and indexname = 'jobs_tenant_last_claimed_at'),
   'CREATE INDEX jobs_tenant_last_claimed_at ON ops.jobs USING btree (tenant_id, last_claimed_at)',
   '000202: tenant_id lookups (and the tenants FK) keep jobs_tenant_last_claimed_at, which leads with tenant_id');
+
+-- 8. SEC-14-B2-01 -----------------------------------------------------------------------------------------------------
+-- Clinics B and C have no stored price and a provider subscription; the add-on (extra_branch) and the base (standard) prices get
+-- provider ids. B's subscription is on the add-on plan, C's (the control) on the base plan.
+insert into public.tenants (id, name) values ('c1400000-0000-4000-8000-00000000000c', 'Synthetic 14-B3 Clinic C');
+update public.plan_prices pp set provider_plan_id = 'plan_T14b3Addon' from public.plans p where p.id = pp.plan_id and p.code = 'extra_branch';
+update public.plan_prices pp set provider_plan_id = 'plan_T14b3Base' from public.plans p where p.id = pp.plan_id and p.code = 'standard';
+update public.tenant_subscriptions set status = 'incomplete', plan_price_id = null, trial_start = null, trial_end = null,
+       access_ends_at = null, trial_consumed = false, provider_subscription_id = 'sub_T14b3B'
+ where tenant_id = 'c1400000-0000-4000-8000-00000000000b';
+update public.tenant_subscriptions set provider_subscription_id = 'sub_T14b3C' where tenant_id = 'c1400000-0000-4000-8000-00000000000c';
+create function pg_temp.snap14(p_plan text, p_sub text, p_tenant text) returns jsonb language sql as $$
+  select jsonb_build_object(
+    'provider', 'razorpay', 'subscription_id', p_sub, 'tenant_id', p_tenant, 'plan_id', p_plan,
+    'status', 'authenticated', 'authenticated_at', null, 'start_at', '2030-01-15T04:30:00Z',
+    'current_start', null, 'current_end', null, 'charge_at', '2030-01-15T04:30:00Z', 'ended_at', null,
+    'paid_count', 0, 'latest_payment', null,
+    'mandate', jsonb_build_object('method', 'upi', 'display', '…@okfake'),
+    'fetched_at', '2030-01-01T09:50:00Z')
+$$;
+create function pg_temp.price_kind(p_tenant uuid) returns text language sql as $$
+  select coalesce(p.kind, '-') from public.tenant_subscriptions s left join public.plan_prices pp on pp.id = s.plan_price_id
+    left join public.plans p on p.id = pp.plan_id where s.tenant_id = p_tenant
+$$;
+select is(billing_internal.apply_provider_state('c1400000-0000-4000-8000-00000000000b',
+    pg_temp.snap14('plan_T14b3Addon', 'sub_T14b3B', 'c1400000-0000-4000-8000-00000000000b'), null, '2030-01-01T09:50:00Z') ->> 'transition',
+  'T1', 'SEC-14-B2-01: the sync of a subscription on an add-on plan is applied (T1)');
+select is(pg_temp.price_kind('c1400000-0000-4000-8000-00000000000b'), '-',
+  'SEC-14-B2-01: the clinic is not put on the add-on price (PO-21: no AI purchase through a provider sync)');
+select is(billing_internal.apply_provider_state('c1400000-0000-4000-8000-00000000000c',
+    pg_temp.snap14('plan_T14b3Base', 'sub_T14b3C', 'c1400000-0000-4000-8000-00000000000c'), null, '2030-01-01T09:50:00Z') ->> 'transition'
+  || ':' || pg_temp.price_kind('c1400000-0000-4000-8000-00000000000c'),
+  'T1:base', 'control: a base plan''s provider id still fills the missing price');
 
 select * from finish();
 rollback;

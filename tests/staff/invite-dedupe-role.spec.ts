@@ -62,11 +62,14 @@ describe("a deduped invitation names the stored role (re-verification N-2)", () 
     const email = address(`n2-race-${randomUUID().slice(0, 8)}@example.test`);
     const app = `n2_race_${randomUUID().slice(0, 8).replace(/-/g, "")}`;
     // 11-07b: an admin invitation needs recent authentication in the database (a fresh password amr, migration 000175).
-    const claims = JSON.stringify({ sub: uuid(owner1.userId), role: "authenticated", amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] });
+    // V2-14 000201 (D-9): and a live session (a row in auth.sessions named by the JWT's session_id).
+    const session = randomUUID();
+    const claims = JSON.stringify({ sub: uuid(owner1.userId), role: "authenticated", session_id: session, amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] });
     const headers = JSON.stringify({ "x-clinicos-tenant": uuid(owner1.tenantId) });
     const first = psqlAsync(
       `set application_name = '${app}';
        begin;
+       insert into auth.sessions (id, user_id, created_at, updated_at) values ('${session}', '${uuid(owner1.userId)}', now(), now());
        select set_config('request.jwt.claims', '${claims}', true), set_config('request.headers', '${headers}', true);
        set local role authenticated;
        select public.invite_staff('${uuid(owner1.tenantId)}', '${email}', 'admin');

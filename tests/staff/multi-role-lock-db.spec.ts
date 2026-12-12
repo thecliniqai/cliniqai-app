@@ -22,10 +22,13 @@ async function membershipId(t: SeededTenant): Promise<string> {
 
 /** One session: as `who`, in the clinic, remove their own admin role (keep receptionist), then hold the transaction open for `holdSeconds`. */
 function selfDemoteSql(who: SeededTenant, member: string, holdSeconds: number): string {
-  const claims = JSON.stringify({ sub: who.userId, role: "authenticated" });
+  // V2-14 000201 (D-9): set_member_roles refuses a JWT whose session is not live, so the psql session gets a live auth.sessions row.
+  const session = randomUUID();
+  const claims = JSON.stringify({ sub: who.userId, role: "authenticated", session_id: session });
   const headers = JSON.stringify({ "x-clinicos-tenant": who.tenantId });
   return [
     "begin;",
+    `insert into auth.sessions (id, user_id, created_at, updated_at) values ('${session}', '${who.userId}', now(), now());`,
     `select set_config('request.jwt.claims', '${claims}', true);`,
     `select set_config('request.headers', '${headers}', true);`,
     "set local role authenticated;",

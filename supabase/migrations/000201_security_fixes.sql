@@ -27,6 +27,7 @@
 --    levels; the D-9 commands without a recent-auth step call it first; api_keys_update / webhook_subscriptions_delete policies
 --    add session_is_live(). SEC-14-021 (AUTH §4.4): resend_invitation refuses a 4th resend of one invitation (RATE_LIMITED).
 --    Item 5 is also SEC-14-023.
+-- 7. SEC-14-B2-01 (routed from lane B2): billing_internal.apply_provider_state's fallback price lookup is restricted to base plans.
 -- vault.decrypted_secrets (04-07 triage): service_role's SELECT is granted by supabase_admin, so a REVOKE run as postgres is a
 -- no-op; it is recorded as a platform residual (lane notes), not changed here.
 -- Expand-only apart from the two revokes (contract of grants with no remaining caller). The app build that calls record_vitals
@@ -1862,3 +1863,133 @@ ALTER POLICY api_keys_update ON public.api_keys
     WITH CHECK ((tenant_id IN (SELECT authz.tenant_ids_with('clinic:manage'::text) AS tenant_ids_with)) AND public.session_is_live());
 ALTER POLICY webhook_subscriptions_delete ON public.webhook_subscriptions
     USING ((tenant_id IN (SELECT authz.tenant_ids_with('clinic:manage'::text) AS tenant_ids_with)) AND public.session_is_live());
+
+-- 7. SEC-14-B2-01 (Low; routed from lane B2): billing_internal.apply_provider_state filled a NULL plan_price_id from the snapshot's
+-- provider plan id with no plan-kind check, so a provider sync could put a clinic on an add-on (AI) price, an AI purchase path
+-- (PO-21). The fallback lookup is now restricted to plans.kind = 'base'. Applied (latest) body; only the lines marked 000201 change.
+CREATE OR REPLACE FUNCTION billing_internal.apply_provider_state(p_tenant uuid, p_snapshot jsonb, p_event_id text, p_now timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+ SET lock_timeout TO '2s'
+AS $function$
+DECLARE
+    v_sub public.tenant_subscriptions;
+    v_new public.tenant_subscriptions;
+    v_fetched timestamptz;
+    v_paid integer;
+    v_price uuid;
+    v_cfg jsonb;
+    v_res jsonb;
+    v_t text;
+    v_version integer;
+    v_applied uuid;
+    v_anchor timestamptz;
+BEGIN
+    IF p_now IS NULL OR p_tenant IS NULL OR (p_event_id IS NOT NULL AND p_event_id !~ '^[A-Za-z0-9_-]{1,64}$') THEN
+        RAISE 'INPUT_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+    PERFORM billing_internal.snapshot_assert(p_snapshot);
+    v_fetched := (p_snapshot ->> 'fetched_at')::timestamptz;
+    v_paid := (p_snapshot ->> 'paid_count')::integer;
+
+    SELECT * INTO v_sub FROM public.tenant_subscriptions WHERE tenant_id = p_tenant FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE 'SUBSCRIPTION_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_sub.provider_subscription_id IS NULL
+       OR v_sub.provider_subscription_id IS DISTINCT FROM (p_snapshot ->> 'subscription_id')
+       OR (p_snapshot ->> 'tenant_id' IS NOT NULL AND (p_snapshot ->> 'tenant_id') <> p_tenant::text) THEN
+        RAISE 'PROVIDER_SUBSCRIPTION_MISMATCH' USING ERRCODE = 'P0001';
+    END IF;
+
+    IF (v_sub.provider_synced_at IS NOT NULL AND v_fetched < v_sub.provider_synced_at) OR v_paid < v_sub.provider_paid_count THEN
+        PERFORM billing_internal.webhook_event_finish(p_event_id, NULL, p_now);
+        RETURN jsonb_build_object('outcome', 'stale', 'status', v_sub.status, 'version', v_sub.version);
+    END IF;
+
+    -- 000201 (V2-14, SEC-14-B2-01; PO-21): the fallback price is a BASE plan's only. A provider subscription on an add-on plan
+    -- (an AI product) never becomes the clinic's subscription price; the price stays as it was (NULL) and nothing else changes.
+    v_price := coalesce(v_sub.plan_price_id,
+        (SELECT pp.id FROM public.plan_prices pp
+           JOIN public.plans pl ON pl.id = pp.plan_id
+          WHERE pp.provider = 'razorpay' AND pp.provider_plan_id = (p_snapshot ->> 'plan_id') AND pl.kind = 'base'));
+    SELECT jsonb_build_object(
+               'buffer_hours', coalesce(ps.pending_charge_buffer_hours, 24),
+               'lock_window_days', coalesce(ps.lock_window_days, 30),
+               'purge_after_days', coalesce(ps.purge_after_days, 180),
+               'first_charge_grace_days', coalesce(pl.first_charge_grace_days, 4),
+               'renewal_grace_days', coalesce(pl.renewal_grace_days, 7),
+               'trial_days', coalesce(nullif(pl.trial_days, 0), 14))
+      INTO v_cfg
+      FROM (SELECT 1) one
+      LEFT JOIN public.platform_settings ps ON ps.id
+      LEFT JOIN public.plan_prices pp ON pp.id = v_price
+      LEFT JOIN public.plans pl ON pl.id = pp.plan_id;
+
+    v_res := billing_internal.provider_next_state(to_jsonb(v_sub), p_snapshot, v_cfg, p_now);
+    v_t := v_res ->> 'transition';
+    IF v_t IS NULL THEN
+        PERFORM billing_internal.webhook_event_finish(p_event_id, NULL, p_now);
+        RETURN jsonb_build_object('outcome', 'noop', 'status', v_sub.status, 'version', v_sub.version);
+    END IF;
+    v_new := jsonb_populate_record(NULL::public.tenant_subscriptions, v_res -> 'state');
+
+    UPDATE public.tenant_subscriptions s
+       SET status = v_new.status,
+           plan_price_id = coalesce(s.plan_price_id, v_price),
+           trial_start = v_new.trial_start,
+           trial_end = v_new.trial_end,
+           current_period_start = v_new.current_period_start,
+           current_period_end = v_new.current_period_end,
+           access_ends_at = v_new.access_ends_at,
+           cancel_at_period_end = v_new.cancel_at_period_end,
+           canceled_at = v_new.canceled_at,
+           cancel_source = v_new.cancel_source,
+           past_due_since = v_new.past_due_since,
+           grace_until = v_new.grace_until,
+           halted_at = v_new.halted_at,
+           expired_at = v_new.expired_at,
+           archive_at = v_new.archive_at,
+           archived_at = v_new.archived_at,
+           purge_at = v_new.purge_at,
+           trial_consumed = v_new.trial_consumed,
+           mandate_authenticated_at = v_new.mandate_authenticated_at,
+           mandate_revoked_at = v_new.mandate_revoked_at,
+           mandate_method = coalesce(p_snapshot -> 'mandate' ->> 'method', s.mandate_method),
+           mandate_display = coalesce(p_snapshot -> 'mandate' ->> 'display', s.mandate_display),
+           provider_status = v_new.provider_status,
+           provider_paid_count = v_new.provider_paid_count,
+           provider_synced_at = greatest(coalesce(s.provider_synced_at, v_fetched), v_fetched),
+           funded_by = v_new.funded_by,
+           version = s.version + 1,
+           updated_at = p_now
+     WHERE s.tenant_id = p_tenant
+    RETURNING s.version INTO v_version;
+
+    INSERT INTO public.subscription_events (tenant_id, subject, type, from_status, to_status, actor_type, provider_event_id,
+                                            payload, occurred_at)
+    VALUES (p_tenant, 'base', v_res ->> 'event_type', v_sub.status, v_new.status, 'provider', p_event_id,
+            jsonb_build_object('transition', v_t, 'provider_status', p_snapshot ->> 'status', 'paid_count', v_paid),
+            p_now);
+
+    -- 13B-06 (SUB §14.5 step 4): the coupon reserved for this subscription is applied with the mandate (T1, or T2 without a trial).
+    IF v_sub.status = 'incomplete' AND v_t IN ('T1', 'T2') THEN
+        v_applied := billing_internal.coupon_apply(p_tenant, p_snapshot ->> 'subscription_id', p_now);
+        -- 13B-08b (ADV-1): fail closed: a deferred first debit (or a stored funded_until) with no live redemption behind it is free
+        -- time nobody granted: recorded and alerted (coupon_unbacked) for the admin to correct.
+        v_anchor := ((((coalesce((p_snapshot ->> 'authenticated_at')::timestamptz, p_now) AT TIME ZONE 'Asia/Kolkata')::date
+                       + coalesce((v_cfg ->> 'trial_days')::integer, 14)) + time '10:00') AT TIME ZONE 'Asia/Kolkata');
+        IF v_applied IS NULL AND (v_sub.funded_until IS NOT NULL OR (p_snapshot ->> 'start_at')::timestamptz > v_anchor) THEN
+            INSERT INTO billing_internal.reconcile_findings (kind, tenant_id, found_at, details)
+            VALUES ('coupon_unbacked', p_tenant, p_now, jsonb_build_object('subscription', p_snapshot ->> 'subscription_id',
+                    'start_at', p_snapshot ->> 'start_at', 'funded_until', v_sub.funded_until));
+        END IF;
+    END IF;
+
+    PERFORM billing_internal.webhook_event_finish(p_event_id, NULL, p_now);
+    RETURN jsonb_build_object('outcome', 'applied', 'transition', v_t, 'from_status', v_sub.status, 'status', v_new.status,
+                              'version', v_version);
+END;
+$function$;
