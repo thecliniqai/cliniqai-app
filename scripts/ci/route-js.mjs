@@ -15,7 +15,12 @@
  * sizes. `--enforce` (for V2-15) exits 1 if any route is `over`. Exit 2 if a manifest or a referenced chunk is missing,
  * naming the file (a broken build never reports as small).
  *
+ * Ceilings (V2-14 14-PLAN D-7): the budgets file's `ceilings` map (route → kB) is a no-regression cap, separate from the
+ * budget. `--enforce-ceilings` exits 1 when a route with a ceiling is over it, or when a ceiling names a route the build
+ * does not have (a ceiling that matches nothing is a broken gate). Budgets stay report-only under this flag.
+ *
  * Usage: node scripts/ci/route-js.mjs [--next <dir>] [--budgets <file>] [--out <dir>] [--summary <file>] [--enforce]
+ *          [--enforce-ceilings]
  *   --out      writes <dir>/route-js.json and <dir>/route-js.md
  *   --summary  appends the markdown table to <file> (CI: "$GITHUB_STEP_SUMMARY")
  *
@@ -84,6 +89,7 @@ function loadBudgets(file) {
     defaultKb: raw.defaultKb,
     routes: raw.routes ?? {},
     exclude: new Set(raw.exclude ?? []),
+    ceilings: raw.ceilings ?? {},
   };
 }
 
@@ -124,6 +130,7 @@ export function measureRouteJs(nextDir, { budgetsFile = DEFAULT_BUDGETS } = {}) 
       for (const list of Object.values(manifest.entryJSFiles ?? {})) for (const f of list) if (f.endsWith(".js")) files.add(f);
       const totalGzipBytes = sum(files);
       const budgetKb = budgets.routes[route] ?? budgets.defaultKb;
+      const ceilingKb = budgets.ceilings[route] ?? null;
       routes.push({
         route,
         entry: key,
@@ -132,6 +139,8 @@ export function measureRouteJs(nextDir, { budgetsFile = DEFAULT_BUDGETS } = {}) 
         files: files.size,
         budgetKb,
         status: totalGzipBytes > budgetKb * 1024 ? "over" : "ok",
+        ceilingKb,
+        ceilingStatus: ceilingKb === null ? null : totalGzipBytes > ceilingKb * 1024 ? "over" : "ok",
       });
     }
   }
@@ -141,7 +150,19 @@ export function measureRouteJs(nextDir, { budgetsFile = DEFAULT_BUDGETS } = {}) 
     budgetsFile: path.relative(ROOT, budgetsFile) || budgetsFile,
     frameworkRoot: { files: [...rootSet], gzipBytes: rootGzipBytes },
     routes,
+    ceilings: budgets.ceilings,
   };
+}
+
+/**
+ * The ceiling verdict of a report: each route over its ceiling, and each ceiling route absent from the build.
+ * @returns {{ over: Array<{ route: string, totalGzipBytes: number, ceilingKb: number }>, missing: string[] }}
+ */
+export function checkCeilings(report) {
+  const over = report.routes.filter((r) => r.ceilingStatus === "over");
+  const present = new Set(report.routes.map((r) => r.route));
+  const missing = Object.keys(report.ceilings ?? {}).filter((route) => !present.has(route));
+  return { over, missing };
 }
 
 const kb = (bytes) => (bytes / 1024).toFixed(1);
@@ -161,13 +182,28 @@ export function toMarkdown(report) {
       (r) =>
         `| \`${r.route}\` | ${kb(r.totalGzipBytes)} | ${kb(r.routeSpecificGzipBytes)} | ${r.files} | ${r.budgetKb} | ${r.status} |`,
     ),
+    ...(Object.keys(report.ceilings ?? {}).length > 0
+      ? [
+          "",
+          "Ceilings (no-regression caps, blocking with `--enforce-ceilings`):",
+          "",
+          "| Route | Total (kB gz) | Ceiling (kB) | Status |",
+          "|---|---|---|---|",
+          ...Object.entries(report.ceilings).map(([route, ceilingKb]) => {
+            const r = report.routes.find((row) => row.route === route);
+            return r
+              ? `| \`${route}\` | ${kb(r.totalGzipBytes)} | ${ceilingKb} | ${r.ceilingStatus} |`
+              : `| \`${route}\` | — | ${ceilingKb} | missing from the build |`;
+          }),
+        ]
+      : []),
     "",
   ];
   return lines.join("\n");
 }
 
 function parseArgs(argv) {
-  const args = { next: path.join(ROOT, ".next"), budgets: DEFAULT_BUDGETS, out: null, summary: null, enforce: false };
+  const args = { next: path.join(ROOT, ".next"), budgets: DEFAULT_BUDGETS, out: null, summary: null, enforce: false, enforceCeilings: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--next") args.next = path.resolve(argv[++i]);
@@ -175,6 +211,7 @@ function parseArgs(argv) {
     else if (a === "--out") args.out = path.resolve(argv[++i]);
     else if (a === "--summary") args.summary = path.resolve(argv[++i]);
     else if (a === "--enforce") args.enforce = true;
+    else if (a === "--enforce-ceilings") args.enforceCeilings = true;
     else throw new Error(`route-js: unknown argument ${a}`);
   }
   return args;
@@ -212,11 +249,22 @@ function main() {
     console.log(`route-js: ${r.route} ${kb(r.totalGzipBytes)} kB gz (route-specific ${kb(r.routeSpecificGzipBytes)}; budget ${r.budgetKb}) ${r.status}`);
   }
   console.log(`route-js: ${report.routes.length} route(s), ${over.length} over budget${args.enforce ? " (enforced)" : " (report-only)"}`);
+  const ceilings = checkCeilings(report);
+  for (const r of report.routes.filter((row) => row.ceilingKb !== null)) {
+    console.log(`route-js: ceiling ${r.route} ${kb(r.totalGzipBytes)} kB gz (ceiling ${r.ceilingKb}) ${r.ceilingStatus}`);
+  }
+  let failed = false;
+  if (args.enforceCeilings) {
+    for (const r of ceilings.over) console.error(`route-js: CEILING ${r.route} ${kb(r.totalGzipBytes)} kB > ${r.ceilingKb} kB`);
+    for (const route of ceilings.missing) console.error(`route-js: CEILING ${route} is not a route of this build (broken gate)`);
+    if (ceilings.over.length > 0 || ceilings.missing.length > 0) failed = true;
+    else console.log(`route-js: ${Object.keys(report.ceilings).length} ceiling(s) held (enforced)`);
+  }
   if (args.enforce && over.length > 0) {
     for (const r of over) console.error(`route-js: OVER ${r.route} ${kb(r.totalGzipBytes)} kB > ${r.budgetKb} kB`);
-    return 1;
+    failed = true;
   }
-  return 0;
+  return failed ? 1 : 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
