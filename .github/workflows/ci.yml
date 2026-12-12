@@ -250,7 +250,8 @@ jobs:
           ops/bin/install-age.sh
           # shellcheck disable=SC2016 # the variables expand in the inner `bash -c`, after pins.env is sourced
           node scripts/ci/retry.mjs --attempts 3 --delay 30 -- bash -c '. ops/bin/pins.env && docker pull -q "$POSTGRES_IMAGE" && docker pull -q "$AWS_CLI_IMAGE"'
-      # One run produces the blob report (results + v8 coverage) the `test` gate merges; coverage is report-only.
+      # One run produces the blob report (results + v8 coverage) the `test` gate merges; the G2 coverage floors are
+      # enforced there, on the merged report (a per-shard threshold would fail falsely).
       - name: Vitest shard (unit + DB lane, with coverage, blob report)
         run: >-
           npx vitest run --shard="$SHARD/3" --reporter=dot --reporter=blob
@@ -393,9 +394,11 @@ jobs:
       - name: Report gate (0 failed, 0 skipped/todo, total >= floor)
         if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
         run: node scripts/ci/assert-vitest-report.mjs vitest-report.json
-      - name: Coverage summary (report only, never fails)
+      # V2-14 14-PLAN D-5 (G2): 80 % lines / 70 % branches per TEST_STRATEGY §9.5 domain module on the merged coverage;
+      # a domain under a floor, a domain that matches no file, or a missing summary fails the job.
+      - name: Coverage gate (G2 floors on the domain modules, merged report)
         if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
-        run: node scripts/ci/coverage-summary.mjs coverage/coverage-summary.json
+        run: node scripts/ci/coverage-summary.mjs --enforce coverage/coverage-summary.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
         with:
@@ -458,11 +461,12 @@ jobs:
           NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
           MESSAGING_PROVIDER: dev
       # V2-06 06-07 (P2-02, PWA_STRATEGY §3.9, R-5): first-load JS per app route from the Turbopack manifests, gzip -9.
-      # Report-only: budgets in scripts/ci/route-js-budgets.json never fail this job (V2-15 adds --enforce). Exit 2 (a
-      # manifest or chunk missing from the build) does fail it: the build output is broken.
-      - name: Route JS report (report-only)
+      # Budgets in scripts/ci/route-js-budgets.json are report-only (V2-15 adds --enforce). The `ceilings` there are
+      # blocking (V2-14 14-PLAN D-7, --enforce-ceilings): /consultation/[id] over 480.5 kB gz, or a ceiling route missing
+      # from the build, fails the job. Exit 2 (a manifest or chunk missing from the build) fails it too.
+      - name: Route JS report (budgets report-only; consult ceiling blocking)
         if: ${{ needs.changes.outputs.docs_only != 'true' }}
-        run: node scripts/ci/route-js.mjs --out route-js --summary "$GITHUB_STEP_SUMMARY"
+        run: node scripts/ci/route-js.mjs --enforce-ceilings --out route-js --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
