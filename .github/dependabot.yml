@@ -1,5 +1,7 @@
 # V2-12A 12A-01 (P1-19): weekly npm updates, minor and patch grouped into one PR, each major on its own PR;
 # GitHub Actions monthly. PRs target feature/v2 (the v2 integration branch); every PR runs the full CI.
+# V2-14 SEC-14-018: a cooldown, so a release is only proposed once it has been public for a few days (a hijacked
+# publish is usually caught and yanked within hours). Security updates are not delayed by it.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -10,6 +12,11 @@ updates:
       day: "monday"
       timezone: "Asia/Kolkata"
     open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]
@@ -19,4 +26,6 @@ updates:
     target-branch: "feature/v2"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     labels: ["dependencies"]
