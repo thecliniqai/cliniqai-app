@@ -267,6 +267,12 @@
  *  15006 — PR-2 lane B3 (000201 security fixes, 000202 contract cleanup): 14922 + security_fixes_14 62 + session_liveness_14 22 (both
  *           new, required) = 15006 (130 database files; measured on the lane stack after a db reset; counts of the edited files unchanged;
  *           the lead recomputes after merging B1's generated matrix, 22198 on v2/phase-14-close).
+ *  22315 — PR-2 integration (000203): B1's matrix 22198 (14922 - authz_matrix 9672 + authz_matrix 9300 + authz_matrix_access 7068
+ *           + authz_surfaces 570 + access_lock_rls 10) + B3's 84 (security_fixes_14 62, session_liveness_14 22) + authz_matrix 18
+ *           (9300 -> 9318: the D-9 revoked-session cells; the clinical_notes / queue_tokens UPDATE cells turn rpc_only, same count)
+ *           + security_fixes_b_14 14 (new, required) + schedule_range 1 (87 -> 88: case 19c) = 22315 (133 database files;
+ *           measured on the integration stack after a db reset). REQUIRED_FILES + authz_matrix_access, authz_surfaces (B1),
+ *           security_fixes_b_14.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -278,7 +284,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 15006;
+export const FLOOR = 22315;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -494,6 +500,11 @@ export const REQUIRED_FILES = [
   // PR-2 lane B3 (000201): the V2-14 security fixes and the D-9 session liveness.
   "supabase/tests/database/security_fixes_14.test.sql",
   "supabase/tests/database/session_liveness_14.test.sql",
+  // PR-2 lane B1 (V2-14 D-3): the access-level shard of the generated matrix and the platform / billing_internal surfaces.
+  "supabase/tests/database/authz_matrix_access.test.sql",
+  "supabase/tests/database/authz_surfaces.test.sql",
+  // PR-2 integration (000203): the client-error limiter and the 09E N7 DST gap.
+  "supabase/tests/database/security_fixes_b_14.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */
