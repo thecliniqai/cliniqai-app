@@ -105,9 +105,10 @@ describe("14-03 D-9: DB-side session liveness in the sensitive definer commands 
     expect(await rpcAnswer(live, "request_clinic_deletion", { p_confirm: "Synthetic wrong name" })).toBe("P0001:DELETION_CONFIRMATION_MISMATCH");
   }, 60_000);
 
-  // SEC-14-019 (Medium, Open): plan D-9 is not implemented for these commands. Fails today: each answers "ok" (the write
-  // happens) for a session ended by "sign out everywhere". Un-skip with the fix (B3 migration; see 14-B5-NOTES.md).
-  it.skip("SEC-14-019: every other D-9 command refuses the ended session's still-valid token and writes nothing", async () => {
+  // SEC-14-019 (Medium): fixed in 000201 section 6 (commit 1600a7ef): private.assert_session_live() / recent_auth_ok refuse
+  // an ended session with SESSION_REVOKED. Before the fix each command answered "ok" (the write happened) for a session ended
+  // by "sign out everywhere" (fails-without recorded in 14-B5-NOTES.md / 14-B3-NOTES.md).
+  it("SEC-14-019: every other D-9 command refuses the ended session's still-valid token and writes nothing", async () => {
     const revoked = await revokedSession(owner.userEmail);
     const t = owner.tenantId;
     const invitationId = psql(

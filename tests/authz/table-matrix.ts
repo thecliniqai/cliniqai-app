@@ -632,12 +632,14 @@ export const TARGETS: readonly Target[] = [
     rules: {
       select: perm("consultations:view"),
       insert: rpcOnly,
-      update: any(perm("consultations:edit"), perm("vitals:edit")),
+      // V2-14 000201 (B3-6, S-3): UPDATE revoked from authenticated; written only by save_consultation_draft and
+      // record_vitals (definers).
+      update: rpcOnly,
       delete: rpcOnly,
     },
     note:
-      "05-02a (R-2, R-3, R-5): one row per visit, created by a definer trigger with fixed content; UPDATE of any column " +
-      "but `vitals` needs consultations:edit (clinical_notes_guard, 42501; clinical_notes.test.sql)",
+      "05-02a (R-2, R-3, R-5): one row per visit, created by a definer trigger with fixed content; V2-14 000201: no direct " +
+      "UPDATE (save_consultation_draft and record_vitals are the writers; clinical_notes_guard still seals signed notes)",
   },
   {
     kind: "table",
@@ -836,10 +838,11 @@ export const TARGETS: readonly Target[] = [
     fixture: { id: q(FX.row(18)), tenant_id: A, visit_id: q(FX.visit), token_number: "1" },
     insert: { id: q(FX.row(19)), tenant_id: A, visit_id: q(FX.visit2), token_number: "2" },
     update: "priority",
-    rules: { select: perm("appointments:view"), insert: rpcOnly, update: perm("appointments:edit"), delete: rpcOnly },
+    // V2-14 000201 (S-11, SEC-14-023): UPDATE (priority, called_at, completed_at) revoked from authenticated.
+    rules: { select: perm("appointments:view"), insert: rpcOnly, update: rpcOnly, delete: rpcOnly },
     note:
-      "written by issue_queue_token (SECURITY DEFINER, 05-11a M-TOKEN): no INSERT privilege; UPDATE only of priority, " +
-      "called_at, completed_at (column grant), so token_number/date cannot be forged",
+      "written by issue_queue_token and the queue commands (SECURITY DEFINER, 05-11a M-TOKEN): no INSERT or UPDATE " +
+      "privilege (V2-14 000201 revoked the priority/called_at/completed_at column grant), so no token is rewritten directly",
   },
   {
     kind: "table",

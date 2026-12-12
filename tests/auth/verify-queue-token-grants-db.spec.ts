@@ -51,9 +51,9 @@ describe("14-03 S-11: queue token timestamps are written only by the commands (l
     expect(psql(`select coalesce(called_at::text, 'null') from public.queue_tokens where id = '${tokenId}'`)).toEqual(["null"]);
   });
 
-  // SEC-14-023 (Low, Open): fails today: the receptionist's direct UPDATE is accepted and stamps the row without audit.
-  // Un-skip with the fix (see 14-B5-NOTES.md).
-  it.skip("SEC-14-023: a receptionist cannot write called_at / completed_at / priority directly", async () => {
+  // SEC-14-023 (Low): fixed in 000201 (commit 1600a7ef): UPDATE (priority, called_at, completed_at) revoked from authenticated.
+  // Before the fix the receptionist's direct UPDATE was accepted and stamped the row without audit (see 14-B5-NOTES.md).
+  it("SEC-14-023: a receptionist cannot write called_at / completed_at / priority directly", async () => {
     const forged = { called_at: "2020-01-01T00:00:00Z", completed_at: "2020-01-01T00:01:00Z", priority: "vip" };
     const { data } = await receptionist.client.from("queue_tokens").update(forged).eq("id", tokenId).select("id");
     expect(data ?? []).toHaveLength(0);

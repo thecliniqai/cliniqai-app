@@ -211,12 +211,11 @@ describe("3. worst case: an AI product purchasable and public with a live provid
     }
   });
 
-  // SEC-14-B2-01 (proposed, Low): billing_internal.apply_provider_state fills a NULL plan_price_id from the snapshot's provider plan id with
-  // no kind/category check (`coalesce(s.plan_price_id, <price by provider_plan_id>)`), so a clinic whose stored subscription has no price and
-  // whose provider subscription is on an add-on's provider plan would be put on the AI price (and its plan entitlements, ai.scribe). Needs an
-  // admin-created AI provider price and a subscription made at the provider on that plan; the fix is SQL (lead routes it): only a `base`
-  // price may be filled from the snapshot.
-  it.fails("the provider sync never puts a clinic on an AI price, even when its stored subscription has no price", async () => {
+  // SEC-14-B2-01 (Low): billing_internal.apply_provider_state used to fill a NULL plan_price_id from the snapshot's provider plan id with
+  // no kind/category check, so a clinic whose stored subscription has no price and whose provider subscription is on an add-on's provider
+  // plan was put on the AI price (and its plan entitlements, ai.scribe). Fixed in 000201 section 8 (commit 67994b31): only a `base` price
+  // is filled from the snapshot. Before the fix this case failed with `clinic price kind: addon:ai` (14-B2-NOTES.md).
+  it("the provider sync never puts a clinic on an AI price, even when its stored subscription has no price", async () => {
     const clinic = await seedIncompleteClinic(`Synthetic 14-04 no-AI sync ${Date.now().toString(36)}`);
     const now = new Date();
     const fake = new FakeBillingProvider({ now: () => now, webhookSecret: "unused-in-this-case" });

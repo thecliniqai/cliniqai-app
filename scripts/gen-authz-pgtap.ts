@@ -252,8 +252,39 @@ export function principalAccessSql(p: Principal): string | null {
   return accessSql(entries[0][0], entries[0][1]);
 }
 
-function claimsOf(p: Principal): string {
-  return p.userId ? JSON.stringify({ sub: p.userId, role: "authenticated" }) : "";
+/**
+ * V2-14 D-9 (000201): every principal signs in with a live session. Its `auth.sessions` row (id = the user id, inserted
+ * by baseFixtures) is named in the claims, so the matrix reflects a real session (`public.session_is_live()` holds on the
+ * api_keys update and webhook_subscriptions delete policies). REVOKED_SESSION_CELLS covers a session that has ended.
+ */
+function claimsOf(p: Principal, sessionId: string | null | undefined = p.userId): string {
+  return p.userId ? JSON.stringify({ sub: p.userId, role: "authenticated", session_id: sessionId }) : "";
+}
+
+/** A session id with no `auth.sessions` row: "sign out everywhere" ended it, the JWT is still unexpired (D-9). */
+export const REVOKED_SESSION_ID = "a5a00000-0000-4000-8000-00000000dead";
+
+/**
+ * V2-14 D-9: the policies that also require a live session (000201 `AND public.session_is_live()`). For each, the
+ * principals admitted with their live session are re-run with REVOKED_SESSION_ID and must see no row (RLS filters, 0).
+ */
+export const REVOKED_SESSION_CELLS: readonly { table: string; op: Op }[] = [
+  { table: "api_keys", op: "update" },
+  { table: "webhook_subscriptions", op: "delete" },
+];
+
+export function revokedSessionCells(): Cell[] {
+  const out: Cell[] = [];
+  for (const { table, op } of REVOKED_SESSION_CELLS) {
+    const target = TARGETS.find((t) => t.kind === "table" && t.schema === "public" && t.table === table);
+    if (!target) throw new Error(`no target public.${table}`);
+    for (const principal of PRINCIPALS) {
+      if (principal.access || !principal.userId) continue;
+      if (expectedOutcome(target, op, principal) !== "1") continue;
+      out.push({ target, op, principal, expected: "0" });
+    }
+  }
+  return out;
 }
 
 function headersOf(p: Principal): string {
@@ -291,6 +322,10 @@ function baseFixtures(): string[] {
     "insert into auth.users (id, email) values\n" +
       [...users].map(([uid, name]) => `  ('${uid}', 'authz-${name.replace(/_/g, "-")}@example.test')`).join(",\n") +
       ";",
+  );
+  // V2-14 D-9: one live session per user (id = user id), named by claimsOf.
+  lines.push(
+    "insert into auth.sessions (id, user_id) values\n" + [...users.keys()].map((uid) => `  ('${uid}', '${uid}')`).join(",\n") + ";",
   );
   // Clinic B is listed in the referral directory (05-06): the referral fixture and insert cells name it as the
   // in-network target, which the directory trigger refuses for an unlisted clinic.
@@ -418,6 +453,7 @@ export const MATRIX_SHARDS: readonly { file: string; what: string; principals: (
 
 export function matrixSql(shard: (typeof MATRIX_SHARDS)[number] = MATRIX_SHARDS[0]): string {
   const all = cells().filter((c) => shard.principals(c.principal));
+  const revoked = shard === MATRIX_SHARDS[0] ? revokedSessionCells() : [];
   const principals = PRINCIPALS.filter(shard.principals);
   const out: string[] = [];
   out.push(
@@ -427,7 +463,7 @@ export function matrixSql(shard: (typeof MATRIX_SHARDS)[number] = MATRIX_SHARDS[
     ),
   );
   out.push("begin;");
-  out.push(`select plan(${all.length});`);
+  out.push(`select plan(${all.length + revoked.length});`);
   out.push("");
   out.push("-- Base fixtures: principals, clinics A and B, memberships (the dual member is a doctor in A, a receptionist in B;");
   out.push("-- 05-05: a removed owner and a suspended doctor of A, both with a valid JWT; 05-10a: the access-level principals");
@@ -453,6 +489,19 @@ export function matrixSql(shard: (typeof MATRIX_SHARDS)[number] = MATRIX_SHARDS[
     }, ${dollar(sql)}, ${lit(c.op)}`;
     const call = access === null ? `pg_temp.authz_cell(${args})` : `pg_temp.authz_cell_at(${dollar(access)}, ${args})`;
     out.push(`select is(${call}, ${lit(c.expected)}, ${lit(`${name} ${c.op}: ${c.principal.label}`)});`);
+  }
+  if (revoked.length > 0) {
+    out.push("");
+    out.push("-- V2-14 D-9 (000201): the same principals with a session that has ended (no auth.sessions row) see no row.");
+    for (const c of revoked) {
+      const { setup, sql } = cellSql(c.target, c.op);
+      const args = `${lit(c.principal.dbRole)}, ${lit(claimsOf(c.principal, REVOKED_SESSION_ID))}, ${lit(headersOf(c.principal))}, ${
+        setup === null ? "null" : dollar(setup)
+      }, ${dollar(sql)}, ${lit(c.op)}`;
+      out.push(
+        `select is(pg_temp.authz_cell(${args}), ${lit(c.expected)}, ${lit(`${targetName(c.target)} ${c.op}: ${c.principal.label}, revoked session`)});`,
+      );
+    }
   }
   out.push("");
   out.push("select * from finish();");

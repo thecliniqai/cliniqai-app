@@ -113,9 +113,9 @@ describe("14-03 invite resend: re-issue, idempotency and throttle (local stack)"
     expect(after).toBe(before + 1);
   }, 30_000);
 
-  // SEC-14-021 (Low, Open): fails today: the 4th resend of one invitation within the hour succeeds (no per-invitation cap,
-  // AUTH_REDESIGN §4.4 "invite resend to 3 per invite"). Un-skip with the fix (see 14-B5-NOTES.md).
-  it.skip("SEC-14-021: a 4th resend of the same invitation within the hour is refused and sends nothing", async () => {
+  // SEC-14-021 (Low): fixed in 000201 (commit 1600a7ef): resend_invitation refuses once token_version > 3 (AUTH_REDESIGN §4.4
+  // "invite resend to 3 per invite"). Before the fix the 4th resend within the hour succeeded (see 14-B5-NOTES.md).
+  it("SEC-14-021: a 4th resend of the same invitation within the hour is refused and sends nothing", async () => {
     const id = nurseInvitation(owner);
     asOwner(owner);
     for (let i = 0; i < 3; i++) expect(await resendInvite({ invitationId: id })).toMatchObject({ success: true });

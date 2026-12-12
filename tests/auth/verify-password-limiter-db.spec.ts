@@ -122,9 +122,9 @@ describe("14-03 D L-1: current-password guessing with a signed-in session (local
     expect(updates()).toBe(1);
   }, 30_000);
 
-  // SEC-14-020 (Low, Open): fails today: all 25 wrong guesses reach GoTrue (no per-account or per-session limiter on the
-  // change-password path). Un-skip with the fix (the shared Postgres limiter before `updateUser`; see 14-B5-NOTES.md).
-  it.skip(`SEC-14-020: change password: ${GUESSES} wrong current passwords from one session are cut off by a limiter before GoTrue`, async () => {
+  // SEC-14-020 (Low): fixed in commit 1dbfb3ff (lane B4): changePassword spends auth.reauth.session / auth.reauth.user before
+  // GoTrue. Before the fix all 25 wrong guesses reached GoTrue (see 14-B5-NOTES.md / 14-B4-NOTES.md).
+  it(`SEC-14-020: change password: ${GUESSES} wrong current passwords from one session are cut off by a limiter before GoTrue`, async () => {
     const { db, updates } = hostedCurrentPasswordCheck(await signIn(owner.userEmail));
     const codes: string[] = [];
     for (let i = 0; i < GUESSES; i++) {

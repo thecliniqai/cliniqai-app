@@ -291,7 +291,7 @@ const TARGET_SIU_05_02B: Record<string, [string, string, string]> = {
   // V2-08 08-06a (S-1): visits are created by the definer commands and the service role, never by an insert.
   "public.visits": ["perm(appointments:view)", "rpc_only", "perm(appointments:edit)"],
   // 05-11a M-TOKEN: token rows are written only by issue_queue_token (SECURITY DEFINER).
-  "public.queue_tokens": ["perm(appointments:view)", "rpc_only", "perm(appointments:edit)"],
+  "public.queue_tokens": ["perm(appointments:view)", "rpc_only", "rpc_only"], // V2-14 000201 (SEC-14-023): UPDATE revoked
   // V2-08 08-06a (S-2): add_to_waitlist, promote_waitlist_entry and cancel_visit (definer) are the only writers.
   "public.waitlist_entries": ["perm(appointments:view)", "rpc_only", "rpc_only"],
   "public.schedule_blocks": [
