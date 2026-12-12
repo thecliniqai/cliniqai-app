@@ -84,7 +84,7 @@ describe("getSlotBoard", () => {
   });
 
   it("FORBIDDEN without appointments:view and VALIDATION_FAILED for a bad doctor, date or excluded visit, before the database", async () => {
-    const noView = { ...ctxFor(desk), role: "patient" as unknown as UserRole };
+    const noView = ctxFor({ ...desk, roles: ["patient" as unknown as UserRole] });
     expect(await getSlotBoard(noView, doctor.userId, MONDAY)).toEqual({
       ok: false,
       error: expect.objectContaining({ code: "FORBIDDEN", message: SLOT_BOARD_MESSAGES.FORBIDDEN }),
@@ -135,7 +135,7 @@ describe("checkSlot", () => {
   });
 
   it("FORBIDDEN without appointments:view; VALIDATION_FAILED for a bad doctor, instant, duration or excluded visit", async () => {
-    const noView = { ...ctxFor(desk), role: "patient" as unknown as UserRole };
+    const noView = ctxFor({ ...desk, roles: ["patient" as unknown as UserRole] });
     expect(await checkSlot(noView, { doctor_id: doctor.userId, scheduled_at: ist(MONDAY, 10, 0), duration_minutes: 15 })).toMatchObject({
       ok: false,
       error: { code: "FORBIDDEN" },
