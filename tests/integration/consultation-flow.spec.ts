@@ -4,6 +4,7 @@ import { seedTenantWithOwner } from "../helpers/tenants";
 import { createVisit } from "../helpers/seed-visit";
 import { checkInVisit, startConsultation, completeVisit } from "@/features/queue/service";
 import { getPatientConsultationHistory } from "@/features/consultation/service";
+import { recordVisitVitals } from "@/features/visits/service";
 import { saveDraftAs, saveLegacyDraft as saveConsultationDraft } from "../helpers/consult-draft";
 import { searchDiagnoses, addConsultationDiagnosis, getVisitDiagnoses } from "@/features/terminology/service";
 import { getVisitPrescription } from "@/features/prescriptions/service";
@@ -105,15 +106,10 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
       height: 172,
     };
 
-    // Vitals live in the visit's clinical_notes row (V2-05 05-02a); visits no longer accepts them.
-    const { data: written, error: vitalsErr } = await tenantA.client
-      .from("clinical_notes")
-      .update({ vitals: triageVitals })
-      .eq("visit_id", visitAId)
-      .select("visit_id");
-
-    expect(vitalsErr).toBeNull();
-    expect(written).toHaveLength(1);
+    // Vitals live in the visit's clinical_notes row (V2-05 05-02a); since V2-14 (000201, 09B S-3) they are written only by the
+    // record_vitals command (the service's path), never by a direct update.
+    const recorded = await recordVisitVitals(ctxFor(tenantA), visitAId, triageVitals);
+    expect(recorded.success).toBe(true);
 
     const { data: visitRow } = await tenantA.client
       .from("visits")
@@ -127,7 +123,7 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
       .single();
 
     expect(visitRow?.status).toBe("waiting");
-    expect(notesRow?.vitals).toEqual(triageVitals);
+    expect(notesRow?.vitals).toMatchObject({ ...triageVitals, bmi: 25, recorded_by: tenantA.userId });
   });
 
   it("4. Doctor calls patient into consultation room: transitions status to 'in_consultation'", async () => {

@@ -8,7 +8,8 @@ import { appError, isAppErrorReason, type AppError, type AppErrorCode } from "@/
  * | 23505               | CONFLICT, reason = the constraint name (upper snake) when present         |
  * | 23503               | PRECONDITION_FAILED                                                       |
  * | 23514, 23P01        | CONFLICT, reason = the constraint name                                    |
- * | 42501               | FORBIDDEN (RLS, a revoked EXECUTE, or an RPC's role check)                |
+ * | 42501               | FORBIDDEN (RLS, a revoked EXECUTE, or an RPC's role check); UNAUTHENTICATED, |
+ * |                     | reason SESSION_REVOKED, when a sensitive command finds the session ended  |
  * | P0001               | the code registered for the raised reason in {@link RPC_REASON_CODES}; an |
  * |                     | unregistered reason → CONFLICT                                            |
  * | P0002               | NOT_FOUND, reason = the raised reason                                     |
@@ -256,6 +257,8 @@ function classify(err: DbErrorLike): { code: AppErrorCode; reason?: string } {
     case "23503":
       return { code: "PRECONDITION_FAILED" };
     case "42501":
+      // V2-14 000201 (D-9, SEC-14-019): the session behind a still-valid token was ended (sign out everywhere): the signed-out answer.
+      if (raisedReason(err) === SESSION_REVOKED) return { code: "UNAUTHENTICATED", reason: SESSION_REVOKED };
       return { code: "FORBIDDEN" };
     case "P0001": {
       const reason = raisedReason(err);
@@ -282,6 +285,12 @@ export function mapDbError(err: DbErrorLike | null | undefined, messages: DbErro
   const message = (reason !== undefined ? messages[reason] : undefined) ?? messages[code];
   return appError(code, { message, reason });
 }
+
+/**
+ * V2-14 000201 (D-9, SEC-14-019): raised (42501) by `private.assert_session_live()` in the sensitive definer commands when the
+ * caller's access token names a session that "sign out everywhere" (or expiry) ended. Mapped to UNAUTHENTICATED ("Please sign in again.").
+ */
+export const SESSION_REVOKED = "SESSION_REVOKED";
 
 /** Reason of {@link unaffectedRowsError}: the write matched no row the caller may change. */
 export const ROW_NOT_AFFECTED = "ROW_NOT_AFFECTED";
