@@ -18,9 +18,14 @@ import { readRunData, runPassword, type RunData } from "./run-data";
 
 export const IST = "Asia/Kolkata";
 
-/** The run's data plus a short unique suffix for names created by one test. */
+/**
+ * The run's data plus a short unique suffix for names created by one test. Always holds a letter: six hex characters are
+ * all digits about 6% of the time, and an all-digit search is a token or mobile search, not a name search (Today's
+ * "Token, name or mobile" filter, `matchesQuery`), so a test that filtered by the bare tag found nobody (PR #60, tag "043059").
+ */
 export function testTag(): string {
-  return randomUUID().slice(0, 6);
+  const tag = randomUUID().slice(0, 6);
+  return /^\d+$/.test(tag) ? `${"ghijklmnop"[Number(tag[0])]}${tag.slice(1)}` : tag;
 }
 
 export function run(): RunData {
