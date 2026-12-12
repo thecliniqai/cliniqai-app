@@ -7,6 +7,15 @@
 -- The file rolls back. Synthetic data only (reserved 90000164xx numbers).
 begin;
 select plan(43);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 insert into auth.users (id, email) values
   ('c1640000-0000-4000-8000-000000000101', 'c164-owner-a@example.test'),
@@ -50,7 +59,7 @@ update public.platform_settings set api_v1_enabled = true where id;
 create function pg_temp.as_user(p_user text, p_sql text, p_owner_role boolean default false) returns text language plpgsql as $f$
 declare v_out text;
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', ('c1640000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', ('c1640000-0000-4000-8000-000000000' || p_user)::uuid, 'session_id', ('c1640000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
   perform set_config('request.headers', json_build_object('x-clinicos-tenant', 'c1640000-0000-4000-8000-00000000000a')::text, true);
   begin
     if not p_owner_role then set local role authenticated; end if;
@@ -195,7 +204,7 @@ select is(pg_temp.enqueue('101', 'c1640000-0000-4000-8000-000000001001', 'lab_re
 insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, status, scheduled_at, is_overbooked, created_by) values
   ('c1640000-0000-4000-8000-000000002003', 'c1640000-0000-4000-8000-00000000000a', 'c1640000-0000-4000-8000-000000001003',
    'c1640000-0000-4000-8000-000000000102', 'scheduled', 'booked', now() + interval '3 days', true, 'c1640000-0000-4000-8000-000000000102');
-select set_config('request.jwt.claims', json_build_object('sub', 'c1640000-0000-4000-8000-000000000104', 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
+select set_config('request.jwt.claims', json_build_object('sub', 'c1640000-0000-4000-8000-000000000104', 'session_id', 'c1640000-0000-4000-8000-000000000104', 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
 create temp table l4 as
 select private.step_enqueue_booking_message('c1640000-0000-4000-8000-00000000000a', 'c1640000-0000-4000-8000-000000002003',
        'c1640000-0000-4000-8000-000000001003', 'c1640000-0000-4000-8000-000000000102', now() + interval '3 days', 'Asia/Kolkata') r;
