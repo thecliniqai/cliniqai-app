@@ -7,8 +7,9 @@
  * Informational alerts are listed and triaged in 14-TRIAGE.md, never blocking here. Fails closed (exit 2) on a missing or
  * malformed report, or one with no scanned site (the scan did not reach the server).
  *
- * Usage: node scripts/security/zap-gate.mjs <zap-report.json> [--summary <file>]
- * Prints alert names, plugin ids, counts and URL paths (the scan is signed out on synthetic data; no query strings).
+ * Usage: node scripts/security/zap-gate.mjs <zap-report.json> [--summary <file>] [--label <text>]
+ * `--label` names the scan in the summary heading (default "signed out"; the nightly authenticated runs pass the role).
+ * Prints alert names, plugin ids, counts and URL paths (synthetic data only; no query strings, no headers or cookies).
  */
 import { appendFileSync, readFileSync } from "node:fs";
 
@@ -64,7 +65,9 @@ function main() {
   }
   const summaryIndex = process.argv.indexOf("--summary");
   if (summaryIndex > -1 && process.argv[summaryIndex + 1]) {
-    const lines = ["### ZAP baseline (local e2e server, signed out)", "", "| Risk | Plugin | Alert | Count | Paths |", "|---|---|---|---|---|"];
+    const labelIndex = process.argv.indexOf("--label");
+    const label = labelIndex > -1 && process.argv[labelIndex + 1] ? process.argv[labelIndex + 1].replace(/[^\w ,.-]/g, "") : "signed out";
+    const lines = [`### ZAP baseline (local e2e server, ${label})`, "", "| Risk | Plugin | Alert | Count | Paths |", "|---|---|---|---|---|"];
     for (const a of alerts) lines.push(`| ${RISK[a.risk]} | ${a.plugin} | ${a.name} | ${a.count} | ${a.paths.join(" ")} |`);
     appendFileSync(process.argv[summaryIndex + 1], `${lines.join("\n")}\n\n`);
   }

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  ZAP context for the authenticated baseline as clinic A's owner (V2-14 14-02 step 2, plan D-1; scripts/security/zap-local.mjs --auth).
+  Scope: the LOCAL e2e server only (127.0.0.1, any lane port). Out of scope and never spidered: the provider webhooks, the job runner,
+  the voice-bot API, sign-out (it would end the session) and Next's build assets. Authentication is manual: scripts/security/zap-auth.ts
+  signs the seeded synthetic user in and a replacer rule (-configfile) sends that session's Cookie header on every request.
+-->
+<configuration>
+    <context>
+        <name>clinicos-owner</name>
+        <desc>clinicOS local e2e server, signed in as the synthetic clinic A owner</desc>
+        <inscope>true</inscope>
+        <incregexes>http://127\.0\.0\.1:[0-9]+(/.*)?</incregexes>
+        <excregexes>http://127\.0\.0\.1:[0-9]+/api/webhooks/.*</excregexes>
+        <excregexes>http://127\.0\.0\.1:[0-9]+/api/jobs/.*</excregexes>
+        <excregexes>http://127\.0\.0\.1:[0-9]+/api/v1.*</excregexes>
+        <excregexes>http://127\.0\.0\.1:[0-9]+/auth/signout.*</excregexes>
+        <excregexes>http://127\.0\.0\.1:[0-9]+/(sign-?out|logout).*</excregexes>
+        <excregexes>http://127\.0\.0\.1:[0-9]+/_next/static/.*</excregexes>
+        <tech>
+            <include>Language.JavaScript</include>
+            <include>OS.Linux</include>
+            <include>WS</include>
+        </tech>
+        <urlparser>
+            <class>org.zaproxy.zap.model.StandardParameterParser</class>
+            <config>{"kvps":"&amp;","kvs":"=","struct":[]}</config>
+        </urlparser>
+        <postparser>
+            <class>org.zaproxy.zap.model.StandardParameterParser</class>
+            <config>{"kvps":"&amp;","kvs":"=","struct":[]}</config>
+        </postparser>
+        <authentication>
+            <type>0</type>
+        </authentication>
+        <forceduser>-1</forceduser>
+        <session>
+            <type>0</type>
+        </session>
+        <authorization>
+            <type>0</type>
+            <basic>
+                <header/>
+                <body/>
+                <logic>AND</logic>
+                <code>-1</code>
+            </basic>
+        </authorization>
+    </context>
+</configuration>
