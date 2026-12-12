@@ -7,6 +7,15 @@
 -- Synthetic data only (key hashes are repeat()-built); every probe and the file roll back.
 begin;
 select plan(26);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 -- Fixtures ---------------------------------------------------------------------------------------------------------
 -- Clinic A: owner (OA), admin (AD), receptionist (RC). OA's export-scoped key, a revoked key, a broadcast notice and a
@@ -52,7 +61,7 @@ begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
       case when p_user is null then json_build_object('role', 'service_role')::text
-           else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
+           else json_build_object('sub', p_user, 'session_id', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers', json_build_object('x-clinicos-tenant', 'b11b0000-0000-4000-8000-00000000030a')::text, true);
     if p_user is null then set local role service_role;
     elsif not p_postgres then set local role authenticated;

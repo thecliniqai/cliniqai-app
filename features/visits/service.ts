@@ -5,16 +5,14 @@ import { DEFAULT_VISIT_DURATION_MINUTES, visitDurationSchema } from "./duration"
 import { assertPerm, hasRole, parseRoleSet } from "@/lib/permissions";
 import { isDirectoryDoctor } from "@/features/staff/doctors";
 import type { ServiceContext } from "@/lib/auth/context";
-import { recordAudit } from "@/lib/audit/audit";
 import { memberOfTenant, patientInTenant } from "@/lib/auth/tenant-refs";
 import { isDateOnly } from "@/lib/utils/filter-values";
 import { dayWindowUtc } from "@/lib/datetime";
 import { getTenantTimeZone } from "@/lib/datetime/server";
 import { Visit } from "@/lib/db/types";
-import { readStoredVitals, updateClinicalNotes } from "@/lib/db/clinical-notes";
 import { ActiveDoctorOption } from "./schema";
 import { recordVitalsInputSchema, type RecordVitalsInput, type Vitals } from "@/features/consultation/schema";
-import { errorTag, log } from "@/lib/log";
+import { errorTag, log, logWord } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { mapDbError, type DbErrorLike } from "@/lib/db/errors";
@@ -151,22 +149,31 @@ export async function getActiveClinicDoctors(ctx: ServiceContext): Promise<Activ
 
 export type RecordVisitVitalsResult = { success: true; vitals: Vitals } | { success: false; error: string };
 
+/** The answer of `public.record_vitals` (migration 000201): the visit and the stored reading after the merge. */
+const recordVitalsRpcResultSchema = z.object({
+  visit_id: z.string(),
+  vitals: z.record(z.string(), z.unknown()),
+});
+
 /**
  * Records or updates triage vitals on an active or waiting visit record ("vitals:edit": nurses, doctors, owners).
  * The recorder is always the session user: `recorded_by` is not part of the input (ADR-0005 D1, SEC-02).
+ *
+ * V2-14 (09B S-3, migration 000201): one definer command, `public.record_vitals`, does the write. It checks the active
+ * clinic and vitals:edit, the vitalsSchema ranges, merges what was sent into the stored reading (V2-08 08-06a A-1: a null
+ * keeps the stored value), recomputes the BMI from the merged weight and height, sets the recorder to the session user and
+ * writes the `vitals.record` audit row, all in one transaction. `authenticated` no longer holds UPDATE (vitals) on
+ * clinical_notes, so the recorder and the ranges cannot be bypassed with a direct PATCH.
  */
 export async function recordVisitVitals(
   ctx: ServiceContext,
   visitId: string,
   vitalsInput: RecordVitalsInput
 ): Promise<RecordVisitVitalsResult> {
-  const supabase = ctx.db;
-
   try {
     assertPerm(ctx.roles, "vitals:edit");
-    const session = ctx;
 
-    // Validate vitals schema (a caller-sent recorded_by is stripped here)
+    // Validate vitals schema (a caller-sent recorded_by is stripped here; the command ignores one too)
     const parseResult = recordVitalsInputSchema.safeParse(vitalsInput);
     if (!parseResult.success) {
       return {
@@ -175,53 +182,29 @@ export async function recordVisitVitals(
       };
     }
 
-    // V2-08 08-06a (A-1): what the caller sent is merged into the record already stored, so recording one more reading
-    // (pulse after the BP) never drops the earlier ones. A field the caller left empty keeps its stored value.
+    // Only the fields the caller filled: an empty form field keeps its stored value (A-1).
     const sent = Object.fromEntries(Object.entries(parseResult.data).filter(([, value]) => value !== null && value !== undefined));
-    const stored = await readStoredVitals(supabase, session.tenantId, visitId);
-    if (stored.error) {
-      log.error({ event: "visits.vitals_read.failed", code: errorTag(stored.raw), requestId: await getRequestId(), tenantId: ctx.tenantId });
-      return { success: false, error: "Failed to record patient vitals." };
-    }
-    const validated = { ...stored.vitals, ...sent } as Vitals;
 
-    // Auto-calculate BMI if height and weight are provided (from the merged record: a new weight re-computes it)
-    if (validated.weight && validated.height && validated.height > 0) {
-      const hm = validated.height / 100;
-      validated.bmi = Number((validated.weight / (hm * hm)).toFixed(1));
-    }
-
-    const nowIso = new Date().toISOString();
-    const vitalsToSave: Vitals = {
-      ...validated,
-      recorded_at: (sent.recorded_at as string | undefined) || nowIso,
-      recorded_by: session.userId,
-    };
-
-    // Vitals live in clinical_notes (V2-05 05-02a, R-3): a nurse may change `vitals` only (guard trigger); a visit the
-    // caller may not change (another clinic, a role without vitals:edit) affects 0 rows and is refused, never reported
-    // as recorded.
-    const { error: updateError, raw } = await updateClinicalNotes(supabase, session.tenantId, visitId, {
-      vitals: vitalsToSave as Record<string, unknown>,
+    const { data, error } = await ctx.db.rpc("record_vitals", {
+      p_tenant_id: ctx.tenantId,
+      p_visit_id: visitId,
+      p_vitals: sent,
     });
-
-    if (updateError) {
-      if (updateError.code === "FORBIDDEN") {
-        log.warn({ event: "visits.vitals_update.refused", reason: updateError.reason === "ROW_NOT_AFFECTED" ? "row_not_affected" : "forbidden", requestId: await getRequestId(), tenantId: ctx.tenantId });
-        return { success: false, error: updateError.message };
+    if (error) {
+      const mapped = mapDbError(error as DbErrorLike);
+      if (mapped.code === "FORBIDDEN" || mapped.code === "NOT_FOUND" || mapped.code === "VALIDATION_FAILED") {
+        log.warn({ event: "visits.vitals_update.refused", reason: logWord(mapped.reason ?? mapped.code), requestId: await getRequestId(), tenantId: ctx.tenantId });
+        return { success: false, error: mapped.message };
       }
-      log.error({ event: "visits.vitals_update.failed", code: errorTag(raw), requestId: await getRequestId(), tenantId: ctx.tenantId });
+      log.error({ event: "visits.vitals_update.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
       return { success: false, error: "Failed to record patient vitals." };
     }
-
-    await recordAudit(ctx, {
-      action: "vitals.record",
-      entityType: "visit",
-      entityId: visitId,
-      metadata: {
-        fields_changed: ["vitals"],
-      },
-    });
+    const parsed = recordVitalsRpcResultSchema.safeParse(data);
+    if (!parsed.success) {
+      log.error({ event: "visits.vitals_update.failed", code: "result_shape", requestId: await getRequestId(), tenantId: ctx.tenantId });
+      return { success: false, error: "Failed to record patient vitals." };
+    }
+    const vitalsToSave = parsed.data.vitals as Vitals;
 
     return { success: true, vitals: vitalsToSave };
   } catch (err: unknown) {

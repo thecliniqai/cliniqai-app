@@ -17,6 +17,15 @@
 -- The file rolls back. Synthetic data only.
 begin;
 select plan(85);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 -- Fixtures -----------------------------------------------------------------------------------------------------------------------------
 -- Clinic A (Asia/Kolkata): owner 101; D1 102 works Mon-Fri 10:00-13:00 and 17:00-21:00, Saturday enabled with no shifts, Sunday off;
@@ -94,7 +103,7 @@ create function pg_temp.val_as(p_user text, p_sql text, p_probe text default nul
 declare v_out text;
 begin
   begin
-    perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.uid(p_user), 'role', 'authenticated', 'aal', 'aal1',
+    perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.uid(p_user), 'session_id', pg_temp.uid(p_user), 'role', 'authenticated', 'aal', 'aal1',
       'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
     perform set_config('request.headers', json_build_object('x-clinicos-tenant', ('c1960000-0000-4000-8000-00000000000' || p_tenant)::uuid)::text, true);
     set local role authenticated;
@@ -335,7 +344,7 @@ insert into public.tenant_api_settings (tenant_id, api_enabled) values ('c196000
 -- The voice-bot key, created as the owner (recent password authentication; the definer command derives the principal).
 do $do$
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.uid('101'), 'role', 'authenticated', 'aal', 'aal1',
+  perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.uid('101'), 'session_id', pg_temp.uid('101'), 'role', 'authenticated', 'aal', 'aal1',
     'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
   perform set_config('request.headers', json_build_object('x-clinicos-tenant', 'c1960000-0000-4000-8000-00000000000a')::text, true);
   perform public.api_key_create('c1960000-0000-4000-8000-00000000000a', 'Voice bot', array['slots:read','appointments:read','appointments:write','patients:lookup'],

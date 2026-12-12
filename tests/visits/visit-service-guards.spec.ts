@@ -44,9 +44,21 @@ function recordingClient(notesRows: Array<Record<string, unknown>> = [{ visit_id
   return { client: { from, rpc }, from, updates, inserts, orFilters };
 }
 
-describe("recordVisitVitals: the recorder is always the session user (ADR-0005 D1, SEC-02)", () => {
-  it("ignores a caller-sent recorded_by and stores and audits the session user", async () => {
+describe("recordVisitVitals: one definer command, the recorder chosen by the database (ADR-0005 D1, SEC-02; V2-14 000201, 09B S-3)", () => {
+  /** A client whose record_vitals answers like the database: the sent fields stored, the session user as recorder. */
+  function vitalsClient(answer: { data: unknown; error: unknown }) {
     const db = recordingClient();
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    db.client.rpc = vi.fn((name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      return Promise.resolve(answer);
+    });
+    return { ...db, calls };
+  }
+
+  it("sends only the filled fields to record_vitals, never a caller-sent recorded_by, and writes nothing directly", async () => {
+    const stored = { systolic: 120, diastolic: 80, weight: 70, height: 175, bmi: 22.9, recorded_at: "2030-01-01T10:00:00.000Z", recorded_by: NURSE_ID };
+    const db = vitalsClient({ data: { visit_id: VISIT_ID, vitals: stored }, error: null });
     const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, roles: ["nurse"] });
 
     const res = await recordVisitVitals(ctx, VISIT_ID, {
@@ -54,44 +66,50 @@ describe("recordVisitVitals: the recorder is always the session user (ADR-0005 D
       diastolic: 80,
       weight: 70,
       height: 175,
+      pulse: null,
       recorded_by: OTHER_USER_ID,
     } as never);
 
     expect(res.success).toBe(true);
     if (!res.success) return;
-    expect(res.vitals.recorded_by).toBe(NURSE_ID);
-    expect(res.vitals.bmi).toBe(22.9);
-
-    // Vitals are written to clinical_notes (05-02a), never to visits.
-    const notesUpdate = db.updates.find((u) => u.table === "clinical_notes");
-    expect((notesUpdate?.values.vitals as { recorded_by: string }).recorded_by).toBe(NURSE_ID);
-    expect(db.updates.filter((u) => u.table === "visits")).toEqual([]);
-
-    const audit = db.inserts.find((i) => i.table === "audit_logs");
-    expect(audit?.row).toMatchObject({ p_tenant: TENANT_ID, p_action: "vitals.record" });
-    // No caller-chosen actor reaches the database at all: log_audit has no actor argument.
-    expect(Object.keys(audit?.row ?? {}).sort()).toEqual(["p_action", "p_entity_id", "p_entity_type", "p_metadata", "p_tenant"]);
+    expect(res.vitals).toEqual(stored);
+    expect(db.calls).toEqual([
+      { name: "record_vitals", args: { p_tenant_id: TENANT_ID, p_visit_id: VISIT_ID, p_vitals: { systolic: 120, diastolic: 80, weight: 70, height: 175 } } },
+    ]);
+    // No direct table write and no separate audit call: the command writes the reading and its vitals.record row.
+    expect(db.updates).toEqual([]);
+    expect(db.inserts).toEqual([]);
   });
 
-  it("refuses, without an audit row, a vitals write that RLS filtered to 0 rows (V2-05 05-02a)", async () => {
-    const db = recordingClient([]);
+  it("reports the database's refusal (42501) as the permission message", async () => {
+    const db = vitalsClient({ data: null, error: { code: "42501", message: "FORBIDDEN" } });
     const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, roles: ["nurse"] });
 
     const res = await recordVisitVitals(ctx, VISIT_ID, { systolic: 120, diastolic: 80 });
 
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error).toBe("You do not have permission to perform this action.");
-    expect(db.inserts.filter((i) => i.table === "audit_logs")).toEqual([]);
+  });
+
+  it("refuses an out-of-range reading before the database", async () => {
+    const db = vitalsClient({ data: null, error: null });
+    const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, roles: ["nurse"] });
+
+    const res = await recordVisitVitals(ctx, VISIT_ID, { systolic: 400 });
+
+    expect(res.success).toBe(false);
+    expect(db.calls).toEqual([]);
   });
 
   it("denies a receptionist (no vitals:edit) without touching the database", async () => {
-    const db = recordingClient();
+    const db = vitalsClient({ data: null, error: null });
     const ctx = mockCtx(db.client, { userId: NURSE_ID, tenantId: TENANT_ID, roles: ["receptionist"] });
 
     const res = await recordVisitVitals(ctx, VISIT_ID, { systolic: 120, diastolic: 80 });
 
     expect(res.success).toBe(false);
     expect(db.from).not.toHaveBeenCalled();
+    expect(db.calls).toEqual([]);
   });
 });
 

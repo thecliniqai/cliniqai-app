@@ -264,6 +264,9 @@
  *           (127 database files; measured on the lane stack after a db reset).
  *  14922 — PR-1 lane A2 (000200 CLQ-16 reminder lock): 14908 + clq16_reminder_lock 14 (new file, required) = 14922 (128 database
  *           files; measured on the lane stack after a db reset).
+ *  15006 — PR-2 lane B3 (000201 security fixes, 000202 contract cleanup): 14922 + security_fixes_14 62 + session_liveness_14 22 (both
+ *           new, required) = 15006 (130 database files; measured on the lane stack after a db reset; counts of the edited files unchanged;
+ *           the lead recomputes after merging B1's generated matrix, 22198 on v2/phase-14-close).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -275,7 +278,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 14922;
+export const FLOOR = 15006;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -488,6 +491,9 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/clq19_multi_role.test.sql",
   // PR-1 lane A2 (000200)
   "supabase/tests/database/clq16_reminder_lock.test.sql",
+  // PR-2 lane B3 (000201): the V2-14 security fixes and the D-9 session liveness.
+  "supabase/tests/database/security_fixes_14.test.sql",
+  "supabase/tests/database/session_liveness_14.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

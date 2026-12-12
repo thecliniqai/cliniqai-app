@@ -3,7 +3,7 @@
 -- 1. The version: clinical_notes.draft_version (default 0, CHECK >= 0) is raised by exactly 1 on every committed UPDATE, as authenticated (its
 --    one column grant), as the service role and as the table owner, and a caller-supplied value is ignored; the trigger fires after the seal
 --    guard, so a refused write on a sealed row keeps its version.
--- 2. The grants (the contract after the writer inventory): UPDATE on clinical_notes for authenticated is (vitals) only; INSERT, UPDATE and DELETE
+-- 2. The grants (the contract after the writer inventory): no UPDATE on clinical_notes for authenticated (V2-14 000201 revoked (vitals)); INSERT, UPDATE and DELETE
 --    on follow_ups are revoked; the service role keeps its own. One follow-up per visit (partial unique index).
 -- 3. The command public.save_consultation_draft: catalog (definer, pinned settings, EXECUTE for authenticated only), the happy path with its audit
 --    row, only the keys present are written, a stale version is DRAFT_CONFLICT with the row unchanged, replay and IDEMPOTENCY_MISMATCH, the
@@ -139,8 +139,9 @@ select is(pg_temp.act('postgres', null, 'c1120000-0000-4000-8000-00000000000a', 
   'ok:1', 'the table owner''s update raises it by one');
 select is(pg_temp.act('service_role', null, 'c1120000-0000-4000-8000-00000000000a', $$update public.clinical_notes set clinical_notes = 'by service' where visit_id = 'c1120000-0000-4000-8000-000000002001' returning draft_version::text$$),
   'ok:2', 'the service role''s update raises it by one');
-select is(pg_temp.act('authenticated', 'c1120000-0000-4000-8000-000000000104', 'c1120000-0000-4000-8000-00000000000a', $$update public.clinical_notes set vitals = '{"pulse": 80}'::jsonb where visit_id = 'c1120000-0000-4000-8000-000000002001' returning draft_version::text$$),
-  'ok:3', 'the nurse''s vitals update (authenticated, the one column grant) raises it by one');
+-- V2-14 000201 (S-3): the nurse's vitals go through public.record_vitals (the column grant is revoked); the next row's 4 shows it raised the version to 3.
+select ok(pg_temp.act('authenticated', 'c1120000-0000-4000-8000-000000000104', 'c1120000-0000-4000-8000-00000000000a', $$select public.record_vitals('c1120000-0000-4000-8000-00000000000a', 'c1120000-0000-4000-8000-000000002001', '{"pulse": 80}')::text$$) like 'ok:%',
+  'the nurse''s vitals write (record_vitals, a definer command) raises it by one');
 select is(pg_temp.act('postgres', null, 'c1120000-0000-4000-8000-00000000000a', $$update public.clinical_notes set draft_version = 99 where visit_id = 'c1120000-0000-4000-8000-000000002001' returning draft_version::text$$),
   'ok:4', 'a caller-supplied value is ignored: 99 becomes the old value + 1');
 select is(pg_temp.act('postgres', null, 'c1120000-0000-4000-8000-00000000000a', $$update public.clinical_notes set clinical_notes = 'rewrite' where visit_id = 'c1120000-0000-4000-8000-000000002003' returning 'x'$$) ~ 'CLINICAL_NOTES_VISIT_SIGNED', true,
@@ -151,8 +152,8 @@ select is(pg_temp.version_of('c1120000-0000-4000-8000-000000002003'), 1, 'and th
 select is((select has_column_privilege('authenticated', 'public.clinical_notes', 'vitals', 'UPDATE')::text || ','
          || has_column_privilege('authenticated', 'public.clinical_notes', 'clinical_notes', 'UPDATE')::text || ','
          || has_column_privilege('authenticated', 'public.clinical_notes', 'draft_version', 'UPDATE')::text || ','
-         || has_table_privilege('authenticated', 'public.clinical_notes', 'UPDATE')::text), 'true,false,false,false',
-  'authenticated may update only the vitals column of clinical_notes (not the content, not the version, not the whole table)');
+         || has_table_privilege('authenticated', 'public.clinical_notes', 'UPDATE')::text), 'false,false,false,false',
+  'authenticated may update no column of clinical_notes (V2-14 000201, S-3: UPDATE (vitals) revoked; the commands write the row)');
 select is((select has_table_privilege('service_role', 'public.clinical_notes', 'UPDATE')::text), 'true', 'the service role keeps its UPDATE');
 select is((select has_table_privilege('authenticated', 'public.follow_ups', 'SELECT')::text || ','
          || has_table_privilege('authenticated', 'public.follow_ups', 'INSERT')::text || ','
@@ -237,13 +238,13 @@ select is((select count(*) from public.audit_logs where entity_id = 'c1120000-00
   'still exactly one start audit row');
 
 -- vitals attribution
-select ok(pg_temp.save('c1120000-0000-4000-8000-000000000102', 'c1120000-0000-4000-8000-000000002001', 10, '{"vitals": {"pulse": 80, "recorded_by": "c1120000-0000-4000-8000-000000000999"}}'::jsonb) like 'ok:%',
-  'the doctor saves vitals naming a forged recorder (version 11)');
+select ok(pg_temp.save('c1120000-0000-4000-8000-000000000102', 'c1120000-0000-4000-8000-000000002001', 10, '{"vitals": {"pulse": 81, "recorded_by": "c1120000-0000-4000-8000-000000000999"}}'::jsonb) like 'ok:%',
+  'the doctor saves changed vitals naming a forged recorder (version 11; 000201: the nurse''s pulse 80 now carries her as recorder, so the doctor changes it)');
 select is((select vitals ->> 'recorded_by' from public.clinical_notes where visit_id = 'c1120000-0000-4000-8000-000000002001'), 'c1120000-0000-4000-8000-000000000102',
   'changed measurements record the actor, never a caller-chosen recorder');
 select ok(pg_temp.act('authenticated', 'c1120000-0000-4000-8000-000000000104', 'c1120000-0000-4000-8000-00000000000a',
-  $$update public.clinical_notes set vitals = '{"pulse": 90, "recorded_by": "c1120000-0000-4000-8000-000000000104"}'::jsonb where visit_id = 'c1120000-0000-4000-8000-000000002001' returning 'x'$$) like 'ok:%',
-  'the nurse records vitals directly (version 12)');
+  $$select public.record_vitals('c1120000-0000-4000-8000-00000000000a', 'c1120000-0000-4000-8000-000000002001', '{"pulse": 90}')::text$$) like 'ok:%',
+  'the nurse records vitals (record_vitals; version 12)');
 select is(pg_temp.save('c1120000-0000-4000-8000-000000000102', 'c1120000-0000-4000-8000-000000002001', 11, '{"clinical_notes": "written before the nurse''s vitals"}'::jsonb), 'error:P0001:DRAFT_CONFLICT',
   'the nurse''s vitals write raised the version, so a doctor''s save made before it conflicts at the database');
 select ok(pg_temp.save('c1120000-0000-4000-8000-000000000102', 'c1120000-0000-4000-8000-000000002001', 12, '{"vitals": {"pulse": 90, "temperature": null}}'::jsonb) like 'ok:%',

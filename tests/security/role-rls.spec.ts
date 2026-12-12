@@ -7,7 +7,7 @@
  * clinical content of a visit out of `visits` into `public.clinical_notes`:
  *   - a receptionist (and an admin) read 0 clinical_notes rows while a doctor, a nurse and the owner read the note;
  *   - the six legacy columns on `visits`, which the front desk still reads, hold only empty values and accept none;
- *   - a nurse updates vitals but nothing else; a receptionist's update matches 0 rows;
+ *   - a nurse records vitals through record_vitals only (V2-14 000201); a direct update of any column is refused (42501);
  *   - a visit booked by a receptionist gets its empty clinical_notes row, with no way to put content in;
  *   - the services a receptionist reaches (visit history, queue) return clinical data as absent.
  * 05-02b adds this file's front-desk and financial cases. Seeded with the service role; synthetic data only.
@@ -142,14 +142,16 @@ describe("clinical_notes RLS through PostgREST (05-02a, acceptance 2)", () => {
       expect(error?.code).toBe("PGRST204");
     });
 
-    it("a nurse updates vitals through PostgREST, and nothing else", async () => {
-      const ok = await nurse.client
+    it("a nurse records vitals through the record_vitals command only; a direct PostgREST write of any column is refused (V2-14 000201, 09B S-3)", async () => {
+      const ok = await nurse.client.rpc("record_vitals", { p_tenant_id: nurse.tenantId, p_visit_id: visitId, p_vitals: { pulse: 88 } });
+      expect(ok.error).toBeNull();
+
+      const direct = await nurse.client
         .from("clinical_notes")
-        .update({ vitals: { pulse: 88 } })
+        .update({ vitals: { pulse: 400, recorded_by: owner.userId } })
         .eq("visit_id", visitId)
         .select("visit_id");
-      expect(ok.error).toBeNull();
-      expect(ok.data).toHaveLength(1);
+      expect(direct.error?.code).toBe("42501");
 
       const refused = await nurse.client
         .from("clinical_notes")
@@ -159,12 +161,12 @@ describe("clinical_notes RLS through PostgREST (05-02a, acceptance 2)", () => {
       expect(refused.error?.code).toBe("42501");
 
       const stored = await clinicalNotesOf(visitId);
-      expect(stored.vitals).toEqual({ pulse: 88 });
+      expect(stored.vitals).toMatchObject({ ...VITALS, pulse: 88, recorded_by: nurse.userId });
       expect(stored.clinical_notes).toBe(NOTE);
       await seedClinicalNotes(visitId, { vitals: VITALS });
     });
 
-    it("a receptionist's or an admin's update changes nothing: the content columns carry no UPDATE privilege for a member since 000112 (42501), and the vitals column matches 0 rows", async () => {
+    it("a receptionist's or an admin's update changes nothing: no clinical_notes column carries an UPDATE privilege for a member (000112 content, 000201 vitals: 42501), and record_vitals refuses them (no vitals:edit)", async () => {
       for (const member of [receptionist, admin_]) {
         const content = await member.client
           .from("clinical_notes")
@@ -173,8 +175,9 @@ describe("clinical_notes RLS through PostgREST (05-02a, acceptance 2)", () => {
           .select("visit_id");
         expect(content.error?.code, member.role).toBe("42501");
         const vitals = await member.client.from("clinical_notes").update({ vitals: { pulse: 1 } }).eq("visit_id", visitId).select("visit_id");
-        expect(vitals.error, member.role).toBeNull();
-        expect(vitals.data, member.role).toEqual([]);
+        expect(vitals.error?.code, member.role).toBe("42501");
+        const command = await member.client.rpc("record_vitals", { p_tenant_id: member.tenantId, p_visit_id: visitId, p_vitals: { pulse: 1 } });
+        expect(command.error?.code, member.role).toBe("42501");
       }
       expect((await clinicalNotesOf(visitId)).clinical_notes).toBe(NOTE);
     });

@@ -5302,6 +5302,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_vitals: {
+        Args: { p_tenant_id: string; p_visit_id: string; p_vitals: Json };
+        Returns: Json;
+      };
       reference_shard: {
         Args: { p_catalogue: string; p_shard: number; p_tenant_id: string };
         Returns: Json;
