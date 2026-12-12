@@ -290,7 +290,7 @@ select is(pg_temp.val_as('a1d00000-0000-4000-8000-000000000105',
   $$ with u as (update public.patients set objected_at = now() - interval '1 year', objection_recorded_by = 'a1d00000-0000-4000-8000-000000000101'
                  where id = 'a1d00000-0000-4000-8000-000000001001' returning 1) select count(*)::text from u $$, null,
   $$ select (ai_processing_objected, objected_at is null, objection_recorded_by is null)::text from public.patients where id = 'a1d00000-0000-4000-8000-000000001001' $$),
-  '(f,t,t)', 'the stamp columns cannot be written directly (recomputed from the flag)');
+  'denied:permission denied for table patients', 'the stamp columns cannot be written directly (000204: no column grant; the trigger recomputes them from the flag)');
 select is(pg_temp.val_as('a1d00000-0000-4000-8000-000000000202',
   $$ with u as (update public.patients set ai_processing_objected = true where id = 'a1d00000-0000-4000-8000-000000001001' returning 1)
      select count(*)::text from u $$),

@@ -522,8 +522,8 @@ select set_eq(
     'public.cancel_clinic_deletion:authenticated', 'private.clear_deletion_request_on_restore:',
     'public.tenant_export_system:service_role', 'public.tenant_lifecycle_system:service_role', 'public.backup_request_report_system:service_role',
     'public.storage_deletion_claim_system:service_role', 'public.storage_deletion_finish_system:service_role',
-    'private.retention_execute:', 'private.execute_privacy_request:', 'private.restricted_lookup:anon,authenticated,service_role',
-    'private.retention_active:anon,authenticated,service_role'
+    'private.retention_execute:', 'private.execute_privacy_request:', 'private.restricted_lookup:authenticated,service_role',
+    'private.retention_active:authenticated,service_role'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
