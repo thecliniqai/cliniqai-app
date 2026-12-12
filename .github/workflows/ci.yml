@@ -539,22 +539,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: pw-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium-webkit
-      # Only the engines the PR lane uses (Chromium for desktop-chrome/pixel-7, WebKit for iphone-15/pwa-ipados). OS packages are
-      # not cached, so `install-deps` always runs; the browser download is skipped on a cache hit.
-      - name: Install browsers
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium webkit
-      - name: Install browser OS dependencies (cache hit)
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium webkit
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs; the tag must
+      # equal @playwright/test in package-lock.json), via `docker run --network host --ipc host`: browsers and their OS
+      # libraries come from the image, so no apt step runs, and the stack and the e2e server stay on the runner's loopback.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .next/cache
@@ -571,7 +560,7 @@ jobs:
       # `--reporter` replaces the config's reporters for the shard: `list` for the log, `blob` (blob-report/report-<i>.zip,
       # results and attachments such as traces) for the gate, which merges the six into the JSON and HTML reports.
       - name: Playwright PR lane (shard)
-        run: npm run e2e:pr -- --shard="$SHARD/6" --reporter=list,blob --global-timeout=2700000
+        run: node scripts/ci/playwright-image.mjs run -- npm run e2e:pr -- --shard="$SHARD/6" --reporter=list,blob --global-timeout=2700000
         env:
           SHARD: ${{ matrix.shard }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -601,7 +590,7 @@ jobs:
   # (every recorded call lasted the injected delay; the recorded count equals Kong's). Calls and depth BLOCK a rise over
   # the baseline ceilings (tests/e2e/perf/latency-ceilings.json); milliseconds are medians, reported in the step summary,
   # never blocking. No retries (perf-latency has retries: 0): a failing row is root-caused, not re-run. The `setup`
-  # project runs first as the project's dependency (Desktop Chrome), so only Chromium is installed.
+  # project runs first as the project's dependency (Desktop Chrome), so only Chromium is used.
   e2e-latency:
     name: e2e-latency
     needs: changes
@@ -617,20 +606,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: pw-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      - name: Install browsers
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - name: Install browser OS dependencies (cache hit)
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs; the tag must
+      # equal @playwright/test in package-lock.json), via `docker run --network host --ipc host`: browsers and their OS
+      # libraries come from the image, so no apt step runs, and the stack and the e2e server stay on the runner's loopback.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .next/cache
@@ -646,7 +626,7 @@ jobs:
         run: npm run e2e:build
       - name: Latency budgets (300 ms per Supabase call; calls and depth block, milliseconds reported)
         timeout-minutes: 12
-        run: npx playwright test --project=perf-latency --grep @budget
+        run: node scripts/ci/playwright-image.mjs run -- npx playwright test --project=perf-latency --grep @budget
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
