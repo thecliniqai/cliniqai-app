@@ -21,6 +21,8 @@
  *     or tenant B values; a signed-in member gets the byte-identical body;
  *   - session-status (06-06): no session 401, no membership 403 (membership lookup only), member 200 with allowlisted
  *     keys, `no-store` everywhere, a forged `?tenant=` answers the same as the plain call;
+ *   - csp-report (V2-14 F-1): anonymous; wrong type 415, oversize 413, malformed/unknown 400, valid 204 empty; nothing
+ *     echoed, no request-client access, no cookie, `no-store` (storage and the limiter: csp-report-route.spec.ts);
  *   - signout (03-12b, T-03-13): cross-origin / cross-site / signal-less 403 and an unknown scope 400 with no
  *     `auth.signOut` call (a throwaway user's session survives); signed out 303 → `/login` with `Clear-Site-Data`.
  * None of the denial legs writes anything (row counts); the cross-tenant leg leaves every tenant B row unchanged.
@@ -48,6 +50,7 @@ import {
   referenceManifestRouteLegs,
   referenceShardRouteLegs,
   rumIngestRouteLegs,
+  cspReportRouteLegs,
   sessionStatusRouteLegs,
   runnerRouteLegs,
   webhookSignatureRouteLegs,
@@ -279,6 +282,11 @@ describe("P0-13: every route handler is in the guard manifest and guarded", () =
 
       it.each(ofKind("rum-ingest"))("rum-ingest: %s", async (_k, c) => {
         const violations = await rumIngestRouteLegs(slot, c, world);
+        expect(violations, report(violations)).toEqual([]);
+      });
+
+      it.each(ofKind("csp-report"))("csp-report: %s", async (_k, c) => {
+        const violations = await cspReportRouteLegs(slot, c, world);
         expect(violations, report(violations)).toEqual([]);
       });
 

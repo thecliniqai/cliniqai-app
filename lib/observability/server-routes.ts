@@ -11,6 +11,7 @@ export const SERVER_ROUTE_PATTERNS = [
   "/api/billing/collections/csv",
   "/api/billing/export/[id]",
   "/api/billing/invoices/[id]/pdf",
+  "/api/csp-report",
   "/api/dev/billing-fake",
   "/api/diag/error",
   "/api/health",
