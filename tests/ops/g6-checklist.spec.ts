@@ -127,6 +127,22 @@ describe("render", () => {
 });
 
 describe("readiness input (C1's machine-readable output)", () => {
+  it("reads check-readiness.mjs --json as printed (results/proves): fail wins per rule, info is skip, evidence is check ids only", () => {
+    const r = parseReadiness({
+      results: [
+        { id: "env-schema", status: "pass", detail: "ok", proves: ["headers (dev shortcuts impossible in production: env schema)"] },
+        { id: "dev-shortcuts", status: "fail", detail: "TEST_NOW set", proves: ["headers (dev shortcuts impossible in production: TEST_NOW, Fake, dev routes)"] },
+        { id: "security-txt", status: "fail", detail: "contains a REPLACE-ME placeholder", proves: ["incident (security contact published)"] },
+        { id: "plan-ids", status: "pass", detail: "0 test-looking", proves: ["razorpay-live (no test plan ids, no AI plan IDs)"] },
+        { id: "razorpay-mode", status: "info", detail: "not pasted", proves: ["razorpay-live (live mode)"] },
+      ],
+    });
+    expect(r.get("headers")).toEqual({ status: "fail", evidence: "check dev-shortcuts" });
+    expect(r.get("incident")).toEqual({ status: "fail", evidence: "check security-txt" });
+    expect(r.get("razorpay-live")).toEqual({ status: "pass", evidence: "check plan-ids" });
+    expect(() => parseReadiness({ results: [{ id: "x", status: "maybe", proves: [] }] })).toThrow("readiness_format");
+  });
+
   it("pass marks a PO line done, fail marks it FAILING, unknown lines are listed", () => {
     const readiness = parseReadiness({
       checks: [

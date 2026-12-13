@@ -19,7 +19,8 @@
  *
  * --verified: a JSON object { "<rule id>": "<text the PO pasted: IDs and dates only>" }; marks that rule's PO action done.
  * --readiness: the production readiness checker's machine-readable output (lane C1, scripts/prod/check-readiness.mjs), either an
- *   array or { "checks": [...] } of { "line": "<rule id>", "status": "pass" | "fail" | "warn" | "skip", "evidence": "<short text>" }.
+ *   array or { "checks": [...] } of { "line": "<rule id>", "status": "pass" | "fail" | "warn" | "skip", "evidence": "<short text>" },
+ *   or the checker's own `--json` output ({ "results": [{ id, status, detail, proves }] }, mapped per rule by `proves`).
  *   A pass marks the rule's PO action done (readiness); a fail marks the line FAILING (a blocker); warn and skip change nothing but are
  *   shown. An entry whose `line` is not a rule id is listed under "Readiness entries not mapped", never dropped.
  * Pasted and readiness text that looks like a secret (long token-like strings, key prefixes) or an e-mail address is refused.
@@ -135,8 +136,36 @@ export function classify(item) {
 
 const READINESS_STATUSES = new Set(["pass", "fail", "warn", "skip"]);
 
+const CHECKER_STATUS = { pass: "pass", fail: "fail", info: "skip" };
+
+/**
+ * PR-3 integration: `check-readiness.mjs --json` prints { results: [{ id, status: pass|fail|info, detail, proves: ["<rule id> (…)"] }] }.
+ * Each check counts for every rule it proves (the rule id is the text before " ("); per rule a fail wins, then pass, then skip.
+ * Only check ids become evidence (never the detail text, which can quote pasted output).
+ */
+function parseCheckerResults(results) {
+  if (results.length === 0) throw new Error("readiness_format");
+  const rank = { fail: 3, pass: 2, skip: 1 };
+  const out = new Map();
+  for (const r of results) {
+    const status = r && CHECKER_STATUS[r.status];
+    if (!r || typeof r.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(r.id) || !status || !Array.isArray(r.proves)) {
+      throw new Error("readiness_format");
+    }
+    for (const p of r.proves) {
+      const line = typeof p === "string" ? p.split(" (")[0].trim() : "";
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(line)) throw new Error("readiness_format");
+      const prev = out.get(line);
+      if (!prev || rank[status] > rank[prev.status]) out.set(line, { status, evidence: `check ${r.id}` });
+      else if (rank[status] === rank[prev.status] && prev.evidence.length < 150) prev.evidence += `, ${r.id}`;
+    }
+  }
+  return out;
+}
+
 /** Normalises the readiness checker's output; refuses a malformed entry or secret-shaped evidence. */
 export function parseReadiness(raw) {
+  if (raw && !Array.isArray(raw) && Array.isArray(raw.results)) return parseCheckerResults(raw.results);
   const list = Array.isArray(raw) ? raw : raw && Array.isArray(raw.checks) ? raw.checks : null;
   if (!list) throw new Error("readiness_format");
   const out = new Map();
