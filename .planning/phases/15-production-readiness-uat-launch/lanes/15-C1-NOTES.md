@@ -133,3 +133,34 @@ here touched a hosted project, a real secret or a production workflow run.
 | Hooks, Vault runner secrets, cron check | production-setup.md §5 | cron counts |
 | Readiness on production | production-setup.md §10 | `node scripts/prod/check-readiness.mjs --print`, then `--pasted <dir>` |
 | security.txt contact (existing PO action 11) | — | `check-readiness --local` security-txt PASS |
+
+## Review fix round (adversarial review `reviews/v215-review-adversarial.md`, branch fast-forwarded to `e5d8e0fb`)
+
+| Finding | Fix | Test / evidence |
+|---|---|---|
+| R-3 (dump skipped on "no history") | `migrate.mjs dump` is never skipped. The pending set and the state come from the DATABASE (`supabase_migrations.schema_migrations`, `ops.backup_runs` presence, counts of public tables / auth users / storage objects) read through `ops/bin/psql-restricted.sh`; counts printed and written to the summary. History drift (applied version without a file, pending file older than the newest applied) is refused. backup.sh's outcome is classified from its log lines (`classifyBackup`): `ok` (exit 0 + `backup.done`), `stale` (exit 3 + `backup.deadman runner_stale`; psql's own error exit is also 3, which was ambiguous before), `empty` (record-step failure accepted ONLY when the state read found no `ops.backup_runs` and the archive was uploaded with its digest); else failed. | unit: drift + `classifyBackup` cases; rehearsal `REHEARSAL_RESET_TO=000001` (no ops schema): dump done `(empty project: no ops.backup_runs row yet)`, archive listed, digest in summary (`lanes/15-C1-migrate-rehearsal-empty.json`) |
+| R-4 (no plan/apply binding) | `plan`'s dry-run step (`id: dryrun`) writes job output `pending` (`none` or comma list); `apply` passes it as `APPROVED_PENDING` to the dump and apply steps; both recompute and refuse (exit 2, nothing dumped/applied) on any difference or a missing/malformed list. workflow-policy PASS. | unit: `parseApproved` / `approvalProblems`; CLI refuses a malformed list before any DB read; both rehearsals run a dump with a tampered list first: `dump:2` `REFUSED: the pending migrations changed since plan was approved`, then the real list passes |
+| R-5 (dry-run parse fails open) | `pendingFromDryRun` returns files only after the CLI's listing header `Would push these migrations:` (and needs ≥1 file there), `[]` only on the sentinel `Remote|Local database is up to date.` (both strings read from the pinned CLI 2.120.0 binary); anything else throws. On production the CLI's set must equal the history-derived set. | unit: empty / other text / file names without header / header without files / near-sentinel all throw |
+| R-6 (second admin on re-run) | bootstrap step 0 refuses when an active platform admin other than `admin_user_id` exists. | lane stack: valid run COMMIT (verify row `1 / production / f / 27 / t / 1 / 0 / 9`), re-run same id COMMIT, other id → `BOOTSTRAP_REFUSED: another active platform admin exists`; active admins stayed 1 |
+| R-8 | production-setup.md: `curl -u "<live key id>"` with the secret pasted at curl's prompt; Vault secrets created in the Vault UI with a warning about SQL-editor history (name-only check query kept); `PRODUCTION_BACKUP_S3_*` = access key of `PreMigrateWriterUser` (`docs/ops/backup-restore.md` §2 step 8). | docs |
+| R-2 (my half) | the dump step reads backup.sh's digest file and writes "Pre-migrate archive (digest authority)" (object key, SHA-256, bytes) to the run summary plus step outputs `archive_key` / `archive_sha256`. production-migrate.md §5: restore only with `ops/restore-drill/run.sh --expect-sha256 <that digest>`; never restore a pre-migrate archive whose digest is not in a production-migrate run summary. | rehearsals: `sha256_in_summary: true` |
+| Info: staging ref | production target refuses unless `SUPABASE_PROJECT_REF_STAGING` is set (20-char ref) and differs from the production ref; the workflow passes `vars.SUPABASE_PROJECT_REF_STAGING` to every migrate step; production-setup.md §4 adds it as a production Environment variable (now 8 variables). | unit: staging URL + staging ref refused; missing variable refused |
+| Info: plan approval | production-migrate.md §1: approving `plan` hands the DB secret to the code at that feature/v2 SHA, so it is a code approval. | docs |
+
+Fails-without (each restored, `cmp` against the backup copy):
+- R-5 `return []` instead of throwing → `× review R-5: an unrecognised dry-run output is an error`, `Tests 1 failed | 20 passed (21)`.
+- R-4 `approvalProblems` always empty → `× review R-4: apply refuses unless the recomputed pending set equals...`, `1 failed | 20 passed`.
+- R-3 `classifyBackup` accepting any failure → `× review R-3: the dump outcome comes from backup.sh's log lines...`, `1 failed | 20 passed`.
+- R-3 drift check removed → `× review R-3: the pending set comes from the migration history, and history drift is refused`, `1 failed | 20 passed`.
+- staging-ref refusal removed → `× review Info: refuses the staging ref...`, `1 failed | 20 passed`.
+- R-6 guard removed → the second-admin run COMMITs with `active_admins 2`.
+
+Runs (copied from output):
+- `npx vitest run tests/prod tests/ci/workflow-policy.spec.ts` → `Test Files 5 passed (5)`, `Tests 154 passed (154)` (production-migrate-steps now 21).
+- `node tests/prod/migrate-rehearsal.mjs` (reset to 000205): `passed true`, steps `guard:0 dry-run:0 dump:2 dump:0 apply:0 verify:0`, backup_run `ok|pre-migrate/2026-12-13T091626Z.tar.age`.
+- `REHEARSAL_RESET_TO=000001` (183 pending, no ops schema): `passed true`, same steps, `(no ops schema: no row)`, archive listed, digest in summary.
+- `npm run typecheck` clean; `npx eslint scripts/prod tests/prod` 0 problems; `node scripts/ci/workflow-policy.mjs` → `PASS (9 workflow(s))`.
+- Not touched: the lead's order-independence edits to `readiness-local.spec.ts` / `api-v1-default-off.spec.ts` live on the integration branch; this round did not edit those two files.
+
+New PO-facing change: Environment `production` needs the variable `SUPABASE_PROJECT_REF_STAGING` (8 variables), and the backup
+stack must exist before the FIRST migrate dispatch (the empty-project dump is no longer skipped).

@@ -29,7 +29,8 @@
 --   5. prints the verify block (ids and counts only).
 -- Next: the `uat` campaign and its codes: docs/runbooks/uat-campaign.sql (lane C5; docs/runbooks/uat.md), then
 -- `node scripts/prod/check-readiness.mjs --print` for the readiness verify.
--- Re-running after success is safe: the admin insert, the settings, the environment mark and the price are idempotent.
+-- Re-running after success is safe with the SAME admin_user_id (the admin insert, the settings, the environment mark and the
+-- price are idempotent); with any other admin_user_id it is refused while an active admin exists (review R-6).
 
 \set ON_ERROR_STOP on
 \if :{?admin_user_id}
@@ -103,6 +104,11 @@ begin
   end if;
   if not exists (select 1 from auth.users u where u.id = v_admin::uuid) then
     raise exception 'BOOTSTRAP_REFUSED: admin_user_id is not an Auth user of this project (create the identity first)';
+  end if;
+  -- Review R-6: a re-run with another admin_user_id must not add a second active admin through the direct insert below.
+  -- Further admins are granted deliberately (platform-admin-bootstrap.md), never by re-running this file.
+  if exists (select 1 from public.platform_admins a where a.revoked_at is null and a.user_id <> v_admin::uuid) then
+    raise exception 'BOOTSTRAP_REFUSED: another active platform admin exists; re-run only with that admin''s admin_user_id';
   end if;
   if exists (select 1 from public.memberships m where m.user_id = v_admin::uuid) then
     raise exception 'BOOTSTRAP_REFUSED: the admin identity is a clinic member; use a dedicated identity (platform-admin-bootstrap.md)';

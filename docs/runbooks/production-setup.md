@@ -63,19 +63,22 @@ Repository Settings > Environments > New environment `production` (lower case, e
 2. **Deployment branches:** selected branches, `feature/v2` only.
 3. Environment **secrets**: `PRODUCTION_DB_URL` (the Supavisor **session pooler** URL from Project Settings > Database,
    with the database password; GitHub runners have no IPv6, so not the direct `db.<ref>` host),
-   `PRODUCTION_BACKUP_S3_ACCESS_KEY_ID`, `PRODUCTION_BACKUP_S3_SECRET_ACCESS_KEY` (the write-only backup role of the AWS
-   backup stack, `docs/ops/backup-restore.md`), `PRODUCTION_STORAGE_S3_KEY_ID`, `PRODUCTION_STORAGE_S3_SECRET` (Project
-   Settings > Storage > S3 access keys, read access for the dump's Storage copy).
-4. Environment **variables**: `SUPABASE_PROJECT_REF_PRODUCTION` (the ref from §1), `PRODUCTION_BACKUP_AGE_RECIPIENTS`
+   `PRODUCTION_BACKUP_S3_ACCESS_KEY_ID`, `PRODUCTION_BACKUP_S3_SECRET_ACCESS_KEY` (an access key of the pre-migrate writer
+   IAM user `PreMigrateWriterUser`, the `PreMigrateWriterUserName` output of the AWS backup stack: PutObject on
+   `pre-migrate/*` only; `docs/ops/backup-restore.md` §2 step 8), `PRODUCTION_STORAGE_S3_KEY_ID`,
+   `PRODUCTION_STORAGE_S3_SECRET` (Project Settings > Storage > S3 access keys, read access for the dump's Storage copy).
+4. Environment **variables**: `SUPABASE_PROJECT_REF_PRODUCTION` (the ref from §1), `SUPABASE_PROJECT_REF_STAGING` (the
+   staging project's ref, not a secret: the migrate guard refuses to run when the production ref equals it, so a staging
+   URL and ref pasted here by mistake are caught), `PRODUCTION_BACKUP_AGE_RECIPIENTS`
    (two `age1...` public keys: primary and break-glass, the same pair as the scheduled production backups),
    `PRODUCTION_BACKUP_S3_ENDPOINT`, `PRODUCTION_BACKUP_S3_BUCKET`, `PRODUCTION_BACKUP_S3_REGION` (`ap-south-1`),
    `PRODUCTION_STORAGE_S3_ENDPOINT` (`https://<ref>.supabase.co/storage/v1/s3`), `PRODUCTION_STORAGE_S3_REGION`
    (`ap-south-1`).
 
-The first migrate run on the empty project skips the dump (nothing to back up yet), so the backup values may follow in
-§9; every later run needs them.
+Every migrate run takes the pre-migrate dump, the first one on the empty project included (an empty dump), so the backup
+stack (`docs/ops/backup-restore.md` §2) and these values must exist before the first dispatch.
 
-**Verify:** `environment production: reviewers=PO, branches=feature/v2, secrets=5, variables=7`.
+**Verify:** `environment production: reviewers=PO, branches=feature/v2, secrets=5, variables=8`.
 
 ## 5. Hooks and Vault secrets (after §6, before the app goes live)
 
@@ -83,11 +86,13 @@ The first migrate run on the empty project skips the dump (nothing to back up ye
    by Supabase goes into Vercel as `SEND_EMAIL_HOOK_SECRET` (`docs/runbooks/email-production.md`).
 2. **Custom access token hook** (Auth > Hooks): Postgres function `private.session_age_token_hook` (created by the
    migrations), as in `supabase/config.toml` `[auth.hook.custom_access_token]`.
-3. **Vault** (SQL editor), the job runner's URL and bearer (`docs/runbooks/jobs.md` §2, names only here):
+3. **Vault**, the job runner's URL and bearer (`docs/runbooks/jobs.md` §2). Create both in the dashboard's **Vault UI**
+   (Project Settings > Vault > Add new secret): name `jobs_runner_secret` with the production `JOBS_RUNNER_SECRET` value,
+   and name `jobs_runner_url` with `https://<production-domain>/api/jobs/run`. Do **not** type the secret into the SQL
+   editor: the editor keeps a query history, and a `vault.create_secret('<value>', ...)` statement would sit there in clear.
+   Check by name only (SQL editor):
 
 ```sql
-select vault.create_secret('<the production JOBS_RUNNER_SECRET>', 'jobs_runner_secret');
-select vault.create_secret('https://<production-domain>/api/jobs/run', 'jobs_runner_url');
 select name, created_at from vault.secrets where name like 'jobs_runner_%' order by name;   -- expected: 2 rows
 ```
 
@@ -115,10 +120,12 @@ transaction: admin row, supplier legal name and GST state (GSTIN later, G7), `pu
 production mark (one-way), the live Standard price.
 
 Then confirm the plan id is really a live-mode plan (the database cannot tell test and live plan ids apart: both are
-`plan_...`). With the live key pair from your password manager, on your machine:
+`plan_...`). On your machine, give curl only the key **id**; it then prompts for the key secret (paste it from your password
+manager at the prompt), so the secret never sits on the command line, in the shell history or in `ps`:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' -u "<live key id>:<live key secret>" https://api.razorpay.com/v1/plans/<live plan id>
+curl -s -o /dev/null -w '%{http_code}\n' -u "<live key id>" https://api.razorpay.com/v1/plans/<live plan id>
+# Enter host password for user '<live key id>':   <- paste the live key secret here
 # expected: 200 (a test-mode plan id answers 400 to a live key)
 ```
 
