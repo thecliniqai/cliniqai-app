@@ -2408,6 +2408,9 @@ export type Database = {
           supplier_gstin: string | null;
           supplier_legal_name: string | null;
           supplier_state: string | null;
+          support_email: string | null;
+          support_phone: string | null;
+          uat_feedback_url: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -2430,6 +2433,9 @@ export type Database = {
           supplier_gstin?: string | null;
           supplier_legal_name?: string | null;
           supplier_state?: string | null;
+          support_email?: string | null;
+          support_phone?: string | null;
+          uat_feedback_url?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -2451,6 +2457,9 @@ export type Database = {
           supplier_gstin?: string | null;
           supplier_legal_name?: string | null;
           supplier_state?: string | null;
+          support_email?: string | null;
+          support_phone?: string | null;
+          uat_feedback_url?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -4821,6 +4830,7 @@ export type Database = {
         Args: { p_perm: string; p_tenant: string };
         Returns: boolean;
       };
+      help_support: { Args: Record<PropertyKey, never>; Returns: Json };
       inbound_webhook_begin: {
         Args: { p_dedupe_key: string; p_provider: string };
         Returns: string;

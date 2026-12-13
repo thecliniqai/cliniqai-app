@@ -282,6 +282,10 @@
  *           authz_surfaces 8 (570 -> 578: platform.set_environment x the 8 platform callers, generated) = 22435 (135 database
  *           files; measured on the lane stack after a db reset; platform_rpcs and definer_functions keep their counts).
  *           REQUIRED_FILES + production_guards. Lane C5 may add 000206; the lead re-measures after merging.
+ *  22469 — PR-3 integration (000205 + 000206): 22435 + uat_help_support 26 (new, required: support columns and checks,
+ *           public.help_support membership gate, platform.set_support_settings actor rule / audit) + authz_surfaces 8
+ *           (578 -> 586: platform.set_support_settings x the 8 platform callers, generated) = 22469 (136 database files;
+ *           measured on the integration stack offset 600 after a db reset). REQUIRED_FILES + uat_help_support.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -293,7 +297,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 22435;
+export const FLOOR = 22469;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -518,6 +522,7 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/review_fixes_14.test.sql",
   // PR-3 lane C1 (000205).
   "supabase/tests/database/production_guards.test.sql",
+  "supabase/tests/database/uat_help_support.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

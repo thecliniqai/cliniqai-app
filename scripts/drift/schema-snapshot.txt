@@ -912,6 +912,9 @@ column public.platform_settings.storage_quota_bytes bigint not_null=t default=10
 column public.platform_settings.supplier_gstin text not_null=f default=- identity=- generated=-
 column public.platform_settings.supplier_legal_name text not_null=f default=- identity=- generated=-
 column public.platform_settings.supplier_state text not_null=f default=- identity=- generated=-
+column public.platform_settings.support_email text not_null=f default=- identity=- generated=-
+column public.platform_settings.support_phone text not_null=f default=- identity=- generated=-
+column public.platform_settings.uat_feedback_url text not_null=f default=- identity=- generated=-
 column public.platform_settings.updated_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column public.prescription_items.allergy_override jsonb not_null=f default=- identity=- generated=-
 column public.prescription_items.cdci_brand_id text not_null=f default=- identity=- generated=-
@@ -1892,6 +1895,9 @@ constraint public.platform_settings.platform_settings_storage_quota_bytes_check 
 constraint public.platform_settings.platform_settings_supplier_gstin_check CHECK (((supplier_gstin IS NULL) OR (supplier_gstin ~ '^[0-9]{2}[A-Z0-9]{13}$'::text)))
 constraint public.platform_settings.platform_settings_supplier_legal_name_check CHECK (((supplier_legal_name IS NULL) OR (char_length(supplier_legal_name) <= 200)))
 constraint public.platform_settings.platform_settings_supplier_state_check CHECK (((supplier_state IS NULL) OR ((length(supplier_state) >= 1) AND (length(supplier_state) <= 60))))
+constraint public.platform_settings.platform_settings_support_email_check CHECK (((support_email IS NULL) OR ((length(support_email) <= 254) AND (support_email ~ '^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$'::text))))
+constraint public.platform_settings.platform_settings_support_phone_check CHECK (((support_phone IS NULL) OR (support_phone ~ '^\+[1-9][0-9]{7,14}$'::text)))
+constraint public.platform_settings.platform_settings_uat_feedback_url_check CHECK (((uat_feedback_url IS NULL) OR ((length(uat_feedback_url) <= 500) AND (uat_feedback_url ~ '^(mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(\?[A-Za-z0-9._~%&=+-]*)?|https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(/[A-Za-z0-9._~%/?&=+#:-]*)?)$'::text))))
 constraint public.prescription_items.prescription_items_allergy_override_shape CHECK (((allergy_override IS NULL) OR ((jsonb_typeof(allergy_override) = 'object'::text) AND (allergy_override ?& ARRAY['reason'::text, 'allergens'::text, 'by'::text, 'at'::text]) AND (((((allergy_override - 'reason'::text) - 'allergens'::text) - 'by'::text) - 'at'::text) = '{}'::jsonb) AND (jsonb_typeof((allergy_override -> 'reason'::text)) = 'string'::text) AND ((char_length((allergy_override ->> 'reason'::text)) >= 5) AND (char_length((allergy_override ->> 'reason'::text)) <= 300)) AND (jsonb_typeof((allergy_override -> 'allergens'::text)) = 'array'::text) AND ((jsonb_array_length((allergy_override -> 'allergens'::text)) >= 1) AND (jsonb_array_length((allergy_override -> 'allergens'::text)) <= 50)) AND (((allergy_override -> 'allergens'::text))::text ~ '^\[("([^"\\]|\\.){1,200}"(, )?)+\]$'::text) AND (jsonb_typeof((allergy_override -> 'by'::text)) = 'string'::text) AND ((allergy_override ->> 'by'::text) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (jsonb_typeof((allergy_override -> 'at'::text)) = 'string'::text) AND ((allergy_override ->> 'at'::text) ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}'::text))))
 constraint public.prescription_items.prescription_items_pkey PRIMARY KEY (id)
 constraint public.prescription_items.prescription_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -2347,6 +2353,7 @@ function platform.set_plan_entitlement(p_plan_code text, p_key text, p_enabled b
 function platform.set_plan_terms(p_plan_code text, p_trial_days integer, p_first_charge_grace_days integer, p_renewal_grace_days integer, p_reason text, p_actor uuid) returns plans lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=71b562b9a5c0509619083571d219fcc7
 function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) returns plans lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=cd03dda95db549066d39d1ed1199c005
 function platform.set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=01e266c7f7fbd466b18d33cec5e4d0a8
+function platform.set_support_settings(p_patch jsonb, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=74602c48d47c3a1c8c146c6041806627
 function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=3fd0467d3e900ff1599fdf19bb84555f
 function platform.tenant_detail(p_tenant uuid, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=6f3dbf2913b403d40423ea9cb96d6e91
 function platform.tenant_list(p_filter jsonb, p_actor uuid) returns TABLE(tenant_id uuid, clinic_name text, created_at timestamp with time zone, status text, plan_code text, trial_end timestamp with time zone, current_period_end timestamp with time zone, access_ends_at timestamp with time zone, grace_until timestamp with time zone, cancel_at_period_end boolean, expired_at timestamp with time zone, archive_at timestamp with time zone, archived_at timestamp with time zone, purge_at timestamp with time zone, purged_at timestamp with time zone, comp_until timestamp with time zone, owner_name text, owner_email text, member_count integer, patient_count integer) lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2bb65a85926805d5f174da741d562296
@@ -2705,6 +2712,7 @@ function public.get_reschedule_context(p_token text, p_from timestamp with time 
 function public.get_reschedule_slots(p_token text, p_date date) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=1b21dadb51d048cefb7cd0a52bdd23b6
 function public.get_tenant_table_rls_policies() returns TABLE(table_name text, rls_enabled boolean, policy_name text, roles text[], cmd text, qual text, with_check text) lang=sql security_definer=t volatility=v config=search_path=public, pg_catalog, pg_temp body_md5=ef59d2e5f5d66d16af6acd6bd1d2d539
 function public.has_permission(p_tenant uuid, p_perm text) returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=ae413fcc266ead95670d107f176ce0b3
+function public.help_support() returns jsonb lang=sql security_definer=t volatility=s config=search_path="" body_md5=259736fdfc92fc72301e8272eb65b0fb
 function public.inbound_webhook_begin(p_provider text, p_dedupe_key text) returns text lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=d9eb45e242d8aa1a81b281a32b433a6e
 function public.inbound_webhook_finish(p_provider text, p_dedupe_key text, p_outcome text) returns void lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6e09b6c645bd991920f556c59af2d9bd
 function public.invitation_accept_context(p_token_hash text) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=6dc072c1db3d1aae564e620d94a1693d
@@ -3151,6 +3159,8 @@ grant function platform.set_product_availability(p_plan_code text, p_purchasable
 grant function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) EXECUTE to service_role
 grant function platform.set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.set_reminder_limit(p_tenant uuid, p_limit integer, p_reason text, p_actor uuid) EXECUTE to service_role
+grant function platform.set_support_settings(p_patch jsonb, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.set_support_settings(p_patch jsonb, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.suspend_retention_rule(p_rule text, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.tenant_detail(p_tenant uuid, p_actor uuid) EXECUTE to authenticated
@@ -3287,6 +3297,7 @@ grant function public.get_reschedule_slots(p_token text, p_date date) EXECUTE to
 grant function public.get_tenant_table_rls_policies() EXECUTE to service_role
 grant function public.has_permission(p_tenant uuid, p_perm text) EXECUTE to authenticated
 grant function public.has_permission(p_tenant uuid, p_perm text) EXECUTE to service_role
+grant function public.help_support() EXECUTE to authenticated
 grant function public.inbound_webhook_begin(p_provider text, p_dedupe_key text) EXECUTE to service_role
 grant function public.inbound_webhook_finish(p_provider text, p_dedupe_key text, p_outcome text) EXECUTE to service_role
 grant function public.invitation_accept_context(p_token_hash text) EXECUTE to service_role
