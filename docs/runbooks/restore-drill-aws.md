@@ -20,8 +20,11 @@ V2-16; the commands are the CLI forms, so they can be checked by reading.
 
 ## 2. Prepare (once)
 
-The CloudFormation or shell template is in `ops/backup/production/` (15-04 code part; not yet in the repo, see
-15-NOTES.md). Until then create the host by hand from the table above and write the instance id in the drill record.
+The production backup stack (`ops/backup/production/`, `docs/ops/backup-restore.md`) does **not** create the drill host;
+a drill-host template is V2-16 work. Until then create the host by hand from the table above (console or `aws ec2
+run-instances`) and write the instance id in the drill record. The instance profile gets the same read-only S3 actions as
+the stack's restore reader role (`s3:ListBucket`, `s3:ListBucketVersions` on the bucket; `s3:GetObject`,
+`s3:GetObjectVersion` on `production/*`) and nothing else.
 
 ## 3. Drill steps
 
@@ -30,9 +33,11 @@ The CloudFormation or shell template is in `ops/backup/production/` (15-04 code 
    credentials other than the instance profile.
 3. Copy the age identity: from the password manager, paste it into a file with mode 600 in a tmpfs directory
    (`/dev/shm`), never into the EBS volume.
-4. Download the newest archive and its digest from the backup bucket with the instance role; run
-   `ops/restore-drill/run.sh <archive> --expect-sha256 <digest> --age-identity /dev/shm/<file>`.
-5. Run the pgTAP RLS suite against the drill stack (printed by the tool).
+4. Download the newest archive from the backup bucket with the instance role. Take its digest from the build log
+   (`docs/ops/backup-restore.md` §6; read in the console or CloudShell, never from the bucket). Run
+   `ops/restore-drill/run.sh --dump <archive> --identity /dev/shm/<file> --expect-sha256 <digest> --evidence /dev/shm/drill.json`.
+5. The tool runs the pgTAP restore checks and the generated authorisation matrix on the drill stack (the RLS suite) and
+   fails on any `not ok`; check with `npx tsx ops/restore-drill/check-evidence.ts /dev/shm/drill.json`.
 6. Copy **only** the evidence JSON out (SSM port forwarding or paste; it has counts and times, no PHI).
 7. Delete the identity file, `docker system prune -af`, then terminate the instance. Confirm in the console that the
    instance and its volume are gone.
