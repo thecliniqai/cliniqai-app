@@ -22,7 +22,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(13);
+select plan(16);
 
 -- 1. RLS is on for every public table (the failing table names are listed in the diagnostics).
 select is_empty(
@@ -146,6 +146,40 @@ select is_empty(
         order by 1 $$,
     current_setting('restore_drill.probe_tenant_b')),
   'no table with a tenant_id shows the probe member a row of another clinic'
+);
+
+-- V2-15 15-04: privileges survive the restore. A new Supabase project grants every new public table, sequence and function
+-- to anon/authenticated by default privileges; clinicOS migrations removed that, and pg_dump only re-adds grants, so a
+-- restore without ops/restore-drill/run.sh's default-privilege reset left ALL on every public object for anon and
+-- authenticated (the 15-04 local drill measured it). The expected state is the migrations' own rule, asserted on the
+-- migrated database by supabase/tests/database/grants.test.sql (items 1-3): no TRUNCATE/REFERENCES/TRIGGER/MAINTAIN for
+-- anon or authenticated, no privilege at all for anon, and no anon/authenticated entry in role postgres's default ACLs
+-- for public. Legitimate authenticated SELECT/INSERT/UPDATE/DELETE grants are not judged here (they are restored as
+-- dumped; the authorisation matrix tests their effect).
+select is_empty(
+  $$ select c.relname || ':' || a.grantee::regrole::text || ':' || a.privilege_type
+       from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace, pg_catalog.aclexplode(c.relacl) a
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
+        and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+        and a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN')
+      order by 1 $$,
+  'restored: no anon/authenticated TRUNCATE, REFERENCES, TRIGGER or MAINTAIN on any public table'
+);
+select is_empty(
+  $$ select c.relname || ':' || a.privilege_type
+       from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace, pg_catalog.aclexplode(c.relacl) a
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S') and a.grantee = 'anon'::regrole
+      order by 1 $$,
+  'restored: anon holds no table, view or sequence privilege in public'
+);
+select is_empty(
+  $$ select d.defaclobjtype::text || ':' || a.grantee::regrole::text
+       from pg_catalog.pg_default_acl d
+       join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace, pg_catalog.aclexplode(d.defaclacl) a
+      where d.defaclrole = 'postgres'::regrole and n.nspname = 'public'
+        and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+      order by 1 $$,
+  'restored: role postgres''s default privileges in public grant nothing to anon or authenticated'
 );
 
 select * from finish(true);

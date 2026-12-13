@@ -176,8 +176,8 @@ PO's machine (`docs/runbooks/restore-drill.md`).
 2. Download the archive: `aws s3api get-object --bucket <bucket> --key production/<name>.tar.age [--version-id <v>] <file>`
    (outside the repository).
 3. `ops/restore-drill/run.sh --dump <file> --identity <primary key file> --expect-sha256 <digest from section 6>
-   [--evidence <out.json>]` (see the handoff in 15-C3-NOTES: `run.sh` must also reset the `public` default privileges
-   before `schema.sql`, as the staging runbook §8 step 2 now says): refused before decrypting on a digest mismatch; SQL guard, restricted psql, restore into the
+   [--evidence <out.json>]` (it resets the `public` default privileges before `schema.sql`, as the staging runbook §8
+   step 2 says, and its checks assert the restored grants): refused before decrypting on a digest mismatch; SQL guard, restricted psql, restore into the
    drill stack, row counts, the restore checks and the generated authorisation matrix (pgTAP), evidence with RPO and RTO.
 4. A real restore into a new Supabase project follows the staging runbook's §8 steps 1 to 6
    (`docs/runbooks/backup-restore.md`), with the digest from section 6 above instead of a GitHub run.

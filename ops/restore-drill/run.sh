@@ -201,7 +201,15 @@ run_drill() { # <archive> <identity>
   # superuser may grant them), like the managed-role lines the CLI itself comments out of a role dump: skip them.
   sed -E 's/^GRANT (SET|ALTER SYSTEM)( ?, ?(SET|ALTER SYSTEM))? ON PARAMETER .* TO "(anon|authenticated|authenticator|dashboard_user|pgbouncer|postgres|service_role|supabase_[a-z_]*|pgsodium_[a-z]*|pgtle_admin)"( WITH GRANT OPTION)?;$/-- (managed by the platform) &/' \
     "$plain/restore/roles.sql" > "$plain/restore/roles.restore.sql"
+  # V2-15 15-04: a new Supabase project grants every new public table, sequence and function to anon/authenticated by
+  # default privileges; clinicOS migrations removed that and pg_dump only re-adds grants, so without these resets every
+  # restored public object would carry ALL for anon and authenticated. The dump's own ALTER DEFAULT PRIVILEGES lines
+  # re-create the source's defaults; restore_drill_checks.sql asserts the result. Same statements as
+  # RESET_DEFAULT_PRIVILEGES in scripts/ops/restore-drill.mjs and docs/runbooks/backup-restore.md §8 step 2.
   (cd "$plain/restore" && restore_psql --single-transaction \
+    -c 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role' \
+    -c 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role' \
+    -c 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated, service_role' \
     -f roles.restore.sql -f schema.sql -f storage_policies.sql \
     -c 'SET session_replication_role = replica' -f data.sql > "$WORK/restore.log" 2>&1) \
     || { grep -E "ERROR" "$WORK/restore.log" | head -n 3 >&2; die "restore failed (Supabase-documented order: roles, schema, data)"; }

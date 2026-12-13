@@ -303,6 +303,56 @@ checksum defaults to `when_required`); `pre-migrate/` passes the prefix rule. Tw
   as accepted in runbook §2 step 8 pending PO confirmation; the alternative is to trigger the CodeBuild project
   (`aws codebuild start-build` with `BACKUP_S3_PREFIX` override) from the workflow via OIDC.
 
+## Follow-up: handoff 7 done (run.sh + restore_drill_checks.sql), lane stack offset 800 only
+
+- `ops/restore-drill/run.sh` `run_drill()`: the three `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE
+  ALL ON TABLES|SEQUENCES|FUNCTIONS FROM anon, authenticated, service_role` statements are the first `-c` arguments of the
+  `--single-transaction` restore (identical to `RESET_DEFAULT_PRIVILEGES` in restore-drill.mjs).
+- `supabase/tests/restore_drill_checks.sql`: plan 13 → 16. Three checks, with the expected state taken from the
+  migrations' own rule (the same invariants `supabase/tests/database/grants.test.sql` items 1-3 assert on the migrated
+  database), so legitimate authenticated SELECT/INSERT/UPDATE/DELETE grants never false-fail:
+  1. no anon/authenticated TRUNCATE, REFERENCES, TRIGGER or MAINTAIN on any public table/view;
+  2. anon holds no table, view or sequence privilege in public;
+  3. role postgres's default privileges in public grant nothing to anon or authenticated.
+- Specs: `tests/ops/restore-drill-checks-db.spec.ts` (count 16; new case: the state a restore without the reset leaves,
+  simulated in the session's transaction and rolled back, fails all three checks and leaves the stack unchanged);
+  `tests/ops/drill-lib-db.spec.ts` (count 16, through `drill_checks`'s restricted session, the run.sh path).
+
+Results (copied):
+
+```
+CLINICOS_LANE_PORT_OFFSET=800 npx vitest run tests/ops/restore-guards.spec.ts tests/ops/drill-lib-db.spec.ts tests/ops/restore-psql-restricted-db.spec.ts tests/ops/drill-evidence-and-workflows.spec.ts tests/ops/restore-drill-checks-db.spec.ts tests/ops/backup-roundtrip-db.spec.ts tests/ops/restore-drill-unit.spec.ts
+ ✓ tests/ops/restore-guards.spec.ts (55 tests) 7343ms
+   × drill-lib.sh: … > the checks file (no meta-command) passes all 13 checks through the restricted session with the live counts   (count was 13)
+ ✓ tests/ops/restore-drill-checks-db.spec.ts (6 tests) 7263ms
+ ✓ tests/ops/backup-roundtrip-db.spec.ts (2 tests) 69842ms
+ ✓ tests/ops/restore-drill-unit.spec.ts (60 tests) 41ms
+ ✓ tests/ops/drill-evidence-and-workflows.spec.ts (9 tests) 24ms
+ ✓ tests/ops/restore-psql-restricted-db.spec.ts (3 tests) 4717ms
+ Tests  1 failed | 142 passed (143)
+after updating the count:
+CLINICOS_LANE_PORT_OFFSET=800 npx vitest run tests/ops/drill-lib-db.spec.ts
+ ✓ tests/ops/drill-lib-db.spec.ts (8 tests) 27910ms
+      Tests  8 passed (8)
+```
+
+`npm run typecheck` exit 0; eslint on the two specs exit 0; `bash -n ops/restore-drill/run.sh` ok.
+
+Fails-without:
+
+```
+== FW-15 the three grant checks removed (restore_drill_checks.sql reverted to HEAD)
+   × restore_drill_checks.sql on the primary local stack > fails when the restore kept the target's default grants (anon/authenticated ALL on public objects)
+      Tests  1 failed | 5 skipped (6)
+```
+
+**Not run: the run.sh restore itself with and without the reset.** `run.sh` starts the drill stack `clinicos-drill` on its
+fixed 553xx ports (offset 1000), which is not one of my slots (800 only in this follow-up). The reset statements are
+byte-identical to restore-drill.mjs's, whose real-stack fails-without exists (phase 2 run 1: `not_ok=6326` without them;
+spec run: `pgtap_not_ok: 0` with them). To close it: with a 553xx slot, `ops/restore-drill/run.sh --self-test --evidence
+<f>` must pass (16 restore checks), and must fail on the three `restored:` checks with the three `-c` lines removed. The
+nightly `backup-roundtrip` job runs exactly that self-test, so it proves the run.sh path on the next nightly.
+
 ## Handoffs to lead
 
 1. **DONE in phase 2 (lead assigned backup.sh to C3)** — kept for the record. **`ops/backup/backup.sh`:** Two
@@ -326,7 +376,8 @@ checksum defaults to `when_required`); `pre-migrate/` passes the prefix rule. Tw
    backup FAILED…") and the "no archive in 18 h" CloudWatch alarm, not a GitHub "Production backup failing" issue;
    runbook `docs/ops/backup-restore.md` §5.
 5. **`.planning/PO-ACTIONS.md` (lead)**: update 6.7 and 13C-P3 (below).
-7. **`ops/restore-drill/run.sh` (no lane owns it; affects the G6 drill and the AWS drill):** add the three
+7. **DONE in the follow-up (lead assigned run.sh and restore_drill_checks.sql to C3)** — kept for the record.
+   **`ops/restore-drill/run.sh`:** add the three
    default-privilege resets as the first `-c` arguments of the `restore_psql --single-transaction …` call in
    `run_drill()` (exactly `RESET_DEFAULT_PRIVILEGES` from `scripts/ops/restore-drill.mjs`), and a grant check in
    `supabase/tests/restore_drill_checks.sql` (e.g. `anon` holds no INSERT on any public table). Without it a G6 drill
