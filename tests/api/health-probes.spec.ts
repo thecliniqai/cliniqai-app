@@ -123,7 +123,11 @@ describe("GET /api/ready (readiness RPC, no service role)", () => {
     state.client = probe.client;
     state.cookieClientCalls = 0;
     const body = await (await getReady()).json();
-    expect(probe.calls).toEqual([["readiness_probe", { p_expected_migration: EXPECTED_MIGRATION }]]);
+    // V2-15 15-03: the shared limiter is asked first (public.token_ip, an HMAC'd key), then the probe.
+    expect(probe.calls).toEqual([
+      ["rate_limit_hit", { p_policy: "public.token_ip", p_key: expect.stringMatching(/^[0-9a-f]{64}$/) }],
+      ["readiness_probe", { p_expected_migration: EXPECTED_MIGRATION }],
+    ]);
     expect(state.cookieClientCalls).toBe(0);
     expect(body.outbox).toEqual({ messagesBacklog: false, messagesFailed24h: true, webhooksBacklog: false, webhooksFailed24h: false });
     expect(body.jobs).toEqual({ backlog: true, dead24h: false, runnerStale: true, alertsCriticalOpen: false });
@@ -179,7 +183,7 @@ describe("GET /api/ready (readiness RPC, no service role)", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     // The test lane: messaging dev, AI off, email disabled (03-11b).
     let body = await (await getReady()).json();
-    expect(body.providers).toEqual({ ai: "disabled", messaging: "disabled", email: "disabled" });
+    expect(body.providers).toEqual({ ai: "disabled", messaging: "disabled", email: "disabled", billing: "off" });
 
     // Mailpit is a local catcher, not a configured provider.
     vi.stubEnv("EMAIL_PROVIDER", "mailpit");
@@ -221,10 +225,10 @@ describe("GET /api/ready (readiness RPC, no service role)", () => {
     vi.stubEnv("AI_MODEL_ID", "gemini-3.5-flash-lite");
     vi.stubEnv("AI_VERTEX_BASE_URL", "http://127.0.0.1:9");
     body = await (await getReady()).json();
-    expect(body.providers).toEqual({ ai: "killed", messaging: "configured", email: "configured" });
+    expect(body.providers).toEqual({ ai: "killed", messaging: "configured", email: "configured", billing: "off" });
     state.client = fakeProbe({ db: true, schema_current: true, ...FLAGS, ...JOB_FLAGS, ai_scribe_on: true }).client;
     body = await (await getReady()).json();
-    expect(body.providers).toEqual({ ai: "configured", messaging: "configured", email: "configured" });
+    expect(body.providers).toEqual({ ai: "configured", messaging: "configured", email: "configured", billing: "off" });
     state.client = fakeProbe({ db: true, schema_current: true, ...FLAGS, ...JOB_FLAGS, ai_scribe_on: false }).client;
     body = await (await getReady()).json();
     expect(body.providers.ai).toBe("killed");
