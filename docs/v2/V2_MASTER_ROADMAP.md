@@ -1126,7 +1126,7 @@ Production is used in two steps on the same project (round 3, C46): **UAT start*
 **Security and privacy (both steps)**
 - [ ] §15 items 1–3 met. Security verification done and triaged (no external test, PO-17). 0 Critical/High open.
 - [ ] **Mandatory (C49): every secret not scoped to the discarded test project rotated or revoked before go-live** (`SUPABASE_ACCESS_TOKEN` revoked; MSG91 auth key and webhook secret, AI key, and every other non-test-project secret found in `.env.example` or the code — e.g. R2, CRON, Gemini, Gupshup, Twilio — if set, rotated), dates and smoke check recorded in `docs/ops/secret-rotation.md`. Production secrets exist only in the new production project and platform stores. No production keys on the PO's machine outside a password manager. `SUPABASE_ACCESS_TOKEN` not in the app env.
-- [ ] **ADR-0005 at go-live (C50):** the exception register holds only `/api/v1` + `lib/api/**`, the zod env schema forces the `/api/v1` switch off in production, and a test proves every `/api/v1` route returns 404 in a production build.
+- [ ] **ADR-0005 at go-live (C50):** the exception register holds only `/api/v1` + `lib/api/**`; `/api/v1` is off by default; on only per clinic; scoped keys; vendor DPA done (a default-off test plus the existing scope tests) (erratum 2026-12-13, X2: replaces "the zod env schema forces the `/api/v1` switch off in production, and a test proves every `/api/v1` route returns 404 in a production build"; source VERIFICATION_LOG "PO decision: API v1 for a third-party AI voice bot (2026-11-15) — updates PO-16").
 - [ ] Security headers + CSP (incl. `worker-src`, `manifest-src`) live. Rate limits enforced (incl. coupon-code validation). Dev shortcuts impossible in production (env schema).
 - [ ] Privacy notice, Terms, Refund & Cancellation, Pricing and Contact pages published (SUB-10); sub-processor register and AI terms published; retention schedule approved by the PO (PO-12: no counsel).
 - [ ] Incident runbook with the CERT-In 6-hour and DPDP breach templates. Security contact published.
@@ -1140,7 +1140,7 @@ Production is used in two steps on the same project (round 3, C46): **UAT start*
 - [ ] Scheduler (pg_cron) live; queue-lag and dead-letter alerts tested by a drill; **lifecycle, reconcile and retention jobs scheduled and their alerts tested**.
 - [ ] Error tracking (PII-scrubbed, India-resident `ops.error_events` sink), structured logs, FT-07 in-app event retention ≥ 180 days (plus a log drain where available), external uptime monitors.
 - [ ] **Restore drill passed within the last 30 days** (an FT-02 production dump restored into a local stack with the pgTAP RLS suite green), with RPO (≤ 12 h) and RTO recorded. One truthful backup runbook.
-- [ ] SES production access (out of sandbox) with DKIM, SPF and DMARC passing on the `auth.` subdomain; Send Email hook healthy.
+- [ ] Resend production domain (DKIM/SPF/DMARC) passing on the `auth.` subdomain; Send Email hook healthy (erratum 2026-12-13, X1: replaces "SES production access (out of sandbox)"; source VERIFICATION_LOG C-1, PO ruling 13 Nov: Resend through UAT; SES moves to V2-16).
 
 **Subscriptions, payments and UAT codes**
 - [ ] Razorpay in **live mode**: KYC complete, the live plan ID for Standard (base ₹1,499 + 18% GST, plan amount 176882 paise) in `plan_prices`, **no AI plan IDs** (no AI is sold, PO-21), live webhook secret configured and a live webhook verified on production. (If live mode is not ready: the SUB §14.8 comp-access fallback chosen by the PO in writing.)
