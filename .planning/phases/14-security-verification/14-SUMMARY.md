@@ -8,7 +8,7 @@
 - An adversarial review of the whole phase diff found 0 Critical, 0 High, 2 Medium, 1 Low and 2 Info. All five are fixed. The re-check confirmed it and added one Info (NEW-01).
 - Coverage floors are enforced in CI and the consult route has a size ceiling.
 
-**Status:** PR-2 open, awaiting gate G5 (PO). CI run: `<<CI run id>>`. Evidence: `<<from evidence/summary.json>>`. Branch `v2/phase-14-close` into `feature/v2`. Migrations 000200 to 000204. Evidence, reviews and triage: `14-VERIFICATION.md`, `14-TRIAGE.md`.
+**Status:** PR-2 open, awaiting gate G5 (PO). CI run: `49069281455`. Evidence: `evidence at `168b703a` (dirty_worktree=false): run 1: vitest 10441/10441 passed, 0 failed, 0 skipped (536 files); pgTAP gate PASS 22386/22386 (134 files, 0 failed); run 2: vitest 10441/10441 passed, 0 failed, 0 skipped (536 files); pgTAP gate PASS 22386/22386 (134 files, 0 failed)`. Branch `v2/phase-14-close` into `feature/v2`. Migrations 000200 to 000204. Evidence, reviews and triage: `14-VERIFICATION.md`, `14-TRIAGE.md`.
 
 ## What shipped
 
@@ -46,7 +46,7 @@ Roadmap numbering (NEXT-PHASES-PLAN X4): the roadmap lists 14-01..14-06; `14-PLA
 
 - Coverage: `coverage-summary.mjs --enforce` in the merged CI `test` job, 80 % lines / 70 % branches per domain (see 14-NOTES D-15-6 for the deviation from the plan text).
 - Route-JS ceiling: `/consultation/[id]` at 480.5 kB gzip, `--enforce-ceilings`.
-- pgTAP and vitest floors raised in `scripts/ci/`; numbers: `<<from evidence/summary.json>>`.
+- pgTAP and vitest floors raised in `scripts/ci/`; numbers: `evidence at `168b703a` (dirty_worktree=false): run 1: vitest 10441/10441 passed, 0 failed, 0 skipped (536 files); pgTAP gate PASS 22386/22386 (134 files, 0 failed); run 2: vitest 10441/10441 passed, 0 failed, 0 skipped (536 files); pgTAP gate PASS 22386/22386 (134 files, 0 failed)`.
 
 ## Decisions for the PO
 
