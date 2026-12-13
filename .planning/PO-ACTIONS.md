@@ -97,44 +97,81 @@ access off, schema and grants match the snapshot (Drift `schema` job passed). `/
 
 ---
 
-## 6. V2-15: production readiness and UAT start (ordered; target 6 Dec for everything except go-live)
+## 6. V2-15: production readiness and UAT start (G6), ordered (rewritten 2026-12-13 at the PR-3 close)
 
-Runbooks written by Claude; each has a "verify" block whose output you paste back (ids and counts only, never secrets
-or patient data). Steps 1 to 3 wait on the code part of V2-15 (production env guards, the migrate workflow, the
-bootstrap SQL); the others can start now.
+Runbooks written by Claude; each has a "verify" block whose output you paste back (ids and counts only, never secrets or
+patient data). **"Needs PR-3"** = the tooling arrives with PR-3 (stacked on PR #62; merges after G5); everything else can start now.
+Legal pages wait on decision D2; Vertex/AI is required only if the scribe is switched on at UAT start (D4).
 
-- [ ] **6.1 Names-only secret inventory (do first, 15 minutes).** On your machine:
-  `node scripts/prod/secret-inventory.mjs --vercel --github-secrets` (add `--supabase-ref <ref>` for the production
-  project). It prints names only. Then rotate or revoke each line and fill `docs/ops/secret-rotation.md`
-  (see its "Production rotation checklist"). Revoke `SUPABASE_ACCESS_TOKEN`.
-- [ ] **6.2 Supabase production.** New organisation and Free project in Mumbai, settings per
-  `docs/runbooks/production-setup.md` (code part, coming). Run the approval-gated migrate workflow, then the
-  bootstrap SQL.
-- [ ] **6.3 Vercel production.** Project in `bom1`, environment variables per the env schema, Skew Protection on, domain.
-- [ ] **6.4 Email.** `docs/runbooks/email-production.md`: Resend domain (SPF, DKIM, DMARC), production key, Send Email
-  hook, one signup code received. Paste the verify block.
-- [ ] **6.5 Platform admin.** `docs/runbooks/platform-admin-bootstrap.md`: dedicated identity, two TOTP factors,
-  break-glass drill once.
-- [ ] **6.6 Razorpay live.** `docs/runbooks/razorpay-live.md`: KYC, live keys and webhook, live plan (176882 paise),
-  Rs 5 UPI and card tests, cancel test, one `uat` redemption by your test clinic. Fill
-  `.planning/phases/15-production-readiness-uat-launch/15-LIVE-PAYMENTS-CHECKLIST.md`. If KYC is late, tell Claude
-  in writing that you choose the comp fallback.
-- [ ] **6.7 Backups and restore drill.** Deploy the AWS `ap-south-1` backup stack (code part, coming); two consecutive
-  dumps and a failure-alert test; then the G6 restore drill on the post-bootstrap dump (`docs/runbooks/restore-drill.md`,
-  decision CTO-1: synthetic data only, before any UAT clinic). Later monthly drills: `docs/runbooks/restore-drill-aws.md`.
-- [ ] **6.8 Monitoring.** `docs/runbooks/uptime.md` (two or three monitors) and the alert drill in production
-  (`docs/runbooks/alerts.md`).
-- [ ] **6.9 Security contact.** Replace the placeholders in `public/.well-known/security.txt` (contact, expiry, domain);
-  publish Terms, Privacy, Refund and Cancellation, Pricing and Contact pages; approve the retention schedule;
-  confirm the CERT-In channel in `docs/runbooks/incident.md` section 8.
-- [ ] **6.10 UAT.** Decide the UAT exit date (SUB-D11) and put the upgrade date and the T-10 slip check on your calendar
-  (`docs/runbooks/free-tier-upgrade.md`, `docs/runbooks/uat-slip.md`); recruit the clinics; run `uat-campaign.sql`
-  (coming); send invites with `docs/uat/invite-*.md`; MSG91 reminder templates approved.
-- [ ] **6.11 Devices.** Run `.planning/phases/15-production-readiness-uat-launch/15-DEVICE-RUN.md` (R1 to R15 on four
-  devices); give Claude the folder of notes and screenshots for scoring.
-- [ ] **6.12 Go or no-go.** Generate and read the checklist:
-  `node scripts/prod/g6-checklist.mjs --ci-run <id> --sha <commit> --verified <your-pasted-results.json> --out .planning/phases/15-production-readiness-uat-launch/G6-CHECKLIST.md`,
-  then decide UAT start.
+- [ ] **6.1 Legal pages and Razorpay KYC** (longest lead time). Decide D2 (in-app pages or your own site); start or finish KYC.
+  `docs/runbooks/razorpay-live.md`. Not in PR-3 (D2 pending).
+- [ ] **6.2 Secret rotation (C49), start now.** `node scripts/prod/secret-inventory.mjs --vercel --github-secrets` (names only),
+  rotate or revoke each line, revoke `SUPABASE_ACCESS_TOKEN`, fill `docs/ops/secret-rotation.md`.
+- [ ] **6.3 Staging migrations** to 000199 now, then 000200-000206 as PR-1/2/3 merge (`docs/runbooks/staging.md`).
+- [ ] **6.4 Supabase production (needs PR-3).** New organisation and Free project in Mumbai per `docs/runbooks/production-setup.md`
+  §1-§3 (auth settings, Realtime public access off, private buckets).
+- [ ] **6.5 AWS backup stack (needs PR-3; before the first migrate dispatch, which now always dumps first).**
+  `docs/ops/backup-restore.md` §2: production age keys, Storage S3 key, SSM parameters, render with
+  `node ops/backup/production/render.mjs --out <file> --params <your params.json> --project-ref <ref> --account-id <id>`,
+  `aws cloudformation deploy`, confirm the e-mail subscription, step 7a (SCP or permissions boundary so only the scheduler and
+  your admin can start the build), step 8 (create the `PreMigrateWriterUser` access key; store it only as the GitHub `production`
+  secrets; rotate every 90 days). Verify §3: an on-demand build, two consecutive scheduled dumps, a FORCE_FAIL build that sends the
+  alert e-mail, the IAM simulation (writer cannot read or delete; StartBuild denied), an override build refused by the pins.
+  This also covers 13C-P3 (on-demand `ops.backup_requests` handling on production).
+- [ ] **6.6 GitHub Environment `production` (needs PR-3).** `production-setup.md` §4: you as required reviewer, feature/v2 only,
+  5 secrets and 8 variables (including `SUPABASE_PROJECT_REF_STAGING`, which the target guard uses to refuse the staging ref).
+- [ ] **6.7 Migrate production (needs PR-3).** Dispatch `production-migrate` and approve twice (`docs/runbooks/production-migrate.md`
+  §3). Approving `plan` approves the code at that feature/v2 commit. Keep the "Pre-migrate archive (digest authority)" line from the
+  run summary: a restore of that archive needs its SHA-256.
+- [ ] **6.8 Bootstrap (needs PR-3).** `docs/runbooks/production-bootstrap.sql` with `-v` values (admin user id, live plan id,
+  supplier name and GST state, support e-mail, UAT feedback link, optional support phone); then fetch the plan with the live key
+  (`production-setup.md` §7, `curl -u "<key id>"` prompts for the secret). Load the CDCI and diagnoses catalogues with the existing
+  scripts pointed at production (§8). Hooks and Vault runner secrets via the Vault UI (§5).
+- [ ] **6.9 Vercel production.** `bom1`, env vars per the schema, Skew Protection, the domain (also needed for `security.txt`,
+  e-mail DNS and the legal pages). Set `NEXT_PUBLIC_RUM_SAMPLE_RATE=0.25` (check with `node scripts/prod/realtime-sizing.mjs`).
+- [ ] **6.10 Resend production (not SES).** `docs/runbooks/email-production.md` §4: domain DKIM/SPF/DMARC, key, Send Email hook; one
+  signup code received; verify with `node scripts/prod/verify-email.mjs`.
+- [ ] **6.11 Razorpay live.** `razorpay-live.md`: keys, webhook secret, live Standard plan (176882 paise) via the bootstrap, Rs 5 UPI
+  and card mandates, cancel test (in the Razorpay Dashboard), one live `uat` redemption; verify webhooks with
+  `node scripts/prod/verify-webhook-delivery.mjs`; fill `15-LIVE-PAYMENTS-CHECKLIST.md`. If KYC is late, choose the comp fallback
+  (`platform.set_comp`) in writing.
+- [ ] **6.12 MSG91.** Appointment-reminder templates approved; production provider and webhook secret configured (section 8).
+- [ ] **6.13 Platform admin on production.** Dedicated identity, two TOTP factors, one break-glass drill
+  (`platform-admin-bootstrap.md`, `platform-admin-break-glass.md`); approve the retention rules after a dry run (13C-P4).
+- [ ] **6.14 Monitoring.** Uptime monitor on `/api/health` and `/api/ready` every 5 minutes, keyword `"status":"ready"`
+  (`docs/runbooks/uptime.md`); production alert drill with `node scripts/ops/alert-drill.mjs --print` (`alerts.md` §3).
+- [ ] **6.15 Readiness (needs PR-3).** `node scripts/prod/check-readiness.mjs --print`, run the printed queries, then
+  `--pasted <dir>` (`production-setup.md` §10). It fails while `security.txt` holds `REPLACE-ME`.
+- [ ] **6.16 security.txt, CERT-In, retention.** Contact and expiry in `public/.well-known/security.txt`; the CERT-In channel in
+  `docs/runbooks/incident.md` §8; confirm the retention schedule (V2-13 P-2/P-3/P-4).
+- [ ] **6.17 G6 restore drill (needs PR-3).** On the post-bootstrap synthetic dump (CTO-1), `docs/runbooks/restore-drill.md`, with
+  `--expect-sha256` from the producer record (CodeBuild log or the migrate run summary).
+- [ ] **6.18 UAT.** Set the UAT exit date (SUB-D11); recruit 5 clinics; run `docs/runbooks/uat-campaign.sql` (codes only in a
+  mode-600 CSV; `ai_preview` per D4); send invites (`docs/uat/invite-*.md`); delete the CSV after sending.
+- [ ] **6.19 Real devices.** R1-R15 on 4 devices (`15-DEVICE-RUN.md`), incl. a low-end Android and the R12 installed-PWA mandate.
+- [ ] **6.20 Performance budgets.** Approve the route-JS budgets (measured ceilings) and the LHCI budgets for Today and the consult
+  (06-07 R-5: a budget change needs you). `docs/runbooks/performance.md`.
+- [ ] **6.21 AI (only if the scribe is switched on at UAT start, D4).** Vertex `asia-south1`, logging off, budget alert, kill-switch
+  drill (section 9).
+- [ ] **6.22 Voice-bot vendor DPA** (only if `/api/v1` is enabled for any UAT clinic; errata X2).
+- [ ] **6.23 G5 sign-off** of the risk register and the staging header/Realtime checks (PR #62).
+- [ ] **6.24 Go or no-go.** Read `.planning/phases/15-production-readiness-uat-launch/G6-CHECKLIST.md` (regenerate with
+  `node scripts/prod/g6-checklist.mjs --ci-run <id> --sha <sha> --verified <your pasted results.json> --out ...`) and decide.
+
+### 6b. Open items from PR-3 (decisions not taken by Claude)
+
+- **Staging `ops.backup_requests` are not handled.** The staging backup (`.github/workflows/backup.yml`, R2) does not read them, so
+  tenant archive and purge stay blocked on staging (production is handled by the AWS stack, 6.5).
+  *Recommendation (not decided):* add the same list/report step to the staging backup in a small forward-fix PR before you try
+  archive or purge on staging; until then accept that lifecycle runs are production-only. Your call.
+- **Pre-migrate dump on a GitHub-hosted runner** (adversarial review / lane C3): the dump is age-encrypted before upload, but the
+  plaintext sits briefly on the shared runner, which conflicts with FT-02 / R-30 (no production backup on a shared CI runner).
+  *Recommendation (not decided):* accept it for the first migrations (synthetic data only), and move the pre-migrate dump to the
+  CodeBuild project (started from the workflow over OIDC) before the first migration that runs after real clinic data exists
+  (V2-16). Your call.
+- **V2-16 backlog candidate: a `platform.*` cancel-subscription RPC.** There is no RPC to cancel a provider subscription; today
+  the UAT-slip runbook cancels in the Razorpay Dashboard. Candidate: `platform.cancel_subscription`, queueing
+  `billing_internal.queue_cancel`, aal2 and audited like its siblings.
 
 ## 7. V2-10: billing and collections (after the V2-10 merge)
 
@@ -270,9 +307,8 @@ bootstrap SQL); the others can start now.
 - **13C-P2** A dedicated platform-admin identity on staging (separate email), the `platform_admins` row by the runbook snippet
   (`docs/runbooks/platform-admin-bootstrap.md`), two TOTP factors on two devices, open `/platform` (5 minutes). Repeat on production at
   V2-15 (15-02), including one dashboard break-glass drill (`docs/runbooks/platform-admin-break-glass.md`).
-- **13C-P3** The AWS backup task honours `ops.backup_requests` (list pending, take an on-demand FT-02 dump, report with
-  `public.backup_request_report_system`). Until then archive and purge never run on staging/production (they wait for a reported backup).
-  Claude ships the task change in `ops/` on request; the PO redeploys the scheduled task.
+- **13C-P3** Production: built in PR-3 (the AWS stack polls `ops.backup_requests` hourly and reports through
+  `public.backup_request_report_system`); done when you deploy it (6.5). Staging is still not handled: see 6b.
 - **13C-P4** After deploy, approve the two lifecycle rules once from a dry run (`platform.retention_dry_run_all`, then
   `platform.approve_retention_rule('tenant_archive' | 'tenant_purge', …)`; `docs/runbooks/tenant-lifecycle.md`). Each purge batch still
   needs your typed approval on `/platform/lifecycle`.
