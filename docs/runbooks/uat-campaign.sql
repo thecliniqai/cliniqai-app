@@ -182,6 +182,13 @@ SELECT c.ord, c.code, (SELECT list FROM emails)[c.ord] AS assigned_email
   FROM gen, jsonb_array_elements_text(gen.g -> 'codes') WITH ORDINALITY AS c(code, ord);
 
 -- The CSV: written by psql on the PO's machine, never to the terminal. A failure here stops the script before COMMIT.
+-- Review R-7: the file is created first with mode 600 (umask 077, noclobber, so an existing file is never reused), and psql's \o
+-- then writes into it; the codes are bearer secrets and must not be readable by other accounts on the machine.
+\set csv_secure `umask 077 && ( set -C; : > :'csv_path' ) 2>/dev/null && chmod 600 :'csv_path' && test "$(stat -c %a :'csv_path' 2>/dev/null || stat -f %Lp :'csv_path')" = 600 && echo true || echo false`
+\if :csv_secure
+\else
+  DO $refuse$ BEGIN RAISE EXCEPTION 'uat-campaign refused: csv_path_could_not_be_created_with_mode_600 (nothing committed)'; END $refuse$;
+\endif
 \pset format csv
 \pset tuples_only off
 \o :csv_path
