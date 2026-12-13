@@ -10,6 +10,9 @@
 --     -v live_plan_id='<the LIVE Standard plan id, plan_..., Razorpay Dashboard in Live mode>' \
 --     -v supplier_legal_name='<your legal name as on PAN/GST documents>' \
 --     -v supplier_state_code='<two-digit GST state code, e.g. 27 for Maharashtra>' \
+--     -v support_email='<support e-mail shown on /help>' \
+--     -v uat_feedback_url='<UAT feedback link: https://... or mailto:...>' \
+--     -v support_phone='<optional: support phone in E.164, e.g. +91..., or leave out>' \
 --     -f docs/runbooks/production-bootstrap.sql
 --
 -- What it does (each step through a platform.* RPC, audited in platform_audit_log with channel `sql`):
@@ -18,6 +21,7 @@
 --      an existing one); audited by the platform_admins_audit trigger (docs/runbooks/platform-admin-bootstrap.md §2);
 --   2. supplier facts (legal name, GST state) and public_signup_open = false (13B D-10) via platform.update_settings;
 --      GSTIN stays empty until G7;
+--   2b. the /help support contact and UAT feedback link via platform.set_support_settings (000206, D-10);
 --   3. marks the database production via platform.set_environment (one-way; from here the 000205 trigger refuses any
 --      test-looking provider plan id);
 --   4. the live Standard price via platform.create_plan_price: base 149900 paise + 18 % GST = plan amount 176882 paise
@@ -44,6 +48,18 @@
 \else
   \set supplier_state_code 'REPLACE-ME'
 \endif
+\if :{?support_email}
+\else
+  \set support_email 'REPLACE-ME'
+\endif
+\if :{?uat_feedback_url}
+\else
+  \set uat_feedback_url 'REPLACE-ME'
+\endif
+\if :{?support_phone}
+\else
+  \set support_phone ''
+\endif
 
 begin;
 
@@ -51,7 +67,10 @@ begin;
 select set_config('bootstrap.admin_user_id', :'admin_user_id', true),
        set_config('bootstrap.live_plan_id', :'live_plan_id', true),
        set_config('bootstrap.supplier_legal_name', :'supplier_legal_name', true),
-       set_config('bootstrap.supplier_state_code', :'supplier_state_code', true);
+       set_config('bootstrap.supplier_state_code', :'supplier_state_code', true),
+       set_config('bootstrap.support_email', :'support_email', true),
+       set_config('bootstrap.uat_feedback_url', :'uat_feedback_url', true),
+       set_config('bootstrap.support_phone', :'support_phone', true);
 
 -- 0. Refuse placeholders, bad shapes and an unmigrated database -------------------------------------------------------------
 do $$
@@ -60,9 +79,21 @@ declare
   v_plan text := current_setting('bootstrap.live_plan_id');
   v_name text := btrim(current_setting('bootstrap.supplier_legal_name'));
   v_state text := btrim(current_setting('bootstrap.supplier_state_code'));
+  v_support_email text := btrim(current_setting('bootstrap.support_email'));
+  v_feedback text := btrim(current_setting('bootstrap.uat_feedback_url'));
+  v_phone text := btrim(current_setting('bootstrap.support_phone'));
 begin
   if to_regprocedure('platform.set_environment(text, text, uuid)') is null then
     raise exception 'BOOTSTRAP_REFUSED: migration 000205 is not applied; run the production-migrate workflow first';
+  end if;
+  if to_regprocedure('platform.set_support_settings(jsonb, text, uuid)') is null then
+    raise exception 'BOOTSTRAP_REFUSED: migration 000206 is not applied; run the production-migrate workflow first';
+  end if;
+  if v_support_email ~* 'replace-me|^<' or v_feedback ~* 'replace-me|^<' or v_phone ~* 'replace-me|^<' then
+    raise exception 'BOOTSTRAP_REFUSED: a placeholder is unchanged (support_email, uat_feedback_url; support_phone is optional)';
+  end if;
+  if v_support_email = '' or v_feedback = '' then
+    raise exception 'BOOTSTRAP_REFUSED: support_email and uat_feedback_url are required';
   end if;
   if v_admin ~* 'replace-me|^<' or v_plan ~* 'replace-me|^<' or v_name ~* 'replace-me|^<' or v_state ~* 'replace-me|^<' then
     raise exception 'BOOTSTRAP_REFUSED: a placeholder is unchanged (pass every -v variable listed at the top of this file)';
@@ -101,6 +132,14 @@ select platform.update_settings(
          'production bootstrap: supplier facts, signups closed (13B D-10)',
          current_setting('bootstrap.admin_user_id')::uuid) is not null as settings_updated;
 
+-- 2b. The /help support contact and UAT feedback link (000206; shapes are checked by the table: INPUT_INVALID if bad) --------
+select platform.set_support_settings(
+         jsonb_build_object('support_email', current_setting('bootstrap.support_email'),
+                            'support_phone', current_setting('bootstrap.support_phone'),
+                            'uat_feedback_url', current_setting('bootstrap.uat_feedback_url')),
+         'production bootstrap: support contact and UAT feedback link (D-10)',
+         current_setting('bootstrap.admin_user_id')::uuid) is not null as support_settings_updated;
+
 -- 3. Mark this database production (one-way) --------------------------------------------------------------------------------
 select (platform.set_environment('production', 'production bootstrap',
                                  current_setting('bootstrap.admin_user_id')::uuid)).environment as environment;
@@ -119,12 +158,13 @@ select (select count(*) from public.platform_admins where revoked_at is null) as
        (select environment from public.platform_settings where id) as environment,
        (select public_signup_open from public.platform_settings where id) as public_signup_open,
        (select supplier_state from public.platform_settings where id) as supplier_state,
+       (select support_email is not null and uat_feedback_url is not null from public.platform_settings where id) as help_contact_set,
        (select count(*) from public.plan_prices pp join public.plans p on p.id = pp.plan_id
          where p.code = 'standard' and pp.provider_plan_id is not null and pp.charge_amount_paise = 176882
            and pp.active_from <= now() and (pp.active_until is null or pp.active_until > now())) as standard_live_prices,
        (select count(*) from public.plan_prices where private.provider_plan_id_looks_test(provider_plan_id)) as test_like_plan_ids,
        (select count(*) from public.platform_audit_log where channel = 'sql' and occurred_at > now() - interval '1 hour') as audit_rows_last_hour;
--- Expected: active_admins 1, environment production, public_signup_open f, supplier_state <your code>,
--- standard_live_prices 1, test_like_plan_ids 0, audit_rows_last_hour >= 3.
+-- Expected: active_admins 1, environment production, public_signup_open f, supplier_state <your code>, help_contact_set t,
+-- standard_live_prices 1, test_like_plan_ids 0, audit_rows_last_hour >= 4.
 
 commit;
