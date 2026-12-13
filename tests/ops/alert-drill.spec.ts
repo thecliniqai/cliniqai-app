@@ -47,17 +47,28 @@ function syntheticRows(): string[] {
 const cronStates = () => psql("select jobname || '=' || active from cron.job where jobname in ('ops-evaluate-alerts', 'jobs-kick') order by jobname");
 
 /**
- * The dead_letter rule looks back 15 minutes over every dead job, dead-lettered message and failed webhook delivery. Earlier DB
- * files in the same lane (DB files run one at a time) legitimately leave such rows, which would make the rule fire before the
- * drill plants its own (`precondition_firing`). This throwaway test database ages those earlier rows out of the window, with
- * triggers off so `updated_at` keeps the moved value; nothing is deleted and no later file reads these timestamps.
+ * Each drilled rule must be quiet before the drill plants its own row, but earlier DB files in the same lane (DB files run one
+ * at a time; the order differs between local runs and CI shards) legitimately leave rows that make a rule fire, which the
+ * drill reports as `precondition_firing` (seen in the V2-15 evidence runs). This throwaway test database therefore moves
+ * those earlier rows out of each rule's window before the drill, with triggers off so `updated_at` keeps the moved value:
+ *   queue_lag: jobs first claimed in the last 30 minutes (run_at and first_claimed_at both an hour back);
+ *   dead_letter: dead jobs, dead-lettered messages and failed webhook deliveries of the last 30 minutes;
+ *   backup_stale: earlier ops.backup_runs rows (backup specs record failed runs on purpose);
+ *   billing_divergence: divergence findings of the last 25 hours (two days back);
+ *   debit_without_gstin: earlier clinics' provider subscriptions due within the window (cancel_at_period_end set).
+ * Nothing here touches the drill's own rows, and no later file depends on these earlier rows.
  */
-function ageOutEarlierDeadLetters(): void {
+function quietEarlierState(): void {
   psql(
     "set session_replication_role = replica; " +
+      `update ops.jobs set run_at = run_at - interval '1 hour', first_claimed_at = first_claimed_at - interval '1 hour' where first_claimed_at >= now() - interval '30 minutes' and kind <> '${DRILL_KIND}'; ` +
       "update ops.jobs set finished_at = finished_at - interval '1 hour' where status = 'dead' and finished_at >= now() - interval '30 minutes'; " +
       "update public.communication_queue set updated_at = updated_at - interval '1 hour' where status = 'dead_letter' and updated_at >= now() - interval '30 minutes'; " +
       "update public.webhook_delivery_queue set updated_at = updated_at - interval '1 hour' where status = 'failed' and updated_at >= now() - interval '30 minutes'; " +
+      "delete from ops.backup_runs where error_code is distinct from 'alert_drill'; " +
+      "update billing_internal.reconcile_findings set found_at = found_at - interval '2 days' where kind = 'divergence' and found_at > now() - interval '25 hours'; " +
+      "update public.tenant_subscriptions s set cancel_at_period_end = true from public.tenants t " +
+      `where t.id = s.tenant_id and t.name <> '${DRILL_CLINIC}' and s.provider_subscription_id is not null and not s.cancel_at_period_end; ` +
       "set session_replication_role = origin;",
   );
 }
@@ -68,7 +79,7 @@ let gstinBefore: string | null = null;
 
 beforeAll(() => {
   resetAlertState();
-  ageOutEarlierDeadLetters();
+  quietEarlierState();
   gstinBefore = psql("select coalesce(supplier_gstin, '') from public.platform_settings where id")[0] || null;
   psql("update public.platform_settings set supplier_gstin = null where id");
 });
@@ -85,7 +96,7 @@ describe("alert-drill --local (15-03)", () => {
     const cronBefore = cronStates();
     const r = drill(["--local", "--json"]);
     expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
+    expect(r.status, r.stdout).toBe(0);
     const out = JSON.parse(r.stdout) as { ok: boolean; results: DrillResult[] };
     expect(out.ok).toBe(true);
     expect(out.results.map((x) => x.rule)).toEqual(RULES);
