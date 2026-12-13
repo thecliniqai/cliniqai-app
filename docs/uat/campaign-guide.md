@@ -17,7 +17,7 @@ Keep your own private sheet (not in the repo): clinic label, owner, channel, inv
 | When | What |
 |---|---|
 | T-14 days before start | recruit, confirm devices, MSG91 templates approved |
-| T-3 | `uat-campaign.sql` run, codes exported, invites drafted |
+| T-3 | `docs/runbooks/uat-campaign.sql` run (codes go only to the local CSV), invites drafted |
 | T0 (UAT start, after G6) | send invites one by one; day 1 call or voice note per clinic |
 | Week 1 | daily check of alerts and feedback; fix blockers within a day |
 | Weeks 2 to exit | weekly check-in with each owner; weekly metrics |
@@ -26,8 +26,9 @@ Keep your own private sheet (not in the repo): clinic label, owner, channel, inv
 
 ## 3. Feedback channel
 
-One channel only (a WhatsApp number or an e-mail address set by the PO in the in-app Help page, placeholder here:
-`<feedback channel>`). Triage twice a day in week 1, daily after. Each item gets a severity:
+One channel only: a WhatsApp link (`https://wa.me/...`) or a `mailto:` address, set once by the platform admin with
+`platform.set_support_settings` (see `docs/runbooks/production-bootstrap.sql`) and shown to every role on the in-app Help
+page with the support e-mail and phone. Placeholder in the templates below: `<feedback channel>`. Triage twice a day in week 1, daily after. Each item gets a severity:
 
 | Severity | Meaning | Target |
 |---|---|---|

@@ -1,7 +1,8 @@
 # UAT invite (WhatsApp)
 
 Placeholders only. Send one message per clinic from the PO's own WhatsApp, as an individual chat (not a group). The code
-is pasted at send time; do not save it in this file or in a chat export.
+is pasted at send time from the local CSV written by `docs/runbooks/uat-campaign.sql`; do not save it in this file or in a
+chat export.
 
 Message 1:
 > Hello `<owner first name>`, this is `<PO name>`. Thank you for trying clinicOS at `<clinic name>`. Your trial is free
