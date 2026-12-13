@@ -4,7 +4,9 @@ import { REAL_EMAIL_PROVIDERS } from "@/lib/env";
 import { serverEnv } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
+import { clientIp, enforce, rateLimitedResponse } from "@/lib/rate-limit/limit";
 import { createPublicClient } from "@/lib/supabase/server";
+import { billingKeyMode, READY_RATE_KEY_PREFIX, type BillingKeyMode } from "./billing-mode";
 import { EXPECTED_MIGRATION } from "./expected-migration";
 
 /**
@@ -18,9 +20,20 @@ import { EXPECTED_MIGRATION } from "./expected-migration";
  * whether AI, messaging and email are configured (read from the env schema). No count, no migration version, no tenant data. Ready means the database
  * answered AND the schema is current. A failure is logged with its error code only; the response never carries an error
  * text. `correlationId` is the request id the proxy assigned, so a 503 can be matched to its log line.
+ *
+ * V2-15 15-03 (D-6):
+ * - `providers.billing` is the Razorpay key MODE, `live` | `test` | `off`, read from the key id's prefix (`rzp_live_` /
+ *   `rzp_test_`) when the billing provider is Razorpay; `off` for the fake provider, no key or an environment the schema
+ *   refuses. Never the key id, the key secret or the webhook secret.
+ * - Rate limit: each call counts against the shared Postgres limiter's `public.token_ip` policy (30 a minute per client
+ *   address, HMAC'd) in its own key space (`ready:<address>`), so probes never spend a token page's or the CSP sink's
+ *   budget. Over the limit: 429 with the fixed body and `Retry-After`, before the probe runs. An uptime monitor at one
+ *   call per 5 minutes (docs/runbooks/uptime.md) is far below it. A limiter FAULT (the database did not answer) does not
+ *   answer 429: the probe still runs and reports the database itself (a 503), so an outage is never masked as "limited".
  */
 
 type ProviderState = "configured" | "disabled";
+
 /** 12B-01: AI is `disabled` (env off or incomplete), `killed` (configured, platform flag off) or `configured` (both on). */
 type AiState = ProviderState | "killed";
 
@@ -82,7 +95,14 @@ function parseProbe(data: unknown): ProbeResult | null {
   };
 }
 
-function providerStates(aiScribeOn: boolean): { ai: AiState; messaging: ProviderState; email: ProviderState } {
+interface ProviderStates {
+  ai: AiState;
+  messaging: ProviderState;
+  email: ProviderState;
+  billing: BillingKeyMode;
+}
+
+function providerStates(aiScribeOn: boolean): ProviderStates {
   try {
     const env = serverEnv();
     const aiConfigured = aiConfigFrom(env) !== null;
@@ -94,28 +114,41 @@ function providerStates(aiScribeOn: boolean): { ai: AiState; messaging: Provider
       // 03-11b (R-16), 04-00b: only SES and Resend deliver real mail; Mailpit is a local catcher and `disabled` sends
       // nothing. The env schema has already required each one's credentials, so the provider name is enough.
       email: REAL_EMAIL_PROVIDERS.includes(env.EMAIL_PROVIDER) ? "configured" : "disabled",
+      billing: billingKeyMode(env),
     };
   } catch {
-    return { ai: "disabled", messaging: "disabled", email: "disabled" };
+    return { ai: "disabled", messaging: "disabled", email: "disabled", billing: "off" };
   }
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   const requestId = await getRequestId();
   const correlationId = requestId ?? crypto.randomUUID();
 
   let probe: ProbeResult | null = null;
+  let db: ReturnType<typeof createPublicClient> | null = null;
   try {
-    const db = createPublicClient();
-    const { data, error } = await db.rpc("readiness_probe", { p_expected_migration: EXPECTED_MIGRATION });
-    if (error) {
-      log.error({ event: "ready.probe_failed", requestId, code: errorTag(error) });
-    } else {
-      probe = parseProbe(data);
-      if (!probe) log.error({ event: "ready.probe_failed", requestId, reason: "unexpected_shape" });
-    }
+    db = createPublicClient();
   } catch (err) {
     log.error({ event: "ready.probe_failed", requestId, code: errorTag(err) });
+  }
+
+  const address = clientIp(request?.headers ?? new Headers());
+  const decision = await enforce(db, "public.token_ip", `${READY_RATE_KEY_PREFIX}${address}`);
+  if (!decision.ok && !decision.unavailable) return rateLimitedResponse(decision.retryAfterSeconds);
+
+  if (db) {
+    try {
+      const { data, error } = await db.rpc("readiness_probe", { p_expected_migration: EXPECTED_MIGRATION });
+      if (error) {
+        log.error({ event: "ready.probe_failed", requestId, code: errorTag(error) });
+      } else {
+        probe = parseProbe(data);
+        if (!probe) log.error({ event: "ready.probe_failed", requestId, reason: "unexpected_shape" });
+      }
+    } catch (err) {
+      log.error({ event: "ready.probe_failed", requestId, code: errorTag(err) });
+    }
   }
 
   const schema = probe === null ? "unknown" : probe.schemaCurrent ? "current" : "behind";
