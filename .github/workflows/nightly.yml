@@ -37,6 +37,10 @@ jobs:
     env:
       LANE: ${{ inputs.lane || 'nightly' }}
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -105,6 +109,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -155,6 +163,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -202,6 +214,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -253,6 +269,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -299,6 +319,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -342,6 +366,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -419,6 +447,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -458,6 +490,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

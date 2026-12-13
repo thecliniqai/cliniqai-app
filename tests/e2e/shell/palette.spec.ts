@@ -196,6 +196,8 @@ test.describe("receptionist", () => {
       "Collections",
       "Visits",
       "Referrals",
+      // V2-15 15-06 (D-10): /help is a secondary nav entry for every role.
+      "Help",
     ]);
     for (const settings of ["Invite staff", "Team", "Clinic", "Schedules", "Plan & billing", "Integrations", "Privacy", "Billing & Reports"]) {
       await expect(dialog(page).getByRole("option", { name: settings })).toHaveCount(0);
