@@ -106,7 +106,7 @@ Use the PO's **own test clinic** on production (an owner account you control, ne
 
 ## 6. Campaign and codes
 
-See `docs/runbooks/uat.md` (campaign and codes) and the `uat-campaign.sql` in the 15-06 code part. Codes are never put
+See `docs/runbooks/uat.md` (campaign and codes) and `docs/runbooks/uat-campaign.sql`. Codes are never put
 in this repository, chat, logs or tickets.
 
 ## 7. Comp fallback if live mode is late (SUB section 14.8)
