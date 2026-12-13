@@ -11,6 +11,7 @@
  * | Records        | Visits `/visits`, Referrals `/referrals`           | ○            | ○     | ○ (under More) | ○ (§3.3 secondary) | ○ |
  * | Collections    | Collections `/billing/collections` (V2-10 10-05; CTO 10-P4, V2-11 11-03) | ● | – | – (no billing:view) | ● | ● |
  * | Settings       | Team, Clinic, Schedules, Plan & billing, Integrations `/settings/*` (V2-11 11-03, D-15), Privacy `/settings/privacy` (V2-13) | – | – | – (own profile = user menu) | ○ | ○ |
+ * | Help           | Help `/help` (V2-15 15-06, D-10: quick guides, support contact, UAT feedback link) | ○ | ○ | ○ | ○ | ○ |
  *
  * ● primary, ○ secondary, – hidden.
  */
@@ -43,6 +44,7 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
       "Plan & billing /settings/plan",
       "Integrations /settings/integrations",
       "Privacy /settings/privacy",
+      "Help /help",
     ],
   },
   admin: {
@@ -56,19 +58,20 @@ const EXPECTED: Record<UserRole, { primary: string[]; secondary: string[] }> = {
       "Plan & billing /settings/plan",
       "Integrations /settings/integrations",
       "Privacy /settings/privacy",
+      "Help /help",
     ],
   },
   doctor: {
     primary: ["Today /today", "My Schedule /schedule", "Patients /patients"],
-    secondary: ["Visits /visits", "Referrals /referrals"],
+    secondary: ["Visits /visits", "Referrals /referrals", "Help /help"],
   },
   receptionist: {
     primary: ["Today /today", "Schedule /schedule", "Patients /patients", "Collections /billing/collections"],
-    secondary: ["Visits /visits", "Referrals /referrals"],
+    secondary: ["Visits /visits", "Referrals /referrals", "Help /help"],
   },
   nurse: {
     primary: ["Today /today", "Patients /patients"],
-    secondary: ["Schedule /schedule", "Visits /visits", "Referrals /referrals"],
+    secondary: ["Schedule /schedule", "Visits /visits", "Referrals /referrals", "Help /help"],
   },
 };
 
