@@ -162,6 +162,10 @@
  *   9919 — V2-14 close (PR-2 fix round, 000204): the full suite on the integration stack had 10441 tests in 536 files,
  *          0 skipped (14-FIXROUND-NOTES.md); 10441 × 0.95 = 9918.95 → 9919. REQUIRED_FILES + the coverage gate spec and the
  *          two scheduling coverage specs (D-5).
+ *  10240 — V2-15 close (PR-3 integration, 000205 + 000206): the full suite on the integration stack (offset 600) after a db reset
+ *          had 10778 tests in 553 files, 0 skipped (evidence run at b85c9814); 10778 × 0.95 = 10239.1 → 10240. REQUIRED_FILES + the
+ *          17 specs PR-3 added outside tests/e2e (C1 production env / readiness / migrate steps, C2 provider verification and ops,
+ *          C3 backups and the restore drill, C4 k6 thresholds, C5 help links and the G6 generator).
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -170,7 +174,7 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-const FLOOR = 9919;
+const FLOOR = 10240;
 
 /** Security and acceptance specs that must be present with at least one passed test (IR-F5; V2-03 and V2-04 phase close). */
 const REQUIRED_FILES = [
@@ -702,6 +706,24 @@ const REQUIRED_FILES = [
   "tests/ci/coverage-summary.spec.ts",
   "tests/scheduling/appointment-system-db.spec.ts",
   "tests/waitlist/waitlist-service-db.spec.ts",
+  // PR-3 (V2-15): production readiness specs.
+  "tests/help/support-links.spec.ts",
+  "tests/ops/alert-drill.spec.ts",
+  "tests/ops/backup-production-run.spec.ts",
+  "tests/ops/backup-production-stack.spec.ts",
+  "tests/ops/error-events-no-ids.spec.ts",
+  "tests/ops/g6-checklist.spec.ts",
+  "tests/ops/ready-providers.spec.ts",
+  "tests/ops/realtime-sizing.spec.ts",
+  "tests/ops/restore-drill-unit.spec.ts",
+  "tests/ops/restore-drill.spec.ts",
+  "tests/ops/verify-email.spec.ts",
+  "tests/ops/verify-webhook-delivery.spec.ts",
+  "tests/perf/k6-thresholds.spec.ts",
+  "tests/prod/api-v1-default-off.spec.ts",
+  "tests/prod/env-production.spec.ts",
+  "tests/prod/production-migrate-steps.spec.ts",
+  "tests/prod/readiness-local.spec.ts",
 ];
 
 const file = process.argv[2];

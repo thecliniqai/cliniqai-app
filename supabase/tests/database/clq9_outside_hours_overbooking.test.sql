@@ -438,9 +438,11 @@ select is(pg_temp.val_as('105', format($q$select pg_temp.swallow(%L) || pg_temp.
             format('select public.register_and_book(%L, %L, null, %L, %L, 15, false, gen_random_uuid(), null, true, false)',
                    'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001001', pg_temp.uid('102'), pg_temp.at(pg_temp.d(4), '15:00')))),
   '-SLOT_TAKEN', 'the outside-hours visit holds its time: a second booking with only the off-duty override is SLOT_TAKEN');
+-- V2-15 (flake root cause, evidence run 3): the whole file is one transaction, so both visits share created_at (= now()); the
+-- tie made the order arbitrary ('false,true' about half the time). is_overbooked desc breaks the tie: the earlier overbooked visit first.
 select is(pg_temp.val_as('105', format('select public.register_and_book(%L, %L, null, %L, %L, 15, true, gen_random_uuid()) ->> ''visit_id''',
             'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001002', pg_temp.uid('102'), pg_temp.at(pg_temp.d(0), '10:15')),
-          format('select string_agg(is_overbooked::text, '','' order by created_at) from public.visits where doctor_id = %L and scheduled_at = %L',
+          format('select string_agg(is_overbooked::text, '','' order by created_at, is_overbooked desc) from public.visits where doctor_id = %L and scheduled_at = %L',
                  pg_temp.uid('102'), pg_temp.at(pg_temp.d(0), '10:15'))),
   'true,false', 'p_overbook into a slot held only by an overbooked visit: nobody holds it (no ''taken'' conflict, 6.4), so the new visit takes the hold and is not flagged');
 select is(pg_temp.val_as('105', format('select public.register_and_book(%L, %L, null, %L, %L, 15, true, gen_random_uuid()) ->> ''visit_id''',
