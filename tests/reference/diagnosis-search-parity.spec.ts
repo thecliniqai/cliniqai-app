@@ -6,13 +6,14 @@
  * against the server path as the route runs it (`searchDiagnoses`, the service the route calls) for typed values, with and without the abbreviation
  * expansion, with and without a specialty.
  *
- * Synthetic rows only (fixed `e10e…` uuids, upserted, never deleted: global reference fixtures). Every fixture holds the `qzxdx` token and only made-up
+ * Synthetic rows only (fixed `e10e…` uuids, upserted, removed again in afterAll: global reference fixtures; V2-14 close: left behind, the
+ * trigram fixture "Qzxdx Hypertol" reached diagnosis_search_snapshot.test.sql's typo case when pgTAP ran after Vitest on the same stack). Every fixture holds the `qzxdx` token and only made-up
  * words, so no other spec's query (fever, hypertension, otitis, dental, ...) reaches them, even by trigram. The shard is read
  * again right before each SQL call, so a catalogue row another spec file writes meanwhile is on both sides.
  *
  * A custom row has no id on the device (the consult's query carries none): rows are compared as `custom:<name>` for a custom row, the id otherwise.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { ctxFor } from "../helpers/context";
@@ -68,6 +69,11 @@ async function shardRows(): Promise<CatalogueRow[]> {
   if (!parsed) throw new Error("the diagnosis shard did not parse");
   return parsed.rows;
 }
+
+afterAll(async () => {
+  const del = await admin.from("opd_diagnoses").delete().in("id", CATALOGUE.map((r) => uuid(r.n)));
+  if (del.error) throw new Error(del.error.message);
+});
 
 beforeAll(async () => {
   clinic = await seedTenantWithOwner("Diagnosis Parity");
