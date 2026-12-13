@@ -353,6 +353,123 @@ spec run: `pgtap_not_ok: 0` with them). To close it: with a 553xx slot, `ops/res
 <f>` must pass (16 restore checks), and must fail on the three `restored:` checks with the three `-c` lines removed. The
 nightly `backup-roundtrip` job runs exactly that self-test, so it proves the run.sh path on the next nightly.
 
+## Review fix round (adversarial review `reviews/v215-review-adversarial.md`: R-1, R-2 C3 half, R-9)
+
+Branch fast-forwarded to the integration head `e5d8e0fb` first. DB-free work first; the lane stack (offset 800) was started
+only after a Bash until-loop saw at most 2 running `clinicospr3*` projects, then stopped.
+
+### R-1 (Medium): pinned destination and source; StartBuild restricted
+- `ops/backup/production/stack.mjs` / `render.mjs`: `render.mjs --out <f> --params <params.json> --project-ref <ref>
+  --account-id <id>` bakes `pinned.env` (PINNED_PROJECT_REF, PINNED_BUCKET = `clinicos-production-backup-<account>`,
+  PINNED_ENDPOINT = `https://s3.ap-south-1.amazonaws.com`, PINNED_RECIPIENTS_SHA256 of the `AgeRecipients` value) into the
+  SHA-pinned buildspec. New `PinnedAtRender` rule: `AWS::AccountId` and `AgeRecipients` must equal the rendered values.
+  `--check` and the repository use placeholders (undeployable: the account rule cannot hold); `--out` refuses a bad ref
+  (20 lower-case letters), a bad account id (12 digits), the repo's placeholder parameters file, and missing flags.
+- `ops/backup/production/run-backup.sh`: before any connection, refuses a missing or placeholder `pinned.env`, and any
+  `BACKUP_S3_BUCKET` / `BACKUP_S3_ENDPOINT` / recipients digest differing from the pins, prefix ≠ `production/`, region ≠
+  `ap-south-1`, checksum ≠ `when_supported`; `DB_URL` must be `db.<ref>.supabase.co` as `postgres` or
+  `<x>.pooler.supabase.com` as `postgres.<ref>` (suffix tricks such as `db.<ref>.supabase.co.attacker.invalid` refused);
+  `STORAGE_S3_ENDPOINT` must be `https://<ref>.storage.supabase.co`. Exports `PGREQUIREAUTH=scram-sha-256`.
+- `ops/bin/psql-docker.sh`: forwards `PGREQUIREAUTH` by name (otherwise it never reached psql in the container).
+- StartBuild: the writer role, the restore reader and the pre-migrate user get an explicit Deny of StartBuild,
+  StartBuildBatch, RetryBuild, RetryBuildBatch and UpdateProject on the project (ARN built from the fixed name: a GetAtt
+  made a circular dependency, caught by cfn-lint E3004); the spec asserts no template principal but the scheduler role
+  is allowed any CodeBuild action. Every other identity: SCP / permissions-boundary JSON in `docs/ops/backup-restore.md`
+  §2 step 7a, verified by `aws iam simulate-principal-policy` (explicitDeny) and by an override StartBuild that must
+  fail with "BACKUP_S3_BUCKET differs from the pinned bucket" (§3 step 4). A CloudFormation resource policy on CodeBuild
+  projects is for cross-account sharing, not a same-account control, so the template does not rely on it.
+- Rendered template switched to compact JSON: with the pins and denies the indented form was 50,328 bytes (872 under
+  the inline limit); compact: `render: 42858 bytes` pinned, `render: 42809 bytes` placeholders.
+- Residuals (runbook §8): `PGREQUIREAUTH` binds libpq (psql) only; the Supabase CLI dump is covered by the host pin. A
+  `buildspecOverride` bypasses everything, hence the StartBuild restriction.
+
+### R-2 (Medium, C3 half): restore needs the producer's digest
+- `run.sh` already refuses without `--expect-sha256` (and refuses a mismatching archive before `age -d`); fails-without
+  recorded (FW-22). Runbook §6 now has the authority table: `production/` = the CodeBuild build log; `pre-migrate/` = the
+  green production-migrate run's job summary ("Backup archive" table that `backup.sh` writes to `GITHUB_STEP_SUMMARY`;
+  C1 adds its own summary line). "The newest object" is never trusted; `restore-drill-aws.md` step 4 picks the archive
+  by its producer record. §2 step 8: the pre-migrate user's key is rotated every 90 days (verify with
+  `aws iam list-access-keys`); `aws:SourceIp` is not practical for GitHub-hosted runners (recorded why).
+
+### R-9 (Low): anon EXECUTE on restored functions
+- `supabase/tests/restore_drill_checks.sql` plan 16 → 18: (17) anon executes only the allowlisted public functions;
+  (18) every allowlisted function exists and anon can execute it. `has_function_privilege` (covers PUBLIC grants too),
+  extension members excluded. The allowlist (16 signatures) is what a freshly reset lane DB grants anon (queried with the
+  same predicate): the six `api_v1_*` key-hash RPCs, the reschedule-token trio, `peek_invitation`, `resolve_share_token`,
+  `readiness_probe`, `rate_limit_hit`, `ops_ingest_error`, `is_valid_weekly_schedule`, `normalize_indian_phone_e164`.
+  Check 18 makes the list equal to the migrated state, so the primary-stack spec fails in CI when a migration changes the
+  anon set without updating the list.
+- Specs: `restore-drill-checks-db.spec.ts` (18; the no-reset case now also grants EXECUTE and must fail check 17; new
+  "partial reset" case: tables correct, functions open → check 17 fails, table checks pass; new "allowlisted function
+  lost its grant" → check 18 fails); `drill-lib-db.spec.ts` (18).
+
+### Results (copied)
+
+```
+DB-free (scratch config): Test Files 3 passed (3)  Tests 119 passed (119)
+  backup-production-run 32, backup-production-stack 27, restore-drill-unit 60
+CLINICOS_LANE_PORT_OFFSET=800 npx vitest run tests/ops/restore-drill-checks-db.spec.ts tests/ops/drill-lib-db.spec.ts
+ ✓ tests/ops/drill-lib-db.spec.ts (8 tests) 50720ms
+ ✓ tests/ops/restore-drill-checks-db.spec.ts (8 tests) 18234ms
+ Test Files  2 passed (2)   Tests  16 passed (16)
+CLINICOS_LANE_PORT_OFFSET=800 npx vitest run tests/ops/backup-production-run.spec.ts tests/ops/backup-production-stack.spec.ts tests/ops/restore-drill-unit.spec.ts tests/ops/restore-guards.spec.ts tests/ops/backup-script-guards.spec.ts tests/ops/restore-psql-restricted-db.spec.ts tests/ops/backup-roundtrip-db.spec.ts tests/ops/drill-evidence-and-workflows.spec.ts
+ ✓ tests/ops/restore-guards.spec.ts (55 tests)
+ ✓ tests/ops/backup-roundtrip-db.spec.ts (2 tests)
+ ✓ tests/ops/restore-psql-restricted-db.spec.ts (3 tests)
+ ✓ tests/ops/backup-production-run.spec.ts (32 tests)
+ ✓ tests/ops/backup-script-guards.spec.ts (13 tests)
+ ✓ tests/ops/backup-production-stack.spec.ts (27 tests)
+ ✓ tests/ops/restore-drill-unit.spec.ts (60 tests)
+ ✓ tests/ops/drill-evidence-and-workflows.spec.ts (9 tests)
+ Test Files  8 passed (8)   Tests  201 passed (201)
+render --check: render: 42809 bytes      render --out (synthetic pins): render: 42858 bytes
+cfn-lint 1.59.0 --regions ap-south-1 (pinned render): cfn-lint exit=0   (first attempt: E3004 circular dependency, fixed)
+npm run typecheck: exit 0; eslint (touched .mjs/.ts): exit 0; bash -n run-backup.sh psql-docker.sh: ok
+```
+
+(The stack spec was re-run after the compact-JSON change: `Tests 119 passed (119)` in the DB-free run.)
+
+### Fails-without (fix round)
+
+```
+== FW-16 bucket pin removed (run-backup.sh)
+   × pinned destination and source (V2-15 review R-1): an environment override is refused before any call > {"BACKUP_S3_BUCKET":"attacker-bucket"}
+      Tests  1 failed | 31 skipped (32)
+== FW-17 recipients pin removed
+   × pinned destination and source … > {"BACKUP_AGE_RECIPIENTS":"age1…,age1…"}
+== FW-18 DB host/user check removed
+   × … > {"DB_URL":"postgresql://postgres@db.example.invalid:5432/postgres"}
+   × … > {"DB_URL":"postgresql://postgres.zyxwvutsrqponmlkjihg@aws-0-ap-south-1.pooler.supabase.com:…"}
+   × … > {"DB_URL":"postgresql://postgres@db.abcdefghijklmnopqrst.supabase.co.attacker.invalid:…"}
+   × … > {"DB_URL":"postgresql://postgres.abcdefghijklmnopqrst@pooler.supabase.com.attacker.invalid:…"}
+== FW-19 PGREQUIREAUTH export removed
+   × on-demand requests > lists pending requests before the dump, then reports each ok with the archive key after the upload
+== FW-20 StartBuild denies removed (stack.mjs)
+   × StartBuild restricted (V2-15 review R-1) > the writer role, the restore reader and the pre-migrate user are explicitly denied starting, retrying or changing the build
+      Tests  1 failed | 26 skipped (27)
+== FW-21 PinnedAtRender account assertion neutralised
+   × render-time pins (V2-15 review R-1) > refuses to deploy in another account or with other AgeRecipients; the repository render is undeployable
+== FW-22 run.sh --expect-sha256 requirement removed (an empty digest accepted)
+   × run.sh refuses an unauthenticated archive and meta-command SQL before the drill stack starts > refuses to run without --expect-sha256, or with a value that is not a SHA-256 (exit 2)
+      Tests  1 failed | 54 skipped (55)
+== FW-23 R-9 checks removed (restore_drill_checks.sql at HEAD), lane stack
+   × restore_drill_checks.sql on the primary local stack > fails a partial reset: tables restored correctly but every public function executable by anon
+   × restore_drill_checks.sql on the primary local stack > fails when an allowlisted anon function lost its grant
+      Tests  2 failed | 6 skipped (8)
+```
+
+### Files touched in the fix round
+`ops/backup/production/{stack.mjs,render.mjs,run-backup.sh}`, `ops/bin/psql-docker.sh` (one name added to the forwarded
+list), `supabase/tests/restore_drill_checks.sql`, `tests/ops/{backup-production-run,backup-production-stack,restore-drill-checks-db,drill-lib-db}.spec.ts`,
+`docs/ops/backup-restore.md`, `docs/runbooks/restore-drill-aws.md`, this file. C1's files untouched.
+
+### Lead / PO follow-ups from the fix round
+- Vitest floor: backup-production-run 18 → 32, backup-production-stack 22 → 27, restore-drill-checks-db 6 → 8.
+- PO deploy (§2): render now needs `--params params.json --project-ref <ref> --account-id <id>`; new step 7a (SCP or
+  permissions boundary for StartBuild) and the §3 step 4 StartBuild/pin checks; 90-day rotation of the pre-migrate key.
+- The run.sh restore path itself is still proven by the nightly `backup-roundtrip` self-test (553xx slot), now with 18
+  restore checks.
+
 ## Handoffs to lead
 
 1. **DONE in phase 2 (lead assigned backup.sh to C3)** — kept for the record. **`ops/backup/backup.sh`:** Two

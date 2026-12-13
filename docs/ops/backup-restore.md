@@ -25,6 +25,7 @@ repository names a real account, bucket, key or ARN.
 | Piece | Setting |
 |---|---|
 | Bucket `clinicos-production-backup-<account id>` | versioning on; **Object Lock** with default retention **COMPLIANCE 30 days** (no identity, root included, can delete or overwrite a version before then); SSE-S3 at rest (the archive is already age-encrypted to two recipients, R-3); all four Block Public Access flags; BucketOwnerEnforced; TLS-only bucket policy; lifecycle: current versions expire at 30 days, noncurrent versions 1 day later (after their lock), expired delete markers and incomplete uploads removed; kept if the stack is deleted |
+| Pins (V2-15 review R-1) | the project ref, bucket, endpoint and SHA-256 of `AgeRecipients` are baked into the SHA-pinned buildspec at render time (`pinned.env`); `run-backup.sh` refuses a differing environment and any `DB_URL` / `STORAGE_S3_ENDPOINT` not of that project, and runs psql with `PGREQUIREAUTH=scram-sha-256` (psql-docker.sh forwards it). The template's `PinnedAtRender` rule refuses another account or another `AgeRecipients`. Only the scheduler role (and the PO's administrator) may start the build (section 2 step 7a) |
 | Write-only task role `clinicos-production-backup-writer` | `s3:PutObject` under `production/` only. No Get, List, Delete, retention or legal-hold action, and the bucket policy denies it every S3 action except PutObject. Reads only `/clinicos/production/backup/*` in SSM Parameter Store, writes only its log group, publishes only the `clinicOS/Backup` metric |
 | CodeBuild project `clinicos-production-backup` | one build at a time; runs `ops/backup/production/run-backup.sh`, which wraps `ops/backup/backup.sh` (the same dump, Storage sync, manifest, age encryption, upload and `ops.backup_runs` row as staging). The scripts are embedded in the buildspec with their SHA-256, checked by `sha256sum -c` before anything runs |
 | Schedule `clinicos-production-backup` | `cron(0 2,14 * * ? *)` in `Asia/Kolkata`: 02:00 and 14:00 India time, 2 retries |
@@ -42,7 +43,8 @@ delete; production cannot); SSE-S3 instead of a customer-managed KMS key (no ext
 `kms:Decrypt` grant for multipart uploads); the GitHub OIDC evidence role dropped (it needed an `id-token: write`
 exception to `workflow-policy.mjs`; evidence is the PO's CloudShell output in section 3); the on-demand request poll
 added (13C-P3); the missing-backup alarm watches uploaded archives instead of successful builds. Validated 2026-12-13:
-the rendered template is 45,907 bytes (inline limit 51,200) and `cfn-lint 1.59.0 --regions ap-south-1` (throwaway
+the rendered template (compact JSON, with the R-1 pins and denies) is 42,858 bytes pinned / 42,809 with placeholders
+(inline limit 51,200) and `cfn-lint 1.59.0 --regions ap-south-1` (throwaway
 `python:3.12-slim` container, no AWS call) reports no error or warning.
 
 ## 2. Production: PO setup (once)
@@ -66,10 +68,15 @@ from the release tag, which contains both.
    requests, so the `postgres` URL is required, as on staging.
 5. **Check the recipients line:** `printf '%s\n' '<primary age1…>,<break-glass age1…>' | node ops/backup/production/render.mjs --check-recipients`
    (prints `AgeRecipients ok (2 recipients)`).
-6. **Render and deploy:**
+6. **Render and deploy.** The render pins the build to this deployment (V2-15 review R-1): the production project ref,
+   the backup account id (hence the bucket name), the S3 endpoint and the SHA-256 of `AgeRecipients` are baked into the
+   SHA-pinned buildspec, `run-backup.sh` refuses any environment that differs (an `environmentVariablesOverride` on
+   StartBuild cannot redirect the dump, the Storage sync or the database password), and the template refuses another
+   account or another `AgeRecipients`. The repository's render (`--check`) holds placeholders and cannot be deployed.
    ```
-   node ops/backup/production/render.mjs --out backup-stack.json
    cp ops/backup/production/parameters.example.json params.json   # replace every REPLACE-WITH value
+   node ops/backup/production/render.mjs --out backup-stack.json --params params.json \
+     --project-ref <production project ref> --account-id "$(aws sts get-caller-identity --query Account --output text)"
    aws cloudformation deploy --region ap-south-1 --stack-name clinicos-production-backup \
      --template-file backup-stack.json --capabilities CAPABILITY_NAMED_IAM \
      --parameter-overrides $(node -e 'for (const p of require("./params.json")) process.stdout.write(`${p.ParameterKey}=${p.ParameterValue} `)')
@@ -77,6 +84,19 @@ from the release tag, which contains both.
    The template refuses any region but `ap-south-1`. `render.mjs` prints the SHA-256 of every embedded file; keep that
    output with the deploy record.
 7. **Confirm the SNS email subscription** (AWS sends a confirmation link to the ops inbox).
+7a. **Only the schedule starts the build (V2-15 review R-1).** `codebuild:StartBuild` accepts environment and buildspec
+   overrides, so no identity other than the stack's scheduler role and the PO's MFA administrator may start, retry or
+   change the project. The template already denies it to the writer role, the restore reader and the pre-migrate user.
+   For any other identity in the backup account, attach this as a service control policy (AWS Organizations) or as the
+   permissions boundary of every other user and role:
+   ```
+   {"Version":"2012-10-17","Statement":[{"Sid":"OnlySchedulerAndAdminStartTheBackupBuild","Effect":"Deny",
+     "Action":["codebuild:StartBuild","codebuild:StartBuildBatch","codebuild:RetryBuild","codebuild:RetryBuildBatch","codebuild:UpdateProject"],
+     "Resource":"arn:aws:codebuild:ap-south-1:<account id>:project/clinicos-production-backup",
+     "Condition":{"ArnNotLike":{"aws:PrincipalArn":["arn:aws:iam::<account id>:role/clinicos-production-backup-scheduler",
+       "arn:aws:iam::<account id>:role/<PO admin role or user>"]}}}]}
+   ```
+   Keep the backup account free of other IAM users; CI never holds credentials for it.
 8. **Pre-migrate dump credentials** (for `production-migrate.yml`, `docs/runbooks/production-migrate.md`). The CodeBuild
    task role cannot be used from GitHub Actions, so the stack creates the write-only IAM user named in the
    `PreMigrateWriterUserName` output (PutObject on `pre-migrate/*`, nothing else). IAM console → Users → that user →
@@ -87,8 +107,11 @@ from the release tag, which contains both.
    `PRODUCTION_BACKUP_S3_BUCKET` = the `BucketName` output, `PRODUCTION_BACKUP_S3_REGION` = `ap-south-1`,
    `PRODUCTION_BACKUP_AGE_RECIPIENTS` = the same two `age1…` lines as the stack parameter, and the
    `PRODUCTION_STORAGE_S3_*` values from step 2. The pre-migrate archives get the same Object Lock and 30-day lifecycle,
-   and the restore reader role can download them. Rotate the key yearly or on suspicion (create the new key, update the
-   two secrets, delete the old key). Accepted: this dump runs on a GitHub-hosted runner (the plaintext dump exists there
+   and the restore reader role can download them. **Rotate the key every 90 days** (V2-15 review R-2; also on suspicion):
+   create the new key, update the two secrets, delete the old key; check with `aws iam list-access-keys --user-name
+   clinicos-production-backup-pre-migrate-writer` (`CreateDate` younger than 90 days). An `aws:SourceIp` condition is
+   not practical (GitHub-hosted runner addresses change); the user can only add objects under `pre-migrate/`, and a
+   planted archive is caught by the digest check (section 6). Accepted: this dump runs on a GitHub-hosted runner (the plaintext dump exists there
    briefly before age encryption; R-30's "not on a shared CI runner" applies to the scheduled backups, which stay in
    CodeBuild).
 
@@ -107,6 +130,12 @@ from the release tag, which contains both.
 4. **Write-only check:** `aws iam simulate-principal-policy --policy-source-arn <writer role ARN> --action-names
    s3:GetObject s3:DeleteObject s3:PutObjectRetention --resource-arns arn:aws:s3:::<bucket>/production/x` shows
    `implicitDeny` for all three (the template assertions are in `tests/ops/backup-production-stack.spec.ts`).
+   **StartBuild check (R-1):** `aws iam simulate-principal-policy --policy-source-arn <each of: writer role ARN, restore
+   reader role ARN, pre-migrate user ARN, any other identity> --action-names codebuild:StartBuild codebuild:UpdateProject
+   --resource-arns <project ARN>` shows `explicitDeny` for every one of them; the scheduler role shows `allowed` for
+   StartBuild. **Pin check (R-1):** `aws codebuild start-build --project-name clinicos-production-backup
+   --environment-variables-override name=BACKUP_S3_BUCKET,value=not-the-bucket,type=PLAINTEXT` (as the administrator)
+   fails at once with `configuration refused: BACKUP_S3_BUCKET differs from the pinned bucket` and nothing is uploaded.
 5. Give Claude the outputs of steps 1 to 4 (build ids, statuses, the listing, the `ops.backup_runs` rows, the email
    time). Claude records them in 15-VERIFICATION as tool output, not retyped.
 
@@ -152,8 +181,17 @@ data; open item in 15-C3-NOTES).
 
 ## 6. Which archive, and its digest
 
-The authority for an archive's SHA-256 is the **build log** of the build that uploaded it (`backup.encrypted …
-sha256=<hex>` followed by `backup.uploaded key=<key>`), kept 365 days and written only by that build:
+Every restore needs the archive's SHA-256 from the **producer's** record (V2-15 review R-2); `ops/restore-drill/run.sh`
+refuses to run without `--expect-sha256` and refuses an archive whose digest differs, before decrypting. Archives are
+age-encrypted to public keys and unsigned, so "the newest object" is never trusted: a leaked writer credential could add a
+newer one that decrypts cleanly.
+
+| Prefix | Producer | Digest authority |
+|---|---|---|
+| `production/` | the CodeBuild project | the build log of the build that uploaded it (`backup.encrypted … sha256=<hex>` then `backup.uploaded key=<key>`), 365 days, written only by that build (command below) |
+| `pre-migrate/` | `production-migrate.yml` (GitHub Actions) | the job summary of the green run that took it: the "Backup archive" table `backup.sh` writes (object key, SHA-256), on `feature/v2`, workflow `.github/workflows/production-migrate.yml` |
+
+An archive with no such record is not restored. For `production/`:
 
 ```
 aws logs filter-log-events --region ap-south-1 --log-group-name /aws/codebuild/clinicos-production-backup \
@@ -192,6 +230,10 @@ PO's machine (`docs/runbooks/restore-drill.md`).
 - Accepted: the task role can add a new version under an existing key (it has no "create only" condition); Object Lock
   keeps the original and the restore checks the digest from the build log (section 6). The build log is the digest
   authority, so CloudWatch Logs write access stays with the build role and administrators.
+- Accepted (R-1 residuals): `PGREQUIREAUTH=scram-sha-256` binds the psql sessions (libpq); the Supabase CLI's `db dump`
+  connects through its own driver and is protected by the host pin instead (the DB host and user are checked against the
+  pinned ref before any connection). A StartBuild `buildspecOverride` would bypass the pins entirely, which is why only
+  the scheduler role and the PO's MFA administrator may start the build (section 2 step 7a).
 - Accepted: SSE-S3 instead of KMS (age is the confidentiality boundary; the private key never leaves the PO's password
   manager and the sealed break-glass copy).
 - To verify at the first deploy (section 3): the upload through the pinned AWS CLI container with path-style addressing
