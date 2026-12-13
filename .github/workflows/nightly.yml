@@ -451,9 +451,46 @@ jobs:
           npx supabase stop --no-backup
 
   # One open "Nightly failing" issue opened by this bot: created on the first failure, commented on every later one.
+  # V2-15 15-04 (lane C3): the local restore drill (two local stacks; RPO/RTO in the evidence artefact).
+  restore-drill:
+    name: restore-drill
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start the local Supabase stack (drill source)
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: Restore drill (dump, second stack, restore, row counts, pgTAP suite on the restored DB, RPO/RTO)
+        env:
+          RESTORE_DRILL_TARGET_OFFSET: "1100"
+          RESTORE_DRILL_EVIDENCE: ${{ runner.temp }}/restore-drill-local.json
+        run: npx vitest run tests/ops/restore-drill.spec.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: restore-drill-local
+          path: ${{ runner.temp }}/restore-drill-local.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Stop the local stacks
+        if: ${{ always() }}
+        run: |
+          npx supabase stop --project-id clinicos-restore --no-backup || true
+          npx supabase stop --no-backup
+
   report-failure:
     name: report-failure
-    needs: [e2e-nightly, lhci, latency, k6, design, sw-update, zap-auth, audit-full, backup-roundtrip]
+    needs: [e2e-nightly, lhci, latency, k6, design, sw-update, zap-auth, audit-full, backup-roundtrip, restore-drill]
     if: ${{ failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
