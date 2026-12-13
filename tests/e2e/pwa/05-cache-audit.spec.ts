@@ -23,7 +23,7 @@
  * Before 06-09a, on WebKit, `hardSignOut()`'s fetch of the route's 303 + Clear-Site-Data never settled: the page stayed
  * on the patient screen showing "Signing out…" and nothing was purged (adversarial review A, H-1).
  */
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import {
   allowlisted,
   authCookies,
@@ -351,6 +351,13 @@ test.describe("exit paths (fresh nurse each)", () => {
     await signInFresh(page);
     const item = await menuItem(page, "Sign out");
     const offset = logOffset(SERVER_STDOUT_LOG);
+    // V2-15 (CI 49119251957, flaky on attempt 1, root cause from the server log): with only setOffline, a request of a page that
+    // the service worker had just started controlling still reached the server (`/api/session-status` 401, then
+    // `auth.signout.done` reason local, 20 ms apart) — Chromium's offline emulation does not reliably cover that path. A real
+    // offline device has no network on any path, so the test now also aborts every request at the context (Chromium routes
+    // worker traffic through context.route too) for exactly the offline window.
+    const offlineRoute = (route: Route) => route.abort("internetdisconnected");
+    await context.route("**/*", offlineRoute);
     await context.setOffline(true);
     await item.click();
     if (browserName === "webkit") {
@@ -372,6 +379,7 @@ test.describe("exit paths (fresh nurse each)", () => {
     await expectPurged(page);
     expect(await authCookies(context)).toEqual([]);
     if (browserName !== "webkit") await expectBackShowsNoPatient(page);
+    await context.unroute("**/*", offlineRoute);
     await context.setOffline(false);
     expect(await authCookies(context)).toEqual([]);
     if (browserName === "webkit") {
