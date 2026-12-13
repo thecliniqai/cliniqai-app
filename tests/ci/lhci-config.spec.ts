@@ -1,8 +1,9 @@
 /**
  * Lighthouse CI config builder and report scrub (V2-06 06-07 step 5; PWA-09; threats T-06-12, T-06-13;
  * scripts/perf/lhci-config.mjs). The run itself is the `perf-lhci` Playwright project; this proves the parts that keep
- * it local and public-safe: loopback URLs only, Chrome's resolver locked to loopback, filesystem upload, report-only
- * assertions, and no session value left in a JSON or HTML report.
+ * it local and public-safe: loopback URLs only, Chrome's resolver locked to loopback, filesystem upload, and no session
+ * value left in a JSON or HTML report; and (V2-15 15-05, D-5) the assertion matrix: the §3.9 targets report-only on every
+ * route, Today and the consult blocking at their measured budgets, an unset (placeholder) budget refused.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -10,10 +11,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BASE_CONFIG_REL,
+  BLOCKING_AUDITS,
   HOST_RESOLVER_RULES,
   REDACTED,
+  blockingRoutes,
   buildLhciConfig,
   cookieHeaderFor,
+  nonBlockingPattern,
+  proposeBudgets,
   readBaseConfig,
   scrubLhr,
   scrubReportDir,
@@ -49,8 +54,33 @@ function fixtureLhr() {
   };
 }
 
+/** Synthetic budgets for the tests (the repository's own come from the baseline runs). */
+const TEST_BUDGETS: Record<string, number> = {
+  "largest-contentful-paint": 3000,
+  "total-blocking-time": 400,
+  "cumulative-layout-shift": 0.1,
+  "resource-summary:script:size": 450 * 1024,
+  "resource-summary:font:count": 2,
+};
+
+/** The repository base config with every blocking budget set to {@link TEST_BUDGETS}. */
+function withBudgets(base: ReturnType<typeof readBaseConfig>) {
+  const filled = structuredClone(base);
+  for (const route of filled.ci.assert.blocking.routes) {
+    for (const id of Object.keys(route.assertions)) route.assertions[id] = ["error", { maxNumericValue: TEST_BUDGETS[id] }];
+  }
+  return filled;
+}
+
+type MatrixEntry = { matchingUrlPattern: string; aggregationMethod: string; assertions: Record<string, [string, Record<string, number>?]> };
+
+/** The matrix entries that apply to `url` (LHCI tests each pattern against the run's final URL). */
+function entriesFor(matrix: MatrixEntry[], url: string): MatrixEntry[] {
+  return matrix.filter((e) => new RegExp(e.matchingUrlPattern).test(url));
+}
+
 describe("buildLhciConfig", () => {
-  const base = readBaseConfig(path.join(ROOT, BASE_CONFIG_REL));
+  const base = withBudgets(readBaseConfig(path.join(ROOT, BASE_CONFIG_REL)));
   const urls = ["http://127.0.0.1:3100/", "http://127.0.0.1:3100/patients"];
 
   it("uses filesystem upload, the given loopback URLs, Playwright's Chromium and the loopback-only resolver rule", () => {
@@ -62,6 +92,8 @@ describe("buildLhciConfig", () => {
     expect(HOST_RESOLVER_RULES).toBe("MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1");
     expect(ci.collect.settings).not.toHaveProperty("extraHeaders");
     expect(ci.collect.settings).toMatchObject({ formFactor: "mobile", throttlingMethod: "simulate" });
+    // D-5: three runs per URL, assertions on the median.
+    expect(ci.collect.numberOfRuns).toBe(3);
   });
 
   it("puts the role's Cookie header in extraHeaders for a signed-in group, and --no-sandbox only when asked", () => {
@@ -70,23 +102,138 @@ describe("buildLhciConfig", () => {
     expect(ci.collect.settings.chromeFlags).toBe(`--host-resolver-rules="${HOST_RESOLVER_RULES}" --no-sandbox`);
   });
 
-  it("keeps every assertion at warn with the PWA_STRATEGY §3.9 numbers (report-only)", () => {
-    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base });
-    expect(ci.assert.assertions).toEqual({
-      "largest-contentful-paint": ["warn", { maxNumericValue: 2500 }],
-      "total-blocking-time": ["warn", { maxNumericValue: 300 }],
-      "cumulative-layout-shift": ["warn", { maxNumericValue: 0.1 }],
-      "resource-summary:font:count": ["warn", { maxNumericValue: 2 }],
-    });
+  it("port mode attaches Lighthouse to the spec's Chrome (session in its cookie jar) and puts no Cookie header in the config", () => {
+    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base, port: 9333 });
+    expect(ci.collect.settings.port).toBe(9333);
+    expect(ci.collect.settings).not.toHaveProperty("extraHeaders");
+    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base, port: 9333, cookieHeader: COOKIE })).toThrow(
+      "no Cookie header too",
+    );
+    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base, port: 80 })).toThrow("bad DevTools port 80");
   });
 
-  it("refuses an assertion at error (blocking is V2-15's switch, not a config slip)", () => {
-    const blocking = structuredClone(base);
-    blocking.ci.assert.assertions["total-blocking-time"] = ["error", { maxNumericValue: 300 }];
-    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base: blocking })).toThrow(
-      'assertion total-blocking-time is "error"',
+  it("Login and Patients get only the §3.9 targets at warn (report-only), on the median", () => {
+    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base });
+    expect(ci.assert).not.toHaveProperty("assertions");
+    for (const url of ["http://127.0.0.1:3100/login", "http://127.0.0.1:3100/patients", "http://127.0.0.1:3100/today/extra"]) {
+      const entries = entriesFor(ci.assert.assertMatrix as MatrixEntry[], url);
+      expect(entries, url).toHaveLength(1);
+      expect(entries[0].aggregationMethod).toBe("median");
+      expect(entries[0].assertions).toEqual({
+        "largest-contentful-paint": ["warn", { maxNumericValue: 2500 }],
+        "total-blocking-time": ["warn", { maxNumericValue: 300 }],
+        "cumulative-layout-shift": ["warn", { maxNumericValue: 0.1 }],
+        "resource-summary:font:count": ["warn", { maxNumericValue: 2 }],
+      });
+    }
+  });
+
+  it("Today and the consult get their budgets at error (blocking) next to the warn rows, on the median", () => {
+    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base });
+    for (const url of ["http://127.0.0.1:3100/today", "http://127.0.0.1:3100/consultation/7d3c2a10-0000-4000-8000-000000000001"]) {
+      const entries = entriesFor(ci.assert.assertMatrix as MatrixEntry[], url);
+      expect(entries, url).toHaveLength(1);
+      expect(entries[0].aggregationMethod).toBe("median");
+      expect(entries[0].assertions).toEqual({
+        "largest-contentful-paint": ["error", { maxNumericValue: 3000 }],
+        "total-blocking-time": ["error", { maxNumericValue: 400 }],
+        "cumulative-layout-shift": ["error", { maxNumericValue: 0.1 }],
+        "resource-summary:script:size": ["error", { maxNumericValue: 450 * 1024 }],
+        "resource-summary:font:count": ["error", { maxNumericValue: 2 }],
+      });
+    }
+  });
+
+  it("refuses a config while a blocking budget is a placeholder (null), naming the route and audit", () => {
+    const placeholder = structuredClone(base);
+    placeholder.ci.assert.blocking.routes[1].assertions["total-blocking-time"] = ["error", { maxNumericValue: null }];
+    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base: placeholder })).toThrow(
+      "blocking budget consult total-blocking-time is not set (placeholder)",
     );
   });
+
+  it("baseline mode measures every route report-only and does not read the (placeholder) budgets", () => {
+    const repo = readBaseConfig(path.join(ROOT, BASE_CONFIG_REL));
+    const placeholder = structuredClone(repo);
+    placeholder.ci.assert.blocking.routes[0].assertions["largest-contentful-paint"] = ["error", { maxNumericValue: null }];
+    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base: placeholder, baseline: true });
+    const matrix = ci.assert.assertMatrix as MatrixEntry[];
+    expect(matrix).toHaveLength(1);
+    expect(entriesFor(matrix, "http://127.0.0.1:3100/today")[0].assertions["largest-contentful-paint"]).toEqual(["warn", { maxNumericValue: 2500 }]);
+  });
+
+  it("refuses a §3.9 target at error and a blocking budget at warn (a level slip never changes what blocks)", () => {
+    const targetAtError = structuredClone(base);
+    targetAtError.ci.assert.assertions["total-blocking-time"] = ["error", { maxNumericValue: 300 }];
+    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base: targetAtError })).toThrow(
+      'assertion total-blocking-time is "error"',
+    );
+    const budgetAtWarn = structuredClone(base);
+    budgetAtWarn.ci.assert.blocking.routes[0].assertions["largest-contentful-paint"] = ["warn", { maxNumericValue: 3000 }];
+    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base: budgetAtWarn })).toThrow(
+      'blocking route today: largest-contentful-paint is "warn", not "error"',
+    );
+  });
+
+  it("the repository's blocking routes are Today and the consult, each with every blocking audit", () => {
+    const routes = blockingRoutes(base);
+    expect(routes.map((r) => r.name)).toEqual(["today", "consult"]);
+    for (const r of routes) expect(Object.keys(r.assertions).sort()).toEqual(Object.keys(BLOCKING_AUDITS).sort());
+    const pattern = new RegExp(nonBlockingPattern(routes));
+    expect(pattern.test("http://127.0.0.1:3100/today")).toBe(false);
+    expect(pattern.test("http://127.0.0.1:3100/consultation/abc")).toBe(false);
+    expect(pattern.test("http://127.0.0.1:3100/consultation/abc/print")).toBe(true);
+    expect(pattern.test("http://127.0.0.1:3100/login")).toBe(true);
+  });
+});
+
+describe("the repository config (V2-15 D-5, phase 2)", () => {
+  it("builds as it is: no placeholder budget left, every blocking budget a measured number with its baseline recorded", () => {
+    const repo = readBaseConfig(path.join(ROOT, BASE_CONFIG_REL));
+    const { ci } = buildLhciConfig({ urls: ["http://127.0.0.1:3100/today"], chromePath: CHROME, outputDir: OUT, base: repo });
+    expect(ci.assert.assertMatrix).toHaveLength(3);
+    for (const route of repo.ci.assert.blocking.routes) {
+      expect(route.baseline, `${route.name} baseline`).toEqual(expect.any(Object));
+      for (const [id, [, options]] of Object.entries(route.assertions) as Array<[string, [string, { maxNumericValue: number }]]>) {
+        expect(options.maxNumericValue, `${route.name} ${id}`).toEqual(expect.any(Number));
+      }
+    }
+  });
+});
+
+describe("proposeBudgets (D-5 margins from the baseline medians)", () => {
+  it("applies the documented margins and rounding", () => {
+    expect(
+      proposeBudgets({
+        "largest-contentful-paint": 2412.4,
+        "total-blocking-time": 187.2,
+        "cumulative-layout-shift": 0.012,
+        "resource-summary:script:size": 409_600,
+        "resource-summary:font:count": 2,
+      }),
+    ).toEqual({
+      "largest-contentful-paint": 2700, // 2653.6 → next 50
+      "total-blocking-time": 240, // 234 → next 10 (x 1.25)
+      "cumulative-layout-shift": 0.1, // max(0.1, 0.032)
+      "resource-summary:script:size": 430_080, // 430 080 = 420 kB exactly (1.05 × 400 kB)
+      "resource-summary:font:count": 2,
+    });
+    expect(proposeBudgets({ ...TEST_BUDGETS, "cumulative-layout-shift": 0.093 })["cumulative-layout-shift"]).toBe(0.12);
+  });
+
+  it("never invents a budget: a missing or non-finite median throws", () => {
+    const missing: Record<string, number> = { ...TEST_BUDGETS };
+    delete missing["total-blocking-time"];
+    expect(() => proposeBudgets(missing)).toThrow("no median for total-blocking-time");
+    expect(() => proposeBudgets({ ...TEST_BUDGETS, "largest-contentful-paint": Number.NaN })).toThrow(
+      "no median for largest-contentful-paint",
+    );
+  });
+});
+
+describe("buildLhciConfig URL guard", () => {
+  const base = withBudgets(readBaseConfig(path.join(ROOT, BASE_CONFIG_REL)));
+  const urls = ["http://127.0.0.1:3100/", "http://127.0.0.1:3100/patients"];
 
   it.each([
     "https://example.com/",

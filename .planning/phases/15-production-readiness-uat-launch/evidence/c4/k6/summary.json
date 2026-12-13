@@ -1,0 +1,52 @@
+{
+  "tool": "k6",
+  "scale": "5 clinics x 3 users (receptionist, doctor, nurse)",
+  "durationSeconds": 600,
+  "journeys": [
+    {
+      "journey": "board",
+      "p95Ms": 345,
+      "count": 272,
+      "thresholdMs": 1500,
+      "ok": true
+    },
+    {
+      "journey": "heartbeat",
+      "p95Ms": 387,
+      "count": 750,
+      "thresholdMs": 1500,
+      "ok": true
+    },
+    {
+      "journey": "check_in",
+      "p95Ms": 250,
+      "count": 40,
+      "thresholdMs": 1500,
+      "ok": true
+    },
+    {
+      "journey": "consult_save",
+      "p95Ms": 234,
+      "count": 96,
+      "thresholdMs": 1500,
+      "ok": true
+    },
+    {
+      "journey": "rx_add",
+      "p95Ms": 156,
+      "count": 34,
+      "thresholdMs": 1500,
+      "ok": true
+    },
+    {
+      "journey": "payment",
+      "p95Ms": 251,
+      "count": 28,
+      "thresholdMs": 1500,
+      "ok": true
+    }
+  ],
+  "httpReqFailedRate": 0,
+  "checksRate": 1,
+  "poolExhausted": 0
+}

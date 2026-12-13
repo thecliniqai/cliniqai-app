@@ -6,8 +6,13 @@
  *
  * - `buildLhciConfig` merges `lighthouserc.base.json` with one run group: loopback URLs only (anything else throws),
  *   Playwright's Chromium, Chrome's host resolver mapping every name except localhost/127.0.0.1 to NOTFOUND (nothing
- *   leaves the machine, Chrome's own background requests included), filesystem upload only, every assertion `warn`
- *   (report-only), and for a signed-in group the role's `Cookie` header in `settings.extraHeaders`.
+ *   leaves the machine, Chrome's own background requests included), filesystem upload only, and for a signed-in group
+ *   the role's `Cookie` header in `settings.extraHeaders`. The assertions become an `assertMatrix` (V2-15 15-05, D-5):
+ *   the §3.9 targets at `warn` on every route that is not blocking (report-only), and each `assert.blocking` route
+ *   (Today, the consult) with the same rows plus its measured budgets at `error`, all on the median of the runs. A
+ *   blocking budget left `null` (placeholder) throws: a config with an unset budget never runs.
+ * - `proposeBudgets` turns the medians of a baseline run into budgets with the documented margins (the numbers the PO
+ *   reviews and that go into `lighthouserc.base.json`; never hand-typed).
  * - The repository and its CI artifacts are public. Lighthouse copies `extraHeaders` into every report
  *   (`configSettings.extraHeaders`, also inside the HTML report's embedded JSON). `scrubReport*` removes that key,
  *   replaces every `Cookie` / `Set-Cookie` / `Authorization` value with `[REDACTED]`, replaces any remaining occurrence
@@ -116,35 +121,141 @@ export function secretsOf(cookieHeader) {
   return [...new Set(all)].sort((a, b) => b.length - a.length);
 }
 
+/** Audits a blocking route may carry, and the margin rule for each (docs/runbooks/performance.md §3). */
+export const BLOCKING_AUDITS = {
+  "largest-contentful-paint": { unit: "ms", rule: "median x 1.10, rounded up to 50 ms" },
+  // TBT is the noisiest audit (main-thread time on a shared CPU): the medians of the three V2-15 baseline runs on Today were
+  // 2269, 822 and 1093 ms, so it gets a wider margin than the timings that held within about 15 %.
+  "total-blocking-time": { unit: "ms", rule: "median x 1.25, rounded up to 10 ms" },
+  "cumulative-layout-shift": { unit: "score", rule: "max(0.1, median + 0.02), rounded up to 0.01" },
+  "resource-summary:script:size": { unit: "bytes", rule: "median x 1.05, rounded up to 1 kB (1024 bytes)" },
+  "resource-summary:font:count": { unit: "count", rule: "the measured count" },
+};
+
+const roundUp = (value, step) => Math.ceil(value / step - 1e-9) * step;
+
+/**
+ * Budgets for one blocking route from the medians of its baseline runs (V2-15 D-5). Keys are the audit ids of
+ * {@link BLOCKING_AUDITS}; a missing or non-finite median throws (a budget is never invented).
+ * @param {Record<string, number>} medians
+ * @returns {Record<string, number>}
+ */
+export function proposeBudgets(medians) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const id of Object.keys(BLOCKING_AUDITS)) {
+    const m = medians?.[id];
+    if (typeof m !== "number" || !Number.isFinite(m) || m < 0) throw new Error(`lhci-config: no median for ${id}`);
+    if (id === "largest-contentful-paint") out[id] = roundUp(m * 1.1, 50);
+    else if (id === "total-blocking-time") out[id] = roundUp(m * 1.25, 10);
+    else if (id === "cumulative-layout-shift") out[id] = Number(roundUp(Math.max(0.1, m + 0.02), 0.01).toFixed(2));
+    else if (id === "resource-summary:script:size") out[id] = roundUp(m * 1.05, 1024);
+    else out[id] = Math.round(m);
+  }
+  return out;
+}
+
+/** `[level, options]` of a base assertion value. */
+function splitAssertion(value) {
+  return Array.isArray(value) ? value : [value, undefined];
+}
+
+/**
+ * The blocking routes of the base config, checked: a `^…$` pattern, only {@link BLOCKING_AUDITS} at `error`, and every
+ * budget a finite number (a `null` placeholder throws, naming the route and audit).
+ * @returns {Array<{ name: string, matchingUrlPattern: string, assertions: Record<string, [string, { maxNumericValue: number }]> }>}
+ */
+export function blockingRoutes(base) {
+  const routes = base?.ci?.assert?.blocking?.routes ?? [];
+  if (!Array.isArray(routes)) throw new Error("lhci-config: assert.blocking.routes must be a list");
+  return routes.map((route) => {
+    const { name, matchingUrlPattern: pattern } = route ?? {};
+    if (typeof name !== "string" || !name) throw new Error("lhci-config: a blocking route has no name");
+    if (typeof pattern !== "string" || !pattern.startsWith("^") || !pattern.endsWith("$")) {
+      throw new Error(`lhci-config: blocking route ${name} needs a ^…$ matchingUrlPattern`);
+    }
+    new RegExp(pattern); // throws on a broken pattern
+    /** @type {Record<string, [string, { maxNumericValue: number }]>} */
+    const assertions = {};
+    for (const [id, value] of Object.entries(route.assertions ?? {})) {
+      const [level, options] = splitAssertion(value);
+      if (!(id in BLOCKING_AUDITS)) throw new Error(`lhci-config: blocking route ${name}: ${id} is not a blocking audit`);
+      if (level !== "error") throw new Error(`lhci-config: blocking route ${name}: ${id} is "${level}", not "error"`);
+      const budget = options?.maxNumericValue;
+      if (typeof budget !== "number" || !Number.isFinite(budget) || budget < 0) {
+        throw new Error(
+          `lhci-config: blocking budget ${name} ${id} is not set (placeholder); run the three baseline runs (docs/runbooks/performance.md §3)`,
+        );
+      }
+      assertions[id] = [level, { maxNumericValue: budget }];
+    }
+    if (Object.keys(assertions).length === 0) throw new Error(`lhci-config: blocking route ${name} has no assertions`);
+    return { name, matchingUrlPattern: pattern, assertions };
+  });
+}
+
+/**
+ * The pattern of every URL that is not a blocking route: a negative lookahead over the blocking patterns.
+ * @param {Array<{ matchingUrlPattern: string }>} routes
+ */
+export function nonBlockingPattern(routes) {
+  if (routes.length === 0) return "^.*$";
+  return `^(?!(?:${routes.map((r) => r.matchingUrlPattern.slice(1, -1)).join("|")})$).*$`;
+}
+
 /**
  * One LHCI config for a run group.
+ * `baseline: true` (the re-baseline run, docs/runbooks/performance.md §3; never in CI, the spec refuses it there) measures
+ * the blocking routes report-only: their budgets are not read, so the first baseline can run while they are placeholders.
+ * `port` (V2-15 phase 2): Lighthouse attaches to a Chrome already listening on that loopback DevTools port (the spec launches
+ * it with the role's session in the browser's cookie jar, so the page's workers and service worker send it too) instead of
+ * launching its own; no Cookie header is put in the config then (passing both throws).
  * @param {{ urls: string[], chromePath: string, outputDir: string, base: any, cookieHeader?: string,
- *   noSandbox?: boolean }} group
+ *   noSandbox?: boolean, baseline?: boolean, port?: number }} group
  */
-export function buildLhciConfig({ urls, chromePath, outputDir, base, cookieHeader = "", noSandbox = false }) {
+export function buildLhciConfig({ urls, chromePath, outputDir, base, cookieHeader = "", noSandbox = false, baseline = false, port }) {
   if (!base?.ci) throw new Error("lhci-config: base config (lighthouserc.base.json) is required");
   if (!Array.isArray(urls) || urls.length === 0) throw new Error("lhci-config: no URLs");
   if (!chromePath) throw new Error("lhci-config: chromePath is required (Playwright's Chromium)");
   const url = urls.map(assertLoopbackUrl);
   const baseCi = base.ci ?? {};
 
-  const assertions = {};
+  /** The §3.9 targets: report-only on every route. */
+  const report = {};
   for (const [id, value] of Object.entries(baseCi.assert?.assertions ?? {})) {
-    const [level, options] = Array.isArray(value) ? value : [value, undefined];
-    if (level !== "warn") throw new Error(`lhci-config: assertion ${id} is "${level}"; V2-06 is report-only (warn)`);
-    assertions[id] = options ? [level, options] : [level];
+    const [level, options] = splitAssertion(value);
+    if (level !== "warn") {
+      throw new Error(`lhci-config: assertion ${id} is "${level}"; the §3.9 targets are report-only (warn), budgets go in assert.blocking`);
+    }
+    report[id] = options ? [level, options] : [level];
   }
+  const blocking = baseline ? [] : blockingRoutes(base);
+  const aggregationMethod = baseCi.assert?.aggregationMethod ?? "median";
+  const assertMatrix = [
+    { matchingUrlPattern: nonBlockingPattern(blocking), aggregationMethod, assertions: report },
+    ...blocking.map((route) => ({
+      matchingUrlPattern: route.matchingUrlPattern,
+      aggregationMethod,
+      assertions: { ...report, ...route.assertions },
+    })),
+  ];
 
   const chromeFlags = [`--host-resolver-rules="${HOST_RESOLVER_RULES}"`];
   if (noSandbox) chromeFlags.push("--no-sandbox");
   const settings = { ...(baseCi.collect?.settings ?? {}), chromeFlags: chromeFlags.join(" ") };
   delete settings.extraHeaders;
+  delete settings.port;
+  if (port !== undefined) {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error(`lhci-config: bad DevTools port ${port}`);
+    if (cookieHeader) throw new Error("lhci-config: a Chrome on a port carries the session in its cookie jar; no Cookie header too");
+    settings.port = port;
+  }
   if (cookieHeader) settings.extraHeaders = { Cookie: cookieHeader };
 
   return {
     ci: {
       collect: { ...(baseCi.collect ?? {}), url, chromePath, settings },
-      assert: { assertions },
+      assert: { assertMatrix },
       upload: { target: "filesystem", outputDir },
     },
   };
