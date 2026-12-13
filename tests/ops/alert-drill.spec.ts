@@ -46,8 +46,25 @@ function syntheticRows(): string[] {
 
 const cronStates = () => psql("select jobname || '=' || active from cron.job where jobname in ('ops-evaluate-alerts', 'jobs-kick') order by jobname");
 
+/**
+ * The dead_letter rule looks back 15 minutes over every dead job, dead-lettered message and failed webhook delivery. Earlier DB
+ * files in the same lane (DB files run one at a time) legitimately leave such rows, which would make the rule fire before the
+ * drill plants its own (`precondition_firing`). This throwaway test database ages those earlier rows out of the window, with
+ * triggers off so `updated_at` keeps the moved value; nothing is deleted and no later file reads these timestamps.
+ */
+function ageOutEarlierDeadLetters(): void {
+  psql(
+    "set session_replication_role = replica; " +
+      "update ops.jobs set finished_at = finished_at - interval '1 hour' where status = 'dead' and finished_at >= now() - interval '30 minutes'; " +
+      "update public.communication_queue set updated_at = updated_at - interval '1 hour' where status = 'dead_letter' and updated_at >= now() - interval '30 minutes'; " +
+      "update public.webhook_delivery_queue set updated_at = updated_at - interval '1 hour' where status = 'failed' and updated_at >= now() - interval '30 minutes'; " +
+      "set session_replication_role = origin;",
+  );
+}
+
 beforeAll(() => {
   resetAlertState();
+  ageOutEarlierDeadLetters();
 });
 
 afterAll(() => {

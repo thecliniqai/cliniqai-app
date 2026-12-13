@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { securityTxtProblems } from "@/scripts/prod/checks/security-txt.mjs";
 import { EXPECTED_MIGRATION } from "@/app/api/ready/expected-migration";
 import { psql } from "../helpers/sql";
@@ -43,7 +43,17 @@ function results(args: string[]): { status: number | null; byId: Record<string, 
 
 const failing = (byId: Record<string, Result>) => Object.values(byId).filter((r) => r.status === "fail").map((r) => r.id).sort();
 
+// The readiness check reads the live platform switch. tests/api/v1-voice-bot-db.spec.ts leaves api_v1_enabled on by design (other
+// files may call the API), and DB files run one at a time (vitest.config.ts fileParallelism: false), so this file puts the
+// production default (off) in place for its own run and restores whatever it found.
+let apiV1Before = "f";
+beforeAll(() => {
+  apiV1Before = psql("select api_v1_enabled from public.platform_settings where id")[0] ?? "f";
+  psql("update public.platform_settings set api_v1_enabled = false where id");
+});
+
 afterAll(() => {
+  psql(`update public.platform_settings set api_v1_enabled = ${apiV1Before === "t" ? "true" : "false"} where id`);
   psql(`delete from public.plan_prices where provider_plan_id = '${SEEDED}'`);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

@@ -4,7 +4,7 @@
  * (tests/prod/api-v1-404.spec.ts in 15-PLAN) with a default-off test at each of the three layers:
  *   1. env: a complete production profile without API_V1_ENABLED parses it as false, and the proxy then answers a plain 404
  *      (empty body, no pass-through) for every v1 route file and method, and the docs / openapi handlers answer 404 too;
- *   2. platform: a freshly migrated database has platform_settings.api_v1_enabled = false, and that is the column default;
+ *   2. platform: platform_settings.api_v1_enabled defaults to false (the value a freshly migrated database starts with);
  *   3. clinic: tenant_api_settings.api_enabled defaults to false, and a new clinic has no switched-on row.
  * The scope tests that bound a switched-on API stay where they are (tests/api/api-v1-switch.spec.ts, the v1 voice-bot and
  * api-key specs). Synthetic values only.
@@ -79,8 +79,9 @@ describe("/api/v1 is off by default in production (errata X2)", () => {
     expect([docs.status, spec.status]).toEqual([404, 404]);
   });
 
-  it("layer 2 (platform): platform_settings.api_v1_enabled is false and defaults to false", () => {
-    expect(psql("select api_v1_enabled from public.platform_settings where id")).toEqual(["f"]);
+  // The live row is not asserted: tests/api/v1-voice-bot-db.spec.ts switches it on for the rest of the lane by design. A fresh
+  // database gets the row from its migration with the column default, which is what production starts with.
+  it("layer 2 (platform): platform_settings.api_v1_enabled defaults to false", () => {
     expect(
       psql("select column_default from information_schema.columns where table_schema = 'public' and table_name = 'platform_settings' and column_name = 'api_v1_enabled'"),
     ).toEqual(["false"]);
