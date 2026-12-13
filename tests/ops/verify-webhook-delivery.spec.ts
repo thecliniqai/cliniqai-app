@@ -46,8 +46,9 @@ const FAKE = {
   private_key: ["-----BEGIN", "PRIVATE KEY-----"].join(" "),
   connection_string: ["postgresql://", "fake_user:", "fake-pass@", "db.example.test:5432/postgres"].join(""),
   secret_assignment: ["RAZORPAY_KEY_SECRET", "fakevalue"].join("="),
-  long_hex_secret: "0123456789abcdef".repeat(3),
-  long_base64_secret: "QmFzZTY0RmFrZVNlY3JldA0123".repeat(2),
+  // Built at run time (gitleaks generic-api-key flags the literal form; the values are synthetic).
+  long_hex_secret: ["0123456789", "abcdef"].join("").repeat(3),
+  long_base64_secret: ["QmFzZTY0RmFr", "ZVNlY3JldA0123"].join("").repeat(2),
   email_address: ["tester", "example.test"].join("@"),
   phone_number: ["98765", "43210"].join(""),
 } as const;
