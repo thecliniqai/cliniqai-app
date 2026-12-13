@@ -406,7 +406,9 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
     expect(ruleSet(".github/workflows/backup.yml", env("${{ vars.BK_ENV }}"))).toEqual(["environment-literal"]);
     expect(ruleSet(".github/workflows/backup.yml", env("${{ matrix.e }}"))).toEqual(["environment-literal"]);
     expect(ruleSet(".github/workflows/backup.yml", env("Staging-Backup"))).toEqual(["environment-known"]);
-    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["environment-known"]);
+    expect(ruleSet(".github/workflows/backup.yml", env("prod"))).toEqual(["environment-known"]);
+    // V2-15 15-01: `production` is a known Environment now, and a scheduled workflow may not use it.
+    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["production-dispatch-only"]);
     const mapping = backup.replace("    environment: staging-backup\n", "    environment:\n      name: ${{ inputs.env }}\n");
     expect(ruleSet(".github/workflows/backup.yml", mapping)).toEqual(["environment-literal"]);
     // A mixed-case `staging-backup` in another file is caught by the scope rule too (names compared lower-cased).
@@ -747,5 +749,92 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     expect(playwrightContainerProblems("ci.yml", runScript).join("\n")).toMatch(/Playwright runs outside the pinned image/);
     const versioned = ci.replace(`${IMAGE_RUN}npx playwright test`, "npx playwright@1.63.0 test");
     expect(playwrightContainerProblems("ci.yml", versioned).join("\n")).toMatch(/e2e-latency: Playwright runs outside the pinned image/);
+  });
+});
+
+// V2-15 15-01 (D-2): the approval-gated production migrate workflow. Production workflows are dispatch-only and every job runs
+// in the reviewed `production` Environment; production secrets reach exactly one step's env.
+describe("workflow policy: production workflows are dispatch-only and gated by the production Environment (15-01)", () => {
+  const FILE = ".github/workflows/production-migrate.yml";
+  const prod = () => workflow("production-migrate.yml");
+  const unique = (file: string, text: string) => [...new Set(rules(file, text))].sort();
+
+  it("the committed production-migrate.yml passes, is dispatch-only and gates both jobs", () => {
+    const text = prod();
+    expect(checkWorkflow(FILE, text)).toEqual([]);
+    expect(text).toMatch(/^on:\n {2}workflow_dispatch:\n/m);
+    expect(text.match(/^ {4}environment: production$/gm)).toHaveLength(2);
+  });
+
+  it.each([
+    ["push", "on:\n  push:\n    branches: [feature/v2]\n  workflow_dispatch:\n"],
+    ["schedule", "on:\n  schedule:\n    - cron: \"0 3 * * *\"\n  workflow_dispatch:\n"],
+    ["workflow_call", "on:\n  workflow_call:\n  workflow_dispatch:\n"],
+  ])("a %s trigger next to workflow_dispatch -> production-dispatch-only", (_name, on) => {
+    const text = prod().replace(/^on:\n {2}workflow_dispatch:\n/m, on);
+    expect(rules(FILE, text)).toContain("production-dispatch-only");
+  });
+
+  it("a pull_request trigger -> production-dispatch-only (and the staging-class PR rule)", () => {
+    const text = prod().replace(/^on:\n {2}workflow_dispatch:\n/m, "on:\n  pull_request:\n  workflow_dispatch:\n");
+    expect(unique(FILE, text)).toEqual(["production-dispatch-only", "staging-no-pr-trigger"]);
+  });
+
+  it("workflow_dispatch replaced by push -> production-dispatch-only (missing dispatch and a push trigger)", () => {
+    const text = prod().replace(/^on:\n {2}workflow_dispatch:\n/m, "on:\n  push:\n");
+    const found = checkWorkflow(FILE, text).filter((f) => f.rule === "production-dispatch-only");
+    expect(found.map((f) => f.message).join("\n")).toMatch(/no `workflow_dispatch` trigger[\s\S]*triggers on `push`/);
+  });
+
+  it("the apply job loses its Environment -> production-environment-gate", () => {
+    const original = prod();
+    const text = original.replace(/(\n {2}apply:[\s\S]*?)\n {4}environment: production\n/, "$1\n");
+    expect(text).not.toBe(original);
+    const found = checkWorkflow(FILE, text).filter((f) => f.rule === "production-environment-gate");
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain("production job `apply` runs in Environment `none`");
+  });
+
+  it("an extra job without the Environment (even with no secret) -> production-environment-gate", () => {
+    const text = `${prod()}\n  notify:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo done\n`;
+    expect(rules(FILE, text)).toContain("production-environment-gate");
+  });
+
+  it("a job in another Environment -> production-environment-gate", () => {
+    const text = prod().replace(/(\n {2}plan:[\s\S]*?)\n {4}environment: production\n/, "$1\n    environment: staging\n");
+    expect(rules(FILE, text)).toContain("production-environment-gate");
+  });
+
+  it("a production secret in the job env -> production-secret-step-scope; at workflow level -> production-environment-gate", () => {
+    const jobEnv = prod().replace(/(\n {2}plan:\n)/, "$1    env:\n      LEAK: ${{ secrets.PRODUCTION_DB_URL }}\n");
+    expect(rules(FILE, jobEnv)).toContain("production-secret-step-scope");
+    const topEnv = prod().replace(/^env:\n/m, "env:\n  LEAK: ${{ secrets.PRODUCTION_DB_URL }}\n");
+    expect(rules(FILE, topEnv)).toContain("production-environment-gate");
+  });
+
+  it("any workflow reading a production secret is a production workflow, whatever its file name", () => {
+    const text = [
+      "name: sneaky",
+      "on:",
+      "  push:",
+      "permissions:",
+      "  contents: read",
+      "jobs:",
+      "  migrate:",
+      "    runs-on: ubuntu-24.04",
+      "    steps:",
+      "      - run: echo hi",
+      "        env:",
+      "          URL: ${{ secrets.PRODUCTION_DB_URL }}",
+      "",
+    ].join("\n");
+    expect(unique(".github/workflows/sneaky.yml", text)).toEqual(["production-dispatch-only", "production-environment-gate"]);
+  });
+
+  it("a variant spelling of the Environment (Production) is refused, and the file name alone makes it a production workflow", () => {
+    const text = prod().replace(/^ {4}environment: production$/m, "    environment: Production");
+    expect(rules(FILE, text)).toContain("environment-known");
+    const bare = ["name: x", "on:", "  push:", "permissions:", "  contents: read", "jobs:", "  a:", "    runs-on: ubuntu-24.04", "    steps:", "      - run: echo", ""].join("\n");
+    expect(unique(".github/workflows/production-other.yml", bare)).toEqual(["production-dispatch-only", "production-environment-gate"]);
   });
 });

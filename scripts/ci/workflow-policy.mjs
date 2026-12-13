@@ -74,6 +74,16 @@
  *                               github.repository` and `contains(fromJSON('[…]'), github.event.workflow_run.event)`
  *                               listing only `schedule` / `workflow_dispatch`, and no top-level `||`.
  *
+ *   production-dispatch-only    (V2-15 15-01, D-2) a production workflow (file `production*.yml`, any job in Environment
+ *                               `production`, or any `secrets.<NAME containing PRODUCTION>`) triggers on
+ *                               `workflow_dispatch` and nothing else: no push, schedule, PR or workflow_run, so no job of
+ *                               it can ever run on a pull request or a push (the PO dispatches it; agents never do);
+ *   production-environment-gate (15-01) every job of a production workflow runs in Environment `production` (the PO is
+ *                               its required reviewer; the database URL is its secret), and a production secret is never
+ *                               referenced outside such a job (workflow-level `env` included);
+ *   production-secret-step-scope
+ *                               (15-01) inside a job, a production secret appears only in a step's `env:`.
+ *
  * Every job with an `environment:` makes its workflow a staging workflow (04-07c, M-1), so the trigger, token and
  * secret-scope rules apply to it whatever its secrets are called; that also refuses `workflow_run` next to any
  * Environment.
@@ -122,7 +132,13 @@ const READONLY_ONLY_FILES = new Set(["ops-report.yml", "ops-report.yaml"]);
 const FEATURE_V2_GUARD = /^github\.ref\s*==\s*'refs\/heads\/feature\/v2'\s*(?:&&([\s\S]*))?$/;
 /** 04-07c (M-1): the repository's GitHub Environments, the only names a job may use (lower case, literal). */
 // V2-12B 12B-04: `ai-eval` holds the PO's budget-capped eval key (ai-eval.yml only; PO action 12B-P3 creates it with the PO as reviewer).
-const KNOWN_ENVIRONMENTS = new Set(["staging", "staging-readonly", "staging-backup", "ai-eval"]);
+// V2-15 15-01: `production` (PO as required reviewer, feature/v2 only) holds the production database URL (production-migrate.yml).
+const KNOWN_ENVIRONMENTS = new Set(["staging", "staging-readonly", "staging-backup", "ai-eval", "production"]);
+/** V2-15 15-01 (D-2): the production Environment, its secrets and the only trigger a production workflow may have. */
+const PRODUCTION_ENVIRONMENT = "production";
+const PRODUCTION_FILE = /^production[-_.]/i;
+const PRODUCTION_SECRET = /secrets\.([A-Za-z0-9_]*PRODUCTION[A-Za-z0-9_]*)|secrets\[\s*['"]([A-Za-z0-9_]*PRODUCTION[A-Za-z0-9_]*)['"]\s*\]/gi;
+const PRODUCTION_TRIGGERS = new Set(["workflow_dispatch"]);
 /** 04-07c (M-1): `secrets` read by a literal name only. */
 const LITERAL_SECRET_AT = /^secrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*'[A-Za-z_][A-Za-z0-9_]*'\s*\]|\[\s*"[A-Za-z_][A-Za-z0-9_]*"\s*\])/;
 /** 04-07c (L-3): the case-sensitive ref check every staging job runs first. */
@@ -413,6 +429,11 @@ function stagingSecretsIn(text) {
   return [...text.matchAll(STAGING_SECRET)].map((m) => m[1] ?? m[2]);
 }
 
+/** Every `secrets.<…PRODUCTION…>` reference on `text` (one line). */
+function productionSecretsIn(text) {
+  return [...text.matchAll(PRODUCTION_SECRET)].map((m) => m[1] ?? m[2]);
+}
+
 /** Trigger names: `on: push`, `on: [push, …]`, a sequence or a mapping of triggers. */
 function triggersOf(node) {
   if (!node) return [];
@@ -473,8 +494,10 @@ export function checkWorkflow(file, text) {
     if (/^\s*secrets:\s*inherit\s*$/.test(line)) fail(i, "no-secrets-dump", "`secrets: inherit` passes every secret to a called workflow");
   });
   const stagingRefs = [];
+  const productionRefs = [];
   scan.forEach((line, i) => {
     for (const name of stagingSecretsIn(line)) stagingRefs.push({ line: i, name });
+    for (const name of productionSecretsIn(line)) productionRefs.push({ line: i, name });
   });
 
   if (!parsed) return failures.sort((a, b) => a.line - b.line);
@@ -523,6 +546,29 @@ export function checkWorkflow(file, text) {
       const ifEntry = entryOf(job.node, "if");
       for (const problem of workflowRunGuardProblems(ifEntry ? scalarOf(ifEntry.value) : undefined)) {
         fail(ifEntry ? ifEntry.line : job.start, "workflow-run-pinned", `workflow_run job \`${job.id}\` ${problem}`);
+      }
+    }
+  }
+
+  // V2-15 15-01 (D-2): a production workflow is dispatch-only and every job of it sits behind the production Environment.
+  const isProduction = PRODUCTION_FILE.test(base) || productionRefs.length > 0 || jobs.some((j) => j.environment === PRODUCTION_ENVIRONMENT);
+  if (isProduction) {
+    if (!triggers.includes("workflow_dispatch")) {
+      fail(onLine, "production-dispatch-only", "production workflow has no `workflow_dispatch` trigger; it runs only when the PO dispatches it");
+    }
+    for (const t of triggers.filter((t) => !PRODUCTION_TRIGGERS.has(t))) {
+      fail(onLine, "production-dispatch-only", `production workflow triggers on \`${t}\`; it may trigger on \`workflow_dispatch\` only (no job may run on a PR, a push or a schedule)`);
+    }
+    if (jobs.length === 0) fail(0, "production-environment-gate", "production workflow has no jobs to gate");
+    for (const job of jobs) {
+      if (job.environment !== PRODUCTION_ENVIRONMENT) {
+        fail(job.envLine, "production-environment-gate", `production job \`${job.id}\` runs in Environment \`${job.environment ?? "none"}\`; every job of a production workflow runs in \`${PRODUCTION_ENVIRONMENT}\` (PO approval)`);
+      }
+    }
+    for (const ref of productionRefs) {
+      const job = jobs.find((j) => ref.line >= j.start && ref.line < j.end);
+      if (!job) {
+        fail(ref.line, "production-environment-gate", `secrets.${ref.name} is referenced outside a job (workflow-level); scope it to a step of a job in Environment \`${PRODUCTION_ENVIRONMENT}\``);
       }
     }
   }
@@ -620,6 +666,11 @@ export function checkWorkflow(file, text) {
     for (const ref of stagingRefs.filter((r) => r.line >= job.start && r.line < job.end)) {
       if (!stepEnvRanges.some(([a, b]) => ref.line >= a && ref.line < b)) {
         fail(ref.line, "staging-secret-step-scope", `job \`${job.id}\` references secrets.${ref.name} outside a step's \`env:\`; give it only to the step that needs it`);
+      }
+    }
+    for (const ref of productionRefs.filter((r) => r.line >= job.start && r.line < job.end)) {
+      if (!stepEnvRanges.some(([a, b]) => ref.line >= a && ref.line < b)) {
+        fail(ref.line, "production-secret-step-scope", `job \`${job.id}\` references secrets.${ref.name} outside a step's \`env:\`; give it only to the step that needs it`);
       }
     }
 

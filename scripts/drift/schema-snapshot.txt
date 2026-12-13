@@ -898,6 +898,7 @@ column public.platform_settings.ai_features jsonb not_null=t default='{}'::jsonb
 column public.platform_settings.api_v1_enabled boolean not_null=t default=false identity=- generated=-
 column public.platform_settings.credit_notes_reported_through_fy text not_null=f default=- identity=- generated=-
 column public.platform_settings.enabled_specialties text[] not_null=t default='{general_physician}'::text[] identity=- generated=-
+column public.platform_settings.environment text not_null=t default='local'::text identity=- generated=-
 column public.platform_settings.gst_retention_months integer not_null=t default=72 identity=- generated=-
 column public.platform_settings.id boolean not_null=t default=true identity=- generated=-
 column public.platform_settings.lock_window_days integer not_null=t default=30 identity=- generated=-
@@ -1877,6 +1878,7 @@ constraint public.platform_audit_log.platform_audit_log_pkey PRIMARY KEY (id)
 constraint public.platform_settings.platform_settings_ai_features_check CHECK ((jsonb_typeof(ai_features) = 'object'::text))
 constraint public.platform_settings.platform_settings_credit_notes_reported_through_fy_check CHECK (((credit_notes_reported_through_fy IS NULL) OR (credit_notes_reported_through_fy ~ '^\d{4}-\d{2}$'::text)))
 constraint public.platform_settings.platform_settings_enabled_specialties_check CHECK (((enabled_specialties <@ ARRAY['general_physician'::text, 'dental'::text, 'obgyn'::text, 'pediatrics'::text, 'dermatology'::text, 'orthopedics'::text]) AND ('general_physician'::text = ANY (enabled_specialties)) AND (array_position(enabled_specialties, NULL::text) IS NULL)))
+constraint public.platform_settings.platform_settings_environment_check CHECK ((environment = ANY (ARRAY['local'::text, 'staging'::text, 'production'::text])))
 constraint public.platform_settings.platform_settings_gst_retention_months_check CHECK (((gst_retention_months >= 0) AND (gst_retention_months <= 240)))
 constraint public.platform_settings.platform_settings_lock_window_days_check CHECK (((lock_window_days >= 0) AND (lock_window_days <= 365)))
 constraint public.platform_settings.platform_settings_log_retention_days_check CHECK (((log_retention_days >= 0) AND (log_retention_days <= 3650)))
@@ -2340,6 +2342,7 @@ function platform.rum_report(p_days integer, p_actor uuid) returns TABLE(environ
 function platform.run_lifecycle_now(p_actor uuid) returns uuid lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=00380c5ac5e685cb6be9498e374ab115
 function platform.set_comp(p_tenant uuid, p_until timestamp with time zone, p_reason text, p_actor uuid) returns tenant_subscriptions lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=4912ff61a711e97c83664da2cccc8e1e
 function platform.set_coupon_status(p_coupon uuid, p_status text, p_reason text, p_actor uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=971ed4172ef343646db5d3e37ccf05a0
+function platform.set_environment(p_environment text, p_reason text, p_actor uuid) returns platform_settings lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=966d9fbf4fc5ddf644befa869fb84467
 function platform.set_plan_entitlement(p_plan_code text, p_key text, p_enabled boolean, p_limit bigint, p_reason text, p_actor uuid) returns plan_entitlements lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=569ebb04663f9004a3377bb670ef0568
 function platform.set_plan_terms(p_plan_code text, p_trial_days integer, p_first_charge_grace_days integer, p_renewal_grace_days integer, p_reason text, p_actor uuid) returns plans lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=71b562b9a5c0509619083571d219fcc7
 function platform.set_product_availability(p_plan_code text, p_purchasable boolean, p_visibility text, p_actor uuid) returns plans lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=cd03dda95db549066d39d1ed1199c005
@@ -2496,10 +2499,12 @@ function private.patients_ai_objection_stamp() returns trigger lang=plpgsql secu
 function private.patients_allergies_audit() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=a73fdc40c1a6bbfb4034ee6943e4929d
 function private.patients_lifecycle_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=24d95f453b6bd02eaf28933f608bdf55
 function private.payments_actor_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=9d07a669cf91ce75b6839f73f1d5c6b0
+function private.plan_prices_production_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=1fcbcae26627c408e6064d4824267161
 function private.platform_actor(p_actor uuid, OUT actor uuid, OUT channel text) returns record lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=23d311260ffb7245c79afa6d04631443
 function private.platform_admins_audit() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=f98d06dcb2289673d69b37c8d69732b3
 function private.platform_audit_hash(p_row platform_audit_log) returns text lang=sql security_definer=f volatility=s config=TimeZone=UTC,search_path="" body_md5=64e6b13e8487544afd04428c03df0153
 function private.platform_reason(p_reason text) returns text lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=189c8b86c8a70940e97fad38ee2c02a6
+function private.platform_settings_environment_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=bae303ee215f18ed5b000fc0f1a7423b
 function private.prescription_items_integrity_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=b41a04eba8111f5bca56c2e4799a7610
 function private.prescriptions_actor_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=5de3efbd0ebc582e2bbddc558aa2eb52
 function private.prescriptions_seal_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=c5648d0bd3368f0fc776d507dc9c3d0a
@@ -2508,6 +2513,7 @@ function private.privacy_active() returns boolean lang=sql security_definer=f vo
 function private.privacy_actor_role(p_tenant uuid, p_user uuid) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=cb4adc9ebec707df44ff3dae609c6db6
 function private.privacy_guard(p_tenant uuid, p_perm text) returns uuid lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=f6999e646fac011b8e36612a607b4fdf
 function private.produce_appointment_reminders(p_now timestamp with time zone, p_limit integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=82cd2c4d20639b8d0aa6041d2461ac4e
+function private.provider_plan_id_looks_test(p_id text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=40aac48571a8ee03ae8fe6123bb824e1
 function private.purge_backup_ok(p_batch purge_batches) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=a9b40ad3c886dc24414fb06419439028
 function private.purge_counts(p_tenant uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=9537b96d2c856d7607909d3d567c9a11
 function private.purge_eligible(p_now timestamp with time zone) returns TABLE(tenant_id uuid, source text) lang=sql security_definer=f volatility=s config=search_path="" body_md5=21ceecd21806243b084c010458a042dd
@@ -3135,6 +3141,8 @@ grant function platform.set_comp(p_tenant uuid, p_until timestamp with time zone
 grant function platform.set_comp(p_tenant uuid, p_until timestamp with time zone, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.set_coupon_status(p_coupon uuid, p_status text, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.set_coupon_status(p_coupon uuid, p_status text, p_reason text, p_actor uuid) EXECUTE to service_role
+grant function platform.set_environment(p_environment text, p_reason text, p_actor uuid) EXECUTE to authenticated
+grant function platform.set_environment(p_environment text, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.set_plan_entitlement(p_plan_code text, p_key text, p_enabled boolean, p_limit bigint, p_reason text, p_actor uuid) EXECUTE to authenticated
 grant function platform.set_plan_entitlement(p_plan_code text, p_key text, p_enabled boolean, p_limit bigint, p_reason text, p_actor uuid) EXECUTE to service_role
 grant function platform.set_plan_terms(p_plan_code text, p_trial_days integer, p_first_charge_grace_days integer, p_renewal_grace_days integer, p_reason text, p_actor uuid) EXECUTE to authenticated
@@ -4808,10 +4816,12 @@ trigger public.patients.patients_restricted_write CREATE TRIGGER patients_restri
 trigger public.payments.payments_actor_guard CREATE TRIGGER payments_actor_guard BEFORE INSERT ON public.payments FOR EACH ROW EXECUTE FUNCTION private.payments_actor_guard()
 trigger public.payments.payments_clinic_version_insert CREATE TRIGGER payments_clinic_version_insert AFTER INSERT ON public.payments REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_payments()
 trigger public.payments.payments_clinic_version_update CREATE TRIGGER payments_clinic_version_update AFTER UPDATE ON public.payments REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION private.cv_payments()
+trigger public.plan_prices.plan_prices_production_guard CREATE TRIGGER plan_prices_production_guard BEFORE INSERT OR UPDATE OF provider_plan_id ON public.plan_prices FOR EACH ROW EXECUTE FUNCTION private.plan_prices_production_guard()
 trigger public.platform_admins.platform_admins_audit CREATE TRIGGER platform_admins_audit AFTER INSERT OR DELETE OR UPDATE ON public.platform_admins FOR EACH ROW EXECUTE FUNCTION private.platform_admins_audit()
 trigger public.platform_audit_log.platform_audit_log_immutable CREATE TRIGGER platform_audit_log_immutable BEFORE DELETE OR UPDATE ON public.platform_audit_log FOR EACH ROW EXECUTE FUNCTION private.audit_immutable_guard()
 trigger public.platform_audit_log.platform_audit_log_no_truncate CREATE TRIGGER platform_audit_log_no_truncate BEFORE TRUNCATE ON public.platform_audit_log FOR EACH STATEMENT EXECUTE FUNCTION private.audit_immutable_guard()
 trigger public.platform_audit_log.zz_platform_audit_log_row_hash CREATE TRIGGER zz_platform_audit_log_row_hash BEFORE INSERT ON public.platform_audit_log FOR EACH ROW EXECUTE FUNCTION private.audit_row_hash_fill()
+trigger public.platform_settings.platform_settings_environment_guard CREATE TRIGGER platform_settings_environment_guard BEFORE UPDATE OF environment ON public.platform_settings FOR EACH ROW EXECUTE FUNCTION private.platform_settings_environment_guard()
 trigger public.prescription_items.prescription_items_fill_tenant CREATE TRIGGER prescription_items_fill_tenant BEFORE INSERT ON public.prescription_items FOR EACH ROW EXECUTE FUNCTION prescription_items_fill_tenant()
 trigger public.prescription_items.prescription_items_integrity_guard CREATE TRIGGER prescription_items_integrity_guard BEFORE INSERT OR DELETE OR UPDATE ON public.prescription_items FOR EACH ROW EXECUTE FUNCTION private.prescription_items_integrity_guard()
 trigger public.prescriptions.prescriptions_actor_guard CREATE TRIGGER prescriptions_actor_guard BEFORE INSERT OR UPDATE ON public.prescriptions FOR EACH ROW EXECUTE FUNCTION private.prescriptions_actor_guard()

@@ -1,0 +1,116 @@
+# Production migrations, approval-gated (V2-15 plan 15-01, decision D-2; P1-35b). Runbook: docs/runbooks/production-migrate.md.
+#
+# Copied from the staging pattern (staging.yml: plan before migrate, target guard, password as PGPASSWORD) with the production
+# rules on top. Rules for this file (checked by scripts/ci/workflow-policy.mjs in the `static` job):
+# - `workflow_dispatch` ONLY (production-dispatch-only): no push, pull_request, schedule or workflow_run trigger, so no job
+#   can ever run on a pull request or a push; the PO dispatches it from feature/v2. Agents never dispatch it.
+# - every job runs in the GitHub Environment `production` (production-environment-gate), whose required reviewer is the PO
+#   and whose deployment branch rule is feature/v2; the database URL is a secret of that Environment, set by the PO. The PO
+#   approves twice: once to let `plan` read the pending list (dry run), once to let `apply` dump and apply after reading
+#   that list in the run summary (so the approval that changes production is never blind).
+# - every job first re-checks the ref case-sensitively; secrets live only in the `env` of the single step that needs them;
+#   `npm ci --ignore-scripts`, no cache restore, checkout without persisted credentials, every `uses:` pinned to a SHA, a
+#   read-only GITHUB_TOKEN.
+# - scripts/prod/migrate.mjs refuses unless it runs in GitHub Actions on refs/heads/feature/v2 and the URL is the project
+#   named by vars.SUPABASE_PROJECT_REF_PRODUCTION (the staging target guard's rules: Supabase host or pooler, TLS, no query
+#   parameter); the CLI gets the URL without its password (PGPASSWORD instead). Before applying, `apply` takes an on-demand
+#   FT-02 dump with ops/backup/backup.sh (BACKUP_ENV=production) to the production backup bucket (lane C3's stack); a
+#   failed dump stops the job before anything is applied.
+# Rehearsed locally against a throwaway stack: tests/prod/migrate-rehearsal.mjs (same script, --rehearse-local).
+name: Production migrate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One production change at a time; a running migration is never cancelled.
+  group: production-migrate
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  CI: "true"
+
+jobs:
+  plan:
+    name: plan (dry run)
+    if: ${{ github.ref == 'refs/heads/feature/v2' && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Exact ref check (feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: production jobs run from feature/v2 only" >&2; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: npm ci (no install scripts; the Supabase CLI comes from its platform package)
+        run: npm ci --ignore-scripts
+      - name: Target guard (the production project only; masks the database password)
+        env:
+          PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: node scripts/prod/migrate.mjs guard
+      - name: Pending migrations (dry run, into the run summary)
+        env:
+          PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: node scripts/prod/migrate.mjs dry-run
+
+  apply:
+    name: apply (dump, then migrate)
+    needs: plan
+    if: ${{ github.ref == 'refs/heads/feature/v2' && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - name: Exact ref check (feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: production jobs run from feature/v2 only" >&2; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: npm ci (no install scripts)
+        run: npm ci --ignore-scripts
+      - name: Install age (pinned release, SHA-256 verified)
+        run: bash ops/bin/install-age.sh
+      - name: Target guard (the production project only; masks the database password)
+        env:
+          PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: node scripts/prod/migrate.mjs guard
+      - name: On-demand FT-02 dump before the change (skipped only on an empty project)
+        env:
+          PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          BACKUP_AGE_RECIPIENTS: ${{ vars.PRODUCTION_BACKUP_AGE_RECIPIENTS }}
+          BACKUP_S3_ENDPOINT: ${{ vars.PRODUCTION_BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_BUCKET: ${{ vars.PRODUCTION_BACKUP_S3_BUCKET }}
+          BACKUP_S3_REGION: ${{ vars.PRODUCTION_BACKUP_S3_REGION }}
+          BACKUP_S3_PREFIX: pre-migrate/
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.PRODUCTION_BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.PRODUCTION_BACKUP_S3_SECRET_ACCESS_KEY }}
+          STORAGE_S3_ENDPOINT: ${{ vars.PRODUCTION_STORAGE_S3_ENDPOINT }}
+          STORAGE_S3_REGION: ${{ vars.PRODUCTION_STORAGE_S3_REGION }}
+          STORAGE_S3_KEY_ID: ${{ secrets.PRODUCTION_STORAGE_S3_KEY_ID }}
+          STORAGE_S3_SECRET: ${{ secrets.PRODUCTION_STORAGE_S3_SECRET }}
+        run: node scripts/prod/migrate.mjs dump
+      - name: Apply the migrations
+        env:
+          PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: node scripts/prod/migrate.mjs apply
+      - name: Verify nothing is pending
+        env:
+          PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: node scripts/prod/migrate.mjs verify

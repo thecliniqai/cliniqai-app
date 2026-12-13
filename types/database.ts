@@ -2394,6 +2394,7 @@ export type Database = {
           api_v1_enabled: boolean;
           credit_notes_reported_through_fy: string | null;
           enabled_specialties: string[];
+          environment: string;
           gst_retention_months: number;
           id: boolean;
           lock_window_days: number;
@@ -2415,6 +2416,7 @@ export type Database = {
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
           enabled_specialties?: string[];
+          environment?: string;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2435,6 +2437,7 @@ export type Database = {
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
           enabled_specialties?: string[];
+          environment?: string;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;

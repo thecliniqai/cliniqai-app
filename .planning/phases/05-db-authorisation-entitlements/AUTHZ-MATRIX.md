@@ -6,7 +6,7 @@ the matrix and run `npm run authz:gen`. Every cell below is one pgTAP assertion 
 (principals in a locked, onboarding or none clinic A), run against a synthetic tenant-A row. The platform surface
 and `billing_internal` (V2-14, D-3) are at the end, from `authz_surfaces.test.sql`.
 
-Cells: 16368 table/storage cells (93 targets x 4 operations x 44 principals: 9300 at full access, 7068 at locked/onboarding/none), 568 platform cells (81 functions x 8 callers), and the billing_internal sweep (2 principals x functions and tables, from the live catalogue).
+Cells: 16368 table/storage cells (93 targets x 4 operations x 44 principals: 9300 at full access, 7068 at locked/onboarding/none), 576 platform cells (82 functions x 8 callers), and the billing_internal sweep (2 principals x functions and tables, from the live catalogue).
 
 Legend: `Y` admitted (row visible / inserted / affected) · `-` filtered by RLS (0 rows) · `X` refused with 42501
 (no privilege, RLS WITH CHECK or a guard trigger).
@@ -587,6 +587,7 @@ Callers:
 | `platform.run_lifecycle_now(uuid)` | adminAal2 | X | X | X | X | X | X | X | Y |
 | `platform.set_comp(uuid, timestamp with time zone, text, uuid)` | adminAal2 | X | X | X | X | X | X | X | Y |
 | `platform.set_coupon_status(uuid, text, text, uuid)` | adminAal2 | X | X | X | X | X | X | X | Y |
+| `platform.set_environment(text, text, uuid)` | adminAal2 | X | X | X | X | X | X | X | Y |
 | `platform.set_plan_entitlement(text, text, boolean, bigint, text, uuid)` | adminAal2 | X | X | X | X | X | X | X | Y |
 | `platform.set_plan_terms(text, integer, integer, integer, text, uuid)` | adminAal2 | X | X | X | X | X | X | X | Y |
 | `platform.set_product_availability(text, boolean, text, uuid)` | adminAal2 | X | X | X | X | X | X | X | Y |

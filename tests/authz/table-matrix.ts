@@ -1972,6 +1972,8 @@ export const PLATFORM_FUNCTIONS: Readonly<Record<string, PlatformRule>> = {
   "platform.run_lifecycle_now(uuid)": adminAal2,
   "platform.set_comp(uuid, timestamp with time zone, text, uuid)": adminAal2,
   "platform.set_coupon_status(uuid, text, text, uuid)": adminAal2,
+  // V2-15 15-01 (000205): marks the database staging or production (one-way to production).
+  "platform.set_environment(text, text, uuid)": adminAal2,
   "platform.set_plan_entitlement(text, text, boolean, bigint, text, uuid)": adminAal2,
   "platform.set_plan_terms(text, integer, integer, integer, text, uuid)": adminAal2,
   "platform.set_product_availability(text, boolean, text, uuid)": adminAal2,
