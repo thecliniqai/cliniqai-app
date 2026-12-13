@@ -97,6 +97,8 @@ jobs:
           BACKUP_S3_BUCKET: ${{ vars.PRODUCTION_BACKUP_S3_BUCKET }}
           BACKUP_S3_REGION: ${{ vars.PRODUCTION_BACKUP_S3_REGION }}
           BACKUP_S3_PREFIX: pre-migrate/
+          # Object Lock bucket (docs/ops/backup-restore.md): the upload must send a checksum (backup.sh BACKUP_S3_CHECKSUM).
+          BACKUP_S3_CHECKSUM: when_supported
           BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.PRODUCTION_BACKUP_S3_ACCESS_KEY_ID }}
           BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.PRODUCTION_BACKUP_S3_SECRET_ACCESS_KEY }}
           STORAGE_S3_ENDPOINT: ${{ vars.PRODUCTION_STORAGE_S3_ENDPOINT }}
