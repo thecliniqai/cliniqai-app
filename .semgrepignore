@@ -6,6 +6,8 @@ coverage/
 playwright-report/
 test-results/
 lint-fixtures/
+# V2-14 F-7: the vendored community packs are rule definitions (their secrets patterns match themselves), not code.
+semgrep/vendor/
 docs/
 .planning/
 types/database.ts

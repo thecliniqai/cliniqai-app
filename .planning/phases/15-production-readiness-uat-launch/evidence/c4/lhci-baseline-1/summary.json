@@ -1,0 +1,114 @@
+{
+  "tool": "@lhci/cli 0.15.1 / lighthouse 12.6.1",
+  "chromium": "chromium-1243",
+  "settings": "Lighthouse mobile defaults (simulated slow 4G, 4x CPU), 3 runs per route, medians; BASELINE run: every route report-only",
+  "budgets": "Targets (warn, every route): PWA_STRATEGY §3.9, LCP ≤ 2500 ms, TBT ≤ 300 ms, CLS ≤ 0.1, ≤ 2 font files",
+  "blockingBudgets": {},
+  "notes": [
+    "Chrome runs with --host-resolver-rules mapping every non-loopback host to NOTFOUND: Turnstile on /login loads nothing.",
+    "Signed-in routes run in a Chrome holding the role's session in its cookie jar (page, workers and service worker send it); every report is scrubbed of session values before upload."
+  ],
+  "routes": [
+    {
+      "route": "/login",
+      "role": "signed out",
+      "performanceScore": 0.86,
+      "accessibilityScore": 1,
+      "blocking": false,
+      "lcpMs": 3482,
+      "tbtMs": 286,
+      "cls": 0.021,
+      "scriptBytes": 313692,
+      "fontFiles": 2,
+      "medians": {
+        "largest-contentful-paint": 3482.28585,
+        "total-blocking-time": 286.00000000000045,
+        "cumulative-layout-shift": 0.02109622853685694,
+        "resource-summary:script:size": 313692,
+        "resource-summary:font:count": 2
+      },
+      "blockedOffMachineRequests": [
+        "challenges.cloudflare.com"
+      ],
+      "failures": [],
+      "warnings": [
+        "largest-contentful-paint: 3482.28585 > 2500"
+      ]
+    },
+    {
+      "route": "/today",
+      "role": "owner",
+      "performanceScore": 0.32,
+      "accessibilityScore": 1,
+      "blocking": false,
+      "lcpMs": 5837,
+      "tbtMs": 2269,
+      "cls": 0.365,
+      "scriptBytes": 502087,
+      "fontFiles": 2,
+      "medians": {
+        "largest-contentful-paint": 5836.60065,
+        "total-blocking-time": 2268.77315,
+        "cumulative-layout-shift": 0.3645749580301047,
+        "resource-summary:script:size": 502087,
+        "resource-summary:font:count": 2
+      },
+      "blockedOffMachineRequests": [],
+      "failures": [],
+      "warnings": [
+        "largest-contentful-paint: 5836.60065 > 2500",
+        "total-blocking-time: 2268.77315 > 300",
+        "cumulative-layout-shift: 0.3645749580301047 > 0.1"
+      ]
+    },
+    {
+      "route": "/patients",
+      "role": "owner",
+      "performanceScore": 0.76,
+      "accessibilityScore": 1,
+      "blocking": false,
+      "lcpMs": 2416,
+      "tbtMs": 1142,
+      "cls": 0,
+      "scriptBytes": 482462,
+      "fontFiles": 2,
+      "medians": {
+        "largest-contentful-paint": 2415.7384,
+        "total-blocking-time": 1142.18325,
+        "cumulative-layout-shift": 0,
+        "resource-summary:script:size": 482462,
+        "resource-summary:font:count": 2
+      },
+      "blockedOffMachineRequests": [],
+      "failures": [],
+      "warnings": [
+        "total-blocking-time: 1142.18325 > 300"
+      ]
+    },
+    {
+      "route": "/consultation/[id]",
+      "role": "doctor",
+      "performanceScore": 0.72,
+      "accessibilityScore": 1,
+      "blocking": false,
+      "lcpMs": 3631,
+      "tbtMs": 745,
+      "cls": 0,
+      "scriptBytes": 564306,
+      "fontFiles": 2,
+      "medians": {
+        "largest-contentful-paint": 3630.5598999999997,
+        "total-blocking-time": 744.5000000000009,
+        "cumulative-layout-shift": 0,
+        "resource-summary:script:size": 564306,
+        "resource-summary:font:count": 2
+      },
+      "blockedOffMachineRequests": [],
+      "failures": [],
+      "warnings": [
+        "largest-contentful-paint: 3630.5598999999997 > 2500",
+        "total-blocking-time: 744.5000000000009 > 300"
+      ]
+    }
+  ]
+}

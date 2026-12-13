@@ -230,7 +230,14 @@ function loadBillingDocument(requestId: string): NextResponse {
 
 /** Exact paths that never carry a user session: no cookie refresh, no default-deny redirect (they are `/api`). */
 // V2-13b 13B-01: the Razorpay webhook is server to server (HMAC-authenticated, never a session), so it skips the refresh too.
-const SESSIONLESS_PATHS: ReadonlySet<string> = new Set(["/api/health", "/api/ready", "/api/jobs/run", "/api/webhooks/razorpay"]);
+// V2-14 F-1: CSP violation reports are anonymous by design (the browser posts them); no session refresh, no cookie written.
+const SESSIONLESS_PATHS: ReadonlySet<string> = new Set([
+  "/api/health",
+  "/api/ready",
+  "/api/jobs/run",
+  "/api/webhooks/razorpay",
+  "/api/csp-report",
+]);
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;

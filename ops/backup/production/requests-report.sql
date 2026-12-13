@@ -1,0 +1,11 @@
+-- Production backup: report one on-demand request ok (V2-13c D-5, 13C-P3; V2-15 15-04). Run by run-backup.sh through
+-- ops/bin/psql-restricted.sh only AFTER the archive was uploaded.
+--
+-- psql variables (validated by run-backup.sh, used quoted):
+--   request_id   a uuid listed by requests-pending.sql before the dump started
+--   note         "dump <object key>" (a UTC timestamp name; no clinic or patient data), at most 200 characters
+--
+-- public.backup_request_report_system (migration 000190) is the only writer: a single UPDATE ... WHERE status =
+-- 'pending', so the first report wins and any repeat (a retried build, the other project's overlapping run) changes
+-- nothing. That conditional transition is the atomic claim; reporting is idempotent.
+select public.backup_request_report_system(:'request_id'::uuid, true, :'note');

@@ -25,6 +25,14 @@ const RAZORPAY_CONNECT = ["https://api.razorpay.com", "https://lumberjack.razorp
 const TURNSTILE = "https://challenges.cloudflare.com";
 
 /**
+ * V2-14 F-1: where the browser posts violation reports (`app/api/csp-report/route.ts`): `report-uri` (every browser) and
+ * `report-to` the `Reporting-Endpoints` group {@link CSP_REPORT_GROUP} (Reporting API). Same origin, relative to the page.
+ */
+export const CSP_REPORT_PATH = "/api/csp-report";
+export const CSP_REPORT_GROUP = "csp";
+export const REPORTING_ENDPOINTS_HEADER = "reporting-endpoints";
+
+/**
  * Pages whose URL carries a token or names a patient, or that start onboarding: `Referrer-Policy: no-referrer`, so not
  * even the origin is sent when a link leaves the app. Token pages (`/r/`, `/reschedule/`, `/join`, `/reports/view`) are
  * also never stored by a cache.
@@ -86,6 +94,17 @@ function supabaseSources(supabaseUrl: string): { http: string[]; ws: string[] } 
   }
 }
 
+/**
+ * The cross-origin hosts the policy names (Supabase, Razorpay, Turnstile): a CSP report names a blocked URL of one of these
+ * by its origin; any other cross-origin URL is stored only as `cross-origin` (lib/security/csp-report.ts).
+ */
+export function cspKnownOrigins(supabaseUrl: string): string[] {
+  const supabase = supabaseSources(supabaseUrl);
+  return [...supabase.http, ...supabase.ws, RAZORPAY_SCRIPT, RAZORPAY_FRAME, ...RAZORPAY_CONNECT, TURNSTILE].filter(
+    (origin, i, all) => all.indexOf(origin) === i,
+  );
+}
+
 export interface PolicyInput {
   nonce: string;
   pathname: string;
@@ -115,6 +134,8 @@ export function contentSecurityPolicy({ nonce, pathname, supabaseUrl, dev = fals
     ["base-uri", ["'none'"]],
     ["form-action", ["'self'"]],
     ["frame-ancestors", ["'none'"]],
+    ["report-uri", [CSP_REPORT_PATH]],
+    ["report-to", [CSP_REPORT_GROUP]],
   ];
   return directives.map(([name, sources]) => `${name} ${sources.join(" ")}`).join("; ");
 }
@@ -138,6 +159,7 @@ export function pageSecurityHeaders(input: PolicyInput): Record<string, string> 
     // Razorpay's checkout opens bank and UPI pages in popups that report back to the opener.
     "cross-origin-opener-policy": isBillingPage(pathname) ? "same-origin-allow-popups" : "same-origin",
     "x-frame-options": "DENY",
+    [REPORTING_ENDPOINTS_HEADER]: `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`,
   };
   if (matchesPrefix(pathname, TOKEN_PAGE_PREFIXES)) {
     headers["cache-control"] = "private, no-cache, no-store, must-revalidate, max-age=0";

@@ -14,6 +14,8 @@ GSTIN is a paid-launch (G7) item.
   Cancellation, Pricing, Contact). If KYC is late, skip to section 7 (comp fallback) and tell Claude in writing.
 - Production Supabase project built from migrations and bootstrapped (`docs/runbooks/production-setup.md`).
 - Production Vercel project exists; deployments use the production environment.
+- `/api/ready` (`docs/runbooks/uptime.md`) reports `providers.billing` as the key MODE only (`live`, `test` or `off`,
+  from the key id prefix); it never shows a key. After section 1 it must read `live`.
 
 ## 1. Live keys and webhook secret
 
@@ -21,7 +23,7 @@ GSTIN is a paid-launch (G7) item.
 2. Put the key id and key secret **only** into the Vercel production environment and your password manager. The app
    refuses any `rzp_test_` key when the environment is production (15-01 guard), so a wrong paste fails the deploy
    instead of charging in test mode.
-3. Webhooks > Add: URL `https://<production-domain><billing webhook path>` (the Razorpay route added by V2-13b; read the path from `app/api/webhooks/`), a new random secret
+3. Webhooks > Add: URL `https://<production-domain>/api/webhooks/razorpay` (the V2-13b route `app/api/webhooks/razorpay/route.ts`), a new random secret
    (`openssl rand -hex 32`, never reused from staging), and the events the app handles (the list is in
    `docs/runbooks/subscriptions-sql.md` and the billing webhook handler; at minimum the `subscription.*` and
    `payment.*` and `refund.*` families). Put the secret in the Vercel production environment and the password manager.
@@ -36,8 +38,9 @@ GSTIN is a paid-launch (G7) item.
 
 ```sql
 -- placeholders only; replace <...> before running
--- same call shape as docs/runbooks/subscriptions-sql.md; the amount is 176882 paise (check the units there)
-select platform.create_plan_price('standard', 'flat_recurring', <amount per that runbook>, <GST basis points>, false,
+-- call shape of docs/runbooks/subscriptions-sql.md: the base amount is GST-exclusive paise (149900 = Rs 1,499) and the
+-- tax rate is in basis points (1800 = 18 %), so the charge amount is 149900 x 1.18 = 176882 paise, the Razorpay plan's amount.
+select platform.create_plan_price('standard', 'flat_recurring', 149900, 1800, false,
                                   '<live plan id>', '<effective-from timestamp>', p_actor => '<admin_user_id>');
 ```
 
@@ -53,18 +56,30 @@ from public.plan_prices;
 ## 3. Webhook delivery check
 
 1. Dashboard > Webhooks > the production webhook > Send test event (or let the section 4 payment produce events).
-2. In the production SQL editor run the verify query and paste the result into
-   `.planning/phases/15-production-readiness-uat-launch/15-LIVE-PAYMENTS-CHECKLIST.md`:
+2. In the production SQL editor (as `postgres`) run the verify query against the V2-13b ledger
+   `billing_internal.provider_webhook_events` (migration 000180; one row per `x-razorpay-event-id`). Ids, types and
+   flags only, never the `payload` column (`node scripts/prod/verify-webhook-delivery.mjs --print` prints the same steps):
 
 ```sql
--- table and column names are those of the V2-13b billing webhook ledger (provider event id, type, signature result,
--- time); adjust to the merged migration. Select ids and flags only, never payloads.
-select * from <billing webhook events table> order by <received time> desc limit 10;
+select event_id, event_type, signature_valid, received_at, processed_at, last_error
+  from billing_internal.provider_webhook_events
+ order by received_at desc
+ limit 20;
 ```
 
-3. `node scripts/prod/verify-webhook-delivery.mjs <pasted-rows-file>` (15-02 code part; not yet in the repo, see
-   15-NOTES.md) confirms every row has `signature_valid = true` and that no event id repeats. Until it exists, check
-   the same two facts by eye.
+3. Copy the result grid into a local file outside the repository (for example `~/webhook-rows.txt`; the grid as shown,
+   or Export > CSV/JSON), save the body of `https://<production-domain>/api/ready` to `~/ready.json`, and run:
+
+```
+node scripts/prod/verify-webhook-delivery.mjs ~/webhook-rows.txt --ready-file ~/ready.json
+```
+
+   It reads only those files (it connects to nothing). It passes when at least one row was delivered, every row has
+   `signature_valid = true`, no event id repeats and `/api/ready` reports the billing key mode `live`. It refuses the
+   whole paste (exit 2, a reason code such as `secret_shaped_input:razorpay_key`, the value never printed) if anything
+   in it looks like a key, a secret, a token, an address or a phone number, or if a `payload` column was pasted. Paste
+   only its summary lines into `.planning/phases/15-production-readiness-uat-launch/15-LIVE-PAYMENTS-CHECKLIST.md`, then
+   delete the local files.
 
 ## 4. Live Rs 5 mandate test (UPI app and card)
 
@@ -91,14 +106,16 @@ Use the PO's **own test clinic** on production (an owner account you control, ne
 
 ## 6. Campaign and codes
 
-See `docs/runbooks/uat.md` (campaign and codes) and the `uat-campaign.sql` in the 15-06 code part. Codes are never put
+See `docs/runbooks/uat.md` (campaign and codes) and `docs/runbooks/uat-campaign.sql`. Codes are never put
 in this repository, chat, logs or tickets.
 
 ## 7. Comp fallback if live mode is late (SUB section 14.8)
 
 If KYC or the live plan is not ready by UAT start, the PO chooses **comp access** in writing (chat message, dated).
-Then, for each UAT clinic: grant `comp_until` = the UAT exit date through `platform.*` (snippet in
-`docs/runbooks/subscriptions-sql.md`), no provider subscription is created, and the billing page shows "UAT access".
+Then, for each UAT clinic: grant `comp_until` = the UAT exit date through `platform.set_comp` (migration 000085;
+snippet in `docs/runbooks/subscriptions-sql.md` "Comp a pilot clinic"):
+`select platform.set_comp('<tenant_id>', '<UAT exit date>', 'uat comp: live mode late', p_actor => '<admin_user_id>');`
+No provider subscription is created, and the billing page shows "UAT access".
 The line "Razorpay live" in the G6 checklist is then satisfied by that written decision, and live mode becomes a
 **G7** (paid launch) blocker. Redo sections 1 to 5 before G7.
 
@@ -113,9 +130,9 @@ The line "Razorpay live" in the G6 checklist is then satisfied by that written d
 ## Verify block (paste back, ids only)
 
 ```
-live key prefix check: key id starts with rzp_live_ (yes/no)
+live key mode: /api/ready providers.billing = live (yes/no)
 live_ids / test_like_ids: <n> / <n>
-webhook rows checked: <n>, all signature_valid: yes/no
+webhook rows checked: <n>, all signature_valid: yes/no   (verify-webhook-delivery: PASS/FAIL)
 upi mandate subscription id, refund id: <ids>
 card mandate subscription id, refund id: <ids>
 cancel-at-period-end subscription id: <id>

@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { psql } from "../helpers/sql";
+import { spawnAsync } from "../helpers/spawn-async";
 
 const ROOT = path.resolve(__dirname, "../..");
 const BACKUP = path.join(ROOT, "ops/backup/backup.sh");
@@ -57,10 +58,11 @@ let st: Record<string, string>;
 let recipients: string[] = [];
 let maxIdBefore = "0";
 
+// Async (spawnAsync): this file's children run for over a minute in total; a synchronous run froze the Vitest worker past its
+// 60 s RPC timeout (V2-14 fix round, item 9).
 function aws(args: string[]) {
-  return spawnSync(path.join(ROOT, "ops/bin/aws-docker.sh"), [...args, "--endpoint-url", st.STORAGE_S3_URL], {
+  return spawnAsync(path.join(ROOT, "ops/bin/aws-docker.sh"), [...args, "--endpoint-url", st.STORAGE_S3_URL], {
     cwd: tmp,
-    encoding: "utf8",
     env: {
       PATH: process.env.PATH,
       HOME: tmp,
@@ -76,9 +78,8 @@ function aws(args: string[]) {
 }
 
 function backup(overrides: Record<string, string> = {}) {
-  return spawnSync("bash", [BACKUP], {
+  return spawnAsync("bash", [BACKUP], {
     cwd: ROOT,
-    encoding: "utf8",
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
@@ -102,13 +103,13 @@ function backup(overrides: Record<string, string> = {}) {
   });
 }
 
-const archives = () =>
-  aws(["s3", "ls", `s3://${TARGET_BUCKET}/local/`]).stdout.split("\n").map((l) => l.trim().split(/\s+/)[3]).filter((k) => k?.endsWith(".tar.age"));
+const archives = async () =>
+  (await aws(["s3", "ls", `s3://${TARGET_BUCKET}/local/`])).stdout.split("\n").map((l) => l.trim().split(/\s+/)[3]).filter((k) => k?.endsWith(".tar.age"));
 
 const lastRun = () =>
   psql(`select status || '|' || coalesce(object_key, '') || '|' || coalesce(error_code, '') || '|' || coalesce(manifest_counts::text, '') from ops.backup_runs where id > ${maxIdBefore} order by id desc limit 1`)[0];
 
-beforeAll(() => {
+beforeAll(async () => {
   st = stackStatus();
   for (const name of ["DB_URL", "STORAGE_S3_URL", "S3_PROTOCOL_ACCESS_KEY_ID", "S3_PROTOCOL_ACCESS_KEY_SECRET", "S3_PROTOCOL_REGION"]) {
     if (!st[name]) throw new Error(`local stack status has no ${name}`);
@@ -118,35 +119,35 @@ beforeAll(() => {
     execFileSync(AGE_KEYGEN, ["-o", path.join(tmp, `${k}.key`)], { stdio: "ignore" });
   }
   recipients = ["primary", "breakglass"].map((k) => execFileSync(AGE_KEYGEN, ["-y", path.join(tmp, `${k}.key`)], { encoding: "utf8" }).trim());
-  for (const b of [SRC_BUCKET, TARGET_BUCKET]) aws(["s3", "rb", `s3://${b}`, "--force"]);
-  for (const b of [SRC_BUCKET, TARGET_BUCKET]) expect(aws(["s3", "mb", `s3://${b}`]).status).toBe(0);
+  for (const b of [SRC_BUCKET, TARGET_BUCKET]) await aws(["s3", "rb", `s3://${b}`, "--force"]);
+  for (const b of [SRC_BUCKET, TARGET_BUCKET]) expect((await aws(["s3", "mb", `s3://${b}`])).status).toBe(0);
   fs.writeFileSync(path.join(tmp, "object.bin"), content);
-  expect(aws(["s3", "cp", path.join(tmp, "object.bin"), `s3://${SRC_BUCKET}/${OBJECT_NAME}`, "--only-show-errors"]).status).toBe(0);
+  expect((await aws(["s3", "cp", path.join(tmp, "object.bin"), `s3://${SRC_BUCKET}/${OBJECT_NAME}`, "--only-show-errors"])).status).toBe(0);
   maxIdBefore = psql("select coalesce(max(id), 0) from ops.backup_runs")[0];
 }, 120_000);
 
-afterAll(() => {
-  if (st) for (const b of [SRC_BUCKET, TARGET_BUCKET]) aws(["s3", "rb", `s3://${b}`, "--force"]);
+afterAll(async () => {
+  if (st) for (const b of [SRC_BUCKET, TARGET_BUCKET]) await aws(["s3", "rb", `s3://${b}`, "--force"]);
   psql(`delete from ops.backup_runs where id > ${maxIdBefore}`);
   fs.rmSync(tmp, { recursive: true, force: true });
 }, 120_000);
 
 describe("backup.sh BACKUP_ENV=local (dump + Storage sync + age + upload to the stand-in)", () => {
-  it("uploads an age archive that only the two recipients' keys open, holding the dump, the objects and the manifest", () => {
+  it("uploads an age archive that only the two recipients' keys open, holding the dump, the objects and the manifest", async () => {
     const digestOut = path.join(tmp, "archive-digest.json");
     const summary = path.join(tmp, "step-summary.md");
-    const r = backup({ BACKUP_DIGEST_OUT: digestOut, GITHUB_STEP_SUMMARY: summary });
+    const r = await backup({ BACKUP_DIGEST_OUT: digestOut, GITHUB_STEP_SUMMARY: summary });
     const output = r.stdout + r.stderr;
     expect(r.status, output.slice(-2000)).toBe(0);
     expect(output).toMatch(/backup\.encrypted age_header=ok bytes=\d+ sha256=[0-9a-f]{64}/);
     expect(output).not.toContain(st.S3_PROTOCOL_ACCESS_KEY_SECRET);
     expect(output).not.toMatch(/postgres(ql)?:\/\//);
 
-    const keys = archives();
+    const keys = await archives();
     expect(keys).toHaveLength(1);
     expect(keys[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{6}Z\.tar\.age$/);
     const archive = path.join(tmp, "archive.tar.age");
-    expect(aws(["s3", "cp", `s3://${TARGET_BUCKET}/local/${keys[0]}`, archive, "--only-show-errors"]).status).toBe(0);
+    expect((await aws(["s3", "cp", `s3://${TARGET_BUCKET}/local/${keys[0]}`, archive, "--only-show-errors"])).status).toBe(0);
 
     // Ciphertext: the age header, and neither the dump's SQL nor the object's bytes in the clear.
     const bytes = fs.readFileSync(archive);
@@ -201,14 +202,14 @@ describe("backup.sh BACKUP_ENV=local (dump + Storage sync + age + upload to the 
     expect(output).toContain(`sha256=${digest}`);
   }, 180_000);
 
-  it("a failed step exits non-zero, records a `failed` row with a machine code and uploads nothing", () => {
-    const before = archives().length;
-    const r = backup({ STORAGE_S3_SECRET: randomBytes(16).toString("hex") });
+  it("a failed step exits non-zero, records a `failed` row with a machine code and uploads nothing", async () => {
+    const before = (await archives()).length;
+    const r = await backup({ STORAGE_S3_SECRET: randomBytes(16).toString("hex") });
     expect(r.status).not.toBe(0);
     expect(r.status).not.toBe(2);
     expect(r.stdout).toMatch(/backup\.failed error_code=storage_failed env=local/);
     const [status, objectKey, errorCode] = lastRun().split("|");
     expect([status, objectKey, errorCode]).toEqual(["failed", "", "storage_failed"]);
-    expect(archives()).toHaveLength(before);
+    expect(await archives()).toHaveLength(before);
   }, 180_000);
 });

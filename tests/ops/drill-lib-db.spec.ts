@@ -11,7 +11,7 @@
  *     whose own setting says off (ALTER DATABASE … SET, as a restored archive could leave it). The restricted session
  *     runs with the setting on whatever the database says; counts.sql takes the keys as one quoted variable and matches
  *     them against the catalog, so the key is just a name that matches no table; the command never runs.
- *   - The rewritten checks file (no `\set`, no `\gset`) passes all 13 checks through the restricted session.
+ *   - The rewritten checks file (no `\set`, no `\gset`) passes all 18 checks through the restricted session.
  *   - The restore role cannot run `COPY … PROGRAM` or grant itself the role that allows it (L-F's server-side control).
  *
  * Synthetic SQL in a temp dir outside the repository; every shell command in a value is a harmless `echo`. The scratch
@@ -135,7 +135,7 @@ describe("drill-lib.sh: every drill session is restricted and archive values rea
     expect(fs.existsSync(path.join(tmp, "tap-bad.out"))).toBe(false);
   });
 
-  it("the checks file (no meta-command) passes all 13 checks through the restricted session with the live counts", () => {
+  it("the checks file (no meta-command) passes all 18 checks through the restricted session with the live counts", () => {
     fs.copyFileSync(path.join(ROOT, "supabase/tests/restore_drill_checks.sql"), path.join(tmp, "restore_drill_checks.sql"));
     const c = liveCounts();
     const r = lib(dbUrl, [
@@ -146,7 +146,7 @@ describe("drill-lib.sh: every drill session is restricted and archive values rea
     ]);
     expect(r.status, r.stderr).toBe(0);
     const tap = r.stdout.split("\n");
-    expect(tap.filter((l) => l.startsWith("ok "))).toHaveLength(13);
+    expect(tap.filter((l) => l.startsWith("ok "))).toHaveLength(18);
     expect(tap.filter((l) => l.startsWith("not ok"))).toEqual([]);
     // No id is printed (the probe ids live in transaction-local settings).
     expect(r.stdout).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);

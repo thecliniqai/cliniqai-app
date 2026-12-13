@@ -264,6 +264,28 @@
  *           (127 database files; measured on the lane stack after a db reset).
  *  14922 — PR-1 lane A2 (000200 CLQ-16 reminder lock): 14908 + clq16_reminder_lock 14 (new file, required) = 14922 (128 database
  *           files; measured on the lane stack after a db reset).
+ *  15006 — PR-2 lane B3 (000201 security fixes, 000202 contract cleanup): 14922 + security_fixes_14 62 + session_liveness_14 22 (both
+ *           new, required) = 15006 (130 database files; measured on the lane stack after a db reset; counts of the edited files unchanged;
+ *           the lead recomputes after merging B1's generated matrix, 22198 on v2/phase-14-close).
+ *  22315 — PR-2 integration (000203): B1's matrix 22198 (14922 - authz_matrix 9672 + authz_matrix 9300 + authz_matrix_access 7068
+ *           + authz_surfaces 570 + access_lock_rls 10) + B3's 84 (security_fixes_14 62, session_liveness_14 22) + authz_matrix 18
+ *           (9300 -> 9318: the D-9 revoked-session cells; the clinical_notes / queue_tokens UPDATE cells turn rpc_only, same count)
+ *           + security_fixes_b_14 14 (new, required) + schedule_range 1 (87 -> 88: case 19c) = 22315 (133 database files;
+ *           measured on the integration stack after a db reset). REQUIRED_FILES + authz_matrix_access, authz_surfaces (B1),
+ *           security_fixes_b_14.
+ *  22386 — PR-2 fix round (000204): 22315 + review_fixes_14 71 (new, required: ADV-01/02 column-write cells, ADV-04, ADV-03
+ *           CSP cap, 45-minute DST overlap) = 22386 (134 database files; measured on the integration stack after a db reset;
+ *           actor_bindings_audit, ai_quota, definer_functions, front_desk_review_fixes and reverify_integrity restate one
+ *           expectation each for the column grant, same counts). REQUIRED_FILES + review_fixes_14.
+ *  22435 — PR-3 lane C1 (000205 production guards): 22386 + production_guards 41 (new, required: environment column, the
+ *           test-looking plan id predicate, both guard triggers, platform.set_environment actor rule / audit / one-way) +
+ *           authz_surfaces 8 (570 -> 578: platform.set_environment x the 8 platform callers, generated) = 22435 (135 database
+ *           files; measured on the lane stack after a db reset; platform_rpcs and definer_functions keep their counts).
+ *           REQUIRED_FILES + production_guards. Lane C5 may add 000206; the lead re-measures after merging.
+ *  22469 — PR-3 integration (000205 + 000206): 22435 + uat_help_support 26 (new, required: support columns and checks,
+ *           public.help_support membership gate, platform.set_support_settings actor rule / audit) + authz_surfaces 8
+ *           (578 -> 586: platform.set_support_settings x the 8 platform callers, generated) = 22469 (136 database files;
+ *           measured on the integration stack offset 600 after a db reset). REQUIRED_FILES + uat_help_support.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -275,7 +297,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 14922;
+export const FLOOR = 22469;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -488,6 +510,19 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/clq19_multi_role.test.sql",
   // PR-1 lane A2 (000200)
   "supabase/tests/database/clq16_reminder_lock.test.sql",
+  // PR-2 lane B3 (000201): the V2-14 security fixes and the D-9 session liveness.
+  "supabase/tests/database/security_fixes_14.test.sql",
+  "supabase/tests/database/session_liveness_14.test.sql",
+  // PR-2 lane B1 (V2-14 D-3): the access-level shard of the generated matrix and the platform / billing_internal surfaces.
+  "supabase/tests/database/authz_matrix_access.test.sql",
+  "supabase/tests/database/authz_surfaces.test.sql",
+  // PR-2 integration (000203): the client-error limiter and the 09E N7 DST gap.
+  "supabase/tests/database/security_fixes_b_14.test.sql",
+  // PR-2 fix round (000204): the adversarial review fixes (ADV-01..04) and the DST slot overlap.
+  "supabase/tests/database/review_fixes_14.test.sql",
+  // PR-3 lane C1 (000205).
+  "supabase/tests/database/production_guards.test.sql",
+  "supabase/tests/database/uat_help_support.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

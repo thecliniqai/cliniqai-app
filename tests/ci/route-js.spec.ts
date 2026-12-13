@@ -42,8 +42,12 @@ interface Report {
 const tmpDir = (prefix: string) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 function run(next: string, ...extra: string[]) {
+  return runWith(BUDGETS, next, ...extra);
+}
+
+function runWith(budgets: string, next: string, ...extra: string[]) {
   const out = tmpDir("route-js-out-");
-  const r = runNodeChecker("route-js.mjs", ["--next", next, "--budgets", BUDGETS, "--out", out, ...extra]);
+  const r = runNodeChecker("route-js.mjs", ["--next", next, "--budgets", budgets, "--out", out, ...extra]);
   const jsonFile = path.join(out, "route-js.json");
   const report = fs.existsSync(jsonFile) ? (JSON.parse(fs.readFileSync(jsonFile, "utf8")) as Report) : null;
   const md = fs.existsSync(path.join(out, "route-js.md")) ? fs.readFileSync(path.join(out, "route-js.md"), "utf8") : null;
@@ -142,10 +146,97 @@ describe("route-js report", () => {
     expect(r.stderr).toContain(`route-js: cannot read ${file}: process is not defined`);
   });
 
-  it("the repository budgets are PWA_STRATEGY §3.9: 200 kB Today and Consult, 150 kB every other route", () => {
+  it("--enforce exits 0 when every route is within its budget, and the summary says the budgets are blocking", () => {
+    const file = path.join(tmpDir("route-js-roomy-"), "budgets.json");
+    const base = JSON.parse(fs.readFileSync(BUDGETS, "utf8")) as Record<string, unknown>;
+    fs.writeFileSync(file, JSON.stringify({ ...base, routes: { "/login": 6.7, "/consultation/[id]": 7 } }));
+    const r = runWith(file, FIXTURE, "--enforce");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("route-js: 3 route(s), 0 over budget (enforced)");
+    expect(r.md).toContain("### Route JS (first load, gzip -9; budgets blocking)");
+  });
+
+  it("--propose writes each route's measured total + 2 %, rounded up to 0.1 kB, and leaves the budgets file alone", () => {
+    const file = path.join(tmpDir("route-js-propose-"), "proposed.json");
+    const before = fs.readFileSync(BUDGETS, "utf8");
+    const r = run(FIXTURE, "--propose", file);
+    expect(r.status).toBe(0);
+    const proposal = JSON.parse(fs.readFileSync(file, "utf8")) as { margin: number; frameworkRootKb: number; routes: Record<string, number> };
+    const up = (bytes: number) => Math.ceil((bytes / 1024) * 1.02 * 10 - 1e-9) / 10;
+    expect(proposal).toEqual({
+      margin: 0.02,
+      frameworkRootKb: Number((ROOT_BYTES / 1024).toFixed(1)),
+      routes: {
+        "/": up(ROOT_BYTES + GZ.layout + GZ.shared + GZ.today), // 6091 B → 6.1
+        "/consultation/[id]": up(ROOT_BYTES + GZ.layout + GZ.shared + GZ.consult),
+        "/login": up(ROOT_BYTES + GZ.layout + GZ.login), // 6771 B → 6.8
+      },
+    });
+    expect(proposal.routes["/"]).toBe(6.1);
+    expect(proposal.routes["/login"]).toBe(6.8);
+    expect(fs.readFileSync(BUDGETS, "utf8")).toBe(before);
+  });
+
+  it("the repository budgets (V2-15 D-5) are measured ceilings far above the fixture; unlisted routes get the 150 kB target; the consult keeps its ceiling", () => {
     const report = measureRouteJs(FIXTURE) as Report;
     const budgets = Object.fromEntries(report.routes.map((row) => [row.route, row.budgetKb]));
-    expect(budgets).toEqual({ "/": 200, "/consultation/[id]": 200, "/login": 150 });
+    const repo = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/route-js-budgets.json"), "utf8")) as {
+      defaultKb: number;
+      routes: Record<string, number>;
+      ceilings: Record<string, number>;
+    };
+    expect(repo.defaultKb).toBe(150);
+    expect(budgets).toEqual({ "/": repo.routes["/"], "/consultation/[id]": 480.5, "/login": repo.routes["/login"] });
+    expect(repo.routes["/consultation/[id]"]).toBe(repo.ceilings["/consultation/[id]"]);
+    // Every budget is at least the framework root (129.5 kB at 15-05): a budget below it could never pass.
+    for (const [route, kb] of Object.entries(repo.routes)) expect(kb, route).toBeGreaterThan(129.5);
+  });
+});
+
+/** The fixture budgets plus a `ceilings` map (kB). */
+function budgetsWithCeilings(ceilings: Record<string, number>): string {
+  const file = path.join(tmpDir("route-js-ceilings-"), "budgets.json");
+  const base = JSON.parse(fs.readFileSync(BUDGETS, "utf8")) as Record<string, unknown>;
+  fs.writeFileSync(file, JSON.stringify({ ...base, ceilings }));
+  return file;
+}
+
+// /consultation/[id] in the fixture is 6657 B gz = 6.5 kB.
+describe("route-js ceilings (V2-14 14-PLAN D-7: --enforce-ceilings)", () => {
+  it("a route under its ceiling passes with --enforce-ceilings, while budgets stay report-only (/login over budget, exit 0)", () => {
+    const r = runWith(budgetsWithCeilings({ "/consultation/[id]": 6.6 }), FIXTURE, "--enforce-ceilings");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("route-js: ceiling /consultation/[id] 6.5 kB gz (ceiling 6.6) ok");
+    expect(r.stdout).toContain("route-js: 1 ceiling(s) held (enforced)");
+    expect(r.stdout).toContain("1 over budget (report-only)");
+    const row = r.report!.routes.find((x) => x.route === "/consultation/[id]") as RouteRow & { ceilingKb: number; ceilingStatus: string };
+    expect([row.ceilingKb, row.ceilingStatus]).toEqual([6.6, "ok"]);
+    expect(r.md).toContain("| `/consultation/[id]` | 6.5 | 6.6 | ok |");
+  });
+
+  it("a route over its ceiling exits 1 with --enforce-ceilings, naming route, size and ceiling", () => {
+    const r = runWith(budgetsWithCeilings({ "/consultation/[id]": 6.4 }), FIXTURE, "--enforce-ceilings");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("route-js: CEILING /consultation/[id] 6.5 kB > 6.4 kB");
+  });
+
+  it("without --enforce-ceilings a route over its ceiling is reported and the run exits 0", () => {
+    const r = runWith(budgetsWithCeilings({ "/consultation/[id]": 6.4 }), FIXTURE);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("route-js: ceiling /consultation/[id] 6.5 kB gz (ceiling 6.4) over");
+    expect(r.stderr).not.toContain("CEILING");
+  });
+
+  it("a ceiling naming a route the build does not have exits 1 with --enforce-ceilings (a gate that matches nothing)", () => {
+    const r = runWith(budgetsWithCeilings({ "/consultation/[visitId]": 480.5 }), FIXTURE, "--enforce-ceilings");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("route-js: CEILING /consultation/[visitId] is not a route of this build (broken gate)");
+    expect(r.md).toContain("| `/consultation/[visitId]` | — | 480.5 | missing from the build |");
+  });
+
+  it("the repository ceiling is the consult route at 480.5 kB (471.1 kB measured + 2 %)", () => {
+    const report = measureRouteJs(FIXTURE) as Report & { ceilings: Record<string, number> };
+    expect(report.ceilings).toEqual({ "/consultation/[id]": 480.5 });
   });
 });
 

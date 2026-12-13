@@ -40,9 +40,10 @@ MOUNT="$(cd "${PSQL_MOUNT:-$PWD}" && pwd)"
 tty_flag=()
 [[ -t 0 && -t 1 ]] && tty_flag=(-t)
 # A password-free URL (target-guard --no-password) takes its password from PGPASSWORD; both cross by name only.
-# PGCLIENTENCODING / PGOPTIONS: set by psql-restricted.sh (04-07e, N-2b), also by name.
+# PGCLIENTENCODING / PGOPTIONS: set by psql-restricted.sh (04-07e, N-2b), also by name. PGREQUIREAUTH (V2-15 15-04 R-1:
+# scram-sha-256 in the production backup, so libpq never answers a cleartext password request), also by name.
 pass=()
-for name in PGPASSWORD PGSSLMODE PGCLIENTENCODING PGOPTIONS; do
+for name in PGPASSWORD PGSSLMODE PGCLIENTENCODING PGOPTIONS PGREQUIREAUTH; do
   [[ -n "${!name:-}" ]] && pass+=(-e "$name")
 done
 

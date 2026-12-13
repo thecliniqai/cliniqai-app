@@ -1,9 +1,73 @@
 {
-  "$comment": "First-load JS budgets per app route (PWA_STRATEGY §3.9; V2-06 06-07, ruling R-5). kB = 1024 bytes of gzip -9. Report-only in V2-06; `route-js.mjs --enforce` makes them blocking at V2-15. defaultKb applies to every route not listed (shell-only routes); /_not-found and /_global-error are Next's built-in pages, API routes are excluded by the script.",
+  "$comment": "First-load JS budgets per app route (PWA_STRATEGY §3.9; V2-06 06-07, ruling R-5; V2-15 15-05, 15-PLAN D-5). kB = 1024 bytes of gzip -9. BLOCKING in CI since V2-15 (`route-js.mjs --enforce`, ci.yml build job): a route over its budget fails the build. The budgets are measured ceilings, not the §3.9 targets: each route = its total on the V2-15 PR-3 tree (59104461, `npm run build` with the CI env, framework root 129.5 kB) + 2 %, rounded up to 0.1 kB, generated from that build's route-js.json (never hand-typed); the consult keeps its V2-14 ceiling. defaultKb (the §3.9 target) applies to a route not listed: a new route fails until a measured budget is added for it in the same PR, with a reviewed reason. Never raise a budget to make a build pass without a reviewed reason; re-baseline per docs/runbooks/performance.md §1. /_not-found and /_global-error are Next built-in pages; API routes are excluded by the script.",
   "defaultKb": 150,
-  "routes": {
-    "/": 200,
-    "/consultation/[id]": 200
+  "$targetsComment": "PWA_STRATEGY §3.9 targets, kept for the record (not read by the script): 200 kB Today and Consult, 150 kB every other route. At V2-15, 47 of 49 routes are over them (the framework root alone is 129.5 kB); the gap is listed in the V2-15 C4 lane notes for the release notes.",
+  "targets": {
+    "defaultKb": 150,
+    "routes": {
+      "/": 200,
+      "/today": 200,
+      "/consultation/[id]": 200
+    }
   },
-  "exclude": ["/_not-found", "/_global-error"]
+  "routes": {
+    "/": 382.6,
+    "/billing/collections": 393.1,
+    "/billing/locked": 249,
+    "/billing/locked/staff": 193,
+    "/billing/register": 382.6,
+    "/billing/reports": 392.4,
+    "/clinic/new": 189.6,
+    "/consultation/[id]": 480.5,
+    "/dev/ui": 374.7,
+    "/diag/client-error": 383,
+    "/forgot-password": 298,
+    "/help": 382.7,
+    "/join": 219.4,
+    "/login": 302.1,
+    "/offline": 141.2,
+    "/onboarding/billing": 259,
+    "/patients": 389.3,
+    "/patients/[id]": 396.8,
+    "/patients/[id]/billing": 394.6,
+    "/patients/[id]/consent": 402.6,
+    "/patients/[id]/documents": 400.3,
+    "/patients/[id]/visits": 397,
+    "/platform": 171.2,
+    "/platform-signed-out": 143.5,
+    "/platform/coupons": 212.1,
+    "/platform/coupons/[id]": 212.1,
+    "/platform/lifecycle": 176.6,
+    "/platform/mfa": 173.5,
+    "/platform/ops": 206.2,
+    "/platform/plans": 212.7,
+    "/platform/tenants": 174.8,
+    "/platform/tenants/[id]": 214.5,
+    "/profile": 393.9,
+    "/profile/security": 390.6,
+    "/r/[token]": 164,
+    "/referrals": 394.7,
+    "/reports/view": 164,
+    "/reschedule/[token]": 172.7,
+    "/schedule": 399.4,
+    "/schedule/missed-reminders": 382.6,
+    "/settings/ai": 390.2,
+    "/settings/clinic": 399.7,
+    "/settings/integrations": 401.2,
+    "/settings/plan": 393.4,
+    "/settings/privacy": 390.6,
+    "/settings/schedules": 390.6,
+    "/settings/team": 397.4,
+    "/signup": 298.7,
+    "/today": 407.7,
+    "/visits": 393.4
+  },
+  "exclude": [
+    "/_not-found",
+    "/_global-error"
+  ],
+  "$ceilingsComment": "V2-14 14-PLAN D-7: no-regression ceilings (kB = 1024 bytes of gzip -9), blocking in CI via `route-js.mjs --enforce-ceilings` while the budgets above stay report-only until V2-15. /consultation/[id] measured 471.1 kB on the V2-14 PR-2 tree (feature/v2 CI baseline 471.0); ceiling = 471.1 + 2 % = 480.5. Never raise a ceiling to make a build pass without a reviewed reason.",
+  "ceilings": {
+    "/consultation/[id]": 480.5
+  }
 }

@@ -156,6 +156,16 @@
  *          multi-provider client (D-1); their replacements are the files above. The suite grew.
  *   unchanged — V2-13: REQUIRED_FILES + tests/privacy/lifecycle-jobs-db.spec.ts (5: audit.seal idempotent, retention.sweep with two runners,
  *          storage.delete against local Storage, concurrent claims with the fails-without probe, privacy.execute once). The suite grew.
+ *   9884 — V2-14 close (PR-2 integration, 000203): the full suite on the integration stack after a db reset had 10404 tests in 533
+ *          files, 0 skipped (14-INTEGRATION-NOTES.md); 10404 × 0.95 = 9883.8 → 9884. REQUIRED_FILES + the 19 specs PR-2 added
+ *          outside tests/e2e (B2 abuse suite, B4 CSP report / limiter / semgrep vendor check, B5 verification specs).
+ *   9919 — V2-14 close (PR-2 fix round, 000204): the full suite on the integration stack had 10441 tests in 536 files,
+ *          0 skipped (14-FIXROUND-NOTES.md); 10441 × 0.95 = 9918.95 → 9919. REQUIRED_FILES + the coverage gate spec and the
+ *          two scheduling coverage specs (D-5).
+ *  10240 — V2-15 close (PR-3 integration, 000205 + 000206): the full suite on the integration stack (offset 600) after a db reset
+ *          had 10778 tests in 553 files, 0 skipped (evidence run at b85c9814); 10778 × 0.95 = 10239.1 → 10240. REQUIRED_FILES + the
+ *          17 specs PR-3 added outside tests/e2e (C1 production env / readiness / migrate steps, C2 provider verification and ops,
+ *          C3 backups and the restore drill, C4 k6 thresholds, C5 help links and the G6 generator).
  *
  * Usage: node scripts/ci/assert-vitest-report.mjs <report.json> [--min-total <n>] [--require-files <a,b,…|none>]
  *   --require-files replaces REQUIRED_FILES (repo-relative paths); `none` disables the check (gate fixtures only).
@@ -164,7 +174,7 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-const FLOOR = 6455;
+const FLOOR = 10240;
 
 /** Security and acceptance specs that must be present with at least one passed test (IR-F5; V2-03 and V2-04 phase close). */
 const REQUIRED_FILES = [
@@ -671,6 +681,49 @@ const REQUIRED_FILES = [
   "tests/ci/ci-parallel-gates.spec.ts",
   "tests/ci/ci-parallel-classify-git.spec.ts",
   "tests/ci/ci-parallel-literals.spec.ts",
+  // V2-14 close (PR-2): the acceptance specs of lanes B2 (abuse suite), B4 (CSP report endpoint, limiter, vendored semgrep packs)
+  // and B5 (14-03 verification of the auth and DB findings; SEC-14-019/020/021/023 now un-skipped).
+  "tests/security/abuse/ai-gating-bypass.spec.ts",
+  "tests/security/abuse/coupon-bruteforce.spec.ts",
+  "tests/security/abuse/no-ai-purchase.spec.ts",
+  "tests/security/abuse/redemption-race.spec.ts",
+  "tests/security/abuse/refund-replay.spec.ts",
+  "tests/security/abuse/scribe-prompt-injection.spec.ts",
+  "tests/security/abuse/webhook-forgery.spec.ts",
+  "tests/security/csp-report-route.spec.ts",
+  "tests/security/csp-report.spec.ts",
+  "tests/ci/semgrep-vendor-check.spec.ts",
+  "tests/auth/change-password-limiter-db.spec.ts",
+  "tests/auth/verify-aal-d5-db.spec.ts",
+  "tests/auth/verify-deadlock-concurrent-write-db.spec.ts",
+  "tests/auth/verify-invite-resend-db.spec.ts",
+  "tests/auth/verify-password-limiter-db.spec.ts",
+  "tests/auth/verify-queue-token-grants-db.spec.ts",
+  "tests/auth/verify-realtime-public-channel-db.spec.ts",
+  "tests/auth/verify-session-liveness-db.spec.ts",
+  "tests/auth/verify-today-max-rows-db.spec.ts",
+  // PR-2 fix round: the G2 coverage gate (D-5) and the scheduling coverage specs (route-js.spec.ts, the D-7 ceiling, is listed above).
+  "tests/ci/coverage-summary.spec.ts",
+  "tests/scheduling/appointment-system-db.spec.ts",
+  "tests/waitlist/waitlist-service-db.spec.ts",
+  // PR-3 (V2-15): production readiness specs.
+  "tests/help/support-links.spec.ts",
+  "tests/ops/alert-drill.spec.ts",
+  "tests/ops/backup-production-run.spec.ts",
+  "tests/ops/backup-production-stack.spec.ts",
+  "tests/ops/error-events-no-ids.spec.ts",
+  "tests/ops/g6-checklist.spec.ts",
+  "tests/ops/ready-providers.spec.ts",
+  "tests/ops/realtime-sizing.spec.ts",
+  "tests/ops/restore-drill-unit.spec.ts",
+  "tests/ops/restore-drill.spec.ts",
+  "tests/ops/verify-email.spec.ts",
+  "tests/ops/verify-webhook-delivery.spec.ts",
+  "tests/perf/k6-thresholds.spec.ts",
+  "tests/prod/api-v1-default-off.spec.ts",
+  "tests/prod/env-production.spec.ts",
+  "tests/prod/production-migrate-steps.spec.ts",
+  "tests/prod/readiness-local.spec.ts",
 ];
 
 const file = process.argv[2];

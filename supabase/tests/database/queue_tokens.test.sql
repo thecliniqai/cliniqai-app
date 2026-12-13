@@ -198,10 +198,11 @@ select alike(pg_temp.val_as('c0820000-0000-4000-8000-000000000103', 'c0820000-00
   $$update public.queue_tokens set token_number = 9999 where visit_id = 'c0820000-0000-4000-8000-000000001101'
     returning token_number::text$$),
   'denied:permission denied for table queue_tokens%', 'a receptionist cannot rewrite token_number');
-select is(pg_temp.val_as('c0820000-0000-4000-8000-000000000103', 'c0820000-0000-4000-8000-00000000000a',
+-- V2-14 000201 (08 S-11): the column grant UPDATE (priority, called_at, completed_at) is revoked; the commands stamp them.
+select alike(pg_temp.val_as('c0820000-0000-4000-8000-000000000103', 'c0820000-0000-4000-8000-00000000000a',
   $$update public.queue_tokens set called_at = now(), priority = 'vip'
      where visit_id = 'c0820000-0000-4000-8000-000000001101' returning token_number::text$$),
-  '1', 'a receptionist still calls a token and changes its priority (column grant)');
+  'denied:permission denied for table queue_tokens%', 'a receptionist cannot rewrite the call time or the priority directly (S-11)');
 select throws_ok($$insert into public.queue_tokens (tenant_id, visit_id, date, token_number) values
   ('c0820000-0000-4000-8000-00000000000b', 'c0820000-0000-4000-8000-000000002101', '2030-01-01', 10000)$$,
   '23514', null, 'a token outside 1..9999 is refused even on a system path (queue_tokens_token_range)');

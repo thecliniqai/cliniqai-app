@@ -41,14 +41,32 @@ dig +short TXT _dmarc.auth.<production-domain>
 
 ## 4. Verify
 
-1. Hook health: open `https://<production-domain>/api/ready` (rate-limited). It must list the email provider as
-   `resend` and healthy, with no secret in the body.
+`node scripts/prod/verify-email.mjs --print --domain <production-domain>` prints these steps with the exact commands.
+The script connects to nothing: you run the commands on your own machine and pass their outputs to it.
+
+1. Hook health, two checks on your own machine:
+   - `curl -s https://<production-domain>/api/ready > ~/ready.json` (rate-limited to 30 calls a minute per address; one
+     call is enough). The body must show `"email":"configured"` under `providers` (the env schema allows that only with
+     `EMAIL_PROVIDER=resend` and its key and hook secret set) and `"status":"ready"`. It never contains a key or secret.
+   - `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' -d '{}' https://<production-domain>/api/auth/send-email`
+     must print `401`: the hook route is deployed and refuses a delivery without a valid signature (`404` = not deployed).
 2. Sign up a throwaway test clinic owner using an address you control. The signup code arrives in the inbox (not spam).
-   Note the **Resend message id** from Resend > Emails (an id, not the address).
+   Note the **Resend message id** from Resend > Emails (an id, a UUID; not the address).
 3. Open the message headers: SPF, DKIM and DMARC show `pass`.
-4. Trigger a password-reset code once. Same checks.
-5. `node scripts/prod/verify-email.mjs --message-id <id>` (15-02 code part, not yet in the repo, see 15-NOTES.md)
-   will check the id shape and that the readiness endpoint reports the provider. Until then do steps 1 to 3 by hand.
+4. Trigger a password-reset code once. Same checks; note its message id.
+5. Optionally copy the two rows of Resend > Emails as `<message id> <status>` lines into `~/resend-rows.txt` (ids and
+   status only). Then run:
+
+```
+node scripts/prod/verify-email.mjs --ready-file ~/ready.json --hook-status <code from step 1> \
+  --message-id <signup message id> --message-id <reset message id> --resend-file ~/resend-rows.txt
+```
+
+   It passes when the provider is configured, the app is ready, the hook answered 401 and each id is a message id (and,
+   with the rows, `delivered`). It refuses the whole input (exit 2, a reason code such as
+   `secret_shaped_input:resend_api_key`, the value never printed) if anything pasted looks like an API key (`re_...`), the
+   hook secret (`v1,whsec_...`), a token, an address or a phone number. Paste back only its summary lines; delete the
+   local files.
 
 ## 5. Failure handling
 
@@ -69,7 +87,9 @@ Switch to SES in `ap-south-1` behind the same seam, request production access (o
 ```
 SPF / DKIM / return path: verified (yes/no each)
 DMARC record present: yes/no
-readiness reports email provider resend: yes/no
-signup code message id: <id>   reset code message id: <id>
+readiness reports email provider configured (resend): yes/no
+send email hook refuses an unsigned delivery (401): yes/no
+signup code message id: <id>   reset code message id: <id>   delivered: <n>/2
+verify-email: PASS/FAIL
 header results SPF/DKIM/DMARC: pass/pass/pass
 ```

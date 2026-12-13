@@ -202,6 +202,8 @@ for (const paper of ["A5", "A4"] as const) {
     await expect(button).toHaveAttribute("data-share-pdf", "download");
     await expect(button).toHaveText("Download PDF");
     const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
-    expect(download.suggestedFilename()).toMatch(/^Receipt-E2E-COLL-[0-9a-f]+\.pdf$/);
+    // The name is this receipt's own number (testTag() can start with g-p when its six hex digits are all digits, so the
+    // old hex-only pattern failed ~6 % of runs at random: V2-14 fix round).
+    expect(download.suggestedFilename()).toBe(`Receipt-${s.number}.pdf`);
   });
 }

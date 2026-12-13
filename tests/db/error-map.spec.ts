@@ -67,6 +67,8 @@ describe("mapDbError: SQLSTATE table", () => {
     ["P0001 INVITATION_ACCOUNT_AMBIGUOUS (05-07b)", { code: "P0001", message: "INVITATION_ACCOUNT_AMBIGUOUS" }, "CONFLICT", "INVITATION_ACCOUNT_AMBIGUOUS"],
     ["P0002 INVITATION_NOT_FOUND (05-07a)", { code: "P0002", message: "INVITATION_NOT_FOUND" }, "NOT_FOUND", "INVITATION_NOT_FOUND"],
     ["42501 SYSTEM_ONLY (05-07a)", { code: "42501", message: "SYSTEM_ONLY" }, "FORBIDDEN", undefined],
+    // V2-14 000201 (D-9, SEC-14-019): an ended session behind a still-valid token is the signed-out answer, not a permission refusal.
+    ["42501 SESSION_REVOKED (V2-14 D-9)", { code: "42501", message: "SESSION_REVOKED" }, "UNAUTHENTICATED", "SESSION_REVOKED"],
     // V2-07 07-00 (000095): the idempotent command helpers.
     ["P0001 CLIENT_REQUEST_ID_REQUIRED (07-00)", { code: "P0001", message: "CLIENT_REQUEST_ID_REQUIRED" }, "VALIDATION_FAILED", "CLIENT_REQUEST_ID_REQUIRED"],
     ["P0001 COMMAND_NOT_CLAIMED (07-00, a programming fault)", { code: "P0001", message: "COMMAND_NOT_CLAIMED" }, "INTERNAL", "COMMAND_NOT_CLAIMED"],

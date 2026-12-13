@@ -22,7 +22,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(13);
+select plan(18);
 
 -- 1. RLS is on for every public table (the failing table names are listed in the diagnostics).
 select is_empty(
@@ -146,6 +146,83 @@ select is_empty(
         order by 1 $$,
     current_setting('restore_drill.probe_tenant_b')),
   'no table with a tenant_id shows the probe member a row of another clinic'
+);
+
+-- V2-15 15-04: privileges survive the restore. A new Supabase project grants every new public table, sequence and function
+-- to anon/authenticated by default privileges; clinicOS migrations removed that, and pg_dump only re-adds grants, so a
+-- restore without ops/restore-drill/run.sh's default-privilege reset left ALL on every public object for anon and
+-- authenticated (the 15-04 local drill measured it). The expected state is the migrations' own rule, asserted on the
+-- migrated database by supabase/tests/database/grants.test.sql (items 1-3): no TRUNCATE/REFERENCES/TRIGGER/MAINTAIN for
+-- anon or authenticated, no privilege at all for anon, and no anon/authenticated entry in role postgres's default ACLs
+-- for public. Legitimate authenticated SELECT/INSERT/UPDATE/DELETE grants are not judged here (they are restored as
+-- dumped; the authorisation matrix tests their effect).
+select is_empty(
+  $$ select c.relname || ':' || a.grantee::regrole::text || ':' || a.privilege_type
+       from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace, pg_catalog.aclexplode(c.relacl) a
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
+        and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+        and a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN')
+      order by 1 $$,
+  'restored: no anon/authenticated TRUNCATE, REFERENCES, TRIGGER or MAINTAIN on any public table'
+);
+select is_empty(
+  $$ select c.relname || ':' || a.privilege_type
+       from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace, pg_catalog.aclexplode(c.relacl) a
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S') and a.grantee = 'anon'::regrole
+      order by 1 $$,
+  'restored: anon holds no table, view or sequence privilege in public'
+);
+select is_empty(
+  $$ select d.defaclobjtype::text || ':' || a.grantee::regrole::text
+       from pg_catalog.pg_default_acl d
+       join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace, pg_catalog.aclexplode(d.defaclacl) a
+      where d.defaclrole = 'postgres'::regrole and n.nspname = 'public'
+        and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+      order by 1 $$,
+  'restored: role postgres''s default privileges in public grant nothing to anon or authenticated'
+);
+
+-- V2-15 review R-9: anon EXECUTE on restored public functions. A partial default-privilege reset (tables done, functions
+-- not) would leave every restored public function, SECURITY DEFINER ones included, executable by anon. The allowlist is
+-- what the migrations grant to anon on a migrated database (has_function_privilege, so PUBLIC grants count too; extension
+-- members excluded): the token, API-key and probe entry points of the definer catalogue
+-- (supabase/tests/database/definer_functions.test.sql) plus three pure helpers. The second check makes the list equal to the
+-- migrated state, so tests/ops/restore-drill-checks-db.spec.ts (primary stack, every CI run) fails when a migration adds or
+-- removes an anon function and this list is not updated.
+create temporary table restore_drill_anon_allowlist (sig text primary key) on commit drop;
+insert into restore_drill_anon_allowlist (sig) values
+    ('public.api_v1_appointments_list(text,date,date,uuid,uuid)'),
+    ('public.api_v1_book(text,text,uuid,timestamp with time zone,integer,uuid,jsonb)'),
+    ('public.api_v1_cancel(text,text,uuid,bigint,text)'),
+    ('public.api_v1_patient_lookup(text,text)'),
+    ('public.api_v1_reschedule(text,text,uuid,timestamp with time zone,bigint)'),
+    ('public.api_v1_slots(text,uuid,date,date)'),
+    ('public.consume_reschedule_token(text,timestamp with time zone)'),
+    ('public.get_reschedule_context(text,timestamp with time zone,timestamp with time zone)'),
+    ('public.get_reschedule_slots(text,date)'),
+    ('public.is_valid_weekly_schedule(jsonb)'),
+    ('public.normalize_indian_phone_e164(text)'),
+    ('public.ops_ingest_error(text,jsonb)'),
+    ('public.peek_invitation(text)'),
+    ('public.rate_limit_hit(text,text)'),
+    ('public.readiness_probe(text)'),
+    ('public.resolve_share_token(text,text[])');
+select is_empty(
+  $$ select p.oid::regprocedure::text
+       from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+        and not exists (select 1 from pg_catalog.pg_depend d
+                         where d.classid = 'pg_catalog.pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+        and ('public.' || p.oid::regprocedure::text) not in (select sig from restore_drill_anon_allowlist)
+      order by 1 $$,
+  'restored: anon executes only the allowlisted public functions'
+);
+select is_empty(
+  $$ select a.sig from restore_drill_anon_allowlist a
+      where pg_catalog.to_regprocedure(a.sig) is null
+         or not pg_catalog.has_function_privilege('anon', pg_catalog.to_regprocedure(a.sig), 'EXECUTE')
+      order by 1 $$,
+  'restored: every allowlisted public function exists and anon can execute it'
 );
 
 select * from finish(true);

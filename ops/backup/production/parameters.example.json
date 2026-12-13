@@ -1,0 +1,7 @@
+[
+  { "ParameterKey": "AgeRecipients", "ParameterValue": "REPLACE-WITH-PRODUCTION-PRIMARY-age1-PUBLIC-KEY,REPLACE-WITH-PRODUCTION-BREAKGLASS-age1-PUBLIC-KEY" },
+  { "ParameterKey": "AlertEmail", "ParameterValue": "REPLACE-WITH-OPS-INBOX@example.invalid" },
+  { "ParameterKey": "ObjectLockMode", "ParameterValue": "COMPLIANCE" },
+  { "ParameterKey": "RetentionDays", "ParameterValue": "30" },
+  { "ParameterKey": "RequestPollExpression", "ParameterValue": "rate(1 hour)" }
+]

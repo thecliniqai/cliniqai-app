@@ -4,8 +4,11 @@
  *
  * Every table in `public` (tenant and global), every `ops` table with a `tenant_id`, and every Storage bucket x path
  * class has one rule per operation. `scripts/gen-authz-pgtap.ts` (`npm run authz:gen`) turns this file into
- *   - supabase/tests/database/authz_matrix.test.sql: one pgTAP cell per principal x target x operation, run against
- *     synthetic tenant-A fixture rows inside one rolled-back transaction;
+ *   - supabase/tests/database/authz_matrix.test.sql (+ authz_matrix_access.test.sql for the locked/onboarding/none
+ *     principals, V2-14): one pgTAP cell per principal x target x operation, run against synthetic tenant-A fixture rows
+ *     inside one rolled-back transaction;
+ *   - supabase/tests/database/authz_surfaces.test.sql (V2-14, D-3): PLATFORM_FUNCTIONS x PLATFORM_CALLERS and the
+ *     billing_internal sweep (end of this file);
  *   - supabase/tests/database/authz_completeness.test.sql: the live catalogue (`set_eq`) equals the targets listed here,
  *     so a new table without a row here fails CI ("100% of tenant tables", acceptance 1);
  *   - .planning/phases/05-db-authorisation-entitlements/AUTHZ-MATRIX.md: the human-readable grid.
@@ -162,6 +165,8 @@ export const FX = {
     adminDoctorA: id(0x109),
     /** CLQ-19 (000199): a receptionist who also holds nurse in A. */
     frontNurseA: id(0x10a),
+    /** V2-14 (B1): a removed member of A who held admin + doctor (CLQ-19), still holding a valid JWT. */
+    removedMultiA: id(0x10b),
     ownerB: id(0x201),
     dual: id(0x301),
   },
@@ -175,6 +180,8 @@ export const FX = {
   referral: id(0x1008),
   /** A signed, completed visit: amendment rows are written only on one (05-11e, NF-1). */
   visitSigned: id(0x1009),
+  /** V2-14 (B1): the users of the generated CLQ-19 multi-role principals (one per role set). */
+  multi: (n: number): string => id(0x120 + n),
   /** Ids of the other fixture rows and of every INSERT cell's row. */
   row: (n: number): string => id(0x2000 + n),
 } as const;
@@ -212,8 +219,11 @@ export interface Principal {
   access?: Partial<Record<TenantKey, Exclude<AccessLevel, "full">>>;
 }
 
-/** `billing_internal.tenant_access_level` (05-09a): what the RLS helpers read from 05-10a on. */
-export type AccessLevel = "full" | "locked" | "onboarding";
+/**
+ * `billing_internal.tenant_access_level` (05-09a): what the RLS helpers read from 05-10a on. V2-14 (D-3) adds `none`
+ * (SUBSCRIPTIONS_AND_PLANS §6.1: a `purged` clinic, the tenant tombstone).
+ */
+export type AccessLevel = "full" | "locked" | "onboarding" | "none";
 
 /** The principal's view of a clinic's access level (05-10a). */
 export function accessOf(p: Principal, tenant: TenantKey): AccessLevel {
@@ -227,9 +237,15 @@ export function accessOf(p: Principal, tenant: TenantKey): AccessLevel {
  */
 export function accessSql(tenant: TenantKey, level: Exclude<AccessLevel, "full">): Sql {
   const id = q(TENANT_IDS[tenant]);
-  return level === "locked"
-    ? `update public.tenant_subscriptions set access_ends_at = now() - interval '1 day' where tenant_id = ${id}`
-    : `update public.tenant_subscriptions set status = 'incomplete', comp_until = null where tenant_id = ${id}`;
+  switch (level) {
+    case "locked":
+      return `update public.tenant_subscriptions set access_ends_at = now() - interval '1 day' where tenant_id = ${id}`;
+    case "onboarding":
+      return `update public.tenant_subscriptions set status = 'incomplete', comp_until = null where tenant_id = ${id}`;
+    case "none":
+      // V2-14 (D-3): `purged` is `none` whatever comp_until says (SUB §6.1 "comp ... full for any status except purged").
+      return `update public.tenant_subscriptions set status = 'purged', purged_at = now() where tenant_id = ${id}`;
+  }
 }
 
 /** The principal's ACTIVE memberships: what the helpers see (05-05). A removed or suspended row counts as none. */
@@ -253,6 +269,19 @@ export function primaryRole(roles: readonly MemberRole[]): MemberRole {
   if (!top) throw new Error("empty role set");
   return top;
 }
+
+/**
+ * CLQ-19 (000199, PO D1): every allowed multi-role set: two or more of admin, doctor, nurse and receptionist, in canonical
+ * order (`private.roles_normalize`). Owner is never combinable (`private.roles_valid`).
+ */
+const COMBINABLE: readonly MemberRole[] = ["admin", "doctor", "nurse", "receptionist"];
+export const MULTI_ROLE_SETS: readonly (readonly MemberRole[])[] = Array.from({ length: 1 << COMBINABLE.length }, (_, mask) =>
+  COMBINABLE.filter((_, bit) => (mask & (1 << bit)) !== 0),
+)
+  .filter((roles) => roles.length >= 2)
+  .sort((a, b) => a.length - b.length || a.join().localeCompare(b.join()));
+/** The two multi-role principals CLQ-19 added first (admin_doctor_a, front_nurse_a); the others are generated. */
+const EXISTING_MULTI = new Set(["admin+doctor", "nurse+receptionist"]);
 
 export const PRINCIPALS: readonly Principal[] = [
   { id: "owner_a", label: "owner of A", dbRole: "authenticated", userId: FX.users.ownerA, memberships: { A: "owner" }, header: null },
@@ -358,6 +387,76 @@ export const PRINCIPALS: readonly Principal[] = [
     memberships: { A: "doctor", B: "receptionist" },
     header: "A",
     access: { A: "locked" },
+  },
+  // V2-14 (14-03 step 1, D-3), appended so the cells above keep their order. (1) Every role of A with A `none` (purged,
+  // the tombstone): only the `member` rules (the switcher's tenants row, own memberships, clinic versions) still admit.
+  ...(
+    [
+      ["owner", FX.users.ownerA],
+      ["admin", FX.users.adminA],
+      ["doctor", FX.users.doctorA],
+      ["nurse", FX.users.nurseA],
+      ["receptionist", FX.users.receptionistA],
+    ] as const
+  ).map(
+    ([role, userId]): Principal => ({
+      id: `${role}_a_none`,
+      label: `${role} of A, A none (purged)`,
+      dbRole: "authenticated",
+      userId,
+      memberships: { A: role },
+      header: null,
+      access: { A: "none" },
+    }),
+  ),
+  // (2) CLQ-19 (000199, PO D1/D11): EVERY other combination of admin, doctor, nurse and receptionist (owner is never
+  // combinable), so each of the 11 allowed multi-role sets is a principal; the permissions are the union of the roles.
+  ...MULTI_ROLE_SETS.filter((roles) => !EXISTING_MULTI.has(roles.join("+"))).map(
+    (roles, i): Principal => ({
+      id: `multi_${roles.join("_")}_a`,
+      label: `${roles.join(" + ")} of A`,
+      dbRole: "authenticated",
+      userId: FX.multi(i),
+      memberships: { A: roles },
+      header: null,
+    }),
+  ),
+  // (3) Multi-role members outside full access, and a removed multi-role member with a still-valid JWT.
+  {
+    id: "admin_doctor_a_locked",
+    label: "admin + doctor of A, A locked",
+    dbRole: "authenticated",
+    userId: FX.users.adminDoctorA,
+    memberships: { A: ["admin", "doctor"] },
+    header: null,
+    access: { A: "locked" },
+  },
+  {
+    id: "front_nurse_a_onboarding",
+    label: "receptionist + nurse of A, A onboarding",
+    dbRole: "authenticated",
+    userId: FX.users.frontNurseA,
+    memberships: { A: ["nurse", "receptionist"] },
+    header: null,
+    access: { A: "onboarding" },
+  },
+  {
+    id: "admin_doctor_a_none",
+    label: "admin + doctor of A, A none (purged)",
+    dbRole: "authenticated",
+    userId: FX.users.adminDoctorA,
+    memberships: { A: ["admin", "doctor"] },
+    header: null,
+    access: { A: "none" },
+  },
+  {
+    id: "removed_multi_a",
+    label: "removed member of A (admin + doctor, status removed, header A, valid JWT)",
+    dbRole: "authenticated",
+    userId: FX.users.removedMultiA,
+    memberships: { A: ["admin", "doctor"] },
+    statuses: { A: "removed" },
+    header: "A",
   },
 ];
 
@@ -533,12 +632,14 @@ export const TARGETS: readonly Target[] = [
     rules: {
       select: perm("consultations:view"),
       insert: rpcOnly,
-      update: any(perm("consultations:edit"), perm("vitals:edit")),
+      // V2-14 000201 (B3-6, S-3): UPDATE revoked from authenticated; written only by save_consultation_draft and
+      // record_vitals (definers).
+      update: rpcOnly,
       delete: rpcOnly,
     },
     note:
-      "05-02a (R-2, R-3, R-5): one row per visit, created by a definer trigger with fixed content; UPDATE of any column " +
-      "but `vitals` needs consultations:edit (clinical_notes_guard, 42501; clinical_notes.test.sql)",
+      "05-02a (R-2, R-3, R-5): one row per visit, created by a definer trigger with fixed content; V2-14 000201: no direct " +
+      "UPDATE (save_consultation_draft and record_vitals are the writers; clinical_notes_guard still seals signed notes)",
   },
   {
     kind: "table",
@@ -737,10 +838,11 @@ export const TARGETS: readonly Target[] = [
     fixture: { id: q(FX.row(18)), tenant_id: A, visit_id: q(FX.visit), token_number: "1" },
     insert: { id: q(FX.row(19)), tenant_id: A, visit_id: q(FX.visit2), token_number: "2" },
     update: "priority",
-    rules: { select: perm("appointments:view"), insert: rpcOnly, update: perm("appointments:edit"), delete: rpcOnly },
+    // V2-14 000201 (S-11, SEC-14-023): UPDATE (priority, called_at, completed_at) revoked from authenticated.
+    rules: { select: perm("appointments:view"), insert: rpcOnly, update: rpcOnly, delete: rpcOnly },
     note:
-      "written by issue_queue_token (SECURITY DEFINER, 05-11a M-TOKEN): no INSERT privilege; UPDATE only of priority, " +
-      "called_at, completed_at (column grant), so token_number/date cannot be forged",
+      "written by issue_queue_token and the queue commands (SECURITY DEFINER, 05-11a M-TOKEN): no INSERT or UPDATE " +
+      "privilege (V2-14 000201 revoked the priority/called_at/completed_at column grant), so no token is rewritten directly",
   },
   {
     kind: "table",
@@ -1811,3 +1913,167 @@ export const TARGETS: readonly Target[] = [
 export function targetName(t: Target): string {
   return t.kind === "table" ? `${t.schema}.${t.table}` : `storage:${t.bucket}/${t.pathClass}`;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// V2-14 (14-03 steps 1 and 3, D-3): the platform surface and billing_internal, from tenant sessions and from aal1.
+// `scripts/gen-authz-pgtap.ts` writes supabase/tests/database/authz_surfaces.test.sql from this section.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Who may call a platform function (SUBSCRIPTIONS_AND_PLANS §8.1 actor rule, AUTH-09 platform two factors; 13C-06a):
+ *   - `adminAal2`: an active platform admin at aal2 only; everyone else 42501 PLATFORM_ADMIN_REQUIRED (also a tenant
+ *     session naming a real admin as `p_actor`, and an aal1 admin naming themselves);
+ *   - `adminSession`: an active platform admin at ANY aal with a JWT session id (13C-06a adv M3: "the MFA page touches
+ *     too"; it only records portal activity and returns 'ok' / 'idle');
+ *   - `whoami`: everyone signed in gets an answer; a non-admin learns only `{"admin": false}`;
+ *   - `isAdmin`: `public.is_platform_admin()`, true only for an active admin at aal2.
+ */
+export type PlatformRule = "adminAal2" | "adminSession" | "whoami" | "isAdmin";
+const adminAal2: PlatformRule = "adminAal2";
+const adminSession: PlatformRule = "adminSession";
+const whoami: PlatformRule = "whoami";
+const isAdmin: PlatformRule = "isAdmin";
+
+/**
+ * Every function in the `platform` schema and every `public` function that calls into it (the PostgREST wrappers), plus
+ * `public.is_platform_admin()`, keyed `schema.name(argument types)`. The generated completeness test fails when the
+ * catalogue differs, so a new platform function must be classified here.
+ */
+export const PLATFORM_FUNCTIONS: Readonly<Record<string, PlatformRule>> = {
+  "platform.add_reminder_credits(uuid, integer, text, uuid)": adminAal2,
+  "platform.apply_coupon_to_tenant(uuid, text, text, uuid)": adminAal2,
+  "platform.approve_purge(uuid, text, text, text, uuid)": adminAal2,
+  "platform.approve_retention_rule(text, uuid, text, uuid)": adminAal2,
+  "platform.cancel_purge_batch(uuid, text, uuid)": adminAal2,
+  "platform.coupon_detail(uuid, uuid)": adminAal2,
+  "platform.coupon_list(uuid)": adminAal2,
+  "platform.create_coupon(jsonb, uuid)": adminAal2,
+  "platform.create_plan_price(text, text, bigint, integer, boolean, text, timestamp with time zone, uuid)": adminAal2,
+  "platform.dead_letters(uuid)": adminAal2,
+  "platform.extend_trial(uuid, interval, text, uuid)": adminAal2,
+  "platform.generate_codes(uuid, integer, text, boolean, text[], uuid, text)": adminAal2,
+  "platform.grant_override(uuid, text, boolean, bigint, timestamp with time zone, text, uuid)": adminAal2,
+  "platform.grant_owner_new_clinic(uuid, boolean, text, uuid)": adminAal2,
+  "platform.lifecycle_queue(uuid)": adminAal2,
+  "platform.open_alerts(uuid)": adminAal2,
+  "platform.plans_catalogue(uuid)": adminAal2,
+  "platform.purge_dry_run(uuid[], uuid)": adminAal2,
+  "platform.refund_payment(uuid, bigint, text, text, text, uuid)": adminAal2,
+  "platform.refund_payment_once(uuid, uuid, bigint, text, text, text, uuid, uuid)": adminAal2,
+  "platform.register_provider_offer(uuid, uuid, text, text, bigint, text, integer, uuid)": adminAal2,
+  "platform.reminder_usage(uuid, uuid)": adminAal2,
+  "platform.replay_dead_letter(uuid, text, uuid)": adminAal2,
+  "platform.request_reconcile(uuid, text, uuid)": adminAal2,
+  "platform.reset_member_mfa_record(uuid, text, uuid)": adminAal2,
+  "platform.retention_dry_run_all(uuid)": adminAal2,
+  "platform.revoke_override(uuid, text, text, uuid)": adminAal2,
+  "platform.revoke_redemption(uuid, text, uuid)": adminAal2,
+  "platform.rum_report(integer, uuid)": adminAal2,
+  "platform.run_lifecycle_now(uuid)": adminAal2,
+  "platform.set_comp(uuid, timestamp with time zone, text, uuid)": adminAal2,
+  "platform.set_coupon_status(uuid, text, text, uuid)": adminAal2,
+  // V2-15 15-01 (000205): marks the database staging or production (one-way to production).
+  "platform.set_environment(text, text, uuid)": adminAal2,
+  "platform.set_plan_entitlement(text, text, boolean, bigint, text, uuid)": adminAal2,
+  "platform.set_plan_terms(text, integer, integer, integer, text, uuid)": adminAal2,
+  "platform.set_product_availability(text, boolean, text, uuid)": adminAal2,
+  "platform.set_reminder_limit(uuid, integer, text, uuid)": adminAal2,
+  // V2-15 15-06 (000206, D-10): the support contact and UAT feedback link shown on /help.
+  "platform.set_support_settings(jsonb, text, uuid)": adminAal2,
+  "platform.suspend_retention_rule(text, text, uuid)": adminAal2,
+  "platform.tenant_detail(uuid, uuid)": adminAal2,
+  "platform.tenant_list(jsonb, uuid)": adminAal2,
+  "platform.touch_session()": adminSession,
+  "platform.update_settings(jsonb, text, uuid)": adminAal2,
+  "platform.whoami()": whoami,
+  "public.is_platform_admin()": isAdmin,
+  "public.platform_add_reminder_credits(uuid, integer, text)": adminAal2,
+  "public.platform_apply_coupon_to_tenant(uuid, text, text)": adminAal2,
+  "public.platform_approve_purge(uuid, text, text, text)": adminAal2,
+  "public.platform_cancel_purge_batch(uuid, text)": adminAal2,
+  "public.platform_coupon_detail(uuid)": adminAal2,
+  "public.platform_coupon_list()": adminAal2,
+  "public.platform_create_coupon(jsonb)": adminAal2,
+  "public.platform_create_plan_price(text, bigint, integer, text, timestamp with time zone)": adminAal2,
+  "public.platform_dead_letters()": adminAal2,
+  "public.platform_extend_trial(uuid, integer, text)": adminAal2,
+  "public.platform_generate_codes(uuid, integer, text, boolean, text[])": adminAal2,
+  "public.platform_grant_override(uuid, text, boolean, bigint, timestamp with time zone, text)": adminAal2,
+  "public.platform_lifecycle_queue()": adminAal2,
+  "public.platform_open_alerts()": adminAal2,
+  "public.platform_plans_catalogue()": adminAal2,
+  "public.platform_purge_dry_run(uuid[])": adminAal2,
+  "public.platform_refund_payment_once(uuid, uuid, bigint, text, text, text, uuid)": adminAal2,
+  "public.platform_register_provider_offer(uuid, uuid, text, text, bigint, text, integer)": adminAal2,
+  "public.platform_reminder_usage(uuid)": adminAal2,
+  "public.platform_replay_dead_letter(uuid, text)": adminAal2,
+  "public.platform_request_reconcile(uuid, text)": adminAal2,
+  "public.platform_reset_member_mfa_record(uuid, text)": adminAal2,
+  "public.platform_revoke_override(uuid, text, text)": adminAal2,
+  "public.platform_revoke_redemption(uuid, text)": adminAal2,
+  "public.platform_rum_report(integer)": adminAal2,
+  "public.platform_run_lifecycle_now()": adminAal2,
+  "public.platform_set_comp(uuid, timestamp with time zone, text)": adminAal2,
+  "public.platform_set_coupon_status(uuid, text, text)": adminAal2,
+  "public.platform_set_plan_entitlement(text, text, boolean, bigint, text)": adminAal2,
+  "public.platform_set_plan_terms(text, integer, integer, integer, text)": adminAal2,
+  "public.platform_set_product_availability(text, boolean, text)": adminAal2,
+  "public.platform_set_reminder_limit(uuid, integer, text)": adminAal2,
+  "public.platform_tenant_detail(uuid)": adminAal2,
+  "public.platform_tenant_list(jsonb)": adminAal2,
+  "public.platform_touch_session()": adminSession,
+  "public.platform_update_settings(jsonb, text)": adminAal2,
+  "public.platform_whoami()": whoami,
+};
+
+export type Aal = "aal1" | "aal2";
+
+/** A caller of the platform surface: a JWT (or anon), its aal, and whether it names a platform admin as `p_actor`. */
+export interface PlatformCaller {
+  id: string;
+  label: string;
+  dbRole: DbRole;
+  userId: string | null;
+  aal: Aal | null;
+  /** `p_actor` passed to `platform.*` functions that take one: null, or the active platform admin's id. */
+  actor: "none" | "admin";
+  /** What the caller is: drives the expected outcome. */
+  kind: "anon" | "tenant" | "admin" | "revoked_admin";
+}
+
+export const PLATFORM_USERS = { admin: id(0x401), revokedAdmin: id(0x402) } as const;
+
+export const PLATFORM_CALLERS: readonly PlatformCaller[] = [
+  { id: "anon", label: "anon", dbRole: "anon", userId: null, aal: null, actor: "none", kind: "anon" },
+  { id: "owner_a_aal2", label: "owner of A, aal2 (tenant session)", dbRole: "authenticated", userId: FX.users.ownerA, aal: "aal2", actor: "none", kind: "tenant" },
+  {
+    id: "owner_a_aal2_actor",
+    label: "owner of A, aal2, naming a real platform admin as p_actor",
+    dbRole: "authenticated",
+    userId: FX.users.ownerA,
+    aal: "aal2",
+    actor: "admin",
+    kind: "tenant",
+  },
+  { id: "receptionist_a_aal1", label: "receptionist of A, aal1 (tenant session)", dbRole: "authenticated", userId: FX.users.receptionistA, aal: "aal1", actor: "none", kind: "tenant" },
+  { id: "admin_aal1", label: "platform admin, aal1", dbRole: "authenticated", userId: PLATFORM_USERS.admin, aal: "aal1", actor: "none", kind: "admin" },
+  {
+    id: "admin_aal1_actor",
+    label: "platform admin, aal1, naming themselves as p_actor",
+    dbRole: "authenticated",
+    userId: PLATFORM_USERS.admin,
+    aal: "aal1",
+    actor: "admin",
+    kind: "admin",
+  },
+  { id: "revoked_admin_aal2", label: "revoked platform admin, aal2", dbRole: "authenticated", userId: PLATFORM_USERS.revokedAdmin, aal: "aal2", actor: "none", kind: "revoked_admin" },
+  // Positive control: the same admin at aal2 passes every gate, so the aal1 denials above are not vacuous.
+  { id: "admin_aal2", label: "platform admin, aal2 (control)", dbRole: "authenticated", userId: PLATFORM_USERS.admin, aal: "aal2", actor: "none", kind: "admin" },
+];
+
+/**
+ * `billing_internal` (SUB §6.2 exposure rules, acceptance 9): no function executable and no table reachable by `anon` or
+ * `authenticated`. The generated test sweeps the live catalogue (every function and table there, so a new one is covered
+ * without an entry here) by CALLING each function and touching each table as these principals.
+ */
+export const BILLING_INTERNAL_CALLERS: readonly string[] = ["anon", "owner_a"];

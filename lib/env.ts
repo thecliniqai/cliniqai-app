@@ -704,6 +704,39 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
   // alerts then stay visible in ops.alerts and the ops report). The shape (an email address) is checked above.
   if (tier === "production" && !present(raw.OPS_ALERT_EMAIL)) add("OPS_ALERT_EMAIL", "required in production (R-1)");
 
+  // V2-15 15-01: production runs only as a production build (`next dev` would add the dev overlay and the CSP's
+  // 'unsafe-eval'), and every production secret is its own value (a value pasted into two names leaks or rotates with
+  // both). Pairs with their own rule in every tier (JOBS_RUNNER_SECRET/CRON_SECRET, a rotation slot, the session-context
+  // and rate-limit keys) are left to that rule. Only names are reported, never a value.
+  if (tier === "production" && raw.NODE_ENV !== "production") {
+    add("NODE_ENV", "must be production when APP_ENV=production (no development server with production secrets)");
+  }
+  if (tier === "production") {
+    const ownRule = new Set(["SESSION_CONTEXT_SECRET", "RATE_LIMIT_KEY_SECRET"]);
+    const coveredPair = (a: string, b: string) =>
+      ownRule.has(a) ||
+      ownRule.has(b) ||
+      (a === "CRON_SECRET" && b === "JOBS_RUNNER_SECRET") ||
+      (a === "JOBS_RUNNER_SECRET" && b === "CRON_SECRET") ||
+      a === `${b}_NEXT` ||
+      b === `${a}_NEXT`;
+    SECRET_ENV_NAMES.forEach((name, i) => {
+      const value = raw[name];
+      if (!present(value)) return;
+      for (const earlier of SECRET_ENV_NAMES.slice(0, i)) {
+        if (raw[earlier] === value && !coveredPair(earlier, name)) {
+          add(name, `must differ from ${earlier} in production (each secret its own value)`);
+        }
+      }
+    });
+    // A Razorpay key pair without its webhook secret would take money and never hear back. (BILLING_PROVIDER defaults to
+    // razorpay in production; with no key at all every billing call fails closed with billing_not_configured, the state of
+    // the comp fallback in razorpay-live.md §7.)
+    if (present(raw.RAZORPAY_KEY_ID) && !present(raw.RAZORPAY_WEBHOOK_SECRET)) {
+      add("RAZORPAY_WEBHOOK_SECRET", "required in production when a Razorpay key is set");
+    }
+  }
+
   // V2-13b 13B-01 (D-1..D-3, SUB §10.1): billing. The Fake never runs in production; a Razorpay key id has the Razorpay shape in
   // every tier, production refuses a test-mode key and the other tiers a live one; the billing clock override never reaches a
   // deploy tier. Production with BILLING_PROVIDER=razorpay set explicitly needs the key pair and the webhook secret.

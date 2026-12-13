@@ -37,6 +37,10 @@ jobs:
     env:
       LANE: ${{ inputs.lane || 'nightly' }}
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -92,17 +96,23 @@ jobs:
         if: ${{ always() }}
         run: npx supabase stop --no-backup
 
-  # V2-06 06-07 (PWA-09, PWA_STRATEGY §3.9, ruling R-6): Lighthouse CI, report-only, on Login, Today, Patients and
-  # Consult. Runs inside the e2e run (`npm run perf:lhci`, project perf-lhci): the guarded server on 127.0.0.1:3100, the
-  # run's synthetic seed and the signed-in storage states. Chrome resolves only loopback names; results go to the
-  # filesystem only, and the spec strips the Cookie header out of every report before anything is uploaded (the
-  # repository and its artifacts are public). Fails only on a tool error, never on a score; V2-15 makes it blocking.
+  # V2-06 06-07 (PWA-09, PWA_STRATEGY §3.9, ruling R-6): Lighthouse CI on Login, Today, Patients and Consult. Runs inside
+  # the e2e run (`npm run perf:lhci`, project perf-lhci): the guarded server on 127.0.0.1:3100, the run's synthetic seed
+  # and the signed-in storage states. Chrome resolves only loopback names; results go to the filesystem only, and the spec
+  # strips the Cookie header out of every report before anything is uploaded (the repository and its artifacts are
+  # public). V2-15 15-05 (D-5): three runs per route, medians; Today and Consult are BLOCKING at their measured budgets
+  # (scripts/perf/lighthouserc.base.json `assert.blocking`), Login and Patients stay report-only. The job also fails on a
+  # tool error. The summary and the scrubbed reports are uploaded whatever the verdict.
   lhci:
     name: lhci
     if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -122,7 +132,7 @@ jobs:
           -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
       - name: e2e build
         run: npm run e2e:build
-      - name: Lighthouse CI (report-only, loopback only)
+      - name: Lighthouse CI (Today and Consult blocking, loopback only)
         run: node scripts/ci/playwright-image.mjs run -- npm run perf:lhci
       - name: Summary (four routes)
         if: ${{ !cancelled() }}
@@ -153,6 +163,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -187,6 +201,63 @@ jobs:
         if: ${{ always() }}
         run: npx supabase stop --no-backup
 
+  # V2-15 15-05 (P1-41, 15-PLAN D-4): the k6 load test at the PO-13 scale (5 clinics x 3 users) against the LOCAL e2e
+  # server only. scripts/perf/k6-run.mjs starts the guarded server (tests/e2e/support/serve.ts, 127.0.0.1:3100, loopback stack),
+  # seeds and signs in the synthetic world (scripts/perf/k6-world.ts; sessions only in the git-ignored .cache/k6-run, never
+  # uploaded), runs perf/k6/journeys.js (BASE_URL refused unless loopback, no redirects, every non-loopback IPv4 address
+  # blacklisted, no usage report) and always removes the world. Blocking: a p95 over the TEST_STRATEGY target (1500 ms per
+  # journey), > 1 % failed requests, < 99 % checks or an exhausted pool fails the job (k6 exit 99). k6 is the pinned,
+  # SHA-256 verified release (scripts/ci/install-k6.sh). Nightly only; never on a pull request.
+  k6:
+    name: k6
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install k6 (pinned release, SHA-256 verified)
+        run: node scripts/ci/retry.mjs --attempts 3 --delay 30 -- scripts/ci/install-k6.sh
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build (guarded env, output marker scan, build stamp)
+        run: npm run e2e:build
+      - name: k6 load test (PO-13 scale, local e2e server; thresholds blocking)
+        run: node scripts/perf/k6-run.mjs --out test-results/k6
+      - name: Summary (journeys and thresholds)
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f test-results/k6/summary.md ]; then
+            cat test-results/k6/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### k6: no summary (tool error; see the job log)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('test-results/k6/summary.json') != '' }}
+        with:
+          name: k6
+          path: |
+            test-results/k6/summary.json
+            test-results/k6/summary.md
+          if-no-files-found: error
+          retention-days: 30
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
   # V2-06 06-08 (design lane on the nightly matrix; roadmap V2-06 evidence "the screenshot set"): `npm run e2e:design`
   # runs every design spec in the design-360/820/1180/1280 projects, the G3 screenshot set included (axe in each
   # screen's scope, no horizontal scroll); `screenshot-index.mjs` then fails on a missing capture and writes the index
@@ -198,6 +269,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -244,6 +319,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -272,6 +351,59 @@ jobs:
             test-results/sw-update/
           if-no-files-found: warn
           retention-days: 14
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # V2-14 14-02 step 2 (plan D-1; 14-NOTES D-14a-10, F-2): the ZAP baselines against the LOCAL e2e server only, signed out and signed in
+  # as clinic A's receptionist and owner (scripts/security/zap-local.mjs --auth: tests/fixtures/security-seed.ts seeds two synthetic clinics
+  # with every role; each session's Cookie header goes in through a replacer rule from .zap-auth/, which is never uploaded; webhooks, the
+  # job runner, the API and sign-out are never spidered; no form is posted). Blocking on High for every report (zap-gate.mjs). The PR
+  # `zap` job in ci.yml stays the signed-out baseline (report in the PR lane; not a required check).
+  zap-auth:
+    name: zap-auth
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Pull the pinned ZAP image
+        run: node scripts/ci/retry.mjs --attempts 3 --delay 30 -- docker pull -q "zaproxy/zap-stable:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af"
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build (guarded env, output marker scan, build stamp)
+        run: npm run e2e:build
+      - name: ZAP baselines (signed out, receptionist, owner) against the local e2e server
+        run: node scripts/security/zap-local.mjs --out zap-out --minutes 2 --auth
+      - name: ZAP gate (High blocks), every report
+        run: |
+          status=0
+          node scripts/security/zap-gate.mjs zap-out/zap-report.json --summary "$GITHUB_STEP_SUMMARY" --label "signed out" || status=$?
+          for role in receptionist owner; do
+            node scripts/security/zap-gate.mjs "zap-out/zap-report-$role.json" --summary "$GITHUB_STEP_SUMMARY" --label "signed in $role" || status=$?
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: zap-auth-baseline
+          path: zap-out/
+          if-no-files-found: warn
+          retention-days: 90
       - name: Stop the local stack
         if: ${{ always() }}
         run: npx supabase stop --no-backup
@@ -315,6 +447,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -347,9 +483,50 @@ jobs:
           npx supabase stop --no-backup
 
   # One open "Nightly failing" issue opened by this bot: created on the first failure, commented on every later one.
+  # V2-15 15-04 (lane C3): the local restore drill (two local stacks; RPO/RTO in the evidence artefact).
+  restore-drill:
+    name: restore-drill
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # Root cause of CI 49110042615 e2e-shard 5/6 (bind 0.0.0.0:54322: address already in use): 54322 is inside the
+      # runner's ephemeral port range, so a client socket (e.g. the image pull) can hold it. Reserve every local port first.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=3100-3102,54320-54329,55320-55329,55420-55429
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start the local Supabase stack (drill source)
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: Restore drill (dump, second stack, restore, row counts, pgTAP suite on the restored DB, RPO/RTO)
+        env:
+          RESTORE_DRILL_TARGET_OFFSET: "1100"
+          RESTORE_DRILL_EVIDENCE: ${{ runner.temp }}/restore-drill-local.json
+        run: npx vitest run tests/ops/restore-drill.spec.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: restore-drill-local
+          path: ${{ runner.temp }}/restore-drill-local.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Stop the local stacks
+        if: ${{ always() }}
+        run: |
+          npx supabase stop --project-id clinicos-restore --no-backup || true
+          npx supabase stop --no-backup
+
   report-failure:
     name: report-failure
-    needs: [e2e-nightly, lhci, latency, design, sw-update, audit-full, backup-roundtrip]
+    needs: [e2e-nightly, lhci, latency, k6, design, sw-update, zap-auth, audit-full, backup-roundtrip, restore-drill]
     if: ${{ failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

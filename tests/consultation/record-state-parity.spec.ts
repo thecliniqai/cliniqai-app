@@ -60,12 +60,12 @@ describe("recordState agrees with the database guards on real rows (R-2)", () =>
     for (const v of visits) {
       const state = recordState({ status: v.status, signed_at: v.signed ? "2030-01-01T00:00:00Z" : null });
       for (const [who, db] of [["service_role", admin], ["owner", owner.client]] as const) {
-        // The owner's JWT may write only the vitals column since 000112 (the draft command writes the rest), and the seal guard reads the same state for it.
-        const { data, error } = await db
-          .from("clinical_notes")
-          .update(who === "owner" ? { vitals: { pulse: 77 } } : { clinical_notes: `Probe by ${who}` })
-          .eq("visit_id", v.id)
-          .select("visit_id");
+        // The owner's JWT writes clinical_notes only through the definer commands (000112 draft, 000201 record_vitals: no column grant is
+        // left), and the seal guard reads the same state inside the command.
+        const { data, error } =
+          who === "owner"
+            ? await owner.client.rpc("record_vitals", { p_tenant_id: owner.tenantId, p_visit_id: v.id, p_vitals: { pulse: 77 } }).then((r) => ({ data: r.data ? [r.data] : null, error: r.error }))
+            : await db.from("clinical_notes").update({ clinical_notes: `Probe by ${who}` }).eq("visit_id", v.id).select("visit_id");
         const refused = error?.code === "42501" && (error.message ?? "").includes("CLINICAL_NOTES_VISIT_SIGNED");
         if (state === "sealed") {
           expect(refused, `${who} on ${v.status}/signed must be refused (${error?.code} ${error?.message})`).toBe(true);

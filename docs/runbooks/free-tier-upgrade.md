@@ -14,7 +14,7 @@ Take the numbers from section 9.1 of the roadmap; the working list during UAT:
 3. The project was paused or throttled once for inactivity or quota (FT-03/FT-04 alert).
 4. A restore or a data-loss event shows that a 12-hour RPO is not acceptable (any real clinic data lost).
 5. UAT is extended beyond the planned exit date (this also triggers `docs/runbooks/uat-slip.md` check).
-6. Realtime or connection limits are hit in `scripts/prod/realtime-sizing.mjs` output (15-03 code part).
+6. Realtime or connection limits are hit in `node scripts/prod/realtime-sizing.mjs` output.
 
 Put two calendar entries today: the planned upgrade date (UAT exit minus 7 days) and a weekly Monday check of the
 Supabase usage page.

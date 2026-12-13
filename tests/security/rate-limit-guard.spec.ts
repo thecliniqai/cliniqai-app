@@ -17,6 +17,7 @@ import { ACTION_RATE_LIMITS, D14_RATE_LIMITED_ACTIONS, D14_RATE_LIMITED_ROUTES, 
 import { seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { clearBucket, fillBucket, uniqueSyntheticIp } from "../helpers/rate-limit";
+import { cspReportRateKey } from "@/lib/security/csp-report";
 
 const slot = vi.hoisted(() => ({ client: null as unknown }));
 
@@ -36,6 +37,11 @@ vi.mock("next/cache", async (importOriginal) => {
 
 import { inviteStaff, inviteStaffMemberAction, resendInvite } from "@/features/staff/actions";
 import { searchTodayQueueForPalette } from "@/features/queue/actions";
+import { reportClientRenderError } from "@/features/observability/actions";
+import { resetClientKeyState } from "@/lib/observability/client-render-event";
+import { resetSinkFloodState } from "@/lib/observability/sink";
+import { LOCAL_ERROR_INGEST_KEY } from "../setup/test-env";
+import { psql } from "../helpers/sql";
 
 const ROOT = path.resolve(__dirname, "../..");
 const INVITE_LIMITED = "This clinic has sent too many invitations in the last hour. Try again later.";
@@ -64,9 +70,10 @@ describe("D-14: the manifest names the policy of every limited surface", () => {
   });
 });
 
-/** The key the database uses for this caller under `policy`'s scope. */
-function keyFor(policy: keyof typeof RATE_LIMIT_POLICIES, ip: string): string {
+/** The key the database uses for this caller under `policy`'s scope (V2-14 F-1: CSP reports count in their own key space). */
+function keyFor(policy: keyof typeof RATE_LIMIT_POLICIES, ip: string, route = ""): string {
   const scope = RATE_LIMIT_POLICIES[policy].scope;
+  if (scope === "ip" && route.startsWith("app/api/csp-report/")) return cspReportRateKey(ip);
   return scope === "ip" ? ip : scope === "tenant" ? owner.tenantId : owner.userId;
 }
 
@@ -96,7 +103,7 @@ describe("D-14 routes answer 429 once their bucket is full", () => {
 
   it.each(limitedRoutes)("%s (%s)", async (key, policy) => {
     const ip = uniqueSyntheticIp();
-    fillBucket(policy, keyFor(policy, ip));
+    fillBucket(policy, keyFor(policy, ip, key));
     try {
       const res = await callRoute(key, ip);
       expect(res.status).toBe(429);
@@ -105,7 +112,7 @@ describe("D-14 routes answer 429 once their bucket is full", () => {
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(await res.json()).toEqual(RATE_LIMITED_BODY);
     } finally {
-      clearBucket(policy, keyFor(policy, ip));
+      clearBucket(policy, keyFor(policy, ip, key));
     }
     // Control: the bucket cleared, the limiter lets the same call through to the handler's own answer.
     expect((await callRoute(key, ip)).status).not.toBe(429);
@@ -147,6 +154,28 @@ describe("D-14 actions refuse once their bucket is full", () => {
       expect(await searchTodayQueueForPalette("Synthetic")).toEqual({ ok: false });
       clearBucket("palette.user", owner.userId);
       expect(await searchTodayQueueForPalette("Synthetic")).toMatchObject({ ok: true });
+    },
+    // V2-14 000203 (06-04a): over the per-user budget the report is accepted silently and nothing reaches ops.error_events.
+    "features/observability/actions.ts#reportClientRenderError": async () => {
+      const report = { name: "TypeError", route: "/diag/client-error" };
+      const stored = () =>
+        Number(psql(`select count(*) from ops.error_events where environment = 'test' and error_name = 'client.TypeError' and route_path = '/diag/client-error'`)[0]);
+      vi.stubEnv("ERROR_INGEST_KEY", LOCAL_ERROR_INGEST_KEY);
+      try {
+        psql(`delete from ops.error_events where environment = 'test' and error_name like 'client.%'`);
+        resetSinkFloodState();
+        resetClientKeyState();
+        fillBucket("client_error.user", owner.userId);
+        expect(await reportClientRenderError(report)).toEqual({ ok: true });
+        expect(stored()).toBe(0);
+        clearBucket("client_error.user", owner.userId);
+        expect(await reportClientRenderError(report)).toEqual({ ok: true });
+        expect(stored()).toBe(1);
+      } finally {
+        clearBucket("client_error.user", owner.userId);
+        psql(`delete from ops.error_events where environment = 'test' and error_name like 'client.%'`);
+        vi.unstubAllEnvs();
+      }
     },
   };
 

@@ -40,16 +40,16 @@ describe("restore_drill_checks.sql on the primary local stack", () => {
     await seedTenantWithOwner("Restore drill checks spec clinic");
   });
 
-  it("passes with the manifest values computed live: 13 checks ok, nothing persists", () => {
+  it("passes with the manifest values computed live: 18 checks ok, nothing persists", () => {
     const [tenantsBefore] = psql("select count(*) from public.tenants");
     const [cronJobsBefore] = psql("select count(*) from cron.job");
     const r = psqlFile(CHECKS, liveManifestValues(), { before: ["begin", AS_RESTORED] });
     expect(r.stderr.replace(/^.*there is already a transaction in progress\n?/m, "")).toBe("");
     expect(r.status).toBe(0);
     const oks = r.stdout.split("\n").filter((l) => /^ok \d+ - /.test(l));
-    expect(oks).toHaveLength(13);
+    expect(oks).toHaveLength(18);
     expect(tapFailures(r.stdout)).toEqual([]);
-    expect(r.stdout).toMatch(/^1\.\.13$/m);
+    expect(r.stdout).toMatch(/^1\.\.18$/m);
     // 04-07c (M-RESTORE): the schedule checks ran, and the re-created schedules were rolled back with the rest.
     expect(oks.some((l) => l.includes("the restore re-creates the expected pg_cron schedule set"))).toBe(true);
     expect(oks.some((l) => l.includes("jobs-kick is re-created inactive"))).toBe(true);
@@ -70,6 +70,54 @@ describe("restore_drill_checks.sql on the primary local stack", () => {
     expect(r.stdout).toMatch(/#\s+.*patients/);
     expect(failed.some((l) => l.includes("no table with a tenant_id shows the probe member a row of another clinic"))).toBe(true);
     expect(psql("select relrowsecurity from pg_class where oid = 'public.patients'::regclass")).toEqual(["t"]);
+  });
+
+  // V2-15 15-04: the state a restore leaves without run.sh's default-privilege reset (a fresh Supabase target's default
+  // grants applied to every restored public object). Simulated inside the session's transaction, rolled back.
+  it("fails when the restore kept the target's default grants (anon/authenticated ALL on public objects)", () => {
+    const r = psqlFile(CHECKS, liveManifestValues(), {
+      before: [
+        "begin",
+        AS_RESTORED,
+        "grant all on all tables in schema public to anon, authenticated",
+        "grant all on all sequences in schema public to anon, authenticated",
+        "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated",
+        "grant execute on all functions in schema public to anon, authenticated",
+      ],
+    });
+    expect(r.status).not.toBe(0);
+    const failed = tapFailures(r.stdout);
+    expect(failed.some((l) => l.includes("restored: no anon/authenticated TRUNCATE, REFERENCES, TRIGGER or MAINTAIN on any public table"))).toBe(true);
+    expect(failed.some((l) => l.includes("restored: anon holds no table, view or sequence privilege in public"))).toBe(true);
+    expect(failed.some((l) => l.includes("restored: role postgres's default privileges in public grant nothing to anon or authenticated"))).toBe(true);
+    expect(failed.some((l) => l.includes("restored: anon executes only the allowlisted public functions"))).toBe(true);
+    // Rolled back: the live stack is unchanged.
+    expect(psql("select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a where n.nspname = 'public' and a.grantee = 'anon'::regrole")).toEqual(["0"]);
+    expect(psql("select count(*) from pg_default_acl d, aclexplode(d.defaclacl) a where d.defaclrole = 'postgres'::regrole and a.grantee = 'anon'::regrole and d.defaclnamespace = 'public'::regnamespace")).toEqual(["0"]);
+  });
+
+  // V2-15 review R-9: a partial reset (tables done, functions not) passes the table checks but exposes every public
+  // function, SECURITY DEFINER ones included, to anon.
+  it("fails a partial reset: tables restored correctly but every public function executable by anon", () => {
+    const r = psqlFile(CHECKS, liveManifestValues(), {
+      before: ["begin", AS_RESTORED, "grant execute on all functions in schema public to anon"],
+    });
+    expect(r.status).not.toBe(0);
+    const failed = tapFailures(r.stdout);
+    expect(failed.some((l) => l.includes("restored: anon executes only the allowlisted public functions"))).toBe(true);
+    expect(failed.some((l) => l.includes("restored: anon holds no table, view or sequence privilege in public"))).toBe(false);
+    // The diagnostics name a definer function that is not on the list.
+    expect(r.stdout).toMatch(/#\s+.*\(/);
+    expect(psql("select has_function_privilege('anon', 'public.request_clinic_deletion(text)', 'EXECUTE')")).toEqual(["f"]);
+  });
+
+  it("fails when an allowlisted anon function lost its grant", () => {
+    const r = psqlFile(CHECKS, liveManifestValues(), {
+      before: ["begin", AS_RESTORED, "revoke execute on function public.readiness_probe(text) from anon, public"],
+    });
+    expect(r.status).not.toBe(0);
+    expect(tapFailures(r.stdout).some((l) => l.includes("restored: every allowlisted public function exists and anon can execute it"))).toBe(true);
+    expect(psql("select has_function_privilege('anon', 'public.readiness_probe(text)', 'EXECUTE')")).toEqual(["t"]);
   });
 
   it("fails when a cron.job row came back with the restore", () => {

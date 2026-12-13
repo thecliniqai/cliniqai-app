@@ -1,0 +1,32 @@
+{
+  "$comment": "k6 load test thresholds and load model (V2-15 15-05, P1-41; 15-PLAN D-4). Read by perf/k6/journeys.js (k6Thresholds in perf/k6/lib.js) and proven by tests/perf/k6-thresholds.spec.ts. p95 targets: TEST_STRATEGY §8 item 8, p95 < 1.5 s for patient open, booking and queue updates (PRD 1-2 s); every journey here is a queue update, a consult write or a board read, so all six carry 1500 ms. Scale: PO-13, 5 clinics x 3 users (the UAT pilot). Runs nightly against the LOCAL e2e server only (no staging, no hosted service).",
+  "source": "TEST_STRATEGY §8 item 8 (p95 < 1.5 s); PO-13 (5 clinics x 3 users)",
+  "p95Ms": {
+    "board": 1500,
+    "heartbeat": 1500,
+    "check_in": 1500,
+    "consult_save": 1500,
+    "rx_add": 1500,
+    "payment": 1500
+  },
+  "maxFailedRate": 0.01,
+  "minCheckRate": 0.99,
+  "scale": {
+    "clinics": 5,
+    "roles": ["receptionist", "doctor", "nurse"]
+  },
+  "durationSeconds": 600,
+  "model": {
+    "$comment": "Think times per user, in seconds (uniform in [min, max]). The live screens' heartbeat is the app's HEARTBEAT_MS (lib/live/live-core.ts, 12 s); the board is re-read when the heartbeat shows a new queue or schedule version and after the user's own save (lib/query/after-save.ts), as the client does. The action intervals model the PO-13 pilot clinic day (about 30 booked patients, 20 bills, 15 consults per clinic over the run's window) on the RUM journeys of Today and the consult; no field RUM exists before UAT, so they are recalibrated from ops.rum_daily after UAT week 1 (open item in the C4 lane notes).",
+    "heartbeatSeconds": 12,
+    "receptionist": { "checkInEverySeconds": [45, 75], "paymentEverySeconds": [60, 120] },
+    "doctor": { "draftSaveEverySeconds": [15, 30], "draftSavesPerPatient": 3, "rxAddsPerPatient": 1 },
+    "nurse": {}
+  },
+  "seed": {
+    "$comment": "Synthetic rows per clinic, created by scripts/perf/k6-world.ts before the run and removed after it. Sized above what one run consumes at the model's fastest rates (600 s / 45 s = 14 check-ins, 600 s / 60 s = 10 payments, 600 s / (3 x 15 s) = 14 consults), so a run never exhausts a pool (pool_exhausted must stay 0).",
+    "bookedPerClinic": 30,
+    "toBillPerClinic": 20,
+    "inConsultPerClinic": 20
+  }
+}

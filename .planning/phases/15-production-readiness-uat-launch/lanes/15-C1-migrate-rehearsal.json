@@ -1,0 +1,59 @@
+{
+  "target": "local lane stack (offset 500)",
+  "reset_to": "000205",
+  "expected_pending": 1,
+  "steps": [
+    {
+      "step": "db reset --local --version 000205",
+      "exit": 0
+    },
+    {
+      "step": "guard",
+      "exit": 0,
+      "seconds": 0.1,
+      "result": "migrate: guard OK (local rehearsal: 127.0.0.1)"
+    },
+    {
+      "step": "dry-run",
+      "exit": 0,
+      "seconds": 2.9,
+      "result": "migrate: dry-run (local rehearsal): 1 pending: 000206_uat_help_support.sql"
+    },
+    {
+      "step": "dump",
+      "exit": 2,
+      "seconds": 3,
+      "result": "migrate: REFUSED: the pending migrations changed since plan was approved (approved: none; now: 000206_uat_help_support.sql); dispatch the workflow again"
+    },
+    {
+      "step": "dump",
+      "exit": 0,
+      "seconds": 33.4,
+      "result": "migrate: dump done (local rehearsal): pre-migrate/2026-12-13T091626Z.tar.age sha256 21d7bdfd73d974055a8e97963ac228984f4cbda9dcca9b806c163558584107a8"
+    },
+    {
+      "step": "apply",
+      "exit": 0,
+      "seconds": 4.7,
+      "result": "migrate: apply done (local rehearsal): 000206_uat_help_support.sql"
+    },
+    {
+      "step": "verify",
+      "exit": 0,
+      "seconds": 3,
+      "result": "migrate: verify (local rehearsal): 0 pending"
+    }
+  ],
+  "pending_before": 1,
+  "ops_schema_before": true,
+  "plan_output_pending_count": 1,
+  "dump": {
+    "object_key": "pre-migrate/2026-12-13T091626Z.tar.age",
+    "sha256_in_summary": true,
+    "backup_run": "ok|pre-migrate/2026-12-13T091626Z.tar.age",
+    "archive_listed": true
+  },
+  "pending_after": 0,
+  "summary": "### Pending migrations (dry run)\n\n- `000206_uat_help_support.sql`\n\n### dump: refused\n\nthe pending migrations changed since plan was approved (approved: none; now: 000206_uat_help_support.sql); dispatch the workflow again\n\n### Pre-migrate dump\n\nDatabase state: applied migrations 183, public tables 73, auth users 0, storage objects 0.\n\n### Backup archive\n\n| object key | SHA-256 | bytes |\n|---|---|---|\n| `pre-migrate/2026-12-13T091626Z.tar.age` | `21d7bdfd73d974055a8e97963ac228984f4cbda9dcca9b806c163558584107a8` | 6422330 |\n\nRestore with `--expect-sha256 21d7bdfd73d974055a8e97963ac228984f4cbda9dcca9b806c163558584107a8` (docs/runbooks/backup-restore.md §7).\n### Pre-migrate archive (digest authority)\n\n| object key | SHA-256 | bytes |\n|---|---|---|\n| `pre-migrate/2026-12-13T091626Z.tar.age` | `21d7bdfd73d974055a8e97963ac228984f4cbda9dcca9b806c163558584107a8` | 6422330 |\n\nRestore ONLY with `ops/restore-drill/run.sh ... --expect-sha256 21d7bdfd73d974055a8e97963ac228984f4cbda9dcca9b806c163558584107a8`; never restore a pre-migrate archive whose digest is not in a workflow run summary (docs/runbooks/production-migrate.md §5).\n\n### After apply (verify)\n\nNothing pending: the database is up to date.\n\n",
+  "passed": true
+}

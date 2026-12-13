@@ -12,6 +12,7 @@ export const CLIENT_ROUTE_PATTERNS = [
   "/billing/reports",
   "/consultation/[id]",
   "/diag/client-error",
+  "/help",
   "/patients",
   "/patients/[id]",
   "/patients/[id]/billing",

@@ -149,7 +149,7 @@ select ok(not has_table_privilege('authenticated', 'public.patients', 'INSERT')
       and not exists (select 1 from pg_attribute a where a.attrelid = 'public.patients'::regclass and a.attnum > 0 and not a.attisdropped
                          and has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT')),
   'S-8: authenticated holds no INSERT on patients, at table or column level');
-select ok(has_table_privilege('authenticated', 'public.patients', 'UPDATE'), 'S-8: UPDATE on patients stays (the profile edit)');
+select ok(has_column_privilege('authenticated', 'public.patients', 'full_name', 'UPDATE'), 'S-8: UPDATE on the patient profile stays (the profile edit; a column grant since 000204)');
 
 select is(pg_temp.val_as('c1060000-0000-4000-8000-000000000106', 'c1060000-0000-4000-8000-00000000000a',
   $$insert into public.visits (tenant_id, patient_id, doctor_id, origin_type, status, created_by) values ('c1060000-0000-4000-8000-00000000000a', 'c1060000-0000-4000-8000-000000001001', 'c1060000-0000-4000-8000-000000000103', 'walk_in', 'completed', 'c1060000-0000-4000-8000-000000000106') returning 'x'$$),

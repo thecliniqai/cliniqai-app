@@ -46,6 +46,9 @@ export const RATE_LIMIT_POLICIES = {
   "coupon.user": { windowSeconds: 900, limit: 5, scope: "user", onError: "closed" },
   "coupon.ip": { windowSeconds: 900, limit: 5, scope: "ip", onError: "closed" },
   "coupon.tenant": { windowSeconds: 86_400, limit: 20, scope: "internal", onError: "closed" },
+  // V2-14 000203 (06-04a): client render-error reports per user; over it the report is dropped silently. Open on a limiter
+  // fault: an error report never blocks a page.
+  "client_error.user": { windowSeconds: 60, limit: 10, scope: "user", onError: "open" },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;

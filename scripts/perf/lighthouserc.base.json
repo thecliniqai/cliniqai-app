@@ -1,20 +1,194 @@
 {
-  "$comment": "Lighthouse CI base config (V2-06 06-07; PWA-09, PWA_STRATEGY §3.9; ruling R-6). Never used directly: scripts/perf/lhci-config.mjs adds the loopback URLs, Chromium path, host-resolver lockdown and (signed-in routes) the Cookie header, writes the result to a git-ignored temp path and deletes it after the run. Lighthouse mobile defaults (no preset): Moto G Power emulation, simulated slow 4G, 4x CPU. Report-only: every assertion is `warn` (V2-15 turns them to `error`). Upload is the local filesystem only, never temporary-public-storage.",
+  "$comment": "Lighthouse CI base config (V2-06 06-07; PWA-09, PWA_STRATEGY §3.9; ruling R-6; V2-15 15-05 D-5). Never used directly: scripts/perf/lhci-config.mjs adds the loopback URLs, Chromium path, host-resolver lockdown and (signed-in routes) the Cookie header, turns `assert` into an assertMatrix, writes the result to a git-ignored temp path and deletes it after the run. Lighthouse mobile defaults (no preset): Moto G Power emulation, simulated slow 4G, 4x CPU; three runs per URL, assertions on the median. `assert.assertions` are the PWA_STRATEGY §3.9 targets at `warn` on every route (report-only). `assert.blocking` (V2-15 D-5) puts Today and the consult at `error`: the nightly lhci job fails when the median of a blocking route is over its budget. The blocking budgets are measured, not targets: the median of three baseline runs plus a margin, recalibrated against the Turbopack framework floor (128.8 kB at 06-07, 129.5 kB at 15-05; 06-07 R-5). A null budget is a placeholder and lhci-config.mjs refuses to build a config while one is left. Re-baseline: docs/runbooks/performance.md §3. Upload is the local filesystem only, never temporary-public-storage.",
   "ci": {
     "collect": {
-      "numberOfRuns": 1,
+      "numberOfRuns": 3,
       "settings": {
         "formFactor": "mobile",
         "throttlingMethod": "simulate",
-        "onlyCategories": ["performance", "accessibility", "best-practices"]
+        "onlyCategories": [
+          "performance",
+          "accessibility",
+          "best-practices"
+        ]
       }
     },
     "assert": {
+      "aggregationMethod": "median",
       "assertions": {
-        "largest-contentful-paint": ["warn", { "maxNumericValue": 2500 }],
-        "total-blocking-time": ["warn", { "maxNumericValue": 300 }],
-        "cumulative-layout-shift": ["warn", { "maxNumericValue": 0.1 }],
-        "resource-summary:font:count": ["warn", { "maxNumericValue": 2 }]
+        "largest-contentful-paint": [
+          "warn",
+          {
+            "maxNumericValue": 2500
+          }
+        ],
+        "total-blocking-time": [
+          "warn",
+          {
+            "maxNumericValue": 300
+          }
+        ],
+        "cumulative-layout-shift": [
+          "warn",
+          {
+            "maxNumericValue": 0.1
+          }
+        ],
+        "resource-summary:font:count": [
+          "warn",
+          {
+            "maxNumericValue": 2
+          }
+        ]
+      },
+      "blocking": {
+        "$comment": "V2-15 D-5. Each route's pattern is matched against the final URL of the run (a signed-in route that ended on /login matches nothing here and is failed by the spec). Budgets (BLOCKING_AUDITS in lhci-config.mjs): per baseline run, LCP median x 1.10, TBT median x 1.25, x 1.05 for transfer sizes (bytes), CLS max(0.1, median + 0.02), font count = measured; each budget is the highest of the three runs' values. `baseline` records the runs it came from (copied from the tool output, never hand-typed).",
+        "routes": [
+          {
+            "name": "today",
+            "matchingUrlPattern": "^https?://[^/]+/today/?$",
+            "baseline": {
+              "tree": "fc0421af",
+              "rule": "per audit, the highest of proposeBudgets(medians) over three baseline runs (each the median of 3 Lighthouse runs); dev VM, LHCI_BASELINE=1",
+              "runs": [
+                {
+                  "evidence": ".planning/phases/15-production-readiness-uat-launch/evidence/c4/lhci-baseline-1",
+                  "medians": {
+                    "largest-contentful-paint": 5836.601,
+                    "total-blocking-time": 2268.773,
+                    "cumulative-layout-shift": 0.365,
+                    "resource-summary:script:size": 502087,
+                    "resource-summary:font:count": 2
+                  }
+                },
+                {
+                  "evidence": ".planning/phases/15-production-readiness-uat-launch/evidence/c4/lhci-baseline-2",
+                  "medians": {
+                    "largest-contentful-paint": 5725.593,
+                    "total-blocking-time": 822,
+                    "cumulative-layout-shift": 0.365,
+                    "resource-summary:script:size": 502087,
+                    "resource-summary:font:count": 2
+                  }
+                },
+                {
+                  "evidence": ".planning/phases/15-production-readiness-uat-launch/evidence/c4/lhci-baseline-3",
+                  "medians": {
+                    "largest-contentful-paint": 5928.25,
+                    "total-blocking-time": 1093.5,
+                    "cumulative-layout-shift": 0.365,
+                    "resource-summary:script:size": 502087,
+                    "resource-summary:font:count": 2
+                  }
+                }
+              ]
+            },
+            "assertions": {
+              "largest-contentful-paint": [
+                "error",
+                {
+                  "maxNumericValue": 6550
+                }
+              ],
+              "total-blocking-time": [
+                "error",
+                {
+                  "maxNumericValue": 2840
+                }
+              ],
+              "cumulative-layout-shift": [
+                "error",
+                {
+                  "maxNumericValue": 0.39
+                }
+              ],
+              "resource-summary:script:size": [
+                "error",
+                {
+                  "maxNumericValue": 527360
+                }
+              ],
+              "resource-summary:font:count": [
+                "error",
+                {
+                  "maxNumericValue": 2
+                }
+              ]
+            }
+          },
+          {
+            "name": "consult",
+            "matchingUrlPattern": "^https?://[^/]+/consultation/[^/?#]+/?$",
+            "baseline": {
+              "tree": "fc0421af",
+              "rule": "per audit, the highest of proposeBudgets(medians) over three baseline runs (each the median of 3 Lighthouse runs); dev VM, LHCI_BASELINE=1",
+              "runs": [
+                {
+                  "evidence": ".planning/phases/15-production-readiness-uat-launch/evidence/c4/lhci-baseline-1",
+                  "medians": {
+                    "largest-contentful-paint": 3630.56,
+                    "total-blocking-time": 744.5,
+                    "cumulative-layout-shift": 0,
+                    "resource-summary:script:size": 564306,
+                    "resource-summary:font:count": 2
+                  }
+                },
+                {
+                  "evidence": ".planning/phases/15-production-readiness-uat-launch/evidence/c4/lhci-baseline-2",
+                  "medians": {
+                    "largest-contentful-paint": 4714.04,
+                    "total-blocking-time": 950.639,
+                    "cumulative-layout-shift": 0,
+                    "resource-summary:script:size": 564306,
+                    "resource-summary:font:count": 2
+                  }
+                },
+                {
+                  "evidence": ".planning/phases/15-production-readiness-uat-launch/evidence/c4/lhci-baseline-3",
+                  "medians": {
+                    "largest-contentful-paint": 3999.393,
+                    "total-blocking-time": 1447.389,
+                    "cumulative-layout-shift": 0,
+                    "resource-summary:script:size": 564306,
+                    "resource-summary:font:count": 2
+                  }
+                }
+              ]
+            },
+            "assertions": {
+              "largest-contentful-paint": [
+                "error",
+                {
+                  "maxNumericValue": 5200
+                }
+              ],
+              "total-blocking-time": [
+                "error",
+                {
+                  "maxNumericValue": 1810
+                }
+              ],
+              "cumulative-layout-shift": [
+                "error",
+                {
+                  "maxNumericValue": 0.1
+                }
+              ],
+              "resource-summary:script:size": [
+                "error",
+                {
+                  "maxNumericValue": 592896
+                }
+              ],
+              "resource-summary:font:count": [
+                "error",
+                {
+                  "maxNumericValue": 2
+                }
+              ]
+            }
+          }
+        ]
       }
     },
     "upload": {

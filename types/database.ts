@@ -2394,6 +2394,7 @@ export type Database = {
           api_v1_enabled: boolean;
           credit_notes_reported_through_fy: string | null;
           enabled_specialties: string[];
+          environment: string;
           gst_retention_months: number;
           id: boolean;
           lock_window_days: number;
@@ -2407,6 +2408,9 @@ export type Database = {
           supplier_gstin: string | null;
           supplier_legal_name: string | null;
           supplier_state: string | null;
+          support_email: string | null;
+          support_phone: string | null;
+          uat_feedback_url: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -2415,6 +2419,7 @@ export type Database = {
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
           enabled_specialties?: string[];
+          environment?: string;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2428,6 +2433,9 @@ export type Database = {
           supplier_gstin?: string | null;
           supplier_legal_name?: string | null;
           supplier_state?: string | null;
+          support_email?: string | null;
+          support_phone?: string | null;
+          uat_feedback_url?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -2435,6 +2443,7 @@ export type Database = {
           api_v1_enabled?: boolean;
           credit_notes_reported_through_fy?: string | null;
           enabled_specialties?: string[];
+          environment?: string;
           gst_retention_months?: number;
           id?: boolean;
           lock_window_days?: number;
@@ -2448,6 +2457,9 @@ export type Database = {
           supplier_gstin?: string | null;
           supplier_legal_name?: string | null;
           supplier_state?: string | null;
+          support_email?: string | null;
+          support_phone?: string | null;
+          uat_feedback_url?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -4818,6 +4830,7 @@ export type Database = {
         Args: { p_perm: string; p_tenant: string };
         Returns: boolean;
       };
+      help_support: { Args: Record<PropertyKey, never>; Returns: Json };
       inbound_webhook_begin: {
         Args: { p_dedupe_key: string; p_provider: string };
         Returns: string;
@@ -5300,6 +5313,10 @@ export type Database = {
           p_system_actor?: string;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      record_vitals: {
+        Args: { p_tenant_id: string; p_visit_id: string; p_vitals: Json };
         Returns: Json;
       };
       reference_shard: {

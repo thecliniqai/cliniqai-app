@@ -8,8 +8,8 @@
  * clinic, reaches no clinic-A row of any table or storage class except the switcher's `tenants` read.
  */
 import { describe, expect, it } from "vitest";
-import { activeTenant, cellSql, cells, expectedOutcome, ruleText } from "../../scripts/gen-authz-pgtap";
-import { OPS, PRINCIPALS, TARGETS, targetName, type Rule } from "./table-matrix";
+import { activeTenant, cellSql, cells, expectedOutcome, platformCells, ruleText } from "../../scripts/gen-authz-pgtap";
+import { MULTI_ROLE_SETS, OPS, PLATFORM_CALLERS, PLATFORM_FUNCTIONS, PRINCIPALS, TARGETS, targetName, type Rule } from "./table-matrix";
 
 const admitted = (o: string) => o === "1" || o === "ok";
 const principal = (id: string) => {
@@ -291,7 +291,7 @@ const TARGET_SIU_05_02B: Record<string, [string, string, string]> = {
   // V2-08 08-06a (S-1): visits are created by the definer commands and the service role, never by an insert.
   "public.visits": ["perm(appointments:view)", "rpc_only", "perm(appointments:edit)"],
   // 05-11a M-TOKEN: token rows are written only by issue_queue_token (SECURITY DEFINER).
-  "public.queue_tokens": ["perm(appointments:view)", "rpc_only", "perm(appointments:edit)"],
+  "public.queue_tokens": ["perm(appointments:view)", "rpc_only", "rpc_only"], // V2-14 000201 (SEC-14-023): UPDATE revoked
   // V2-08 08-06a (S-2): add_to_waitlist, promote_waitlist_entry and cancel_visit (definer) are the only writers.
   "public.waitlist_entries": ["perm(appointments:view)", "rpc_only", "rpc_only"],
   "public.schedule_blocks": [
@@ -530,16 +530,21 @@ describe("the subscription tables (SUB-01, since 05-09a)", () => {
     // 05-10a (Pitfall 7): a locked or onboarding owner/admin still reads the subscription (authz.billing_tenant_ids).
     for (const target of ["public.tenant_subscriptions", "public.subscription_events"]) {
       const readers = PRINCIPALS.filter((p) => outcome(target, "select", p.id) === "1").map((p) => p.id);
-      expect(readers, target).toEqual(["owner_a", "admin_a", "admin_doctor_a", "owner_a_locked", "admin_a_locked", "owner_a_onboarding", "admin_a_onboarding"]);
+      // V2-14: every CLQ-19 role set holding admin reads it too (union); at none (purged) nobody does.
+      expect(readers, target).toEqual([
+        "owner_a", "admin_a", "admin_doctor_a", "owner_a_locked", "admin_a_locked", "owner_a_onboarding", "admin_a_onboarding",
+        "multi_admin_nurse_a", "multi_admin_receptionist_a", "multi_admin_doctor_nurse_a", "multi_admin_doctor_receptionist_a",
+        "multi_admin_nurse_receptionist_a", "multi_admin_doctor_nurse_receptionist_a", "admin_doctor_a_locked",
+      ]);
     }
   });
 
   it("05-10a: with clinic A locked or onboarding, no role of A reads or writes any tenant target (only member/billing rules admit)", () => {
-    const levelPrincipals = PRINCIPALS.filter((p) => p.access?.A);
+    const levelPrincipals = PRINCIPALS.filter((p) => p.access?.A === "locked" || p.access?.A === "onboarding");
     expect(levelPrincipals.map((p) => p.id)).toEqual([
       "owner_a_locked", "admin_a_locked", "doctor_a_locked", "nurse_a_locked", "receptionist_a_locked",
       "owner_a_onboarding", "admin_a_onboarding", "doctor_a_onboarding", "nurse_a_onboarding", "receptionist_a_onboarding",
-      "dual_hdr_a_locked",
+      "dual_hdr_a_locked", "admin_doctor_a_locked", "front_nurse_a_onboarding",
     ]);
     const admitted = new Set<string>();
     for (const t of TARGETS) {
@@ -646,7 +651,103 @@ describe("the AI gating tables (AI-03, since 05-10c)", () => {
       for (const p of PRINCIPALS) expect(outcome(target, "select", p.id), `${target} ${p.id}`).toBe("denied");
     }
     const readers = PRINCIPALS.filter((p) => outcome("public.tenant_ai_settings", "select", p.id) === "1").map((p) => p.id);
-    expect(readers).toEqual(["owner_a", "admin_a", "doctor_a", "doctor2_a", "nurse_a", "receptionist_a", "admin_doctor_a", "front_nurse_a", "dual_hdr_a"]);
+    expect(readers).toEqual([
+      "owner_a", "admin_a", "doctor_a", "doctor2_a", "nurse_a", "receptionist_a", "admin_doctor_a", "front_nurse_a", "dual_hdr_a",
+      // V2-14: the other CLQ-19 role sets (every role reads the opt-in).
+      ...PRINCIPALS.filter((p) => p.id.startsWith("multi_")).map((p) => p.id),
+    ]);
   });
 });
 
+
+/**
+ * V2-14 (14-03 step 1 and 3, D-3): the matrix spans every access level, every CLQ-19 role set, removed staff, and the
+ * platform surface. These pin what the generated cells must contain, so a principal or caller cannot be dropped silently.
+ */
+describe("V2-14 coverage (D-3)", () => {
+  const all = cells();
+  const admittedIds = (id: string) =>
+    all.filter((c) => c.principal.id === id && admitted(c.expected)).map((c) => `${targetName(c.target)} ${c.op}`);
+
+  it("has every role of A at every access level (full, locked, onboarding, none)", () => {
+    for (const role of ["owner", "admin", "doctor", "nurse", "receptionist"]) {
+      for (const level of ["locked", "onboarding", "none"] as const) {
+        const p = principal(`${role}_a_${level}`);
+        expect(p.access?.A, p.id).toBe(level);
+      }
+      expect(principal(`${role}_a`).access, `${role}_a`).toBeUndefined();
+    }
+  });
+
+  it("has a principal for each of the 11 CLQ-19 role sets (two or more of admin, doctor, nurse, receptionist; never owner)", () => {
+    expect(MULTI_ROLE_SETS).toHaveLength(11);
+    const sets = PRINCIPALS.filter((p) => !p.access && !p.statuses && p.memberships.A && typeof p.memberships.A !== "string")
+      .map((p) => [...(p.memberships.A as readonly string[])].sort().join("+"))
+      .sort();
+    expect(sets).toEqual(MULTI_ROLE_SETS.map((r) => [...r].sort().join("+")).sort());
+    for (const roles of MULTI_ROLE_SETS) expect(roles).not.toContain("owner");
+  });
+
+  it("gives a role set exactly the union of its roles on permission-only rules (CLQ-19 D11)", () => {
+    // A perm()-only cell (no self/ownVisit, so the user does not matter): admitted for the set iff for one of its roles.
+    const permOnly = (r: Rule): boolean => (r.kind === "all" || r.kind === "any" ? r.rules.every(permOnly) : r.kind === "perm");
+    const single = (role: string) => principal(`${role}_a`);
+    for (const p of PRINCIPALS.filter((x) => x.id.startsWith("multi_"))) {
+      for (const t of TARGETS) {
+        for (const op of OPS) {
+          if (!permOnly(t.rules[op]) || (op !== "select" && !permOnly(t.rules.select))) continue;
+          const union = (p.memberships.A as readonly string[]).some((role) => admitted(expectedOutcome(t, op, single(role))));
+          expect(admitted(expectedOutcome(t, op, p)), `${p.id} ${targetName(t)} ${op}`).toBe(union);
+        }
+      }
+    }
+  });
+
+  it("at none (purged) admits only the member rules: the switcher, own memberships and clinic versions; no billing row, no storage", () => {
+    for (const id of ["owner_a_none", "admin_a_none", "doctor_a_none", "nurse_a_none", "receptionist_a_none", "admin_doctor_a_none"]) {
+      const tenantCells = admittedIds(id).filter((cell) => {
+        const t = TARGETS.find((x) => cell.startsWith(`${targetName(x)} `));
+        const op = cell.slice(cell.lastIndexOf(" ") + 1) as (typeof OPS)[number];
+        return t !== undefined && t.rules[op].kind !== "catalogue";
+      });
+      expect(tenantCells, id).toEqual(["public.tenants select", "public.clinic_versions select"]);
+    }
+    // Control: the same owner at locked still reads the billing scope (so the none denial is not vacuous).
+    expect(admittedIds("owner_a_locked")).toContain("public.tenant_subscriptions select");
+  });
+
+  it("denies a removed multi-role member (header naming the clinic) every tenant cell", () => {
+    const tenantCells = all
+      .filter((c) => c.principal.id === "removed_multi_a" && admitted(c.expected))
+      .filter((c) => !kinds(c.target.rules[c.op]).includes("catalogue"));
+    expect(tenantCells.map((c) => `${targetName(c.target)} ${c.op}`)).toEqual([]);
+  });
+});
+
+describe("V2-14 platform surface (D-3: platform.* from tenant sessions and aal1)", () => {
+  const surface = platformCells();
+
+  it("classifies the platform functions and has every caller kind (anon, tenant at aal1/aal2, naming an admin, aal1 admin, revoked, aal2 control)", () => {
+    expect(Object.keys(PLATFORM_FUNCTIONS).length).toBeGreaterThan(70);
+    expect(PLATFORM_CALLERS.map((c) => c.id)).toEqual([
+      "anon", "owner_a_aal2", "owner_a_aal2_actor", "receptionist_a_aal1", "admin_aal1", "admin_aal1_actor", "revoked_admin_aal2", "admin_aal2",
+    ]);
+  });
+
+  it("refuses every tenant session, anon caller and revoked admin on every platform function except whoami's {admin: false}", () => {
+    for (const c of surface.filter((x) => x.caller.kind !== "admin")) {
+      if (c.rule === "whoami" && c.caller.kind !== "anon") expect(c.expected, `${c.fn} ${c.caller.id}`).toBe('{"admin": false}');
+      else if (c.rule === "isAdmin" && c.caller.kind !== "anon") expect(c.expected, `${c.fn} ${c.caller.id}`).toBe("false");
+      else expect(c.expected, `${c.fn} ${c.caller.id}`).toBe("denied");
+    }
+  });
+
+  it("refuses an aal1 admin every adminAal2 function (also naming themselves as actor); admits the aal2 control", () => {
+    const aal2Only = surface.filter((c) => c.rule === "adminAal2");
+    for (const c of aal2Only.filter((x) => x.caller.kind === "admin" && x.caller.aal === "aal1")) expect(c.expected, `${c.fn} ${c.caller.id}`).toBe("denied");
+    for (const c of aal2Only.filter((x) => x.caller.id === "admin_aal2")) expect(c.expected, c.fn).toBe("admitted");
+    // Only the session bookkeeping and whoami answer an aal1 admin (13C-06a: the MFA page touches the session too).
+    const aal1Answers = [...new Set(surface.filter((c) => c.caller.id === "admin_aal1" && c.expected !== "denied" && c.expected !== "false").map((c) => c.fn))].sort();
+    expect(aal1Answers).toEqual(["platform.touch_session()", "platform.whoami()", "public.platform_touch_session()", "public.platform_whoami()"]);
+  });
+});

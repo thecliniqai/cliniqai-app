@@ -17,6 +17,15 @@
 -- Synthetic data only; every probe and the file roll back.
 begin;
 select plan(42);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 -- Fixtures -----------------------------------------------------------------------------------------------------------
 -- A: AI clinic (trialing; trial started 02:00 IST yesterday). C: delivery, invitation and removal clinic (trialing).
@@ -113,7 +122,7 @@ begin
         perform set_config('request.jwt.claims', '', true);
         if p[i] = 'anon' then set local role anon; elsif p[i] = 'service_role' then set local role service_role; end if;
       else
-        perform set_config('request.jwt.claims', json_build_object('sub', p[i], 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
+        perform set_config('request.jwt.claims', json_build_object('sub', p[i], 'session_id', p[i], 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
         set local role authenticated;
       end if;
       execute p[i + 1] into v_out;
