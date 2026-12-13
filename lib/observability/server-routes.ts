@@ -54,6 +54,7 @@ export const SERVER_ROUTE_PATTERNS = [
   "/dev/ui",
   "/diag/client-error",
   "/forgot-password",
+  "/help",
   "/join",
   "/login",
   "/offline",

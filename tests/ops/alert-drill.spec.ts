@@ -62,12 +62,21 @@ function ageOutEarlierDeadLetters(): void {
   );
 }
 
+// debit_without_gstin fires only while the platform has no supplier GSTIN; earlier billing files may leave one set. This
+// file clears it for its own run and puts back what it found (DB files run one at a time).
+let gstinBefore: string | null = null;
+
 beforeAll(() => {
   resetAlertState();
   ageOutEarlierDeadLetters();
+  gstinBefore = psql("select coalesce(supplier_gstin, '') from public.platform_settings where id")[0] || null;
+  psql("update public.platform_settings set supplier_gstin = null where id");
 });
 
 afterAll(() => {
+  if (gstinBefore && /^[0-9]{2}[A-Z0-9]{13}$/.test(gstinBefore)) {
+    psql(`update public.platform_settings set supplier_gstin = '${gstinBefore}' where id`);
+  }
   resetAlertState();
 });
 
