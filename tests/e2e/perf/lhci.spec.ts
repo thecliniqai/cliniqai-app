@@ -1,5 +1,5 @@
 /**
- * Lighthouse CI, report-only (V2-06 06-07 step 5; PWA-09, PWA_STRATEGY §3.9; ruling R-6; threats T-06-12, T-06-13).
+ * Lighthouse CI (V2-06 06-07 step 5; PWA-09, PWA_STRATEGY §3.9; ruling R-6; threats T-06-12, T-06-13; V2-15 15-05 D-5).
  * Project `perf-lhci` only (`npm run perf:lhci`; nightly job `lhci`), never the PR lane.
  *
  * Runs inside the e2e run, so the guarded server on 127.0.0.1:3100, the run's seeded tenant and the signed-in storage
@@ -9,9 +9,18 @@
  * `assert` and `upload` run with an explicit minimal environment. Chrome resolves only loopback names, so Turnstile
  * on /login loads nothing (its score is recorded with that note).
  *
- * The test fails only on a tool error or a broken measurement (missing report, a Lighthouse runtime error, a signed-in
- * route that landed elsewhere, a request that left the machine, a session value in a report); never on a score.
- * Output: test-results/lhci/ (scrubbed reports, manifest.json, assertion-results.json, summary.json, summary.md).
+ * Three runs per URL (D-5); every assertion is on the median. Login and Patients carry the §3.9 targets at `warn`
+ * (report-only). Today and the consult are BLOCKING (V2-15 D-5): their measured budgets (`assert.blocking` in
+ * lighthouserc.base.json) are at `error`, and the test fails when the median of either is over a budget, after the
+ * reports, the scrub and the summary are written. It also fails on a tool error or a broken measurement (missing report, a
+ * Lighthouse runtime error, a signed-in route that landed elsewhere, a request that left the machine, a session value in a
+ * report).
+ *
+ * `LHCI_BASELINE=1` (local re-baseline only; refused when `CI` is set): every route report-only, the placeholders are not
+ * read, and `proposed-budgets.json` holds the budgets the medians give (`proposeBudgets`), for review and for
+ * lighthouserc.base.json. Every run writes `proposed-budgets.json`, so a re-baseline starts from tool output.
+ * Output: test-results/lhci/ (scrubbed reports, manifest.json, assertion-results.json, summary.json, summary.md,
+ * proposed-budgets.json).
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -23,7 +32,10 @@ import { E2E_BASE_URL, ROOT } from "../support/app-env";
 import { readRunData, storageStatePath, type E2eRole } from "../support/run-data";
 import {
   BASE_CONFIG_REL,
+  BLOCKING_AUDITS,
+  blockingRoutes,
   buildLhciConfig,
+  proposeBudgets,
   cookieHeaderFor,
   readBaseConfig,
   scrubReportDir,
@@ -38,11 +50,8 @@ const { isLoopbackHost } = createRequire(__filename)("../../setup/loopback.cjs")
 
 const OUT_DIR = path.join(ROOT, "test-results/lhci");
 const LHCI_CLI = path.join(ROOT, "node_modules/@lhci/cli/src/cli.js");
-const AUDITS = {
-  lcpMs: "largest-contentful-paint",
-  tbtMs: "total-blocking-time",
-  cls: "cumulative-layout-shift",
-} as const;
+/** The blocking routes, by route pattern (the summary's names). */
+const BLOCKING_ROUTE_OF: Record<string, string> = { "/today": "today", "/consultation/[id]": "consult" };
 
 interface Group {
   name: string;
@@ -68,20 +77,44 @@ function minimalEnv(): NodeJS.ProcessEnv {
   return env as NodeJS.ProcessEnv;
 }
 
-/** Runs `lhci`; its output (returned or thrown) never carries a secret (06-09a C L-3). */
-function lhci(args: string[], cwd: string, secrets: readonly string[]): string {
+/**
+ * Runs `lhci`; its output (returned or thrown) never carries a secret (06-09a C L-3). `allowStatus` lists the extra exit
+ * statuses the caller handles itself (`assert` exits 1 when a blocking budget fails, after writing its results).
+ */
+function lhci(args: string[], cwd: string, secrets: readonly string[], allowStatus: number[] = []): { output: string; status: number | null } {
   const r = spawnSync(process.execPath, [LHCI_CLI, ...args], {
     cwd,
     env: minimalEnv(),
     encoding: "utf8",
-    timeout: 8 * 60_000,
+    timeout: 15 * 60_000, // a group of two URLs is six Lighthouse runs (D-5)
     maxBuffer: 64 * 1024 * 1024,
   });
   const output = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-  if (r.error || r.status !== 0) {
+  if (r.error || (r.status !== 0 && !allowStatus.includes(r.status ?? -1))) {
     throw new Error(lhciFailureMessage(args[0], r.status, output, [...secrets], r.error?.message ?? null));
   }
-  return redactToolOutput(output, [...secrets]);
+  return { output: redactToolOutput(output, [...secrets]), status: r.status };
+}
+
+/** The median of the finite values (NaN when there are none). */
+function median(values: number[]): number {
+  const v = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (v.length === 0) return Number.NaN;
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+
+/** One run's value for each blocking audit (the same values LHCI asserts on). */
+function auditValues(lhr: Lhr): Record<string, number> {
+  const summary = (lhr.audits["resource-summary"]?.details?.items ?? []) as Array<{ resourceType?: string; transferSize?: number; requestCount?: number }>;
+  const of = (type: string) => summary.find((i) => i.resourceType === type);
+  return {
+    "largest-contentful-paint": lhr.audits["largest-contentful-paint"]?.numericValue ?? Number.NaN,
+    "total-blocking-time": lhr.audits["total-blocking-time"]?.numericValue ?? Number.NaN,
+    "cumulative-layout-shift": lhr.audits["cumulative-layout-shift"]?.numericValue ?? Number.NaN,
+    "resource-summary:script:size": of("script")?.transferSize ?? Number.NaN,
+    "resource-summary:font:count": of("font")?.requestCount ?? 0,
+  };
 }
 
 function roleCookieHeader(role: E2eRole): string {
@@ -100,8 +133,11 @@ function listFiles(dir: string): string[] {
   });
 }
 
-test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async ({}, testInfo) => {
-  test.setTimeout(20 * 60_000);
+test("Lighthouse CI on Login, Today, Patients and Consult (Today and Consult blocking)", async ({}, testInfo) => {
+  test.setTimeout(45 * 60_000);
+  const baseline = process.env.LHCI_BASELINE === "1";
+  // The re-baseline is a local, reviewed step: CI always runs the blocking budgets.
+  expect(baseline && !!process.env.CI, "LHCI_BASELINE is refused in CI").toBe(false);
   const run = readRunData();
   const groups: Group[] = [
     { name: "signed-out", role: null, paths: ["/login"] },
@@ -111,6 +147,8 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
   const expectedPaths = groups.flatMap((g) => g.paths);
   const chromePath = chromium.executablePath();
   const base = readBaseConfig(path.join(ROOT, BASE_CONFIG_REL));
+  // Blocking budgets as configured (empty in baseline mode); a placeholder throws here, before any run.
+  const budgets = baseline ? [] : blockingRoutes(base);
   const workDir = testInfo.outputPath("lhci-work");
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
@@ -128,14 +166,20 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
         base,
         cookieHeader,
         noSandbox: !!process.env.CI, // GitHub's ubuntu-24.04 runners restrict the user namespaces Chrome's sandbox needs
+        baseline,
       });
       configFile = path.join(workDir, `lighthouserc.${group.name}.json`);
       fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
       // The first collect clears .lighthouseci/; the next ones add to it.
       lhci(["collect", `--config=${configFile}`, ...(i > 0 ? ["--additive"] : [])], workDir, secrets);
     }
-    // Every assertion is `warn`, so `assert` exits 0 whatever the scores; a non-zero exit is a tool error.
-    const assertOutput = lhci(["assert", `--config=${configFile}`], workDir, secrets);
+    // Exit 1 is a failed `error` assertion (a blocking budget) only when assert wrote its results; checked below, after
+    // the reports and the summary exist. Any other non-zero exit is a tool error.
+    const asserted = lhci(["assert", `--config=${configFile}`], workDir, secrets, [1]);
+    if (asserted.status === 1 && !fs.existsSync(path.join(workDir, ".lighthouseci/assertion-results.json"))) {
+      throw new Error(`lhci assert exited 1 without assertion results:\n${asserted.output}`);
+    }
+    const assertOutput = asserted.output;
     lhci(["upload", `--config=${configFile}`], workDir, secrets);
     fs.copyFileSync(path.join(workDir, ".lighthouseci/assertion-results.json"), path.join(OUT_DIR, "assertion-results.json"));
     await testInfo.attach("lhci-assert.txt", { body: assertOutput, contentType: "text/plain" });
@@ -153,18 +197,30 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
     expect(text, `extraHeaders in ${path.relative(ROOT, file)}`).not.toMatch(/"extraHeaders"\s*:/);
   }
 
-  // One report per route, each a real measurement of the requested page.
-  const lhrs = files
-    .filter((f) => f.endsWith(".report.json"))
-    .map((f) => JSON.parse(fs.readFileSync(f, "utf8")) as Lhr);
+  // Three runs per route (D-5), each a real measurement of the requested page; the manifest marks one representative
+  // (median) run per route.
+  const manifest = JSON.parse(fs.readFileSync(path.join(OUT_DIR, "manifest.json"), "utf8")) as Array<{
+    url: string;
+    isRepresentativeRun: boolean;
+    jsonPath: string;
+  }>;
+  const runs = manifest.map((m) => ({ ...m, lhr: JSON.parse(fs.readFileSync(m.jsonPath, "utf8")) as Lhr }));
+  const numberOfRuns = base.ci.collect.numberOfRuns as number;
+  for (const p of expectedPaths) {
+    expect(runs.filter((r) => new URL(r.url).pathname === p), `runs of ${pattern(p)}`).toHaveLength(numberOfRuns);
+  }
+  for (const r of runs) expect(r.lhr.runtimeError, `Lighthouse runtime error on ${pattern(new URL(r.url).pathname)}`).toBeUndefined();
+  const lhrs = runs.filter((r) => r.isRepresentativeRun).map((r) => r.lhr);
   expect(lhrs.map((l) => new URL(l.requestedUrl).pathname).sort()).toEqual([...expectedPaths].sort());
   const assertions = JSON.parse(fs.readFileSync(path.join(OUT_DIR, "assertion-results.json"), "utf8")) as Array<{
     url: string;
     auditId: string;
+    auditProperty?: string[];
     level: string;
     actual: number;
     expected: number;
   }>;
+  const auditKey = (a: { auditId: string; auditProperty?: string[] }) => [a.auditId, ...(a.auditProperty ?? [])].join(":");
 
   const rows = lhrs.map((lhr) => {
     const requested = new URL(lhr.requestedUrl).pathname;
@@ -176,33 +232,52 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
     const offMachine = requests.filter((r) => /^(https?|wss?):/.test(r.url) && !isLoopbackHost(new URL(r.url).hostname));
     // Chrome's resolver maps every other host to NOTFOUND: such a request may be attempted, never answered.
     expect(offMachine.filter((r) => r.statusCode > 0).map((r) => r.url), `answered off-machine requests on ${requested}`).toEqual([]);
-    const fonts = (lhr.audits["resource-summary"]?.details?.items ?? []).find((i) => i.resourceType === "font") as
-      | { requestCount: number }
-      | undefined;
+    const all = runs.filter((r) => new URL(r.url).pathname === requested).map((r) => auditValues(r.lhr));
+    const medians = Object.fromEntries(Object.keys(BLOCKING_AUDITS).map((id) => [id, median(all.map((v) => v[id]))]));
+    const failures = assertions.filter((a) => new URL(a.url).pathname === requested);
     return {
       // The visit id is per-run seed data; the summary names the route pattern.
       route: pattern(requested),
       role: groups.find((g) => g.paths.includes(requested))!.role ?? "signed out",
       performanceScore: lhr.categories.performance?.score ?? null,
       accessibilityScore: lhr.categories.accessibility?.score ?? null,
-      lcpMs: Math.round(lhr.audits[AUDITS.lcpMs]?.numericValue ?? NaN),
-      tbtMs: Math.round(lhr.audits[AUDITS.tbtMs]?.numericValue ?? NaN),
-      cls: Number((lhr.audits[AUDITS.cls]?.numericValue ?? NaN).toFixed(3)),
-      fontFiles: fonts?.requestCount ?? 0,
+      blocking: !baseline && pattern(requested) in BLOCKING_ROUTE_OF,
+      // Medians of the runs: the values every assertion is checked on.
+      lcpMs: Math.round(medians["largest-contentful-paint"]),
+      tbtMs: Math.round(medians["total-blocking-time"]),
+      cls: Number(medians["cumulative-layout-shift"].toFixed(3)),
+      scriptBytes: Math.round(medians["resource-summary:script:size"]),
+      fontFiles: medians["resource-summary:font:count"],
+      medians,
       blockedOffMachineRequests: offMachine.map((r) => new URL(r.url).host),
-      warnings: assertions
-        .filter((a) => new URL(a.url).pathname === requested)
-        .map((a) => `${a.auditId}: ${a.actual} > ${a.expected}`),
+      failures: failures.filter((a) => a.level === "error").map((a) => `${auditKey(a)}: ${a.actual} > ${a.expected}`),
+      warnings: failures.filter((a) => a.level !== "error").map((a) => `${auditKey(a)}: ${a.actual} > ${a.expected}`),
     };
   });
   const order = expectedPaths.map(pattern);
   rows.sort((a, b) => order.indexOf(a.route) - order.indexOf(b.route));
 
+  // The budgets the medians give, for every blocking route (written every run; the re-baseline starts from this file).
+  const proposed = Object.fromEntries(
+    rows
+      .filter((r) => r.route in BLOCKING_ROUTE_OF)
+      .map((r) => [BLOCKING_ROUTE_OF[r.route], { medians: r.medians, budgets: proposeBudgets(r.medians) }]),
+  );
+  fs.writeFileSync(
+    path.join(OUT_DIR, "proposed-budgets.json"),
+    `${JSON.stringify({ numberOfRuns, rules: BLOCKING_AUDITS, routes: proposed }, null, 2)}\n`,
+  );
+
   const summary = {
     tool: `@lhci/cli ${lhciVersion()} / lighthouse ${lhrs[0].lighthouseVersion}`,
     chromium: /chromium[-_][\w-]+/.exec(chromePath)?.[0] ?? "unknown",
-    settings: "Lighthouse mobile defaults (simulated slow 4G, 4x CPU), 1 run per route, assertions at warn",
-    budgets: "PWA_STRATEGY §3.9: LCP ≤ 2500 ms, TBT ≤ 300 ms, CLS ≤ 0.1, ≤ 2 font files",
+    settings: `Lighthouse mobile defaults (simulated slow 4G, 4x CPU), ${numberOfRuns} runs per route, medians; ${
+      baseline ? "BASELINE run: every route report-only" : "Today and Consult blocking (error), Login and Patients report-only (warn)"
+    }`,
+    budgets: "Targets (warn, every route): PWA_STRATEGY §3.9, LCP ≤ 2500 ms, TBT ≤ 300 ms, CLS ≤ 0.1, ≤ 2 font files",
+    blockingBudgets: Object.fromEntries(
+      budgets.map((b) => [b.name, Object.fromEntries(Object.entries(b.assertions).map(([id, [, o]]) => [id, o.maxNumericValue]))]),
+    ),
     notes: [
       "Chrome runs with --host-resolver-rules mapping every non-loopback host to NOTFOUND: Turnstile on /login loads nothing.",
       "Signed-in routes carry the role's Cookie header (extraHeaders); it is removed from every report before upload.",
@@ -212,6 +287,12 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
   fs.writeFileSync(path.join(OUT_DIR, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
   fs.writeFileSync(path.join(OUT_DIR, "summary.md"), summaryMarkdown(summary));
   await testInfo.attach("lhci-summary.json", { body: JSON.stringify(summary, null, 2), contentType: "application/json" });
+
+  // D-5: a blocking route over a budget fails the run (after everything above is written and uploadable).
+  if (!baseline) {
+    for (const b of budgets) expect(rows.some((r) => BLOCKING_ROUTE_OF[r.route] === b.name), `blocking route ${b.name} measured`).toBe(true);
+  }
+  expect(rows.flatMap((r) => r.failures.map((f) => `${r.route} ${f}`)), "blocking budgets (median of the runs)").toEqual([]);
 });
 
 /** The visit id is per-run seed data; summaries name the route pattern. */
@@ -228,20 +309,29 @@ function summaryMarkdown(summary: {
   tool: string;
   settings: string;
   budgets: string;
+  blockingBudgets: Record<string, Record<string, number>>;
   notes: string[];
-  routes: Array<Record<string, unknown> & { warnings: string[] }>;
+  routes: Array<Record<string, unknown> & { warnings: string[]; failures: string[]; blocking: boolean }>;
 }): string {
   const pct = (v: unknown) => (typeof v === "number" ? String(Math.round(v * 100)) : "n/a");
+  const kb = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? (v / 1024).toFixed(1) : "n/a");
   return [
-    "### Lighthouse CI (report-only)",
+    "### Lighthouse CI (Today and Consult blocking)",
     "",
-    `${summary.tool}. ${summary.settings}. Budgets: ${summary.budgets}.`,
+    `${summary.tool}. ${summary.settings}. ${summary.budgets}.`,
     "",
-    "| Route | Role | Perf | A11y | LCP (ms) | TBT (ms) | CLS | Fonts | Warnings |",
-    "|---|---|---|---|---|---|---|---|---|",
+    ...Object.entries(summary.blockingBudgets).map(
+      ([name, b]) =>
+        `- Budgets ${name} (error): ${Object.entries(b)
+          .map(([id, v]) => `${id} ≤ ${v}`)
+          .join(", ")}`,
+    ),
+    "",
+    "| Route | Role | Blocking | Perf | A11y | LCP (ms) | TBT (ms) | CLS | Script (kB) | Fonts | Over budget | Warnings |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...summary.routes.map(
       (r) =>
-        `| \`${r.route}\` | ${r.role} | ${pct(r.performanceScore)} | ${pct(r.accessibilityScore)} | ${r.lcpMs} | ${r.tbtMs} | ${r.cls} | ${r.fontFiles} | ${r.warnings.join("; ") || "none"} |`,
+        `| \`${r.route}\` | ${r.role} | ${r.blocking ? "yes" : "no"} | ${pct(r.performanceScore)} | ${pct(r.accessibilityScore)} | ${r.lcpMs} | ${r.tbtMs} | ${r.cls} | ${kb(r.scriptBytes)} | ${r.fontFiles} | ${r.failures.join("; ") || "none"} | ${r.warnings.join("; ") || "none"} |`,
     ),
     "",
     ...summary.notes.map((n) => `- ${n}`),

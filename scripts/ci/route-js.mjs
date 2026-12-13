@@ -11,16 +11,18 @@
  *     a `node:vm` sandbox with a fresh `__RSC_MANIFEST` object and no `require`, `process` or module scope.
  * Each distinct file is counted once; its size is gzip level 9 of the bytes under `<next>/`.
  *
- * Budgets come from `scripts/ci/route-js-budgets.json` (kB = 1024 bytes, gzip -9). Report-only: exit 0 whatever the
- * sizes. `--enforce` (for V2-15) exits 1 if any route is `over`. Exit 2 if a manifest or a referenced chunk is missing,
- * naming the file (a broken build never reports as small).
+ * Budgets come from `scripts/ci/route-js-budgets.json` (kB = 1024 bytes, gzip -9). Without `--enforce`: exit 0 whatever
+ * the sizes. `--enforce` (blocking in CI since V2-15 15-05, D-5: the budgets are measured ceilings) exits 1 if any route
+ * is `over`. Exit 2 if a manifest or a referenced chunk is missing, naming the file (a broken build never reports as small).
+ * `--propose <file>` (the re-baseline, docs/runbooks/performance.md §1) writes each route's measured total + 2 %, rounded
+ * up to 0.1 kB, for review; it never edits the budgets file.
  *
  * Ceilings (V2-14 14-PLAN D-7): the budgets file's `ceilings` map (route → kB) is a no-regression cap, separate from the
  * budget. `--enforce-ceilings` exits 1 when a route with a ceiling is over it, or when a ceiling names a route the build
  * does not have (a ceiling that matches nothing is a broken gate). Budgets stay report-only under this flag.
  *
  * Usage: node scripts/ci/route-js.mjs [--next <dir>] [--budgets <file>] [--out <dir>] [--summary <file>] [--enforce]
- *          [--enforce-ceilings]
+ *          [--enforce-ceilings] [--propose <file>]
  *   --out      writes <dir>/route-js.json and <dir>/route-js.md
  *   --summary  appends the markdown table to <file> (CI: "$GITHUB_STEP_SUMMARY")
  *
@@ -167,12 +169,25 @@ export function checkCeilings(report) {
 
 const kb = (bytes) => (bytes / 1024).toFixed(1);
 
-export function toMarkdown(report) {
+/** The re-baseline margin: a measured ceiling is the route's total + this, rounded up to 0.1 kB. */
+export const PROPOSE_MARGIN = 0.02;
+
+/**
+ * Proposed budgets from a report: each route's total + {@link PROPOSE_MARGIN}, rounded up to 0.1 kB (route → kB).
+ * @returns {Record<string, number>}
+ */
+export function proposeBudgets(report) {
+  return Object.fromEntries(
+    report.routes.map((r) => [r.route, Math.ceil((r.totalGzipBytes / 1024) * (1 + PROPOSE_MARGIN) * 10 - 1e-9) / 10]),
+  );
+}
+
+export function toMarkdown(report, { enforced = false } = {}) {
   const over = report.routes.filter((r) => r.status === "over").length;
   const lines = [
-    "### Route JS (first load, gzip -9; report-only)",
+    `### Route JS (first load, gzip -9; budgets ${enforced ? "blocking" : "report-only"})`,
     "",
-    `Method: ${report.method}. Budgets: \`${report.budgetsFile}\` (PWA_STRATEGY §3.9; blocking from V2-15).`,
+    `Method: ${report.method}. Budgets: \`${report.budgetsFile}\` (measured ceilings, blocking with \`--enforce\` since V2-15).`,
     "",
     `Framework root (\`rootMainFiles\`, every route): **${kb(report.frameworkRoot.gzipBytes)} kB** in ${report.frameworkRoot.files.length} file(s). Routes over budget: **${over}** of ${report.routes.length}.`,
     "",
@@ -203,7 +218,15 @@ export function toMarkdown(report) {
 }
 
 function parseArgs(argv) {
-  const args = { next: path.join(ROOT, ".next"), budgets: DEFAULT_BUDGETS, out: null, summary: null, enforce: false, enforceCeilings: false };
+  const args = {
+    next: path.join(ROOT, ".next"),
+    budgets: DEFAULT_BUDGETS,
+    out: null,
+    summary: null,
+    enforce: false,
+    enforceCeilings: false,
+    propose: null,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--next") args.next = path.resolve(argv[++i]);
@@ -212,6 +235,7 @@ function parseArgs(argv) {
     else if (a === "--summary") args.summary = path.resolve(argv[++i]);
     else if (a === "--enforce") args.enforce = true;
     else if (a === "--enforce-ceilings") args.enforceCeilings = true;
+    else if (a === "--propose") args.propose = path.resolve(argv[++i]);
     else throw new Error(`route-js: unknown argument ${a}`);
   }
   return args;
@@ -235,13 +259,18 @@ function main() {
     }
     throw err;
   }
-  const md = toMarkdown(report);
+  const md = toMarkdown(report, { enforced: args.enforce });
   if (args.out) {
     fs.mkdirSync(args.out, { recursive: true });
     fs.writeFileSync(path.join(args.out, "route-js.json"), `${JSON.stringify(report, null, 2)}\n`);
     fs.writeFileSync(path.join(args.out, "route-js.md"), md);
   }
   if (args.summary) fs.appendFileSync(args.summary, md);
+  if (args.propose) {
+    const proposal = { margin: PROPOSE_MARGIN, frameworkRootKb: Number(kb(report.frameworkRoot.gzipBytes)), routes: proposeBudgets(report) };
+    fs.writeFileSync(args.propose, `${JSON.stringify(proposal, null, 2)}\n`);
+    console.log(`route-js: proposed budgets (measured + ${PROPOSE_MARGIN * 100} %) written to ${args.propose}`);
+  }
 
   const over = report.routes.filter((r) => r.status === "over");
   console.log(`route-js: framework root ${kb(report.frameworkRoot.gzipBytes)} kB gz (${report.frameworkRoot.files.length} files)`);

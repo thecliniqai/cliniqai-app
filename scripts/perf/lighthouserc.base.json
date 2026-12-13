@@ -1,8 +1,8 @@
 {
-  "$comment": "Lighthouse CI base config (V2-06 06-07; PWA-09, PWA_STRATEGY §3.9; ruling R-6). Never used directly: scripts/perf/lhci-config.mjs adds the loopback URLs, Chromium path, host-resolver lockdown and (signed-in routes) the Cookie header, writes the result to a git-ignored temp path and deletes it after the run. Lighthouse mobile defaults (no preset): Moto G Power emulation, simulated slow 4G, 4x CPU. Report-only: every assertion is `warn` (V2-15 turns them to `error`). Upload is the local filesystem only, never temporary-public-storage.",
+  "$comment": "Lighthouse CI base config (V2-06 06-07; PWA-09, PWA_STRATEGY §3.9; ruling R-6; V2-15 15-05 D-5). Never used directly: scripts/perf/lhci-config.mjs adds the loopback URLs, Chromium path, host-resolver lockdown and (signed-in routes) the Cookie header, turns `assert` into an assertMatrix, writes the result to a git-ignored temp path and deletes it after the run. Lighthouse mobile defaults (no preset): Moto G Power emulation, simulated slow 4G, 4x CPU; three runs per URL, assertions on the median. `assert.assertions` are the PWA_STRATEGY §3.9 targets at `warn` on every route (report-only). `assert.blocking` (V2-15 D-5) puts Today and the consult at `error`: the nightly lhci job fails when the median of a blocking route is over its budget. The blocking budgets are measured, not targets: the median of three baseline runs plus a margin, recalibrated against the Turbopack framework floor (128.8 kB at 06-07, 129.5 kB at 15-05; 06-07 R-5). A null budget is a placeholder and lhci-config.mjs refuses to build a config while one is left. Re-baseline: docs/runbooks/performance.md §3. Upload is the local filesystem only, never temporary-public-storage.",
   "ci": {
     "collect": {
-      "numberOfRuns": 1,
+      "numberOfRuns": 3,
       "settings": {
         "formFactor": "mobile",
         "throttlingMethod": "simulate",
@@ -10,11 +10,41 @@
       }
     },
     "assert": {
+      "aggregationMethod": "median",
       "assertions": {
         "largest-contentful-paint": ["warn", { "maxNumericValue": 2500 }],
         "total-blocking-time": ["warn", { "maxNumericValue": 300 }],
         "cumulative-layout-shift": ["warn", { "maxNumericValue": 0.1 }],
         "resource-summary:font:count": ["warn", { "maxNumericValue": 2 }]
+      },
+      "blocking": {
+        "$comment": "V2-15 D-5. Each route's pattern is matched against the final URL of the run (a signed-in route that ended on /login matches nothing here and is failed by the spec). Budgets: median of 3 baseline runs x 1.10 for timings (ms), x 1.05 for transfer sizes (bytes), CLS max(0.1, median + 0.02), font count = measured. `baseline` records the run each budget came from (copied from the tool output, never hand-typed).",
+        "routes": [
+          {
+            "name": "today",
+            "matchingUrlPattern": "^https?://[^/]+/today/?$",
+            "baseline": null,
+            "assertions": {
+              "largest-contentful-paint": ["error", { "maxNumericValue": null }],
+              "total-blocking-time": ["error", { "maxNumericValue": null }],
+              "cumulative-layout-shift": ["error", { "maxNumericValue": null }],
+              "resource-summary:script:size": ["error", { "maxNumericValue": null }],
+              "resource-summary:font:count": ["error", { "maxNumericValue": null }]
+            }
+          },
+          {
+            "name": "consult",
+            "matchingUrlPattern": "^https?://[^/]+/consultation/[^/?#]+/?$",
+            "baseline": null,
+            "assertions": {
+              "largest-contentful-paint": ["error", { "maxNumericValue": null }],
+              "total-blocking-time": ["error", { "maxNumericValue": null }],
+              "cumulative-layout-shift": ["error", { "maxNumericValue": null }],
+              "resource-summary:script:size": ["error", { "maxNumericValue": null }],
+              "resource-summary:font:count": ["error", { "maxNumericValue": null }]
+            }
+          }
+        ]
       }
     },
     "upload": {

@@ -461,14 +461,16 @@ jobs:
           NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
           MESSAGING_PROVIDER: dev
       # V2-06 06-07 (P2-02, PWA_STRATEGY §3.9, R-5): first-load JS per app route from the Turbopack manifests, gzip -9.
-      # Budgets in scripts/ci/route-js-budgets.json are report-only (V2-15 adds --enforce). The `ceilings` there are
-      # blocking (V2-14 14-PLAN D-7, --enforce-ceilings): /consultation/[id] over 480.5 kB gz, or a ceiling route missing
-      # from the build, fails the job. Exit 2 (a manifest or chunk missing from the build) fails it too.
-      - name: Route JS report (budgets report-only; consult ceiling blocking)
+      # V2-15 15-05 (D-5, X7): the budgets in scripts/ci/route-js-budgets.json are measured ceilings and BLOCKING
+      # (--enforce): any route over its budget fails the job (a new route without a measured budget gets the 150 kB target
+      # and fails until one is added). The V2-14 consult ceiling stays blocking (14-PLAN D-7, --enforce-ceilings):
+      # /consultation/[id] over 480.5 kB gz, or a ceiling route missing from the build, fails the job. Exit 2 (a manifest
+      # or chunk missing from the build) fails it too. The report is uploaded whatever the verdict.
+      - name: Route JS (budgets and consult ceiling blocking)
         if: ${{ needs.changes.outputs.docs_only != 'true' }}
-        run: node scripts/ci/route-js.mjs --enforce-ceilings --out route-js --summary "$GITHUB_STEP_SUMMARY"
+        run: node scripts/ci/route-js.mjs --enforce --enforce-ceilings --out route-js --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && hashFiles('route-js/route-js.json') != '' }}
         with:
           name: route-js
           path: route-js/
