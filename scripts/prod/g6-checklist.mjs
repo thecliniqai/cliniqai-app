@@ -58,7 +58,7 @@ export const RULES = [
   { id: "frontend", re: /Front end deployed by the PO/, kind: "po",
     po: { order: 5, action: "Vercel production: bom1, env vars per the schema, Skew Protection, the domain", runbook: "docs/runbooks/production-setup.md (Vercel)", verify: `${READINESS} against the production URL` } },
   { id: "ft02", re: /FT-02 live for production/, kind: "po",
-    po: { order: 4.3, action: "AWS backup stack in ap-south-1: two consecutive dumps and a failure-alert test", runbook: "docs/runbooks/backup-restore.md (production section)", verify: "two ops.backup_runs rows ok; the failure alert issue seen" } },
+    po: { order: 4.3, action: "AWS backup stack in ap-south-1: two consecutive dumps and a failure-alert test", runbook: "docs/ops/backup-restore.md sections 2-3 (production)", verify: "two scheduled CodeBuild archives + an on-demand build (ops.backup_runs ok rows), the FORCE_FAIL alert e-mail received, the IAM simulation (writer cannot read or delete)" } },
   { id: "upgrade-rb", re: /Upgrade runbook \(FT-08\)/, kind: "code", runbook: "docs/runbooks/free-tier-upgrade.md", verify: "runbook present in the repo",
     po: { order: 12.1, action: "Put the planned upgrade date (UAT exit) and the early-upgrade triggers on the calendar", runbook: "docs/runbooks/free-tier-upgrade.md", verify: "PO confirms the calendar entry (date only)" } },
   { id: "migrations", re: /Approval-gated migrations/, kind: "code", runbook: "docs/runbooks/production-migrate.md", verify: "production-migrate workflow policy test and the from-scratch migration CI job",
@@ -85,8 +85,8 @@ export const RULES = [
   { id: "ai-vertex", re: /Vertex/, kind: "conditional", condition: SCRIBE, runbook: ".planning/PO-ACTIONS.md section 9", verify: "Vertex region and logging settings, budget alert, kill-switch drill, L3 eval report",
     po: { order: 14, action: "AI: Vertex asia-south1, logging off, budget alert and quota, kill-switch drill, L3 eval", runbook: ".planning/PO-ACTIONS.md section 9", verify: "kill-switch drill record and the L3 eval report", condition: SCRIBE } },
   { id: "ai-labels", re: /AI shown as/, kind: "code", runbook: "V2-12 evidence", verify: "AI coming-soon and preview-label specs in CI (the preview duration and opt-in parts apply only if the scribe is on at UAT start, D4)" },
-  { id: "release-criteria", re: /TEST_STRATEGY §9|Nightly lane green/, kind: "code", runbook: "phase-evidence.mjs output", verify: "nightly run ids, 7 consecutive green" },
-  { id: "perf", re: /k6 at go-live load/, kind: "code", runbook: "15-05 nightly k6 and LHCI", verify: "nightly run ids; LHCI and route budgets blocking in CI" },
+  { id: "release-criteria", re: /TEST_STRATEGY §9|Nightly lane green/, kind: "code", nightly: true, runbook: "phase-evidence.mjs output", verify: "nightly run ids, 7 consecutive green" },
+  { id: "perf", re: /k6 at go-live load/, kind: "code", nightly: true, runbook: "15-05 nightly k6 and LHCI", verify: "nightly run ids; LHCI and route budgets blocking in CI" },
   { id: "devices", re: /Real-device checklist/, kind: "po",
     po: { order: 13, action: "Real devices: R1-R15 on 4 devices, including a low-end Android", runbook: ".planning/phases/15-production-readiness-uat-launch/15-DEVICE-RUN.md", verify: "reviewer-agent score file over the PO's notes" } },
   { id: "role-matrix", re: /Role matrix/, kind: "code", runbook: "V2-05..V2-08 authz tests", verify: "authz matrix and role e2e specs in CI",
@@ -207,6 +207,10 @@ export function lineStatus(rule, opts) {
     else if (rule.kind === "legal") po = "D2 pending (PO)";
     else po = "pending";
   }
+  // A line that needs nightly runs (on feature/v2, after merge) is not proved by a PR's CI run alone: it stays open until the
+  // nightly run ids are pasted (--verified "<rule id>": "<run ids>").
+  if (rule.nightly && line.startsWith("proved (CI)") && !pasted) line = "CI gate in place; nightly evidence pending";
+  else if (rule.nightly && line.startsWith("proved (CI)") && pasted) line = "proved (CI + nightly run ids)";
   // A code line whose PO part is still open is not done: "proved (CI); PO part pending".
   if (rule.kind === "code" && po && !po.startsWith("done") && !po.startsWith("N/A") && !line.startsWith("FAILING")) line = `${line}; PO part ${po}`;
   return { line, po };

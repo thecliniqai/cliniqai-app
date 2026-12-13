@@ -12,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { classify, main, parseReadiness, parseSection, render, RULES } from "../../scripts/prod/g6-checklist.mjs";
+import { classify, lineStatus, main, parseReadiness, parseSection, render, RULES } from "../../scripts/prod/g6-checklist.mjs";
 
 type Item = { group: string; text: string };
 
@@ -123,6 +123,16 @@ describe("render", () => {
     expect(classify({ group: "", text: "SES production access (out of sandbox) with DKIM" }).id).toBe("email");
     expect(classify({ group: "", text: "Resend production domain (DKIM/SPF/DMARC)" }).id).toBe("email");
     expect(classify({ group: "", text: "something new" }).id).toBe("unmapped");
+  });
+});
+
+describe("nightly-evidence lines (k6, LHCI, 7 green nightlies)", () => {
+  it("a PR CI run does not prove them; pasted nightly run ids do", () => {
+    const perf = RULES.find((r) => r.id === "perf")!;
+    expect(lineStatus(perf, { ciRun: "1234567" }).line).toBe("CI gate in place; nightly evidence pending");
+    expect(lineStatus(perf, { ciRun: "1234567", verified: { perf: "nightly 111, 222" } }).line).toBe("proved (CI + nightly run ids)");
+    const rc = RULES.find((r) => r.id === "release-criteria")!;
+    expect(lineStatus(rc, { ciRun: "1234567" }).line).toBe("CI gate in place; nightly evidence pending");
   });
 });
 

@@ -1028,3 +1028,16 @@ PO decisions (2026-12-11), quoted from the CLQ-15/17/18 plan's binding section:
 | Consent record | Unchanged: ticked on save = one `appointment_communications` `granted` row, evidence `staff_attestation`, `recorded_by` the session user; unticked = no row, so `appointment_reminder` (`consent_required`) is skipped with `CONSENT_MISSING` (tests/patients/registration-consent-db.spec.ts, e2e journeys/reminder-consent.spec.ts) |
 | AI objection | Not captured at registration; new patients are "not objected". Set/clear on the record's Overview card and the consult header only; who may clear is unchanged (000094). Errata in AI_STRATEGY §4.6 and the roadmap V2-08 scope. No migration |
 | WhatsApp glyph | Inline SVG, `#25D366`, 16 px, `aria-hidden`, after the checkbox (not the most prominent element); no dependency |
+
+## V2-15 production readiness (PR-3, #63), 2026-12-13
+
+Stacked on PR #62 (V2-14); merges after G5. Evidence and numbers: `.planning/phases/15-production-readiness-uat-launch/15-VERIFICATION.md`
+(tool-produced) and `G6-CHECKLIST.md` (generated).
+
+| Item | Ruling / outcome |
+|---|---|
+| Scope limits (PO, this batch) | Public legal pages not built (D2 pending). AI scribe kill switch unchanged (D4 pending): Vertex/AI lines are "required only if the scribe is switched on at UAT start". Production work is tooling only; no hosted system touched; placeholders only in bootstrap and campaign SQL. |
+| Roadmap §17.1 errata | X1: "Resend production domain (DKIM/SPF/DMARC)" replaces "SES production access" (VERIFICATION_LOG C-1; SES moves to V2-16). X2: `/api/v1` "off by default; on only per clinic; scoped keys; vendor DPA done" (PO-16 update, 15 Nov). |
+| Migrations | 000205 `production_guards`, 000206 `uat_help_support`. |
+| Adversarial review | `reviews/v215-review-adversarial.md`: 0 Critical, 0 High, 3 Medium, 6 Low; all nine fixed in one round. |
+| Open for the PO | `.planning/PO-ACTIONS.md` §6 (ordered G6 list) and §6b (staging `ops.backup_requests`; pre-migrate dump on a GitHub runner; cancel-subscription RPC as a V2-16 candidate); two gitleaks fingerprints (synthetic test literals in `ec4dc78b`) for a PO-approved `.gitleaksignore` entry; route-JS and LHCI budget approval. |
