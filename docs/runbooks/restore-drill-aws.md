@@ -33,8 +33,10 @@ the stack's restore reader role (`s3:ListBucket`, `s3:ListBucketVersions` on the
    credentials other than the instance profile.
 3. Copy the age identity: from the password manager, paste it into a file with mode 600 in a tmpfs directory
    (`/dev/shm`), never into the EBS volume.
-4. Download the newest archive from the backup bucket with the instance role. Take its digest from the build log
-   (`docs/ops/backup-restore.md` §6; read in the console or CloudShell, never from the bucket). Run
+4. Pick the archive by its producer's record, not by being the newest object (V2-15 review R-2): its key and SHA-256
+   from the CodeBuild build log for `production/`, or from the green production-migrate run summary for `pre-migrate/`
+   (`docs/ops/backup-restore.md` §6; read in the console or CloudShell, never from the bucket). Download that key with
+   the instance role. Run
    `ops/restore-drill/run.sh --dump <archive> --identity /dev/shm/<file> --expect-sha256 <digest> --evidence /dev/shm/drill.json`.
 5. The tool runs the pgTAP restore checks and the generated authorisation matrix on the drill stack (the RLS suite) and
    fails on any `not ok`; check with `npx tsx ops/restore-drill/check-evidence.ts /dev/shm/drill.json`.

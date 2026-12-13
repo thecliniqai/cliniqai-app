@@ -15,7 +15,15 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
 import { main, readEmbeddedFiles } from "../../ops/backup/production/render.mjs";
-import { EMBEDDED_PATHS, TEMPLATE_MAX_BYTES, buildTemplate, checkRecipients, renderTemplate } from "../../ops/backup/production/stack.mjs";
+import {
+  BUILD_CONTROL_ACTIONS,
+  EMBEDDED_PATHS,
+  PINNED_PATH,
+  TEMPLATE_MAX_BYTES,
+  buildTemplate,
+  checkRecipients,
+  renderTemplate,
+} from "../../ops/backup/production/stack.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "backup-prod-stack-"));
@@ -106,14 +114,15 @@ describe("write-only task role", () => {
   });
 
   it("reads only its SSM path, writes only its log group, publishes only its metric namespace; no wildcard action", () => {
-    expect(st.flatMap((s) => s.Action).sort()).toEqual(["cloudwatch:PutMetricData", "logs:CreateLogStream", "logs:PutLogEvents", "s3:PutObject", "ssm:GetParameters"]);
+    const allow = st.filter((s) => s.Effect === "Allow");
+    expect(allow.flatMap((s) => s.Action).sort()).toEqual(["cloudwatch:PutMetricData", "logs:CreateLogStream", "logs:PutLogEvents", "s3:PutObject", "ssm:GetParameters"]);
     expect(st.find((s) => s.Sid === "ReadBackupParameters").Resource).toEqual({
       "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/clinicos/production/backup/*",
     });
     expect(st.find((s) => s.Sid === "PublishTheArchivesUploadedMetric").Condition).toEqual({ StringEquals: { "cloudwatch:namespace": "clinicOS/Backup" } });
-    expect(st.flatMap((s) => s.Action).some((a: string) => a.includes("*"))).toBe(false);
+    expect(allow.flatMap((s) => s.Action).some((a: string) => a.includes("*"))).toBe(false);
     // The only "*" resource (PutMetricData has no resource ARN) is pinned by its namespace condition.
-    expect(st.filter((s) => s.Resource === "*").every((s) => s.Condition)).toBe(true);
+    expect(allow.filter((s) => s.Resource === "*").every((s) => s.Condition)).toBe(true);
   });
 });
 
@@ -173,7 +182,7 @@ describe("pre-migrate writer user (production-migrate.yml dump)", () => {
   it("can only PutObject under pre-migrate/, has no access key in the template, and the bucket policy denies it the rest", () => {
     expect(user.Type).toBe("AWS::IAM::User");
     const st = statements(user.Properties.Policies[0].PolicyDocument);
-    expect(st).toEqual([
+    expect(st.filter((s) => s.Effect === "Allow")).toEqual([
       {
         Sid: "PutPreMigrateArchivesOnly",
         Effect: "Allow",
@@ -187,11 +196,76 @@ describe("pre-migrate writer user (production-migrate.yml dump)", () => {
   });
 });
 
+describe("StartBuild restricted (V2-15 review R-1)", () => {
+  it("the writer role, the restore reader and the pre-migrate user are explicitly denied starting, retrying or changing the build", () => {
+    const docs = [
+      R.BackupWriterRole.Properties.Policies[0].PolicyDocument,
+      R.RestoreReaderRole.Properties.Policies[0].PolicyDocument,
+      R.PreMigrateWriterUser.Properties.Policies[0].PolicyDocument,
+    ];
+    for (const d of docs) {
+      expect(statements(d)).toContainEqual({
+        Sid: "NeverStartOrChangeTheBackupBuild",
+        Effect: "Deny",
+        Action: [...BUILD_CONTROL_ACTIONS],
+        Resource: { "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/clinicos-production-backup" },
+      });
+    }
+    expect(R.BackupProject.Properties.Name).toBe("clinicos-production-backup");
+    expect(BUILD_CONTROL_ACTIONS).toEqual(expect.arrayContaining(["codebuild:StartBuild", "codebuild:StartBuildBatch", "codebuild:RetryBuild", "codebuild:UpdateProject"]));
+  });
+
+  it("no principal in the template is allowed a CodeBuild action except the scheduler role (StartBuild on the project only)", () => {
+    const allowsCodebuild: string[] = [];
+    for (const [name, r] of Object.entries(R) as [string, { Properties?: { Policies?: { PolicyDocument: unknown }[] } }][]) {
+      for (const pol of r.Properties?.Policies ?? []) {
+        for (const st of statements(pol.PolicyDocument)) {
+          if (st.Effect === "Allow" && [].concat(st.Action).some((a: string) => a.startsWith("codebuild:"))) allowsCodebuild.push(name);
+        }
+      }
+    }
+    expect(allowsCodebuild).toEqual(["SchedulerRole"]);
+  });
+});
+
+describe("render-time pins (V2-15 review R-1)", () => {
+  const pins = { projectRef: "abcdefghijklmnopqrst", accountId: "123456789012", recipients: `${recipient()},${recipient()}` };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pinned: any = JSON.parse(renderTemplate(files, pins));
+  const install = (tpl: typeof pinned): string => {
+    const line = (tpl.Resources.BackupProject.Properties.Source.BuildSpec as string).split("\n").find((l) => l.includes("base64 -d"));
+    return JSON.parse(line!.replace(/^\s*- /, ""));
+  };
+  const pinnedEnv = (tpl: typeof pinned): string => {
+    const m = /printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d \| gunzip > ops\/backup\/production\/pinned\.env/.exec(install(tpl));
+    return gunzipSync(Buffer.from(m![1], "base64")).toString("utf8");
+  };
+
+  it("bakes the project ref, the bucket, the endpoint and the recipients digest into the buildspec, checked by SHA-256", () => {
+    const env = pinnedEnv(pinned);
+    expect(env).toContain("PINNED_PROJECT_REF=abcdefghijklmnopqrst\n");
+    expect(env).toContain("PINNED_BUCKET=clinicos-production-backup-123456789012\n");
+    expect(env).toContain("PINNED_ENDPOINT=https://s3.ap-south-1.amazonaws.com\n");
+    expect(env).toContain(`PINNED_RECIPIENTS_SHA256=${createHash("sha256").update(pins.recipients).digest("hex")}\n`);
+    expect(install(pinned)).toContain(`'${createHash("sha256").update(env).digest("hex")}  ${PINNED_PATH}'`);
+    expect(Buffer.byteLength(renderTemplate(files, pins))).toBeLessThanOrEqual(TEMPLATE_MAX_BYTES);
+  });
+
+  it("refuses to deploy in another account or with other AgeRecipients; the repository render is undeployable", () => {
+    expect(pinned.Rules.PinnedAtRender.Assertions.map((a: { Assert: unknown }) => a.Assert)).toEqual([
+      { "Fn::Equals": [{ Ref: "AWS::AccountId" }, "123456789012"] },
+      { "Fn::Equals": [{ Ref: "AgeRecipients" }, pins.recipients] },
+    ]);
+    expect(t.Rules.PinnedAtRender.Assertions[0].Assert).toEqual({ "Fn::Equals": [{ Ref: "AWS::AccountId" }, "REPLACE-WITH-BACKUP-ACCOUNT-ID"] });
+    expect(pinnedEnv(t)).toContain("PINNED_PROJECT_REF=REPLACE-WITH-PRODUCTION-PROJECT-REF");
+  });
+});
+
 describe("restore reader role", () => {
   const role = R.RestoreReaderRole.Properties;
   it("needs MFA and can only list and download archives", () => {
     expect(statements(role.AssumeRolePolicyDocument)[0].Condition).toEqual({ Bool: { "aws:MultiFactorAuthPresent": "true" } });
-    const actions = statements(role.Policies[0].PolicyDocument).flatMap((s) => s.Action);
+    const actions = statements(role.Policies[0].PolicyDocument).filter((s) => s.Effect === "Allow").flatMap((s) => s.Action);
     expect(actions.every((a: string) => /^s3:(List|Get)/.test(a))).toBe(true);
     expect(actions).toContain("s3:GetObjectVersion");
   });
@@ -250,12 +324,38 @@ describe("render.mjs CLI", () => {
     return { write: (s: string) => ((text += s), true), get text() { return text; } };
   };
 
-  it("--out writes the same template; --check prints bytes and digests", () => {
+  it("--out renders with the PO's pins (params file, ref, account) and --check with placeholders", () => {
     const out = path.join(tmp, "stack.json");
+    const params = path.join(tmp, "params.json");
+    const recipients = `${recipient()},${recipient()}`;
+    fs.writeFileSync(params, JSON.stringify([{ ParameterKey: "AgeRecipients", ParameterValue: recipients }]));
     const so = sink();
-    expect(main(["--out", out], { root: ROOT, stdout: so, stderr: sink() })).toBe(0);
-    expect(fs.readFileSync(out, "utf8")).toBe(rendered);
-    expect(so.text).toContain(`render: ${Buffer.byteLength(rendered)} bytes`);
+    expect(main(["--out", out, "--params", params, "--project-ref", "abcdefghijklmnopqrst", "--account-id", "123456789012"], { root: ROOT, stdout: so, stderr: sink() })).toBe(0);
+    expect(fs.readFileSync(out, "utf8")).toBe(renderTemplate(files, { projectRef: "abcdefghijklmnopqrst", accountId: "123456789012", recipients }));
+    const check = sink();
+    expect(main(["--check"], { root: ROOT, stdout: check, stderr: sink() })).toBe(0);
+    expect(check.text).toContain(`render: ${Buffer.byteLength(rendered)} bytes`);
+    expect(check.text).toContain("placeholder pins: not deployable");
+  });
+
+  it("--out refuses missing pins, a bad ref or account id, and the repository's placeholder parameters file", () => {
+    const out = path.join(tmp, "refused.json");
+    const params = path.join(tmp, "params-ok.json");
+    fs.writeFileSync(params, JSON.stringify([{ ParameterKey: "AgeRecipients", ParameterValue: `${recipient()},${recipient()}` }]));
+    const cases: [string[], number, string][] = [
+      [["--out", out], 2, "usage"],
+      [["--out", out, "--params", params, "--project-ref", "abcdefghijklmnopqrst"], 2, "usage"],
+      [["--out", out, "--params", params, "--project-ref", "short", "--account-id", "123456789012"], 1, "project ref"],
+      [["--out", out, "--params", params, "--project-ref", "abcdefghijklmnopqrst", "--account-id", "12345"], 1, "account id"],
+      [["--out", out, "--params", path.join(ROOT, "ops/backup/production/parameters.example.json"), "--project-ref", "abcdefghijklmnopqrst", "--account-id", "123456789012"], 1, "AgeRecipients"],
+      [["--out", out, "--params", path.join(tmp, "missing.json"), "--project-ref", "abcdefghijklmnopqrst", "--account-id", "123456789012"], 1, "parameters JSON"],
+    ];
+    for (const [argv, code, msg] of cases) {
+      const err = sink();
+      expect(main(argv, { root: ROOT, stdout: sink(), stderr: err })).toBe(code);
+      expect(err.text).toContain(msg);
+    }
+    expect(fs.existsSync(out)).toBe(false);
   });
 
   it("--check-recipients accepts two distinct public keys from stdin and refuses one, a duplicate, a private key or an argument", () => {

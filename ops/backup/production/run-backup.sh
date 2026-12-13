@@ -16,6 +16,12 @@
 #   2. Task-role credentials. Production never uses static S3 keys: the CodeBuild service role's temporary credentials
 #      (`aws configure export-credentials`) become BACKUP_S3_ACCESS_KEY_ID / _SECRET_ACCESS_KEY / _SESSION_TOKEN for
 #      backup.sh's upload only. Static BACKUP_S3_* keys in the environment are refused.
+#   4. Pinned destination and source (V2-15 review R-1). StartBuild accepts environment overrides, so the bucket, endpoint,
+#      recipients and database are checked against ops/backup/production/pinned.env, which render.mjs generated from the
+#      PO's values and the buildspec verified by SHA-256: the bucket, the endpoint and the SHA-256 of the recipients line
+#      must equal the pins; DB_URL must be db.<ref>.supabase.co (user postgres) or a Supabase pooler host (user
+#      postgres.<ref>); STORAGE_S3_ENDPOINT must be https://<ref>.storage.supabase.co; and PGREQUIREAUTH=scram-sha-256
+#      so a libpq session never answers a cleartext password request. All before any connection.
 #   3. The `clinicOS/Backup ArchivesUploaded` metric (Environment=production) after each uploaded archive: the stack's
 #      missing-backup alarm fires when none arrives in 18 h. A failed publish fails the build (after reporting).
 #
@@ -46,6 +52,44 @@ esac
 for name in BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_S3_SESSION_TOKEN; do
   [[ -z "${!name:-}" ]] || refuse "$name is set: production uploads with the task role's temporary credentials only"
 done
+
+# V2-15 review R-1: pinned destination and source (see 4. above).
+PINS="$HERE/pinned.env"
+[[ -f "$PINS" ]] || refuse "pinned.env is missing (render the template with render.mjs --out … --project-ref … --account-id …)"
+pin() { sed -n "s/^$1=\(.*\)\$/\1/p" "$PINS" | tail -n 1; }
+PINNED_PROJECT_REF="$(pin PINNED_PROJECT_REF)"
+PINNED_BUCKET="$(pin PINNED_BUCKET)"
+PINNED_ENDPOINT="$(pin PINNED_ENDPOINT)"
+PINNED_RECIPIENTS_SHA256="$(pin PINNED_RECIPIENTS_SHA256)"
+[[ "$PINNED_PROJECT_REF" =~ ^[a-z]{20}$ ]] || refuse "pinned.env has no production project ref (placeholder render?)"
+[[ "$PINNED_BUCKET" =~ ^clinicos-production-backup-[0-9]{12}$ ]] || refuse "pinned.env has no backup bucket (placeholder render?)"
+[[ "$PINNED_ENDPOINT" == "https://s3.ap-south-1.amazonaws.com" ]] || refuse "pinned.env has an unexpected endpoint"
+[[ "$PINNED_RECIPIENTS_SHA256" =~ ^[0-9a-f]{64}$ ]] || refuse "pinned.env has no recipients digest"
+[[ "${BACKUP_S3_BUCKET:-}" == "$PINNED_BUCKET" ]] || refuse "BACKUP_S3_BUCKET differs from the pinned bucket"
+[[ "${BACKUP_S3_ENDPOINT:-}" == "$PINNED_ENDPOINT" ]] || refuse "BACKUP_S3_ENDPOINT differs from the pinned endpoint"
+[[ "${BACKUP_S3_PREFIX:-}" == "production/" ]] || refuse "BACKUP_S3_PREFIX must be production/"
+[[ "${BACKUP_S3_REGION:-}" == "ap-south-1" ]] || refuse "BACKUP_S3_REGION must be ap-south-1"
+[[ "${BACKUP_S3_CHECKSUM:-}" == "when_supported" ]] || refuse "BACKUP_S3_CHECKSUM must be when_supported (Object Lock bucket)"
+recipients_sha="$(printf '%s' "${BACKUP_AGE_RECIPIENTS:-}" | sha256sum | cut -d' ' -f1)"
+[[ "$recipients_sha" == "$PINNED_RECIPIENTS_SHA256" ]] || refuse "BACKUP_AGE_RECIPIENTS differs from the pinned recipients"
+# Host and user of DB_URL, and host of STORAGE_S3_ENDPOINT, against the ref (parsed by node; nothing printed).
+node -e '
+const [db, storage, ref] = process.argv.slice(1);
+let u, s;
+try { u = new URL(db); s = new URL(storage); } catch { process.exit(3); }
+if (u.protocol !== "postgres:" && u.protocol !== "postgresql:") process.exit(3);
+const host = u.hostname.toLowerCase();
+const user = decodeURIComponent(u.username);
+const direct = host === `db.${ref}.supabase.co` && user === "postgres";
+const pooler = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(host) && user === `postgres.${ref}`;
+if (!direct && !pooler) process.exit(4);
+if (s.protocol !== "https:" || s.hostname.toLowerCase() !== `${ref}.storage.supabase.co`) process.exit(5);
+' "$DB_URL" "${STORAGE_S3_ENDPOINT:-}" "$PINNED_PROJECT_REF" || case $? in
+  4) refuse "DB_URL is not the pinned project (db.<ref>.supabase.co as postgres, or a Supabase pooler as postgres.<ref>)" ;;
+  5) refuse "STORAGE_S3_ENDPOINT is not https://<pinned ref>.storage.supabase.co" ;;
+  *) refuse "DB_URL or STORAGE_S3_ENDPOINT is not a URL of the expected scheme" ;;
+esac
+export PGREQUIREAUTH=scram-sha-256
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

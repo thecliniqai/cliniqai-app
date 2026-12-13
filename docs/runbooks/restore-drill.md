@@ -37,7 +37,8 @@ a shared or cloud-synced folder.
    row count and every Storage object against `manifest.json`, and runs the pgTAP restore checks
    (`supabase/tests/restore_drill_checks.sql`: RLS on every public table, policy/function/user counts, schedules, a
    tenant-isolation probe, and since 15-04 the restored grants: no TRUNCATE/REFERENCES/TRIGGER/MAINTAIN for anon or
-   authenticated, no privilege for anon, no anon/authenticated default privileges in `public`) and the generated role x
+   authenticated, no privilege for anon, no anon/authenticated default privileges in `public`, and anon EXECUTE only on
+   the allowlisted public functions, review R-9) and the generated role x
    table authorisation matrix
    (`supabase/tests/database/authz_matrix.test.sql`). Those two are the G6 "pgTAP RLS suite"; any `not ok` fails the
    drill. It writes the evidence JSON and stops the stack with `--no-backup`.
