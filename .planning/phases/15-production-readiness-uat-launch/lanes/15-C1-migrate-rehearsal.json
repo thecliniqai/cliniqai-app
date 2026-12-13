@@ -1,0 +1,51 @@
+{
+  "target": "local lane stack (offset 500)",
+  "reset_to": "000204",
+  "newest": "000205_production_guards.sql",
+  "steps": [
+    {
+      "step": "db reset --local --version 000204",
+      "exit": 0
+    },
+    {
+      "step": "guard",
+      "exit": 0,
+      "seconds": 0.1,
+      "result": "migrate: guard OK (local rehearsal: 127.0.0.1)"
+    },
+    {
+      "step": "dry-run",
+      "exit": 0,
+      "seconds": 1.6,
+      "result": "migrate: dry-run (local rehearsal): 1 pending: 000205_production_guards.sql"
+    },
+    {
+      "step": "dump",
+      "exit": 0,
+      "seconds": 28,
+      "result": "migrate: dump done (local rehearsal)"
+    },
+    {
+      "step": "apply",
+      "exit": 0,
+      "seconds": 1.4,
+      "result": "migrate: apply done (local rehearsal)"
+    },
+    {
+      "step": "verify",
+      "exit": 0,
+      "seconds": 1.5,
+      "result": "migrate: verify (local rehearsal): 0 pending"
+    }
+  ],
+  "pending_before": [
+    "000205_production_guards.sql"
+  ],
+  "dump": {
+    "backup_run": "ok|pre-migrate/2026-12-13T080034Z.tar.age",
+    "archive_listed": true
+  },
+  "pending_after": [],
+  "summary": "### Pending migrations (dry run)\n\n- `000205_production_guards.sql`\n\n### Backup archive\n\n| object key | SHA-256 | bytes |\n|---|---|---|\n| `pre-migrate/2026-12-13T080034Z.tar.age` | `7f3fe6c16dc7fe6cd8275cc9dc274c768a54f38c1f59b5c118984174734983f1` | 6401850 |\n\nRestore with `--expect-sha256 7f3fe6c16dc7fe6cd8275cc9dc274c768a54f38c1f59b5c118984174734983f1` (docs/runbooks/backup-restore.md §7).\n### After apply (verify)\n\nNothing pending: the database is up to date.\n\n",
+  "passed": true
+}

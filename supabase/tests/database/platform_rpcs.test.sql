@@ -246,7 +246,9 @@ select set_eq(
         'tenant_list:true:true:authenticated,service_role',
         -- CLQ-16 (000198): the appointment-reminder limit.
         'reminder_usage:true:true:authenticated,service_role', 'set_reminder_limit:true:true:authenticated,service_role',
-        'add_reminder_credits:true:true:authenticated,service_role']::text[],
+        'add_reminder_credits:true:true:authenticated,service_role',
+        -- V2-15 15-01 (000205): the environment mark (production is one-way; production_guards.test.sql).
+        'set_environment:true:true:authenticated,service_role']::text[],
   'platform has exactly its RPCs (V2-13, V2-13b, V2-13c): SECURITY DEFINER, search_path '''', EXECUTE for authenticated and service_role only (approve_retention_rule: authenticated only, 13-05a)');
 select is(
   (select p.prosecdef::text || ':' || coalesce('search_path=""' = any(p.proconfig), false) || ':' ||

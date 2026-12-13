@@ -277,6 +277,11 @@
  *           CSP cap, 45-minute DST overlap) = 22386 (134 database files; measured on the integration stack after a db reset;
  *           actor_bindings_audit, ai_quota, definer_functions, front_desk_review_fixes and reverify_integrity restate one
  *           expectation each for the column grant, same counts). REQUIRED_FILES + review_fixes_14.
+ *  22435 — PR-3 lane C1 (000205 production guards): 22386 + production_guards 41 (new, required: environment column, the
+ *           test-looking plan id predicate, both guard triggers, platform.set_environment actor rule / audit / one-way) +
+ *           authz_surfaces 8 (570 -> 578: platform.set_environment x the 8 platform callers, generated) = 22435 (135 database
+ *           files; measured on the lane stack after a db reset; platform_rpcs and definer_functions keep their counts).
+ *           REQUIRED_FILES + production_guards. Lane C5 may add 000206; the lead re-measures after merging.
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -288,7 +293,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 22386;
+export const FLOOR = 22435;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -511,6 +516,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/security_fixes_b_14.test.sql",
   // PR-2 fix round (000204): the adversarial review fixes (ADV-01..04) and the DST slot overlap.
   "supabase/tests/database/review_fixes_14.test.sql",
+  // PR-3 lane C1 (000205).
+  "supabase/tests/database/production_guards.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */
