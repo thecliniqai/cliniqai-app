@@ -135,6 +135,21 @@ describe("backup.sh --check-config", () => {
     expect(run(noToken).stderr).toContain("BACKUP_S3_SECRET_ACCESS_KEY is not set");
     expect(run({ ...STAGING(), DB_URL: "mysql://x" }).stderr).toContain("DB_URL must use the postgres or postgresql scheme");
   });
+
+  // V2-15 15-04: the production upload (S3 with Object Lock, task-role credentials) sets BACKUP_S3_CHECKSUM and a session token.
+  it("accepts BACKUP_S3_CHECKSUM when_required / when_supported with a session token, and refuses any other mode by name", () => {
+    for (const mode of ["when_required", "when_supported"]) {
+      const r = run({ ...STAGING(), BACKUP_S3_CHECKSUM: mode, BACKUP_S3_SESSION_TOKEN: `tok${randomBytes(8).toString("hex")}` });
+      expect(r.status).toBe(0);
+      expect(r.calls).toBe("");
+    }
+    for (const mode of ["always", "WHEN_SUPPORTED", "when_required;id"]) {
+      const r = run({ ...STAGING(), BACKUP_S3_CHECKSUM: mode });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("BACKUP_S3_CHECKSUM must be when_required or when_supported");
+      expect(r.calls).toBe("");
+    }
+  });
 });
 
 describe("backup.sh FORCE_FAIL=1 (failed-run drill, 04-P11)", () => {

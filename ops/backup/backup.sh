@@ -20,6 +20,11 @@
 #   BACKUP_S3_BUCKET            target bucket
 #   BACKUP_S3_ACCESS_KEY_ID / BACKUP_S3_SECRET_ACCESS_KEY   target credentials (R2: Object Read & Write on that bucket)
 #   BACKUP_S3_REGION            optional (default: "auto" hosted, as R2 expects; STORAGE_S3_REGION locally)
+#   BACKUP_S3_SESSION_TOKEN     optional; the temporary session token that goes with BACKUP_S3_ACCESS_KEY_ID (V2-15 15-04:
+#                               the production CodeBuild task role via ops/backup/production/run-backup.sh). Passed to the
+#                               target upload only; the Storage sync never receives an AWS session token.
+#   BACKUP_S3_CHECKSUM          optional when_required (default; R2 and the local stand-in) | when_supported (AWS S3 with
+#                               Object Lock, which wants an integrity checksum on PutObject). Target upload only.
 #   BACKUP_S3_PREFIX            object key prefix (default "<BACKUP_ENV>/")
 #   STORAGE_S3_ENDPOINT / STORAGE_S3_REGION / STORAGE_S3_KEY_ID / STORAGE_S3_SECRET
 #                               the source project's Supabase Storage S3 protocol (read by `aws s3 sync`)
@@ -101,6 +106,11 @@ db_host="$(url_host "$DB_URL")"
 [[ "$BACKUP_S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || refuse "BACKUP_S3_BUCKET is not a valid bucket name"
 BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-${BACKUP_ENV}/}"
 [[ "$BACKUP_S3_PREFIX" =~ ^[a-z0-9-]+/$ ]] || refuse "BACKUP_S3_PREFIX must look like <name>/"
+BACKUP_S3_CHECKSUM="${BACKUP_S3_CHECKSUM:-when_required}"
+case "$BACKUP_S3_CHECKSUM" in
+  when_required | when_supported) ;;
+  *) refuse "BACKUP_S3_CHECKSUM must be when_required or when_supported" ;;
+esac
 
 for name in BACKUP_S3_ENDPOINT BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY \
   STORAGE_S3_ENDPOINT STORAGE_S3_REGION STORAGE_S3_KEY_ID STORAGE_S3_SECRET; do
@@ -169,16 +179,21 @@ HAS_DIGEST_COLUMN=0
 psql_db() { PSQL_DB_URL="$DB_URL" PSQL_MOUNT="$WORK" "$BIN/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -q "$@"; }
 
 s3_env() { # common settings for S3-compatible endpoints (R2, Supabase Storage): checksums only when required
-  AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required AWS_DOCKER_MOUNT="$WORK" "$@"
+  AWS_REQUEST_CHECKSUM_CALCULATION="${S3_CHECKSUM_MODE:-when_required}" AWS_RESPONSE_CHECKSUM_VALIDATION=when_required \
+    AWS_DOCKER_MOUNT="$WORK" "$@"
 }
 
+# aws-docker.sh forwards only non-empty AWS_* values: the session token reaches the target upload only when set, and the
+# Storage sync gets an empty one (never an AWS token, whatever the caller's environment holds).
 aws_target() {
   AWS_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
-    AWS_REGION="$BACKUP_S3_REGION" s3_env "$BIN/aws-docker.sh" "$@" --endpoint-url "$BACKUP_S3_ENDPOINT"
+    AWS_SESSION_TOKEN="${BACKUP_S3_SESSION_TOKEN:-}" AWS_REGION="$BACKUP_S3_REGION" S3_CHECKSUM_MODE="$BACKUP_S3_CHECKSUM" \
+    s3_env "$BIN/aws-docker.sh" "$@" --endpoint-url "$BACKUP_S3_ENDPOINT"
 }
 
 aws_storage() {
-  AWS_ACCESS_KEY_ID="$STORAGE_S3_KEY_ID" AWS_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET" AWS_REGION="$STORAGE_S3_REGION" \
+  AWS_ACCESS_KEY_ID="$STORAGE_S3_KEY_ID" AWS_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET" AWS_SESSION_TOKEN= \
+    AWS_REGION="$STORAGE_S3_REGION" S3_CHECKSUM_MODE=when_required \
     s3_env "$BIN/aws-docker.sh" "$@" --endpoint-url "$STORAGE_S3_ENDPOINT"
 }
 
@@ -248,7 +263,8 @@ log "backup.start env=$BACKUP_ENV recipients=${#recipients[@]} cli=$SUPABASE_CLI
 
 # ---------------------------------------------------------------------------------------------------------------------
 # 3. Database: roles, schema, data (cron/net queues and vector tables excluded, pitfall 8), migration history, and the
-#    storage.objects policies (the CLI's schema dump excludes the storage schema, so they are generated here).
+#    storage.objects and realtime.messages policies (the CLI's schema dump excludes the storage and realtime schemas, so
+#    they are generated here; V2-15 15-04: the realtime policy of migration 000106 was missing from every archive before).
 # ---------------------------------------------------------------------------------------------------------------------
 STEP=connect
 psql_db -At -c "select 1" > /dev/null
@@ -273,8 +289,8 @@ select format(
   coalesce(' using (' || qual || ')', ''),
   coalesce(' with check (' || with_check || ')', ''))
 from pg_policies
-where schemaname = 'storage'
-order by tablename, policyname;
+where schemaname in ('storage', 'realtime')
+order by schemaname, tablename, policyname;
 SQL
 
 psql_db -At -F $'\t' -o "$WORK/db_facts.tsv" -f - <<'SQL'

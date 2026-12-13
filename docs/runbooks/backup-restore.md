@@ -144,9 +144,17 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
    `restore/` (pg_dump's own `\restrict` lines as comments). Restore **those copies** with psql in restricted mode
    (`ops/bin/psql-restricted.sh`, which takes `PSQL_DB_URL` and first runs `\restrict` with a fresh random key, so psql
    refuses every meta-command), in Supabase's documented order in one transaction, with `-X` (no `psqlrc`), from inside
-   `restore/`: `ops/bin/psql-restricted.sh -X --single-transaction -v ON_ERROR_STOP=1 -f roles.sql -f schema.sql -f
-   storage_policies.sql -c 'SET session_replication_role = replica' -f data.sql` (skip the managed-role parameter grants
-   as the drill does), then `ops/bin/psql-restricted.sh -X … -f history_schema.sql -f history_data.sql`. Never feed the
+   `restore/`: `ops/bin/psql-restricted.sh -X --single-transaction -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR
+   ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role" -c "… ON SEQUENCES …" -c
+   "… ON FUNCTIONS …" -f roles.sql -f schema.sql -f storage_policies.sql -c 'SET session_replication_role = replica' -f
+   data.sql` (skip the managed-role parameter grants as the drill does). **The three default-privilege resets come first
+   (V2-15 15-04 finding):** a new Supabase project grants every new `public` table, sequence and function to `anon` and
+   `authenticated`; clinicOS migrations removed that, and the dump only re-adds grants, so without the reset every
+   restored object would be granted ALL to `anon` and `authenticated` (the local drill measured 6,326 failing pgTAP
+   privilege assertions). The constant is `RESET_DEFAULT_PRIVILEGES` in `scripts/ops/restore-drill.mjs`.
+   `storage_policies.sql` holds the `storage` **and `realtime`** policies (archives taken before V2-15 15-04 lack the
+   `realtime.messages` policy of migration 000106: re-apply it from that migration after restoring such an archive).
+   Then `ops/bin/psql-restricted.sh -X … -f history_schema.sql -f history_data.sql`. Never feed the
    archive's SQL to a plain `psql`, and run any later check against the restored database through
    `psql-restricted.sh` too (it forces `standard_conforming_strings` on and client encoding UTF8 whatever a restored
    role or database setting says; 04-07e, N-2b). Values from the archive's `manifest.json` go in only as `-v` variables

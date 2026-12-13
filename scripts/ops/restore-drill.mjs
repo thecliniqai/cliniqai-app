@@ -5,11 +5,12 @@
  *
  *   1. dumps the SOURCE local stack (a Supabase workdir, default this repository) with the pinned Supabase CLI, the same
  *      files and exclusions as ops/backup/backup.sh (roles, schema, data without cron/net queues and vector tables,
- *      migration history, storage.objects policies);
+ *      migration history, storage and realtime policies);
  *   2. restores them into the TARGET local stack (a second Supabase workdir with its own project id and ports, empty:
  *      no table in `public`, no migration history) through ops/restore-drill/sql-guard.ts and psql in restricted mode
  *      (ops/bin/psql-restricted.sh), in the order ops/restore-drill/run.sh uses;
- *   3. verifies every dumped table's row count in the target;
+ *   3. re-creates the pg_cron schedules with ops.ensure_schedules() (as a real restore does; cron.job is not dumped) and
+ *      verifies every dumped table's row count in the target;
  *   4. runs the pgTAP suite (default supabase/tests/database: the authorisation matrix and every RLS test) on the
  *      restored database with `supabase test db --local --workdir <target>`;
  *   5. records RPO and RTO from the tool's own timestamps and writes a counts-only evidence JSON.
@@ -57,6 +58,20 @@ export const PORT_BASES = {
   "inbucket.port": 54324,
   "analytics.port": 54327,
 };
+
+/**
+ * Run first inside the restore transaction. A fresh Supabase project grants every new table, sequence and function in
+ * `public` to anon, authenticated and service_role by default privileges (role postgres). clinicOS migrations removed
+ * anon/authenticated from those defaults, and pg_dump re-creates default privileges only as GRANTs (after the tables) and
+ * never revokes what the target already grants, so without this every restored public object would carry ALL for anon and
+ * authenticated (found by the 15-04 drill: 6,326 pgTAP privilege assertions failed). The dump's own ALTER DEFAULT
+ * PRIVILEGES lines, at its end, then re-create the source's defaults exactly.
+ */
+export const RESET_DEFAULT_PRIVILEGES = [
+  "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role",
+  "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role",
+  "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated, service_role",
+];
 
 export class RefusalError extends Error {}
 
@@ -316,10 +331,12 @@ export function summarizeTap(tap) {
   let plans = 0;
   let planned = 0;
   let result = null;
+  let reported = null;
   for (const raw of tap.split("\n")) {
     const line = raw.replace(/^\s+/, "");
-    if (/^not ok\b/.test(line)) notOk++;
-    else if (/^ok\b/.test(line)) {
+    // Numbered test lines only: pg_prove also prints a bare `ok` per file as its status line.
+    if (/^not ok \d+/.test(line)) notOk++;
+    else if (/^ok \d+/.test(line)) {
       if (/#\s*(skip|todo)\b/i.test(line)) skipped++;
       else ok++;
     } else if (/^1\.\.\d+/.test(line)) {
@@ -328,9 +345,18 @@ export function summarizeTap(tap) {
     }
     const r = /^Result:\s*(PASS|FAIL)/.exec(line);
     if (r) result = r[1];
+    const f = /^Files=\d+, Tests=(\d+)/.exec(line);
+    if (f) reported = Number(f[1]);
   }
-  const passed = notOk === 0 && skipped === 0 && ok > 0 && ok === planned && result !== "FAIL";
-  return { ok, not_ok: notOk, skipped, plans, planned, result, passed };
+  // pg_prove's own summary (`Files=N, Tests=M`, `Result: PASS`) is the authority; when it is present the counted `ok`
+  // lines must equal its total. Without a summary, every planned test must be ok.
+  const passed =
+    notOk === 0 &&
+    skipped === 0 &&
+    ok > 0 &&
+    result !== "FAIL" &&
+    (reported !== null ? result === "PASS" && ok === reported : ok === planned);
+  return { ok, not_ok: notOk, skipped, plans, planned, reported, result, passed };
 }
 
 /**
@@ -520,7 +546,7 @@ export function main(argv, deps = {}) {
 select format('create policy %I on %I.%I as %s for %s to %s%s%s;', policyname, schemaname, tablename, permissive, cmd,
   (select string_agg(case when r = 'public' then 'public' else quote_ident(r) end, ', ') from unnest(roles) r),
   coalesce(' using (' || qual || ')', ''), coalesce(' with check (' || with_check || ')', ''))
-from pg_policies where schemaname = 'storage' order by tablename, policyname;
+from pg_policies where schemaname in ('storage', 'realtime') order by schemaname, tablename, policyname;
 `,
     );
     const pol = psql(src.DB_URL, ["-At", "-o", path.join(dumpDir, "storage_policies.sql"), "-f", path.join(work, "storage_policies_query.sql")]);
@@ -542,7 +568,7 @@ from pg_policies where schemaname = 'storage' order by tablename, policyname;
     log(`restore target=${targetProject}`);
     const restore = psql(
       tgt.DB_URL,
-      ["--single-transaction", "-f", "roles.restore.sql", "-f", "schema.sql", "-f", "storage_policies.sql", "-c",
+      ["--single-transaction", ...RESET_DEFAULT_PRIVILEGES.flatMap((q) => ["-c", q]), "-f", "roles.restore.sql", "-f", "schema.sql", "-f", "storage_policies.sql", "-c",
         "SET session_replication_role = replica", "-f", "data.sql"],
       restoreDir,
     );
@@ -551,6 +577,12 @@ from pg_policies where schemaname = 'storage' order by tablename, policyname;
     if (history.status !== 0) return failStep("restore_history", history);
     const migrations = psql(tgt.DB_URL, ["-At", "-c", "select count(*) from supabase_migrations.schema_migrations"]);
     if (migrations.status !== 0) return failStep("migration_count", migrations);
+    // The dump excludes cron.job by design; a real restore re-creates the schedules with ops.ensure_schedules()
+    // (docs/runbooks/backup-restore.md §8 step 4, jobs-kick inactive). The drill does the same, so the suite's schedule
+    // assertions test the restore procedure instead of being skipped.
+    const schedules = psql(tgt.DB_URL, ["-At", "-c", "select ops.ensure_schedules()", "-c", "select count(*) from cron.job"]);
+    if (schedules.status !== 0) return failStep("ensure_schedules", schedules);
+    const scheduleCount = Number(schedules.stdout.trim().split("\n").pop());
     const restoreFinishedAt = iso();
     fs.rmSync(dumpDir, { recursive: true, force: true });
 
@@ -562,16 +594,17 @@ from pg_policies where schemaname = 'storage' order by tablename, policyname;
     log(`counts tables=${compare.tables} rows=${compare.rows} mismatches=${compare.mismatches.length}`);
 
     // ---- 4. pgTAP suite on the restored database --------------------------------------------------------------------
-    const testsDst = path.join(targetWorkdir, o.pgtap);
-    fs.rmSync(path.join(targetWorkdir, "supabase/tests"), { recursive: true, force: true });
-    fs.mkdirSync(path.dirname(testsDst), { recursive: true });
-    fs.cpSync(path.join(root, o.pgtap), testsDst, { recursive: true });
+    // `supabase test db` resolves the suite path against its cwd (this repository), and --workdir selects the target
+    // stack's database (verified in the 15-04 phase 2 run: the TAP names the repository's files).
     log(`pgtap suite=${o.pgtap}`);
     const tap = sb(["test", "db", "--local", "--workdir", targetWorkdir, "--debug", o.pgtap], { timeoutMs: 60 * 60 * 1000 });
     const tapSummary = summarizeTap(tap.stdout);
-    fs.writeFileSync(path.join(work, "pgtap.tap"), tap.stdout);
+    // The TAP stream (test names and results only, no data) is kept next to the evidence for the record.
+    if (o.evidence) fs.writeFileSync(`${o.evidence}.tap`, tap.stdout);
     const checksGreenAt = iso();
-    log(`pgtap ok=${tapSummary.ok} not_ok=${tapSummary.not_ok} skipped=${tapSummary.skipped} plans=${tapSummary.plans} exit=${tap.status}`);
+    log(
+      `pgtap ok=${tapSummary.ok} not_ok=${tapSummary.not_ok} skipped=${tapSummary.skipped} plans=${tapSummary.plans} planned=${tapSummary.planned} reported=${tapSummary.reported} result=${tapSummary.result} exit=${tap.status}`,
+    );
     if (tapSummary.not_ok > 0) {
       const failing = tap.stdout.split("\n").filter((l) => /^\s*not ok\b/.test(l)).slice(0, 20).join("\n");
       stderr.write(`restore-drill: failing pgTAP tests on the restored database:\n${redact(failing)}\n`);
@@ -585,6 +618,7 @@ from pg_policies where schemaname = 'storage' order by tablename, policyname;
       sql_guard: true,
       restore: true,
       migration_history: Number(migrations.stdout.trim()) > 0,
+      schedules_recreated: scheduleCount > 0,
       row_counts_match: compare.ok,
       pgtap_suite_green: tapSummary.passed && tap.status === 0,
       within_targets: timings.within_targets,
@@ -609,6 +643,7 @@ from pg_policies where schemaname = 'storage' order by tablename, policyname;
         mismatched_tables: compare.mismatches.length,
         skipped_table_names: skipped.length,
         migrations: Number(migrations.stdout.trim()),
+        schedules: scheduleCount,
         pgtap_ok: tapSummary.ok,
         pgtap_not_ok: tapSummary.not_ok,
         pgtap_skipped: tapSummary.skipped,

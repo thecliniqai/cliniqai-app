@@ -31,6 +31,7 @@ repository names a real account, bucket, key or ARN.
 | Schedule `clinicos-production-backup-requests` | `rate(1 hour)` by default (parameter `RequestPollExpression`): the same build with `BACKUP_TRIGGER=requests`; it dumps only when `ops.backup_requests` has a pending row (section 4) |
 | Alerts (SNS topic, email to the ops inbox) | an EventBridge rule on FAILED, TIMED_OUT or STOPPED builds; a CloudWatch alarm when no archive was uploaded in 18 h (metric `clinicOS/Backup ArchivesUploaded`, published by the wrapper after each upload) |
 | Restore reader role `clinicos-production-backup-restore-reader` | assumable only by IAM identities of the account **with MFA**; list and download archives (and their versions) under `production/`; nothing else |
+| Pre-migrate writer user `clinicos-production-backup-pre-migrate-writer` | for the on-demand dump that `production-migrate.yml` takes before applying migrations (lane C1; GitHub Actions, static Environment secrets, prefix `pre-migrate/`). `s3:PutObject` on `pre-migrate/*` only; the bucket policy denies it every other S3 action. The template creates the user but **no access key** (section 2 step 8) |
 | Log group `/aws/codebuild/clinicos-production-backup` | 365 days; the build log holds each archive's object key and SHA-256 (section 6) |
 
 Also in the database: `ops.backup_runs` gets one row per run (status, key, size, counts, digest); the in-app
@@ -41,15 +42,14 @@ delete; production cannot); SSE-S3 instead of a customer-managed KMS key (no ext
 `kms:Decrypt` grant for multipart uploads); the GitHub OIDC evidence role dropped (it needed an `id-token: write`
 exception to `workflow-policy.mjs`; evidence is the PO's CloudShell output in section 3); the on-demand request poll
 added (13C-P3); the missing-backup alarm watches uploaded archives instead of successful builds. Validated 2026-12-13:
-the rendered template is 44,094 bytes (inline limit 51,200) and `cfn-lint 1.59.0 --regions ap-south-1` (throwaway
+the rendered template is 45,907 bytes (inline limit 51,200) and `cfn-lint 1.59.0 --regions ap-south-1` (throwaway
 `python:3.12-slim` container, no AWS call) reports no error or warning.
 
 ## 2. Production: PO setup (once)
 
-**Precondition (Claude, before the PO deploys):** `ops/backup/backup.sh` must accept the task role's temporary
-credentials (`BACKUP_S3_SESSION_TOKEN`, passed only to the upload) and the checksum mode (`BACKUP_S3_CHECKSUM`). That is a
-small change recorded as a handoff in `.planning/phases/15-production-readiness-uat-launch/lanes/15-C3-NOTES.md`; until it
-is merged the upload step fails. Render the template from a checkout that contains it.
+`ops/backup/backup.sh` accepts the task role's temporary credentials (`BACKUP_S3_SESSION_TOKEN`, passed only to the
+upload) and the checksum mode (`BACKUP_S3_CHECKSUM`, `when_supported` for this Object Lock bucket); render the template
+from the release tag, which contains both.
 
 1. **Production age keys (R-3), separate from staging.** On the PO's machine: `age-keygen -o clinicos-production-primary.agekey`
    and `age-keygen -o clinicos-production-breakglass.agekey`. Primary into the password manager, break-glass sealed offline;
@@ -77,6 +77,20 @@ is merged the upload step fails. Render the template from a checkout that contai
    The template refuses any region but `ap-south-1`. `render.mjs` prints the SHA-256 of every embedded file; keep that
    output with the deploy record.
 7. **Confirm the SNS email subscription** (AWS sends a confirmation link to the ops inbox).
+8. **Pre-migrate dump credentials** (for `production-migrate.yml`, `docs/runbooks/production-migrate.md`). The CodeBuild
+   task role cannot be used from GitHub Actions, so the stack creates the write-only IAM user named in the
+   `PreMigrateWriterUserName` output (PutObject on `pre-migrate/*`, nothing else). IAM console → Users → that user →
+   Security credentials → Create access key (use case "Application running outside AWS"). Put the two values **only** in
+   the GitHub `production` Environment as secrets `PRODUCTION_BACKUP_S3_ACCESS_KEY_ID` and
+   `PRODUCTION_BACKUP_S3_SECRET_ACCESS_KEY`; never reuse a human's key and never give this user Get, List or Delete.
+   Environment variables: `PRODUCTION_BACKUP_S3_ENDPOINT` = `https://s3.ap-south-1.amazonaws.com`,
+   `PRODUCTION_BACKUP_S3_BUCKET` = the `BucketName` output, `PRODUCTION_BACKUP_S3_REGION` = `ap-south-1`,
+   `PRODUCTION_BACKUP_AGE_RECIPIENTS` = the same two `age1…` lines as the stack parameter, and the
+   `PRODUCTION_STORAGE_S3_*` values from step 2. The pre-migrate archives get the same Object Lock and 30-day lifecycle,
+   and the restore reader role can download them. Rotate the key yearly or on suspicion (create the new key, update the
+   two secrets, delete the old key). Accepted: this dump runs on a GitHub-hosted runner (the plaintext dump exists there
+   briefly before age encryption; R-30's "not on a shared CI runner" applies to the scheduled backups, which stay in
+   CodeBuild).
 
 ## 3. Production: verify (PO runs, output given to Claude as evidence)
 
@@ -162,7 +176,8 @@ PO's machine (`docs/runbooks/restore-drill.md`).
 2. Download the archive: `aws s3api get-object --bucket <bucket> --key production/<name>.tar.age [--version-id <v>] <file>`
    (outside the repository).
 3. `ops/restore-drill/run.sh --dump <file> --identity <primary key file> --expect-sha256 <digest from section 6>
-   [--evidence <out.json>]`: refused before decrypting on a digest mismatch; SQL guard, restricted psql, restore into the
+   [--evidence <out.json>]` (see the handoff in 15-C3-NOTES: `run.sh` must also reset the `public` default privileges
+   before `schema.sql`, as the staging runbook §8 step 2 now says): refused before decrypting on a digest mismatch; SQL guard, restricted psql, restore into the
    drill stack, row counts, the restore checks and the generated authorisation matrix (pgTAP), evidence with RPO and RTO.
 4. A real restore into a new Supabase project follows the staging runbook's §8 steps 1 to 6
    (`docs/runbooks/backup-restore.md`), with the digest from section 6 above instead of a GitHub run.
@@ -186,7 +201,8 @@ PO's machine (`docs/runbooks/restore-drill.md`).
 
 - `node scripts/ops/restore-drill.mjs --local --target-workdir <dir outside the repo> --init-target --target-offset <n>
   --start-target [--evidence <file>]`: dumps the primary local stack, creates and starts a second stack
-  (`clinicos-restore`, ports 543xx + n), restores into it, checks every table's row count, runs the whole pgTAP suite
+  (`clinicos-restore`, ports 543xx + n), restores into it (public default privileges reset first, as in the staging
+  runbook §8 step 2), re-creates the schedules (`ops.ensure_schedules()`), checks every table's row count, runs the whole pgTAP suite
   (`supabase/tests/database`) on the restored database, records RPO (restore start minus dump start) and RTO (restore
   start to checks green) and stops the second stack with `--no-backup`. It refuses a non-loopback database, the source
   stack (or its project id or port) as target, port 54322 as target, a target that is not empty and every hosted flag.

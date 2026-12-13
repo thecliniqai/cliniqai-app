@@ -10,6 +10,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   PORT_BASES,
+  RESET_DEFAULT_PRIVILEGES,
   assertDistinctStacks,
   assertLoopbackDbUrl,
   compareCounts,
@@ -181,14 +182,21 @@ describe("dump parsing and restore helpers", () => {
 
 describe("summarizeTap", () => {
   it("passes only when every planned test is ok", () => {
-    const tap = ["supabase/tests/database/a.test.sql ..", "1..2", "ok 1 - x", "ok 2 - y", "b.test.sql ..", "1..1", "ok 1 - z", "All tests successful.", "Result: PASS"].join("\n");
-    expect(summarizeTap(tap)).toEqual({ ok: 3, not_ok: 0, skipped: 0, plans: 2, planned: 3, result: "PASS", passed: true });
+    const tap = ["supabase/tests/database/a.test.sql ..", "1..2", "ok 1 - x", "ok 2 - y", "b.test.sql ..", "1..1", "ok 1 - z", "All tests successful.", "Files=2, Tests=3,  1 wallclock secs", "Result: PASS"].join("\n");
+    expect(summarizeTap(tap)).toEqual({ ok: 3, not_ok: 0, skipped: 0, plans: 2, planned: 3, reported: 3, result: "PASS", passed: true });
+    // Without pg_prove's summary, the plans are the reference.
+    expect(summarizeTap("1..2\nok 1 - x\nok 2 - y\n").passed).toBe(true);
   });
   it("fails on a not ok, a skip, a short plan or an empty stream", () => {
     expect(summarizeTap("1..2\nok 1 - x\nnot ok 2 - y\nResult: FAIL").passed).toBe(false);
     expect(summarizeTap("1..2\nok 1 - x\nok 2 - y # SKIP no data\nResult: PASS")).toMatchObject({ skipped: 1, passed: false });
-    expect(summarizeTap("1..3\nok 1 - x\nok 2 - y\nResult: PASS").passed).toBe(false);
+    expect(summarizeTap("1..3\nok 1 - x\nok 2 - y\n").passed).toBe(false);
+    expect(summarizeTap("1..2\nok 1 - x\nok 2 - y\nFiles=1, Tests=3, 0 wallclock secs\nResult: PASS").passed).toBe(false);
+    expect(summarizeTap("1..2\nok 1 - x\nok 2 - y\nFiles=1, Tests=2, 0 wallclock secs\nResult: FAIL").passed).toBe(false);
     expect(summarizeTap("").passed).toBe(false);
+    // pg_prove's bare per-file "ok" status line is not a test.
+    const withStatus = "a.test.sql ..\n1..2\nok 1 - x\nok 2 - y\nok\nFiles=1, Tests=2,  0 wallclock secs\nResult: PASS";
+    expect(summarizeTap(withStatus)).toMatchObject({ ok: 2, reported: 2, passed: true });
   });
 });
 
@@ -329,5 +337,61 @@ describe("main(): refusals happen before any dump or restore", () => {
       }),
     ).toBe(2);
     expect(projectIdOf(fs.readFileSync(path.join(fresh, "supabase/config.toml"), "utf8"))).toBe("clinicospr3c3t");
+  });
+
+  it("pass path: resets public default privileges first in the restore transaction, re-creates schedules, writes counts-only evidence", () => {
+    const passSrc = workdir("pass-src", "clinicospr3c3");
+    const passTgt = workdir("pass-tgt", "clinicos-restore-pass");
+    const calls: Call[] = [];
+    const run = (cmd: string, args: string[]) => {
+      calls.push({ cmd, args });
+      const fileArg = (flag: string) => args[args.indexOf(flag) + 1];
+      if (args[0] === "status") {
+        const wd = args[args.indexOf("--workdir") + 1];
+        const port = wd === passSrc ? 55122 : 55522;
+        return { status: 0, stdout: `DB_URL="postgresql://postgres:postgres@127.0.0.1:${port}/postgres"\n`, stderr: "" };
+      }
+      if (args[0] === "db" && args[1] === "dump") {
+        fs.writeFileSync(fileArg("-f"), args.includes("--data-only") && !args.includes("--schema") ? 'COPY "public"."t" ("id") FROM stdin;\n1\n\\.\n' : "");
+        return { status: 0, stdout: "", stderr: "" };
+      }
+      if (cmd === "npx" && args[1] === "ops/restore-drill/sql-guard.ts") {
+        const dir = fileArg("--emit-dir");
+        fs.mkdirSync(dir, { recursive: true });
+        for (const f of ["roles.sql", "schema.sql", "storage_policies.sql", "data.sql", "history_schema.sql", "history_data.sql"]) fs.writeFileSync(path.join(dir, f), "");
+        return { status: 0, stdout: "PASS", stderr: "" };
+      }
+      if (args[0] === "test") return { status: 0, stdout: "1..2\nok 1 - a\nok 2 - b\nResult: PASS\n", stderr: "" };
+      if (cmd.endsWith("psql-restricted.sh")) {
+        const joined = args.join(" ");
+        if (args.includes("-o")) fs.writeFileSync(fileArg("-o"), "");
+        if (joined.includes("pg_tables")) return { status: 0, stdout: "0,false\n", stderr: "" };
+        if (joined.includes("schema_migrations")) return { status: 0, stdout: "205\n", stderr: "" };
+        if (joined.includes("ensure_schedules")) return { status: 0, stdout: '{"created":10}\n10\n', stderr: "" };
+        if (args.includes("tables=[\"public.t\"]")) return { status: 0, stdout: "public.t\t1\n", stderr: "" };
+        return { status: 0, stdout: "", stderr: "" };
+      }
+      return { status: 0, stdout: "", stderr: "" };
+    };
+    const evidence = path.join(tmp, "pass-evidence.json");
+    const out = sink();
+    expect(main(["--local", "--source-workdir", passSrc, "--target-workdir", passTgt, "--evidence", evidence], { root: ROOT, run, stdout: out, stderr: sink() })).toBe(0);
+    const restore = calls.find((c) => c.args.includes("roles.restore.sql"))!;
+    const st = restore.args.indexOf("--single-transaction");
+    expect(restore.args.slice(st, st + 1 + RESET_DEFAULT_PRIVILEGES.length * 2 + 2)).toEqual([
+      "--single-transaction",
+      ...RESET_DEFAULT_PRIVILEGES.flatMap((q) => ["-c", q]),
+      "-f",
+      "roles.restore.sql",
+    ]);
+    for (const kind of ["TABLES", "SEQUENCES", "FUNCTIONS"]) {
+      expect(RESET_DEFAULT_PRIVILEGES).toContain(`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON ${kind} FROM anon, authenticated, service_role`);
+    }
+    // The storage-policies query covers storage and realtime (the CLI schema dump skips both schemas).
+    expect(calls.some((c) => c.args.some((a) => a.endsWith("storage_policies_query.sql")))).toBe(true);
+    expect(calls.some((c) => c.args.includes("select ops.ensure_schedules()"))).toBe(true);
+    const e = JSON.parse(fs.readFileSync(evidence, "utf8"));
+    expect(e).toMatchObject({ result: "pass", counts: { tables: 1, rows: 1, migrations: 205, schedules: 10, pgtap_ok: 2, pgtap_not_ok: 0 } });
+    expect(JSON.stringify(e)).not.toMatch(/postgres(ql)?:\/\/|127\.0\.0\.1/);
   });
 });

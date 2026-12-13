@@ -26,6 +26,9 @@
  *     request poll that finds nothing also succeeds.
  *   - Restore reader role: assumable only by IAM identities of this account with MFA; s3:GetObject/GetObjectVersion and
  *     listing on the bucket, nothing else. The G6 drill and a real restore download with it (never the writer).
+ *   - Pre-migrate writer user (no access key created here): s3:PutObject on `pre-migrate/*` only, for the on-demand dump
+ *     that production-migrate.yml takes on a GitHub runner with static Environment secrets; denied every other S3 action
+ *     by the bucket policy, like the task role.
  *
  * The scripts are embedded in the buildspec gzip+base64 with their SHA-256 (verified with `sha256sum -c` in the build),
  * so the build needs no repository access and runs exactly the reviewed bytes of the release tag the PO rendered from.
@@ -41,6 +44,8 @@ export const AGE_RECIPIENTS_PATTERN = "^age1[02-9ac-hj-np-z]{58}(,age1[02-9ac-hj
 export const REGION = "ap-south-1";
 export const ENVIRONMENT = "production";
 export const PREFIX = `${ENVIRONMENT}/`;
+/** Prefix of the on-demand dump that production-migrate.yml takes before applying migrations (lane C1, GitHub Actions). */
+export const PRE_MIGRATE_PREFIX = "pre-migrate/";
 export const NAME = `clinicos-${ENVIRONMENT}-backup`;
 export const SCHEDULE_EXPRESSION = "cron(0 2,14 * * ? *)";
 export const SCHEDULE_TIMEZONE = "Asia/Kolkata";
@@ -310,7 +315,7 @@ export function buildTemplate(files) {
               {
                 Sid: "WriterNeverReadsDeletesOrChangesRetention",
                 Effect: "Deny",
-                Principal: { AWS: getAtt("BackupWriterRole", "Arn") },
+                Principal: { AWS: [getAtt("BackupWriterRole", "Arn"), getAtt("PreMigrateWriterUser", "Arn")] },
                 NotAction: ["s3:PutObject"],
                 Resource: [bucketArn, objectsUnder("/*")],
               },
@@ -495,7 +500,33 @@ export function buildTemplate(files) {
                     Sid: "DownloadArchives",
                     Effect: "Allow",
                     Action: ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention"],
-                    Resource: objectsUnder(`/${PREFIX}*`),
+                    Resource: [objectsUnder(`/${PREFIX}*`), objectsUnder(`/${PRE_MIGRATE_PREFIX}*`)],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      // The pre-migrate dump (production-migrate.yml runs ops/backup/backup.sh on a GitHub runner with static Environment
+      // secrets) cannot use the CodeBuild role. A separate IAM user, write-only like the role, limited to pre-migrate/*.
+      // No access key is created here (a key in a template or its outputs would be a secret in CloudFormation): the PO
+      // creates one in the IAM console and stores it only in the GitHub `production` Environment.
+      PreMigrateWriterUser: {
+        Type: "AWS::IAM::User",
+        Properties: {
+          UserName: `${NAME}-pre-migrate-writer`,
+          Policies: [
+            {
+              PolicyName: "pre-migrate-writer",
+              PolicyDocument: {
+                Version: "2012-10-17",
+                Statement: [
+                  {
+                    Sid: "PutPreMigrateArchivesOnly",
+                    Effect: "Allow",
+                    Action: ["s3:PutObject"],
+                    Resource: objectsUnder(`/${PRE_MIGRATE_PREFIX}*`),
                   },
                 ],
               },
@@ -508,6 +539,7 @@ export function buildTemplate(files) {
       BucketName: { Value: ref("BackupBucket") },
       BackupProjectName: { Value: ref("BackupProject") },
       RestoreReaderRoleArn: { Value: getAtt("RestoreReaderRole", "Arn") },
+      PreMigrateWriterUserName: { Value: ref("PreMigrateWriterUser") },
       AlertTopicArn: { Value: ref("AlertTopic") },
     },
   };

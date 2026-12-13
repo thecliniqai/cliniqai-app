@@ -1,8 +1,9 @@
 # 15-C3 lane notes: production backups + restore drill (15-04, 13C-P3, CTO-1)
 
 Branch `v2/phase-15-c3-backups` (worktree `/home/sid/clinicOS-wt-pr3-c3`, lane offset 800, project `clinicospr3c3`).
-**Phase 1 (this file's state): no local stack, no Docker database.** Everything below that needs a database is in
-"Phase 2 plan". Nothing touched a hosted system, AWS or a secret.
+Phase 1: no local stack. **Phase 2 (2026-12-13): source = lane stack offset 800, target = offset 500 (`clinicospr3c3t`,
+then `clinicos-restore` for the spec); both stopped at the end (target with `--no-backup`).** Results in "Phase 2
+results". Nothing touched a hosted system, AWS or a secret.
 
 ## What was done (phase 1)
 
@@ -192,9 +193,119 @@ into the target workdir and passes the relative path; if the CLI resolves agains
 files); (b) restored-DB pgTAP failures caused by what dumps exclude by design (cron rows, Vault) → narrow `--pgtap` with a
 recorded reason, or fix the restore order; (c) wall time for the nightly timeout.
 
+## Phase 2 results (copied from tool output)
+
+### Drill runs (`node scripts/ops/restore-drill.mjs --local …`, target offset 500)
+
+| Run | What | Result line |
+|---|---|---|
+| 1 | first run, tool as committed in phase 1 | `restore-drill.pgtap ok=15644 not_ok=6326 skipped=0 plans=134 exit=1` → `result=fail rpo_s=13 rto_s=95`; `exit=1 wall_s=151` |
+| 2 | default-privilege reset added; target started by hand (no `--start-target`) | `restore-drill.pgtap ok=22511 not_ok=6 …` (1 pg_cron schedule test, 5 `realtime.messages` policy tests); `exit=1 wall_s=125` |
+| refusal | rerun on the populated target of run 2 | `restore-drill: refused: the target database is not empty (tables in public or a migration history)`; `exit=2` |
+| 3 | + realtime policies in the policy dump, + `ops.ensure_schedules()` | `restore-drill.pgtap ok=22520 not_ok=0 skipped=0 plans=134 exit=0` but `result=fail` (summary counted pg_prove's bare per-file `ok` lines) |
+| 4 | TAP kept next to the evidence; summary checked against pg_prove's `Files=134, Tests=22386` / `Result: PASS` | same counting defect seen (`ok=22520 … reported=22386 result=PASS`); fixed: only numbered `ok N` lines count. Re-scoring run 4's TAP with the fix: `ok: 22386, not_ok: 0, planned: 22386, reported: 22386, result: 'PASS', passed: true` |
+
+### Spec (nightly path)
+
+`CLINICOS_LANE_PORT_OFFSET=800 RESTORE_DRILL_TARGET_OFFSET=500 RESTORE_DRILL_EVIDENCE=… npx vitest run tests/ops/restore-drill.spec.ts`
+
+```
+ ✓ tests/ops/restore-drill.spec.ts (2 tests) 166633ms
+   ✓ restore drill (local, two stacks) > refuses a target stack that is not running, before any dump  2241ms
+   ✓ restore drill (local, two stacks) > dumps the primary stack, restores into a second stack, the pgTAP suite is green there and RPO/RTO are recorded  164387ms
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+exit=0 wall_s=171
+```
+
+Evidence (spec run, copied): `"result":"pass","dump_started_at":"2026-12-13T08:33:18Z","restore_started_at":"2026-12-13T08:33:31Z","checks_green_at":"2026-12-13T08:35:20Z","dump_seconds":12,"restore_seconds":5,"verify_seconds":104,"rpo_seconds":13,"rto_seconds":109`, every check `true`, `"tables":158,"rows":179,"mismatched_tables":0,"migrations":182,"schedules":18,"pgtap_ok":22386,"pgtap_not_ok":0,"pgtap_skipped":0,"pgtap_files":134`.
+**RPO 13 s, RTO 109 s (local, freshly reset synthetic stack); wall time 171 s for the spec including the target start/stop.**
+Note: a freshly reset source has little data (179 rows across 158 tables). The nightly job could add `seed:local` before
+the drill; not added (the pgTAP suite is data-independent on a fresh stack, and seeding is not needed to prove the path).
+
+### Other runs (repo vitest config, lane stack)
+
+```
+CLINICOS_LANE_PORT_OFFSET=800 npx vitest run tests/ops/backup-script-guards.spec.ts tests/ops/restore-drill-unit.spec.ts tests/ops/backup-production-stack.spec.ts tests/ops/backup-production-run.spec.ts
+ ✓ tests/ops/backup-production-run.spec.ts (18 tests) 1468ms
+ ✓ tests/ops/backup-script-guards.spec.ts (13 tests) 568ms
+ ✓ tests/ops/backup-production-stack.spec.ts (22 tests) 108ms
+ ✓ tests/ops/restore-drill-unit.spec.ts (60 tests) 41ms
+ Test Files  4 passed (4)
+      Tests  113 passed (113)
+CLINICOS_LANE_PORT_OFFSET=800 npx vitest run tests/ops/backup-roundtrip-db.spec.ts tests/ops/backup-runs-db.spec.ts   (backup.sh changed)
+ ✓ tests/ops/backup-roundtrip-db.spec.ts (2 tests) 59028ms
+ ✓ tests/ops/backup-runs-db.spec.ts (16 tests) 3038ms
+ Test Files  2 passed (2)
+      Tests  18 passed (18)
+```
+
+`npm run typecheck` exit 0; eslint on all touched files exit 0; `bash -n` backup.sh and run-backup.sh ok;
+`render.mjs --check`: `render: 45907 bytes`; `cfn-lint 1.59.0 --regions ap-south-1`: `cfn-lint exit=0` (throwaway
+container, image removed).
+
+### Findings fixed in phase 2 (real restore defects, not only drill defects)
+
+1. **Default privileges (security-relevant).** A fresh Supabase project grants every new `public` table, sequence and
+   function to `anon`/`authenticated`/`service_role` (default privileges of role postgres). clinicOS migrations removed
+   anon/authenticated from those defaults; pg_dump re-creates default privileges only as GRANTs at the end and never
+   revokes, so a restore left ALL on every restored public object for `anon` and `authenticated` (run 1: 6,326 failing
+   privilege assertions, e.g. "anon has no privilege on ai_calls", "INSERT is revoked"). RLS still filters rows on
+   RLS tables, but every revoke-based protection (append-only tables, RPC-only writes, column grants) was lost.
+   Fix: `RESET_DEFAULT_PRIVILEGES` runs first in the restore transaction (restore-drill.mjs); staging runbook §8 step 2
+   now carries the same three statements. **`ops/restore-drill/run.sh` (the G6 drill tool) still lacks it** → handoff 7;
+   its own checks (`restore_drill_checks.sql`, the authz matrix) did not catch it.
+2. **`realtime.messages` policy missing from every archive.** The CLI schema dump skips the `realtime` schema as it
+   skips `storage`; the policy of migration 000106 (`today_signals_select`) was lost (run 2: 5 failures). Fix:
+   `backup.sh`'s policy file (`storage_policies.sql`, same name so run.sh/sql-guard/manifest are unchanged) now covers
+   `storage` and `realtime`; the drill tool's query too. Archives taken before this change lack it (runbook §8 note).
+   Fail-closed meanwhile (RLS on, no policy = no rows), so availability, not confidentiality.
+3. **Schedules.** `cron.job` is excluded from dumps by design; the drill now runs `ops.ensure_schedules()` as a real
+   restore does (§8 step 4), so the suite's schedule assertion tests the procedure. No `--pgtap` narrowing was needed:
+   the whole suite (134 files, 22,386 tests = the CI floor) passes on the restored database.
+
+### Risks from phase 1, resolved
+
+- (a) `supabase test db --local --workdir <target> <path>` resolves the path against its cwd (the TAP names
+  `/home/sid/clinicOS-wt-pr3-c3/supabase/tests/database/…`) and runs against the `--workdir` stack's database; the copy
+  into the target workdir was removed.
+- (b) No restore-incompatible pgTAP files once findings 1-3 were fixed; no narrowing.
+- (c) Timing: dump 12 s, restore 5 s, verify (counts + pgTAP) 104 s, plus ~40 s target start and ~4 s stop; the spec
+  took 171 s. The nightly job's `timeout-minutes: 60` (snippet below) leaves ample room; a GitHub runner is slower than
+  this VM, so keep 60 (no change).
+
+### Fails-without (phase 2 guards)
+
+```
+== FW-12 default-privilege reset removed from the restore call (unit, pass-path test)
+   × main(): refusals happen before any dump or restore > pass path: resets public default privileges first in the restore transaction, re-creates schedules, writes counts-only evidence
+      Tests  1 failed | 59 skipped (60)
+== FW-12 real stack: run 1 above (without the reset): restore-drill.pgtap ok=15644 not_ok=6326
+== FW-13 realtime policies and schedules, real stack: run 2 above (without them): not_ok=6
+== FW-14 BACKUP_S3_CHECKSUM validation: covered by the new guard-spec case (bad modes → exit 2 naming the variable)
+```
+
+### C1 compatibility (`production-migrate.yml` pre-migrate dump), read-only check of the C1 worktree
+
+`scripts/prod/migrate.mjs` runs `bash ops/backup/backup.sh` with `BACKUP_ENV=production` and the workflow's step env:
+static `PRODUCTION_BACKUP_S3_ACCESS_KEY_ID`/`_SECRET_ACCESS_KEY` secrets, `BACKUP_S3_PREFIX: pre-migrate/`, endpoint,
+bucket, region and recipients from vars. Compatible: the new variables are optional (no session token → none is sent;
+checksum defaults to `when_required`); `pre-migrate/` passes the prefix rule. Two things:
+- Credentials: the stack's task role is CodeBuild-only, so the template now creates **`PreMigrateWriterUser`**
+  (`clinicos-production-backup-pre-migrate-writer`): PutObject on `pre-migrate/*` only, covered by the bucket policy's
+  Deny-everything-else, **no access key in the template** (the PO creates it in the IAM console and stores it only in
+  the GitHub `production` Environment). Restore reader can read `pre-migrate/*`. Runbook §1 row + §2 step 8. Spec case
+  added. Rendered 45,907 bytes.
+- Handoff 8: C1's dump step should set `BACKUP_S3_CHECKSUM: when_supported` (Object Lock bucket), as the CodeBuild
+  project does.
+- Concern for the lead/PO (not changed): the pre-migrate dump runs on a GitHub-hosted runner, where the plaintext dump
+  exists briefly before age encryption; FT-02 / R-30 says production backups never run on a shared CI runner. Recorded
+  as accepted in runbook §2 step 8 pending PO confirmation; the alternative is to trigger the CodeBuild project
+  (`aws codebuild start-build` with `BACKUP_S3_PREFIX` override) from the workflow via OIDC.
+
 ## Handoffs to lead
 
-1. **`ops/backup/backup.sh` (no lane owns it; needed before the PO deploys production, runbook §2 precondition).** Two
+1. **DONE in phase 2 (lead assigned backup.sh to C3)** — kept for the record. **`ops/backup/backup.sh`:** Two
    optional variables so the production upload can use the task role:
    - header: document `BACKUP_S3_SESSION_TOKEN` (temporary token, upload only) and `BACKUP_S3_CHECKSUM`
      (`when_required` default | `when_supported` for the Object Lock bucket);
@@ -210,10 +321,19 @@ recorded reason, or fix the restore order; (c) wall time for the nightly timeout
 3. **Vitest floor / REQUIRED_FILES** (`scripts/ci/assert-vitest-report.mjs`, lead): new specs
    `tests/ops/restore-drill-unit.spec.ts` (59), `tests/ops/backup-production-stack.spec.ts` (21),
    `tests/ops/backup-production-run.spec.ts` (18), `tests/ops/restore-drill.spec.ts` (1 in the default lane; 2 nightly).
+   Phase 2 counts: restore-drill-unit 60, backup-production-stack 22, backup-script-guards 13 (+1).
 4. **`docs/runbooks/alerts.md` (C2)** line 15: production backup failures arrive as the SNS email ("clinicOS production
    backup FAILED…") and the "no archive in 18 h" CloudWatch alarm, not a GitHub "Production backup failing" issue;
    runbook `docs/ops/backup-restore.md` §5.
 5. **`.planning/PO-ACTIONS.md` (lead)**: update 6.7 and 13C-P3 (below).
+7. **`ops/restore-drill/run.sh` (no lane owns it; affects the G6 drill and the AWS drill):** add the three
+   default-privilege resets as the first `-c` arguments of the `restore_psql --single-transaction …` call in
+   `run_drill()` (exactly `RESET_DEFAULT_PRIVILEGES` from `scripts/ops/restore-drill.mjs`), and a grant check in
+   `supabase/tests/restore_drill_checks.sql` (e.g. `anon` holds no INSERT on any public table). Without it a G6 drill
+   restores with extra grants and its checks still pass.
+8. **C1 `production-migrate.yml`:** add `BACKUP_S3_CHECKSUM: when_supported` to the dump step env; the PO creates the
+   pre-migrate writer user's access key per `docs/ops/backup-restore.md` §2 step 8 (secret names unchanged). Decide the
+   GitHub-runner concern above.
 6. Optional link tidy (files I do not own; the pointer keeps them valid): `docs/operations/backups.md:9` and the comment in
    `.github/workflows/backup.yml:2` could point at `docs/ops/backup-restore.md` instead of `backup-aws-golive.md`.
 
@@ -229,6 +349,7 @@ recorded reason, or fix the restore order; (c) wall time for the nightly timeout
 
 | Action | Runbook | Verify |
 |---|---|---|
-| 6.7 / 4.3 Deploy the AWS `ap-south-1` backup stack: production age key pair, Storage S3 key, six SSM parameters, `render.mjs --check-recipients`, `render.mjs --out`, `aws cloudformation deploy`, confirm the SNS subscription (after handoff 1 is merged) | `docs/ops/backup-restore.md` §2 | §3: on-demand build `SUCCEEDED`; two consecutive scheduled builds + `list-object-versions` + `get-object-retention` COMPLIANCE + `ops.backup_runs` rows; FORCE_FAIL build → failure email; `simulate-principal-policy` implicitDeny |
+| 6.7 / 4.3 Deploy the AWS `ap-south-1` backup stack: production age key pair, Storage S3 key, six SSM parameters, `render.mjs --check-recipients`, `render.mjs --out`, `aws cloudformation deploy`, confirm the SNS subscription (backup.sh change done in phase 2) | `docs/ops/backup-restore.md` §2 | §3: on-demand build `SUCCEEDED`; two consecutive scheduled builds + `list-object-versions` + `get-object-retention` COMPLIANCE + `ops.backup_runs` rows; FORCE_FAIL build → failure email; `simulate-principal-policy` implicitDeny |
+| Pre-migrate writer access key (for C1's production-migrate dump): IAM console → user `clinicos-production-backup-pre-migrate-writer` → create access key → GitHub `production` Environment secrets `PRODUCTION_BACKUP_S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | `docs/ops/backup-restore.md` §2 step 8 | first production-migrate run: the dump step's `backup.uploaded key=pre-migrate/…` line; `list-object-versions --prefix pre-migrate/` |
 | 13C-P3 Archive/purge backups in production: nothing extra to deploy (the request poll is part of the stack) | `docs/ops/backup-restore.md` §4 | `select … from ops.backup_requests order by requested_at desc limit 10` shows `ok` with note `dump production/<name>.tar.age` within ~1 h of a request |
 | G6 restore drill on the post-bootstrap dump (CTO-1), PO machine | `docs/runbooks/restore-drill.md` §2-4 | `npx tsx ops/restore-drill/check-evidence.ts <evidence>` green; record block §4 |

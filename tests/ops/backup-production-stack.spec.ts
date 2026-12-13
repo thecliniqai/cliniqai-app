@@ -82,7 +82,7 @@ describe("bucket", () => {
     expect(st.find((s) => s.Sid === "DenyInsecureTransport")).toMatchObject({ Effect: "Deny", Principal: "*", Action: "s3:*", Condition: { Bool: { "aws:SecureTransport": "false" } } });
     expect(st.find((s) => s.Sid === "WriterNeverReadsDeletesOrChangesRetention")).toMatchObject({
       Effect: "Deny",
-      Principal: { AWS: { "Fn::GetAtt": ["BackupWriterRole", "Arn"] } },
+      Principal: { AWS: [{ "Fn::GetAtt": ["BackupWriterRole", "Arn"] }, { "Fn::GetAtt": ["PreMigrateWriterUser", "Arn"] }] },
       NotAction: ["s3:PutObject"],
     });
   });
@@ -165,6 +165,25 @@ describe("build project and schedules", () => {
       ComparisonOperator: "LessThanThreshold",
       TreatMissingData: "breaching",
     });
+  });
+});
+
+describe("pre-migrate writer user (production-migrate.yml dump)", () => {
+  const user = R.PreMigrateWriterUser;
+  it("can only PutObject under pre-migrate/, has no access key in the template, and the bucket policy denies it the rest", () => {
+    expect(user.Type).toBe("AWS::IAM::User");
+    const st = statements(user.Properties.Policies[0].PolicyDocument);
+    expect(st).toEqual([
+      {
+        Sid: "PutPreMigrateArchivesOnly",
+        Effect: "Allow",
+        Action: ["s3:PutObject"],
+        Resource: { "Fn::Join": ["", [{ "Fn::GetAtt": ["BackupBucket", "Arn"] }, "/pre-migrate/*"]] },
+      },
+    ]);
+    expect(Object.values(R).some((r) => (r as { Type: string }).Type === "AWS::IAM::AccessKey")).toBe(false);
+    const deny = statements(R.BackupBucketPolicy.Properties.PolicyDocument).find((s) => s.Sid === "WriterNeverReadsDeletesOrChangesRetention");
+    expect(deny.Principal.AWS).toContainEqual({ "Fn::GetAtt": ["PreMigrateWriterUser", "Arn"] });
   });
 });
 
