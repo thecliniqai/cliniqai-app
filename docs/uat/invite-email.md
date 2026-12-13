@@ -1,7 +1,7 @@
 # UAT invite (e-mail)
 
 Placeholders only. Fill at send time, one e-mail per clinic, from the PO's own account. The code is pasted at send
-time and never saved in this file or in the repository.
+time from the local CSV written by `docs/runbooks/uat-campaign.sql` and never saved in this file or in the repository.
 
 Subject: Your invitation to the clinicOS trial
 

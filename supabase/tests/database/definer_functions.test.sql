@@ -246,6 +246,7 @@ insert into c2c_definer values
   ('public.readiness_probe', 'exempt', 'anon readiness probe: booleans only'),
   ('private.ai_feature_on', 'exempt', 'signed in: one platform kill-switch boolean (no tenant data), for consult_screen (000166, 12B-03)'),
   ('private.enabled_specialties', 'exempt', 'signed in: the platform''s released speciality keys (no tenant data), for public.enabled_specialties and session_bootstrap (000197, CLQ-18)'),
+  ('public.help_support', 'exempt', 'signed in with an active membership: the platform''s support e-mail, phone and UAT feedback link for /help (no tenant data, no other setting) (000206, 15-06, D-10)'),
   ('public.rate_limit_hit', 'exempt', 'anon + signed in: one hit of a closed-list policy; user/tenant keys from the session, ip keys hashed (000160, 12A-02, D-14)'),
   ('public.ops_ingest_error', 'exempt', 'error ingest: ingest key, no tenant data returned'),
   ('public.ops_ingest_rum', 'exempt', 'real-user timing ingest (000122, 09E-02): signed in, closed-list samples only, stores no tenant or user'),
@@ -503,7 +504,7 @@ select set_eq(
     'public.enqueue_walk_in:authenticated', 'public.register_and_book:authenticated', 'public.complete_and_bill:authenticated',
     'private.step_create_patient:', 'private.step_create_visit:', 'private.step_enqueue_booking_message:',
     'private.tenants_create_default_location:', 'private.fill_default_location:',
-    'private.enabled_specialties:authenticated', 'private.tenants_specialties_gate:',
+    'private.enabled_specialties:authenticated', 'private.tenants_specialties_gate:', 'public.help_support:authenticated',
     'public.rate_limit_hit:anon,authenticated', 'public.session_status_check:authenticated', 'private.rate_limit_hit_key:', 'private.idempotency_claim:', 'private.idempotency_complete:',
     'public.record_consent:authenticated', 'public.record_patient_reply_opt_out:service_role',
     'public.reminder_scan_system:service_role', 'private.produce_appointment_reminders:', 'private.appointment_reminders_follow_queue:',
@@ -733,6 +734,8 @@ insert into c2c_access values
   ('public.ai_record_call', 'neutral'), ('private.ai_feature_on', 'neutral'),
   -- 000197 (CLQ-18): the released speciality list is platform-wide (no tenant data).
   ('private.enabled_specialties', 'neutral'),
+  -- 000206 (15-06, D-10): the /help support contact is platform-wide (no tenant data); a locked clinic's staff still reach support.
+  ('public.help_support', 'neutral'),
   ('public.log_audit', 'neutral'), ('public.current_user_tenant_ids', 'neutral'), ('public.my_tenant_access', 'neutral'),
   ('public.my_entitlements', 'neutral'), ('public.consume_invitation', 'neutral'), ('public.peek_invitation', 'neutral'),
   ('public.create_clinic_with_owner', 'neutral'), ('public.readiness_probe', 'neutral'), ('public.ops_ingest_error', 'neutral'), ('public.ops_ingest_rum', 'neutral'),

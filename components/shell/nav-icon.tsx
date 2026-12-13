@@ -3,6 +3,7 @@ import {
   Calendar,
   ClipboardList,
   CalendarClock,
+  CircleHelp,
   CreditCard,
   IndianRupee,
   KeyRound,
@@ -31,6 +32,7 @@ const ICONS: Record<NavIconKey, LucideIcon> = {
   collections: IndianRupee,
   schedules: CalendarClock,
   privacy: ShieldCheck,
+  help: CircleHelp,
 };
 
 export function NavIcon({ icon, className, strokeWidth = 1.75 }: { icon: NavIconKey; className?: string; strokeWidth?: number }) {

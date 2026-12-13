@@ -33,7 +33,8 @@ export type NavIconKey =
   | "developer"
   | "collections"
   | "schedules"
-  | "privacy";
+  | "privacy"
+  | "help";
 
 export type NavGroup = "primary" | "secondary";
 
@@ -169,6 +170,9 @@ const DESTINATIONS: readonly DestinationSpec[] = [
   // V2-13 13-02 (P1-11, D-9): the privacy request register and the clinical retention. Owner and admin (a doctor or receptionist records a request
   // on the patient record).
   { id: "privacy", href: "/settings/privacy", label: "Privacy", icon: "privacy", permission: "privacy:request", audience: SETTINGS, bottomRank: 99 },
+  // V2-15 15-06 (D-10): in-app help (the role's quick guides, the support contact, the UAT feedback link). Last in the secondary group for every role;
+  // clinic:view is held by every role.
+  { id: "help", href: "/help", label: "Help", icon: "help", permission: "clinic:view", audience: ALL_SECONDARY, bottomRank: 99 },
 ];
 
 /** IA §3.7 Actions with a v1 target. Each needs its permission and its target page among the role's destinations. */

@@ -1,7 +1,7 @@
 # clinicOS tester guide
 
-For UAT clinics. Short and practical. Support: `<support contact, set by the PO>`. Feedback: `<feedback channel>`.
-(The same text appears in the app's Help page.)
+For UAT clinics. Short and practical. The support contact and the feedback link are on the app's **Help** page (in the
+menu, for every role; on a phone under More), with a short guide for your role.
 
 ## Before you start
 
@@ -14,11 +14,11 @@ For UAT clinics. Short and practical. Support: `<support contact, set by the PO>
 ## Owner: first day
 
 1. Open the signup link and create your clinic with the code we sent you (one code per clinic; do not share it).
-2. Enter your clinic details; add one doctor and one receptionist with the Staff screen. They get an invite by e-mail;
+2. Enter your clinic details under Clinic; add one doctor and one receptionist from Team. They get an invite by e-mail;
    the link sets their password.
 3. Set up AutoPay when asked. A Rs 5 test authorisation is taken and returned automatically. Nothing is charged during the
-   trial period shown on the Billing page.
-4. Check the Billing page shows your trial end and the date your first charge would start.
+   trial period shown under Plan & billing.
+4. Check Plan & billing shows your trial end and the date your first charge would start.
 
 ## Receptionist: a normal day
 

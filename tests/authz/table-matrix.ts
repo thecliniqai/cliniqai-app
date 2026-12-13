@@ -1976,6 +1976,8 @@ export const PLATFORM_FUNCTIONS: Readonly<Record<string, PlatformRule>> = {
   "platform.set_plan_terms(text, integer, integer, integer, text, uuid)": adminAal2,
   "platform.set_product_availability(text, boolean, text, uuid)": adminAal2,
   "platform.set_reminder_limit(uuid, integer, text, uuid)": adminAal2,
+  // V2-15 15-06 (000206, D-10): the support contact and UAT feedback link shown on /help.
+  "platform.set_support_settings(jsonb, text, uuid)": adminAal2,
   "platform.suspend_retention_rule(text, text, uuid)": adminAal2,
   "platform.tenant_detail(uuid, uuid)": adminAal2,
   "platform.tenant_list(jsonb, uuid)": adminAal2,
