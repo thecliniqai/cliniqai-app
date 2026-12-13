@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DOMAINS, evaluateCoverage, inDir } from "../../scripts/ci/coverage-summary.mjs";
-import { runNodeChecker } from "./run-checker";
+import { ROOT, runChecker } from "./run-checker";
 
 type Metric = { total: number; covered: number; skipped: number; pct: number };
 type Entry = Record<"lines" | "branches" | "functions" | "statements", Metric>;
@@ -35,7 +35,9 @@ function run(summary: unknown, ...flags: string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "coverage-gate-"));
   const file = path.join(dir, "coverage-summary.json");
   if (summary !== undefined) fs.writeFileSync(file, typeof summary === "string" ? summary : JSON.stringify(summary));
-  return runNodeChecker("coverage-summary.mjs", [...flags, file]);
+  // The script appends its markdown to $GITHUB_STEP_SUMMARY when that is set (as on every CI runner) and prints it otherwise;
+  // these cases read stdout, so the child runs with the variable empty (PR #62 run 49066083318 failed on CI without this).
+  return runChecker(process.execPath, [path.join(ROOT, "scripts/ci/coverage-summary.mjs"), ...flags, file], ROOT, { GITHUB_STEP_SUMMARY: "" });
 }
 
 describe("coverage gate (--enforce)", () => {
