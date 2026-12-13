@@ -1,0 +1,234 @@
+# 15-C3 lane notes: production backups + restore drill (15-04, 13C-P3, CTO-1)
+
+Branch `v2/phase-15-c3-backups` (worktree `/home/sid/clinicOS-wt-pr3-c3`, lane offset 800, project `clinicospr3c3`).
+**Phase 1 (this file's state): no local stack, no Docker database.** Everything below that needs a database is in
+"Phase 2 plan". Nothing touched a hosted system, AWS or a secret.
+
+## What was done (phase 1)
+
+| File | What |
+|---|---|
+| `ops/backup/production/stack.mjs` | CloudFormation template as code: `MumbaiOnly` rule (ap-south-1 only); bucket with versioning, Object Lock (default COMPLIANCE, `RetentionDays` 30), SSE-S3, Block Public Access, BucketOwnerEnforced, lifecycle (30 d current, +1 d noncurrent, delete markers, aborted uploads), TLS-only policy and a Deny of every S3 action but PutObject for the writer; write-only CodeBuild role (`s3:PutObject` on `production/*`, SSM path, own log group, `cloudwatch:PutMetricData` in `clinicOS/Backup` only); one CodeBuild project (concurrency 1); Scheduler `cron(0 2,14 * * ? *)` Asia/Kolkata + request poll `rate(1 hour)` (trigger override), both universal `codebuild:startBuild` targets; failure EventBridge rule + "no archive in 18 h" alarm on `clinicOS/Backup ArchivesUploaded` to SNS email; MFA-only restore reader role. Scripts embedded gzip+base64 with SHA-256 checked by `sha256sum -c` in the build. No account id/ARN/bucket/key anywhere (pseudo parameters only) |
+| `ops/backup/production/render.mjs` | `--out <file>` / `--check` (refuses > 51,200 bytes) / `--check-recipients` (stdin only) |
+| `ops/backup/production/run-backup.sh` | CodeBuild entry around `ops/backup/backup.sh`: refuses non-production, bad trigger, static S3 keys; lists pending `ops.backup_requests` before the dump; request poll with nothing pending exits 0 (no dump); task-role credentials via `aws configure export-credentials` (never printed); after an uploaded archive (exit 0/3 and a well-formed key) publishes the metric and reports each request ok via `public.backup_request_report_system`; a failed backup reports nothing (requests stay pending) |
+| `ops/backup/production/requests-pending.sql`, `requests-report.sql` | fixed SQL, run through `ops/bin/psql-restricted.sh`; report values as quoted psql variables |
+| `ops/backup/production/parameters.example.json` | parameter file with `REPLACE-WITH-…` placeholders only |
+| `scripts/ops/restore-drill.mjs` | `--local` drill: refusals (non-loopback source/target, same workdir/project/port, target on 54322, non-empty target, migrations folder in target, hosted flags, connection strings, `--init-target` inside the repo); dump (same files/exclusions as backup.sh) → `sql-guard.ts` → restricted-psql restore (run.sh order) → per-table row counts (`ops/restore-drill/counts.sql`) → `supabase test db --local --workdir <target>` on the whole `supabase/tests/database` → evidence JSON with RPO (restore start − dump start) and RTO (restore start → checks green); `--init-target` derives the target config from `ops/restore-drill/supabase/config.toml` (project id, ports 543xx + offset); `--start-target` starts and always stops it with `--no-backup` |
+| `tests/ops/restore-drill-unit.spec.ts` | DB-free: arg parsing, loopback rule, distinct stacks, config derivation, COPY counting, managed-grant skip, count compare, TAP summary, RPO/RTO arithmetic, and `main()` with a recording fake runner proving each refusal happens before any dump/restore |
+| `tests/ops/backup-production-stack.spec.ts` | DB-free: rendered template properties (above), determinism and size, embedded files byte-identical + checksum enforced by a real shell, render CLI |
+| `tests/ops/backup-production-run.spec.ts` | DB-free: the real wrapper in a temp tree with stubs (backup.sh, psql-restricted.sh, aws): refusals, call order, reports only after upload, exit 3, bad key, bad id, report/metric/credential failures, no secret printed |
+| `tests/ops/restore-drill.spec.ts` | DB: always "a target stack that is not running is refused before any dump"; the full two-stack drill is registered only when `RESTORE_DRILL_TARGET_OFFSET` is set (nightly `restore-drill` job / phase 2), so the default DB lane reports 0 skipped |
+| `docs/ops/backup-restore.md` | **the one runbook** (merged with `backup-aws-golive.md`): index of staging/production/drills, production §1 what runs, §2 PO setup, §3 verify (two dumps, failure-alert test, write-only check), §4 `ops.backup_requests`, §5 alert response, §6 digest authority (build log), §7 restore, §8 keys/risks, §9 local commands |
+| `docs/ops/backup-aws-golive.md` | short pointer to `backup-restore.md` (kept so existing links in files other lanes own stay valid) |
+| `docs/runbooks/backup-restore.md` | header: staging part; production in `docs/ops/backup-restore.md`; accepted-risk paragraph no longer points at the AWS design page. Section numbers unchanged (referenced from backup.sh, backup-alert.yml, jobs.md) |
+| `docs/runbooks/restore-drill.md` | production dump from CodeBuild (digest from the build log), download with the restore reader role, correct `run.sh` flags (`--dump --identity --expect-sha256 --evidence`, break-glass `--decrypt-only`), what "pgTAP RLS suite" means for run.sh, RPO/RTO definitions as the tool computes them, §6 exact local command |
+| `docs/runbooks/restore-drill-aws.md` | the stack does not create the drill host (V2-16); instance profile = restore reader actions; correct `run.sh` flags; digest from the build log |
+
+## Decisions (lane-level; none changes an approved decision)
+
+- **Which doc survives:** `docs/ops/backup-restore.md` (every newer reference, incl. `g6-checklist.mjs`, `alerts.md`,
+  `incident.md`, `secret-rotation.md`, already says "docs/ops/backup-restore.md (production section)").
+  `backup-aws-golive.md` becomes a pointer, so no link in a file I do not own breaks. `docs/runbooks/backup-restore.md`
+  stays the staging part (code references its § numbers).
+- **One CodeBuild project, not two:** two projects embedding the scripts rendered 72,311 bytes (over the 51,200 inline
+  limit). One project + trigger override = 44,094 bytes. The missing-backup alarm therefore watches a custom metric
+  published per uploaded archive (a poll that finds nothing also "succeeds" as a build).
+- **SSE-S3, not KMS** (old design had a CMK): age is the confidentiality boundary; avoids `kms:Decrypt` for multipart.
+- **GitHub OIDC evidence role dropped:** it needed an `id-token: write` exception to `workflow-policy.mjs` (known issue
+  in the old design). Evidence = the PO's CloudShell output (runbook §3), recorded by Claude.
+- **Atomic claim without a new SQL function:** the claim is `backup_request_report_system`'s single
+  `UPDATE … WHERE status = 'pending'` (first report wins; repeats are no-ops), the list is taken before the dump
+  (`requested_at <= now()`), the build concurrency is 1, and a failed backup reports nothing. A duplicate dump from an
+  overlapping run is harmless. No migration needed. (A lease column/claim RPC would only avoid a duplicate dump; not
+  proposed.)
+- **Never report `failed`:** a failed archive report blocks a new archive request for 2 days (000191 `prepare`);
+  leaving it pending lets the hourly poll retry.
+- **Digest authority in production = the CodeBuild build log** (written only by that build, 365-day retention);
+  `ops.backup_runs.archive_sha256` stays a copy (same rule as staging's N-2). Object Lock keeps the real version if a
+  planted version is added.
+- **Drill "pgTAP RLS suite":** `restore-drill.mjs` runs the whole `supabase/tests/database` suite (strongest reading);
+  the spec requires `pgtap_ok >= FLOOR` of `assert-pgtap-report.mjs`. If phase 2 shows tests that cannot pass on any
+  restored database (e.g. pg_cron rows, which the dump excludes by design), I will narrow with `--pgtap` and record why.
+
+## Test commands and results (phase 1, copied from tool output)
+
+DB-free run (a scratch Vitest config with no env loader / global setup, because the repo config needs a running stack):
+`npx vitest run --config <scratch>/vitest.unit.config.mts` (includes the three DB-free specs)
+
+```
+ ✓ tests/ops/backup-production-run.spec.ts (18 tests) 1778ms
+ ✓ tests/ops/backup-production-stack.spec.ts (21 tests) 121ms
+ ✓ tests/ops/restore-drill-unit.spec.ts (59 tests) 35ms
+ Test Files  3 passed (3)
+      Tests  98 passed (98)
+```
+
+- `npm run typecheck`: exit 0. `npx eslint scripts/ops/restore-drill.mjs ops/backup/production/*.mjs tests/ops/restore-drill*.ts tests/ops/backup-production-*.ts`: exit 0, no output. `bash -n ops/backup/production/run-backup.sh`: ok.
+- `node ops/backup/production/render.mjs --check`: `render: 44094 bytes` (+ nine embedded SHA-256 lines).
+- `cfn-lint 1.59.0 --regions ap-south-1 -- stack.json` in a throwaway `python:3.12-slim` container (no AWS call; image
+  removed afterwards): `cfn-lint 1.59.0`, `cfn-lint exit=0` (no error, no warning).
+- `tests/ops/restore-drill.spec.ts` not run in phase 1 (needs the lane stack; phase 2).
+
+## Fails-without records (guard removed with sed, spec run filtered, file restored with `git checkout`)
+
+```
+== FW-1 loopback rule (scripts/ops/restore-drill.mjs: isLoopbackHost returns true)
+   × main(): refusals happen before any dump or restore > refuses a source database that is not on loopback (exit 2, nothing dumped)
+   × main(): refusals happen before any dump or restore > refuses a target database that is not on loopback (exit 2, nothing dumped)
+      Tests  2 failed | 57 skipped (59)
+== FW-2 connection-string refusal (parseArgs)
+   × parseArgs > refuses ["--local","--target-workdir","postgresql://u:p@db.example.invalid:5432/postgres"]
+== FW-3 non-empty target refusal
+   × main(): refusals happen before any dump or restore > refuses a non-empty target
+      Tests  1 failed | 58 skipped (59)
+== FW-4 target on the source's port
+   × main(): refusals happen before any dump or restore > refuses a target on the source's port or on 54322
+== FW-5 wrapper static-key refusal (ops/backup/production/run-backup.sh)
+   × configuration refusals (exit 2, nothing called) > {"BACKUP_S3_ACCESS_KEY_ID":"AKIASYNTHETICSTATIC0"}
+   × configuration refusals (exit 2, nothing called) > {"BACKUP_S3_SECRET_ACCESS_KEY":"static"}
+      Tests  2 failed | 16 skipped (18)
+== FW-6 wrapper reports only after upload
+   × on-demand requests > a failed backup reports nothing and publishes no metric (requests stay pending; the build fails)
+      Tests  1 failed | 17 skipped (18)
+== FW-7 wrapper request poll nothing to do
+   × on-demand requests > the request poll with nothing pending exits 0 without credentials, a dump or a metric
+== FW-8 wrapper uuid check
+   × on-demand requests > refuses a pending id that is not a uuid before any dump
+== FW-9 template writer gets s3:GetObject (ops/backup/production/stack.mjs)
+   × write-only task role > has exactly one S3 action, s3:PutObject, on production/* only
+      Tests  1 failed | 20 skipped (21)
+== FW-10 template object lock off
+   × bucket > is versioned, object-locked (default COMPLIANCE, RetentionDays) and retained
+== FW-11 build checksum line removed
+   × embedded scripts > a changed embedded byte fails the build's checksum
+```
+
+(FW-11's first version of the test still passed with the checksum removed, because the tampered run failed for another
+reason; the test now requires `ops/backup/backup.sh: FAILED` from `sha256sum -c`, and the re-run above fails as it should.)
+
+## Nightly `restore-drill` job (for the lead to paste into `.github/workflows/nightly.yml`; C4 owns the file)
+
+Same conventions as `backup-roundtrip`. Also add `restore-drill` to `report-failure.needs`.
+
+```yaml
+  restore-drill:
+    name: restore-drill
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start the local Supabase stack (drill source)
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: Restore drill (dump, second stack, restore, row counts, pgTAP suite on the restored DB, RPO/RTO)
+        env:
+          RESTORE_DRILL_TARGET_OFFSET: "1100"
+          RESTORE_DRILL_EVIDENCE: ${{ runner.temp }}/restore-drill-local.json
+        run: npx vitest run tests/ops/restore-drill.spec.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: restore-drill-local
+          path: ${{ runner.temp }}/restore-drill-local.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Stop the local stacks
+        if: ${{ always() }}
+        run: |
+          npx supabase stop --project-id clinicos-restore --no-backup || true
+          npx supabase stop --no-backup
+```
+
+Offset 1100 puts the target on 55421-55429 (the drill stack of `backup-roundtrip` uses 553xx, on another runner anyway).
+Phase 2 confirms the timeout (the full pgTAP suite runs on the restored DB) and whether a `seed:local` step is wanted.
+
+## Phase 2 plan (needs two stack slots: source = this lane's stack, target = a second offset the lead assigns)
+
+Source: this worktree's stack (offset 800, project `clinicospr3c3`, DB 127.0.0.1:55122). Target: offset `<T>` from the
+lead, generated workdir **outside the repo** at `<scratch>/c3/restore-target` (`--init-target` writes its
+`supabase/config.toml` from `ops/restore-drill/supabase/config.toml` with project id `clinicospr3c3t` and every port at
+543xx + T; no migrations folder, seeds off). `<scratch>` =
+`/tmp/claude-1002/-home-sid-clinicOS/52826837-bb3c-4e09-a2b9-34b05a2913c2/scratchpad`.
+
+```
+cd /home/sid/clinicOS-wt-pr3-c3
+npm run stack:recycle            # only if the lead says so (memory cap)
+npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+npx supabase status              # must show API on 127.0.0.1:55121
+npx supabase db reset --local    # fresh, migrations + seed
+
+# 1. The drill via the CLI (target started and stopped by the tool):
+node scripts/ops/restore-drill.mjs --local --target-workdir <scratch>/c3/restore-target --init-target \
+  --target-offset <T> --target-project-id clinicospr3c3t --start-target --evidence <scratch>/c3/restore-drill-local.json
+
+# 2. Real-stack refusal evidence: start the target by hand, run once (pass), run again (refused: target not empty), stop.
+npx supabase start --workdir <scratch>/c3/restore-target -x studio,edge-runtime,logflare,vector,imgproxy,supavisor,kong,postgrest,mailpit,postgres-meta
+node scripts/ops/restore-drill.mjs --local --target-workdir <scratch>/c3/restore-target --evidence <scratch>/c3/run2.json
+node scripts/ops/restore-drill.mjs --local --target-workdir <scratch>/c3/restore-target    # expect exit 2 "not empty"
+npx supabase stop --workdir <scratch>/c3/restore-target --no-backup
+
+# 3. The spec (as the nightly job runs it; it uses project id clinicos-restore at offset <T>):
+CLINICOS_LANE_PORT_OFFSET=800 RESTORE_DRILL_TARGET_OFFSET=<T> RESTORE_DRILL_EVIDENCE=<scratch>/c3/spec-evidence.json \
+  npx vitest run tests/ops/restore-drill.spec.ts
+# and the repo-config run of the DB-free specs:
+CLINICOS_LANE_PORT_OFFSET=800 npx vitest run tests/ops/restore-drill-unit.spec.ts tests/ops/backup-production-stack.spec.ts tests/ops/backup-production-run.spec.ts
+
+# 4. Record RPO/RTO (rpo_seconds, rto_seconds, pgtap counts) from the evidence JSON here, by copy.
+npx supabase stop                 # this lane's stack only
+rm -rf <scratch>/c3/restore-target
+```
+
+Phase 2 risks to resolve: (a) `supabase test db --local --workdir <target>` path resolution (the tool copies the suite
+into the target workdir and passes the relative path; if the CLI resolves against cwd instead, both trees hold the same
+files); (b) restored-DB pgTAP failures caused by what dumps exclude by design (cron rows, Vault) → narrow `--pgtap` with a
+recorded reason, or fix the restore order; (c) wall time for the nightly timeout.
+
+## Handoffs to lead
+
+1. **`ops/backup/backup.sh` (no lane owns it; needed before the PO deploys production, runbook §2 precondition).** Two
+   optional variables so the production upload can use the task role:
+   - header: document `BACKUP_S3_SESSION_TOKEN` (temporary token, upload only) and `BACKUP_S3_CHECKSUM`
+     (`when_required` default | `when_supported` for the Object Lock bucket);
+   - validation: refuse `BACKUP_S3_CHECKSUM` other than `when_required|when_supported`;
+   - `aws_target()`: add `AWS_SESSION_TOKEN="${BACKUP_S3_SESSION_TOKEN:-}"` and use
+     `AWS_REQUEST_CHECKSUM_CALCULATION="${BACKUP_S3_CHECKSUM:-when_required}"` for the target only;
+   - `aws_storage()`: pass `AWS_SESSION_TOKEN=` (empty: `aws-docker.sh` forwards only non-empty values) so the Supabase
+     Storage sync never sees the AWS token;
+   - spec: `tests/ops/backup-script-guards.spec.ts` + a case refusing a bad `BACKUP_S3_CHECKSUM`.
+   Re-run `node ops/backup/production/render.mjs --check` afterwards (the embedded digest of backup.sh changes; the stack
+   spec re-reads the file, so it stays green).
+2. **nightly.yml**: paste the `restore-drill` job above and add it to `report-failure.needs` (C4 owns the file).
+3. **Vitest floor / REQUIRED_FILES** (`scripts/ci/assert-vitest-report.mjs`, lead): new specs
+   `tests/ops/restore-drill-unit.spec.ts` (59), `tests/ops/backup-production-stack.spec.ts` (21),
+   `tests/ops/backup-production-run.spec.ts` (18), `tests/ops/restore-drill.spec.ts` (1 in the default lane; 2 nightly).
+4. **`docs/runbooks/alerts.md` (C2)** line 15: production backup failures arrive as the SNS email ("clinicOS production
+   backup FAILED…") and the "no archive in 18 h" CloudWatch alarm, not a GitHub "Production backup failing" issue;
+   runbook `docs/ops/backup-restore.md` §5.
+5. **`.planning/PO-ACTIONS.md` (lead)**: update 6.7 and 13C-P3 (below).
+6. Optional link tidy (files I do not own; the pointer keeps them valid): `docs/operations/backups.md:9` and the comment in
+   `.github/workflows/backup.yml:2` could point at `docs/ops/backup-restore.md` instead of `backup-aws-golive.md`.
+
+## Open items
+
+- **Staging `ops.backup_requests`:** staging backups (R2, `backup.yml`) do not honour requests, so archive/purge stay
+  blocked on staging (13C-P3 text says "staging/production"). Options: accept (synthetic data), or add a request step to
+  `backup.yml` reusing `requests-pending.sql`/`requests-report.sql`. PO/lead decision.
+- First-deploy verifications that cannot be tested locally: path-style upload to AWS S3 through the pinned CLI image,
+  checksum mode against Object Lock, `aws configure export-credentials` on the CodeBuild image (runbook §3/§8).
+
+## PO actions created or changed
+
+| Action | Runbook | Verify |
+|---|---|---|
+| 6.7 / 4.3 Deploy the AWS `ap-south-1` backup stack: production age key pair, Storage S3 key, six SSM parameters, `render.mjs --check-recipients`, `render.mjs --out`, `aws cloudformation deploy`, confirm the SNS subscription (after handoff 1 is merged) | `docs/ops/backup-restore.md` §2 | §3: on-demand build `SUCCEEDED`; two consecutive scheduled builds + `list-object-versions` + `get-object-retention` COMPLIANCE + `ops.backup_runs` rows; FORCE_FAIL build → failure email; `simulate-principal-policy` implicitDeny |
+| 13C-P3 Archive/purge backups in production: nothing extra to deploy (the request poll is part of the stack) | `docs/ops/backup-restore.md` §4 | `select … from ops.backup_requests order by requested_at desc limit 10` shows `ok` with note `dump production/<name>.tar.age` within ~1 h of a request |
+| G6 restore drill on the post-bootstrap dump (CTO-1), PO machine | `docs/runbooks/restore-drill.md` §2-4 | `npx tsx ops/restore-drill/check-evidence.ts <evidence>` green; record block §4 |

@@ -1,9 +1,12 @@
 # Runbook: backup and restore (FT-02)
 
 V2-04 plan 04-05a (review fixes 04-07c); rulings R-3, R-4, R-10, R-11, R-29, R-31, R-41, R-48. PO decision
-2026-11-13: staging backups go to **Cloudflare R2** through GitHub Actions; AWS `ap-south-1` is decided at go-live (design kept in
-[`docs/ops/backup-aws-golive.md`](../ops/backup-aws-golive.md)). Synthetic staging data only; production backups are
-V2-15.
+2026-11-13: staging backups go to **Cloudflare R2** through GitHub Actions. This page is the **staging** part of the
+backup runbook (synthetic staging data only). **Production** backups (AWS `ap-south-1`: object-locked S3 bucket,
+write-only task role, CodeBuild twice a day and on `ops.backup_requests`; V2-15 15-04) are in
+[`docs/ops/backup-restore.md`](../ops/backup-restore.md), which also indexes the restore drills. §8 below (real
+restore) and §9 (key rotation) apply to production archives too, with the production digest source
+(`docs/ops/backup-restore.md` §6).
 
 ## 1. What runs
 
@@ -182,8 +185,9 @@ M-BACKUPAUTH; `ops.backup_runs` holds a copy for the record, never the authority
 SQL only through the guard and psql in restricted mode. The reviewer-free `staging-backup` Environment holds a `postgres` database URL
 for staging, limited to `feature/v2` and to `backup.yml` by the workflow policy, which since 04-07c also refuses the
 review's bypasses (computed or differently spelled Environment names, computed secret names, `workflow_run` next to an
-Environment) and requires a case-sensitive ref check in every staging job. Go-live moves production backups to the AWS design
-(`docs/ops/backup-aws-golive.md`: versioned SSE-KMS bucket in `ap-south-1`, writer without Delete, no GitHub runner).
+Environment) and requires a case-sensitive ref check in every staging job. Production does not share these risks: its
+bucket is versioned with Object Lock (COMPLIANCE, 30 days) in `ap-south-1`, its writer can only PutObject, and it runs in
+AWS CodeBuild, not on a GitHub runner (`docs/ops/backup-restore.md`).
 
 ## 11. Local commands (agents may run)
 

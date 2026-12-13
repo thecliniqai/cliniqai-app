@@ -8,7 +8,7 @@
  * checked in the build; the inline size limit. No AWS call.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -211,8 +211,11 @@ describe("embedded scripts", () => {
     fs.mkdirSync(dir);
     const lines = install.split("\n");
     const upto = lines.findIndex((l) => l.includes("sha256sum -c"));
+    expect(upto).toBeGreaterThan(0);
     const body = lines.slice(0, upto).join("\n") + "\nprintf '#' >> ops/backup/backup.sh\n" + lines[upto];
-    expect(() => execFileSync("bash", ["-c", body], { cwd: dir, stdio: "pipe" })).toThrow();
+    const r = spawnSync("bash", ["-c", body], { cwd: dir, encoding: "utf8" });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout + r.stderr).toContain("ops/backup/backup.sh: FAILED");
   });
 
   it("buildTemplate refuses a missing embedded file", () => {
