@@ -142,7 +142,6 @@ async function seedWorld(cfg: SeedConfig, tag: string) {
   const { addMemberToTenant, seedTenantWithOwner, seededUserPassword } = await import("../../tests/helpers/tenants");
   const { seedPatient, seedVisit } = await import("../../tests/e2e/support/m0-data");
   const { seedBookedToday } = await import("../../tests/e2e/support/today-data");
-  const { draftVersionOf } = await import("../../tests/helpers/consult-draft");
   const admin = getAdminClient();
   if (cfg.scale.roles.join(",") !== ROLES.join(",")) fail(`thresholds.json scale.roles must be ${ROLES.join(", ")}`);
 
@@ -183,7 +182,10 @@ async function seedWorld(cfg: SeedConfig, tag: string) {
         createdBy: clinic.createdBy,
         status: "in_consultation",
       });
-      consults.push({ visitId, draftVersion: await draftVersionOf(visitId) });
+      // The visit's clinical_notes.draft_version (not tests/helpers/consult-draft: it pulls a server-only module).
+      const { data: note, error: noteError } = await admin.from("clinical_notes").select("draft_version").eq("visit_id", visitId).single();
+      if (noteError || !note) fail(`draft_version read failed (${noteError?.code ?? "no row"})`);
+      consults.push({ visitId, draftVersion: note.draft_version });
     }
     // The check-in command compares the visit's row_version (09E-07): read what the seed left.
     const { data: versions, error } = await admin.from("visits").select("id, row_version").in("id", booked.map((b) => b.visitId));

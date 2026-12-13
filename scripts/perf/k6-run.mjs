@@ -9,12 +9,12 @@
  *    stack, allowlisted env) and waits for `/api/health`.
  * 3. scripts/perf/k6-world.ts `login`: seeds the PO-13 world on the local stack and signs its 15 users in (world.json in the
  *    git-ignored work dir .cache/k6-run, mode 0600; never uploaded).
- * 4. Runs perf/k6/journeys.js with BASE_URL and WORLD_FILE; the summary goes to `--out` (default k6-out/: summary.json,
+ * 4. Runs perf/k6/journeys.js with BASE_URL and WORLD_FILE; the summary goes to `--out` (default test-results/k6/: summary.json,
  *    summary.md; no cookie, id or name). k6's exit status is the verdict: 99 = a threshold failed.
  * 5. Always: k6-world.ts `cleanup` (teardown with the cross-tenant leak check, lock released, world.json deleted), then the
  *    server is stopped.
  *
- * Usage: node scripts/perf/k6-run.mjs [--out k6-out] [--k6 <path>] [--duration <seconds>]   (--duration: local smoke only; the
+ * Usage: node scripts/perf/k6-run.mjs [--out test-results/k6] [--k6 <path>] [--duration <seconds>]   (--duration: local smoke only; the
  * nightly run uses thresholds.json durationSeconds and refuses --duration when CI is set)
  * Exit: k6's status (0 pass, 99 thresholds failed), 2 = the server, the world or k6 could not run.
  */
@@ -70,7 +70,7 @@ function k6Binary() {
 
 async function main() {
   if (new URL(TARGET).hostname !== "127.0.0.1") fail("the target must be the loopback e2e server");
-  const out = path.resolve(ROOT, arg("--out", "k6-out"));
+  const out = path.resolve(ROOT, arg("--out", "test-results/k6"));
   const duration = arg("--duration", null);
   if (duration !== null && (process.env.CI || !/^\d+$/.test(duration))) fail("--duration is a local smoke option (whole seconds, not in CI)");
   const k6 = k6Binary();
@@ -123,7 +123,7 @@ async function main() {
         "-e",
         `WORLD_FILE=${path.join(ROOT, WORK_DIR, "world.json")}`,
         "-e",
-        `K6_OUT=${out}`,
+        `SUMMARY_DIR=${out}`,
         ...(duration !== null ? ["--duration", `${duration}s`, "--vus", "15"] : []),
         "perf/k6/journeys.js",
       ];

@@ -1,0 +1,59 @@
+{
+  "numberOfRuns": 3,
+  "rules": {
+    "largest-contentful-paint": {
+      "unit": "ms",
+      "rule": "median x 1.10, rounded up to 50 ms"
+    },
+    "total-blocking-time": {
+      "unit": "ms",
+      "rule": "median x 1.25, rounded up to 10 ms"
+    },
+    "cumulative-layout-shift": {
+      "unit": "score",
+      "rule": "max(0.1, median + 0.02), rounded up to 0.01"
+    },
+    "resource-summary:script:size": {
+      "unit": "bytes",
+      "rule": "median x 1.05, rounded up to 1 kB (1024 bytes)"
+    },
+    "resource-summary:font:count": {
+      "unit": "count",
+      "rule": "the measured count"
+    }
+  },
+  "routes": {
+    "today": {
+      "medians": {
+        "largest-contentful-paint": 5910.928,
+        "total-blocking-time": 1350.5,
+        "cumulative-layout-shift": 0.3645749580301047,
+        "resource-summary:script:size": 502087,
+        "resource-summary:font:count": 2
+      },
+      "budgets": {
+        "largest-contentful-paint": 6550,
+        "total-blocking-time": 1690,
+        "cumulative-layout-shift": 0.39,
+        "resource-summary:script:size": 527360,
+        "resource-summary:font:count": 2
+      }
+    },
+    "consult": {
+      "medians": {
+        "largest-contentful-paint": 4190.808499999999,
+        "total-blocking-time": 1200,
+        "cumulative-layout-shift": 0,
+        "resource-summary:script:size": 564306,
+        "resource-summary:font:count": 2
+      },
+      "budgets": {
+        "largest-contentful-paint": 4650,
+        "total-blocking-time": 1500,
+        "cumulative-layout-shift": 0.1,
+        "resource-summary:script:size": 592896,
+        "resource-summary:font:count": 2
+      }
+    }
+  }
+}

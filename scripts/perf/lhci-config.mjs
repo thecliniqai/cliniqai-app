@@ -124,7 +124,9 @@ export function secretsOf(cookieHeader) {
 /** Audits a blocking route may carry, and the margin rule for each (docs/runbooks/performance.md §3). */
 export const BLOCKING_AUDITS = {
   "largest-contentful-paint": { unit: "ms", rule: "median x 1.10, rounded up to 50 ms" },
-  "total-blocking-time": { unit: "ms", rule: "median x 1.10, rounded up to 10 ms" },
+  // TBT is the noisiest audit (main-thread time on a shared CPU): the medians of the three V2-15 baseline runs on Today were
+  // 2269, 822 and 1093 ms, so it gets a wider margin than the timings that held within about 15 %.
+  "total-blocking-time": { unit: "ms", rule: "median x 1.25, rounded up to 10 ms" },
   "cumulative-layout-shift": { unit: "score", rule: "max(0.1, median + 0.02), rounded up to 0.01" },
   "resource-summary:script:size": { unit: "bytes", rule: "median x 1.05, rounded up to 1 kB (1024 bytes)" },
   "resource-summary:font:count": { unit: "count", rule: "the measured count" },
@@ -145,7 +147,7 @@ export function proposeBudgets(medians) {
     const m = medians?.[id];
     if (typeof m !== "number" || !Number.isFinite(m) || m < 0) throw new Error(`lhci-config: no median for ${id}`);
     if (id === "largest-contentful-paint") out[id] = roundUp(m * 1.1, 50);
-    else if (id === "total-blocking-time") out[id] = roundUp(m * 1.1, 10);
+    else if (id === "total-blocking-time") out[id] = roundUp(m * 1.25, 10);
     else if (id === "cumulative-layout-shift") out[id] = Number(roundUp(Math.max(0.1, m + 0.02), 0.01).toFixed(2));
     else if (id === "resource-summary:script:size") out[id] = roundUp(m * 1.05, 1024);
     else out[id] = Math.round(m);
@@ -205,10 +207,13 @@ export function nonBlockingPattern(routes) {
  * One LHCI config for a run group.
  * `baseline: true` (the re-baseline run, docs/runbooks/performance.md §3; never in CI, the spec refuses it there) measures
  * the blocking routes report-only: their budgets are not read, so the first baseline can run while they are placeholders.
+ * `port` (V2-15 phase 2): Lighthouse attaches to a Chrome already listening on that loopback DevTools port (the spec launches
+ * it with the role's session in the browser's cookie jar, so the page's workers and service worker send it too) instead of
+ * launching its own; no Cookie header is put in the config then (passing both throws).
  * @param {{ urls: string[], chromePath: string, outputDir: string, base: any, cookieHeader?: string,
- *   noSandbox?: boolean, baseline?: boolean }} group
+ *   noSandbox?: boolean, baseline?: boolean, port?: number }} group
  */
-export function buildLhciConfig({ urls, chromePath, outputDir, base, cookieHeader = "", noSandbox = false, baseline = false }) {
+export function buildLhciConfig({ urls, chromePath, outputDir, base, cookieHeader = "", noSandbox = false, baseline = false, port }) {
   if (!base?.ci) throw new Error("lhci-config: base config (lighthouserc.base.json) is required");
   if (!Array.isArray(urls) || urls.length === 0) throw new Error("lhci-config: no URLs");
   if (!chromePath) throw new Error("lhci-config: chromePath is required (Playwright's Chromium)");
@@ -239,6 +244,12 @@ export function buildLhciConfig({ urls, chromePath, outputDir, base, cookieHeade
   if (noSandbox) chromeFlags.push("--no-sandbox");
   const settings = { ...(baseCi.collect?.settings ?? {}), chromeFlags: chromeFlags.join(" ") };
   delete settings.extraHeaders;
+  delete settings.port;
+  if (port !== undefined) {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error(`lhci-config: bad DevTools port ${port}`);
+    if (cookieHeader) throw new Error("lhci-config: a Chrome on a port carries the session in its cookie jar; no Cookie header too");
+    settings.port = port;
+  }
   if (cookieHeader) settings.extraHeaders = { Cookie: cookieHeader };
 
   return {

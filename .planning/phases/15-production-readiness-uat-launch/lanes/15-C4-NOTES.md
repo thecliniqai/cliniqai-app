@@ -3,8 +3,9 @@
 PR-3 (V2-15), lane C4, branch `v2/phase-15-c4-perf`, base `59104461`. Lane offset 900 (project `clinicospr3c4`, API
 127.0.0.1:55221, e2e server 127.0.0.1:4000). Spec: NEXT-PHASES-PLAN §2 PR-3 row C4 and §0 X7; 15-PLAN 15-05, D-4, D-5.
 
-**Phase 1 (this commit): no local stack.** Everything is authored and checked without a database. The LHCI budgets are
-placeholders (`null`) until the phase 2 baselines; the k6 run has not run end to end yet. Phase 2 plan at the end.
+**Phase 1** (`fc0421af`, no local stack): everything authored and checked without a database. **Phase 2** (lane stack
+`clinicospr3c4`, e2e server 127.0.0.1:4000): k6 run end to end at the PO-13 scale (green), three LHCI baselines, budgets
+filled from tool output, blocking LHCI run green, the repository-config spec added. Results in "Phase 2 results" below.
 
 ## What was done
 
@@ -106,11 +107,12 @@ Every dashboard route is 375-400 kB (the shared dashboard shell is about 245 kB 
 
 | # | Item |
 |---|---|
-| O-1 | LHCI blocking budgets are `null` placeholders: phase 2 fills them from three baseline runs. Until then the nightly `lhci` job fails by design (C4-6). |
-| O-2 | The k6 run has not run end to end. The server-action protocol (headers, Flight parsing), rate limits on 15 concurrent users and the pool sizes are proven in phase 2; expect small fixes there. |
+| O-1 | Closed in phase 2: budgets filled from three baselines; blocking run green. |
+| O-2 | Closed in phase 2: k6 ran end to end (600 s, 15 VUs), every threshold green. |
 | O-3 | Think times are a model (C4-8); recalibrate from `ops.rum_daily` after UAT week 1. |
-| O-4 | Phase 2 adds a spec that the repository LHCI config builds (no placeholder left); it would fail today by design, so it is not in phase 1. |
-| O-5 | Login LCP / Consult LCP improvements (15-PLAN 15-05 step 2: "only if cheap"): decided in phase 2 after the baselines; otherwise budgets at measured + margin and the gap to 2.5 s goes in the release notes. |
+| O-4 | Closed in phase 2: `the repository config (V2-15 D-5, phase 2)` spec in `tests/ci/lhci-config.spec.ts`. |
+| O-5 | No LCP work in this lane (it is app code, not cheap): Today (LCP about 5.8 s, TBT 0.8-2.3 s, CLS 0.365), Consult (LCP 3.6-4.7 s), Patients and Login (LCP about 2.3-3.5 s) are over the §3.9 targets; budgets are measured + margin (15-PLAN 15-05 step 2) and the gap goes to the release notes (H-3). Today's CLS 0.365 is the largest single defect: a follow-up for the screen owner. |
+| O-6 | The LHCI budgets come from the dev VM (8 vCPU, other lanes running). TBT depends on the CPU: watch the first GitHub nightly; if the runner's medians are higher, re-baseline from three nightly `proposed-budgets.json` artefacts with PO approval (runbook §3 step 5). |
 
 ## Handoffs to lead
 
@@ -118,7 +120,7 @@ Every dashboard route is 375-400 kB (the shared dashboard shell is about 245 kB 
 |---|---|
 | H-1 | **C5's `/help` route** (new page under `app/(dashboard)/help/**`) has no route-JS budget and will fail `--enforce` (C4-4). After merging C5, on the merged tree: CI-env `npm run build`, `node scripts/ci/route-js.mjs --propose route-js-proposed.json`, copy the `/help` value into `routes` of `scripts/ci/route-js-budgets.json`. Any other lane adding a page needs the same. |
 | H-2 | **C3's `restore-drill` nightly job**: C4 owns `nightly.yml`; add C3's snippet at merge and add the job to `report-failure.needs` (it now lists `k6`). |
-| H-3 | **Release notes (C5, `docs/release-notes/v2.0.md`)**: the route-JS gap above and, after phase 2, the LHCI gap to the §3.9 LCP target, as known limitations. |
+| H-3 | **Release notes (C5, `docs/release-notes/v2.0.md`)**: the route-JS gap above and the LHCI gap (Phase 2 results: Today LCP about 5.8 s and CLS 0.365, Consult LCP 3.6-4.7 s, against LCP ≤ 2.5 s / CLS ≤ 0.1), as known limitations. |
 | H-4 | **PR body**: new CI binary k6 v1.8.3 (why: P1-41 load test, pre-approved in 15-PLAN 15-05; pinned + SHA-256 verified, nightly only, loopback only). |
 | H-5 | Optional: a `perf:k6` npm script (`node scripts/perf/k6-run.mjs`) in `package.json` (not a C4 file). |
 
@@ -166,3 +168,97 @@ cp k6-out/summary.json k6-out/summary.md .planning/phases/15-production-readines
 CLINICOS_LANE_PORT_OFFSET=900 npx vitest run tests/perf/k6-thresholds.spec.ts tests/ci/route-js.spec.ts tests/ci/lhci-config.spec.ts tests/ci/workflow-policy.spec.ts tests/ci/ci-parallel-gates.spec.ts
 npx supabase stop
 ```
+
+## Phase 2 results (lane stack, offset 900; numbers copied from tool output)
+
+Commands run (from `/home/sid/clinicOS-wt-pr3-c4`): `npx supabase start -x …` (API 127.0.0.1:55221), `npx supabase db reset
+--local`, `CLINICOS_LANE_PORT_OFFSET=900 npm run e2e:build` (`[e2e:build] output scan clean (2934 files)`), then the runs
+below. Evidence (summaries only, reports trimmed; scanned for session cookie values, none):
+`.planning/phases/15-production-readiness-uat-launch/evidence/c4/{k6,lhci-baseline-1,lhci-baseline-2,lhci-baseline-3,lhci-blocking}/`.
+Stack stopped at the end (`npx supabase stop`), no e2e server left on 127.0.0.1:4000.
+
+### k6 at the PO-13 scale
+
+`CLINICOS_LANE_PORT_OFFSET=900 node scripts/perf/k6-run.mjs --out k6-out`: `k6-world: 5 clinic(s), 15 user(s) signed in; every
+session opens /today`, `k6-run: k6 exit 0`, `k6-world: removed run data: 5 tenant(s), 20 auth user(s)`.
+
+| Journey | Requests | p95 (ms) | Threshold (ms) | Status |
+|---|---|---|---|---|
+| board | 272 | 345 | < 1500 | ok |
+| heartbeat | 750 | 387 | < 1500 | ok |
+| check_in | 40 | 250 | < 1500 | ok |
+| consult_save | 96 | 234 | < 1500 | ok |
+| rx_add | 34 | 156 | < 1500 | ok |
+| payment | 28 | 251 | < 1500 | ok |
+
+Failed requests: 0.00 % (< 1 %). Checks: 100.00 % (> 99 %). Exhausted pools: 0. (600 s, 15 VUs.)
+
+Fixes the real run exposed (before the green run):
+1. `k6-world.ts` imported `tests/helpers/consult-draft.ts`, which pulls a `server-only` module (`Cannot find module
+   'server-only'`): the draft version is now read directly with the admin client.
+2. `-e K6_OUT=…` collided with k6's own `K6_OUT` output option (`invalid output type '…/k6-out'`): renamed `SUMMARY_DIR`.
+3. `handleSummary` marked a journey `ok` when only its p95 passed (a journey with 0 requests showed `ok` in the 60 s smoke
+   while k6 failed `http_reqs{journey:check_in}`): the status now requires both thresholds; the summary shows the real
+   run duration.
+
+### LHCI: the session fix (root cause of a flaky baseline)
+
+The first baseline set (Cookie header via `extraHeaders`, LHCI's own Chrome) failed run 3: `final URL of /patients` expected
+`/patients`, received `/login`; two consult runs also ended on `/login`. Root cause from the LHRs: the server rendered the
+pages signed in (`/api/session-status` 200 every time), then a worker's `GET /api/reference/{substances,diagnoses}/<id>/0`
+answered **401** (a Cookie header set through DevTools reaches page requests only, not workers) and the shell's error path
+signed the page out (`/login?_rsc=…` fetched right after the 401). Not a product defect: a real browser holds the session in
+its cookie jar. Fix: `sessionChrome` in `tests/e2e/perf/lhci.spec.ts` starts Chrome itself (same binary, same
+`--host-resolver-rules` lockdown, DevTools on a loopback port, throwaway profile in the work dir, deleted), puts the role's
+cookies in the jar with `Storage.setCookies`, and Lighthouse attaches via `settings.port` (`buildLhciConfig({ port })`; no
+Cookie header in the config then). The three baselines were re-run from scratch with the fix: 3 of 3 passed. Also: the dev VM
+blocks Chrome's sandbox (`No usable sandbox!`); `LHCI_NO_SANDBOX=1` is the local equivalent of CI's `--no-sandbox`.
+
+### LHCI baselines (`LHCI_BASELINE=1`, 3 Lighthouse runs per route each; medians from each run's summary.md)
+
+| Run | Route | Perf | LCP (ms) | TBT (ms) | CLS | Script (kB) | Fonts |
+|---|---|---|---|---|---|---|---|
+| 1 | `/login` | 86 | 3482 | 286 | 0.021 | 306.3 | 2 |
+| 1 | `/today` | 32 | 5837 | 2269 | 0.365 | 490.3 | 2 |
+| 1 | `/patients` | 76 | 2416 | 1142 | 0 | 471.2 | 2 |
+| 1 | `/consultation/[id]` | 72 | 3631 | 745 | 0 | 551.1 | 2 |
+| 2 | `/login` | 92 | 2596 | 267 | 0.021 | 306.3 | 2 |
+| 2 | `/today` | 41 | 5726 | 822 | 0.365 | 490.3 | 2 |
+| 2 | `/patients` | 85 | 2272 | 512 | 0 | 471.2 | 2 |
+| 2 | `/consultation/[id]` | 68 | 4714 | 951 | 0 | 551.1 | 2 |
+| 3 | `/login` | 83 | 3073 | 428 | 0.021 | 306.3 | 2 |
+| 3 | `/today` | 40 | 5928 | 1093 | 0.365 | 490.3 | 2 |
+| 3 | `/patients` | 74 | 2302 | 1187 | 0 | 471.2 | 2 |
+| 3 | `/consultation/[id]` | 65 | 3999 | 1447 | 0 | 551.1 | 2 |
+
+**Decision C4-10: TBT margin x 1.25** (was x 1.10): Today's TBT medians spread 822-2269 ms across the three runs (LCP held
+within about 4 % on Today, 30 % on the consult). `BLOCKING_AUDITS`/`proposeBudgets`, the spec, the runbook and the config
+comment say so.
+
+**Budgets** (written by a script over the three `proposed-budgets.json`: `proposeBudgets(medians)` per run, the highest per
+audit; the runs' medians are recorded in each route's `baseline`):
+
+| Route | LCP (ms) | TBT (ms) | CLS | Script size (bytes) | Fonts |
+|---|---|---|---|---|---|
+| today | 6550 | 2840 | 0.39 | 527360 | 2 |
+| consult | 5200 | 1810 | 0.1 | 592896 | 2 |
+
+### Blocking run (no `LHCI_BASELINE`)
+
+`CLINICOS_LANE_PORT_OFFSET=900 LHCI_NO_SANDBOX=1 npm run perf:lhci`: exit 0. Medians: `/today` (blocking) LCP 5911, TBT 1351,
+CLS 0.365, script 490.3 kB, 2 fonts, over budget: none; `/consultation/[id]` (blocking) LCP 4191, TBT 1200, CLS 0, script
+551.1 kB, 2 fonts, over budget: none; `/login` LCP 2757, TBT 1060 (warn); `/patients` LCP 2159, TBT 1298 (warn).
+
+**FW10 (fails-without, blocking):** Today's LCP budget set to 1000 temporarily, same command: exit 1, `Error: blocking budgets
+(median of the runs)`, `+   "/today largest-contentful-paint: 5741.655999999999 > 1000"`, raised after the summary was
+written; budget restored (6550).
+
+### Tests on the real config (`CLINICOS_LANE_PORT_OFFSET=900`)
+
+`npx vitest run tests/perf/k6-thresholds.spec.ts tests/ci/route-js.spec.ts tests/ci/lhci-config.spec.ts
+tests/ci/workflow-policy.spec.ts tests/ci/ci-parallel-gates.spec.ts tests/ops/drill-evidence-and-workflows.spec.ts
+tests/ci/doc-grep-gate.spec.ts tests/config/env-boot.spec.ts`: `Test Files  8 passed (8)`, `Tests  193 passed (193)`; after the
+final edits `tests/perf/k6-thresholds.spec.ts tests/ci/lhci-config.spec.ts tests/ci/route-js.spec.ts`: `Tests  69 passed (69)`.
+`npm run typecheck` exit 0; ESLint on the lane files exit 0; `workflow-policy: PASS (8 workflow(s))`; `doc-grep: PASS`.
+
+- After the phase 2 run, the k6 output default moved from `k6-out/` (not git-ignored) to `test-results/k6/` (ignored); the commands above ran with `--out k6-out`.

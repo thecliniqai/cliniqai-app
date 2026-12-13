@@ -105,7 +105,7 @@ files.
 | Audit | Budget rule (from the median of three baseline runs) |
 |---|---|
 | `largest-contentful-paint` | median × 1.10, rounded up to 50 ms |
-| `total-blocking-time` | median × 1.10, rounded up to 10 ms |
+| `total-blocking-time` | median × 1.25, rounded up to 10 ms (the noisiest audit: Today's three baseline medians were 2269, 822 and 1093 ms) |
 | `cumulative-layout-shift` | max(0.1, median + 0.02), rounded up to 0.01 |
 | `resource-summary:script:size` | median × 1.05, rounded up to 1 kB (the transfer size; recalibrated against the framework floor, §1) |
 | `resource-summary:font:count` | the measured count |
@@ -123,7 +123,10 @@ config from `scripts/perf/lhci-config.mjs` (base: `scripts/perf/lighthouserc.bas
 - Chrome runs with `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"`, so no request leaves
   the machine, Chrome's own background requests included;
 - results go to `upload.target: "filesystem"` only, never Google's temporary public storage;
-- signed-in groups get the role's `Cookie` header through `settings.extraHeaders`;
+- a signed-in group runs in a Chrome the spec starts itself (same binary, same resolver lockdown, DevTools on a loopback
+  port, a throwaway profile) with the role's session in the browser's **cookie jar**; Lighthouse attaches to it
+  (`settings.port`). A `Cookie` header (`extraHeaders`) reaches page requests only: the app's workers then fetched
+  without the session, got 401 and the shell signed the page out mid-measurement (V2-15 phase 2, baseline run 3);
 - the assertions are an `assertMatrix`: the targets on every non-blocking route, targets + budgets on each blocking route.
 
 The config files and Lighthouse's working directory sit under the test's output directory and are deleted after the run.
@@ -150,7 +153,7 @@ score is measured without the widget, and the summary says so.
 | Where | How |
 |---|---|
 | Nightly (`lane == nightly`) | job `lhci`: the table in the job summary (medians, blocking yes/no, over budget, warnings); artifact `lhci` (scrubbed reports of every run, `manifest.json`, `assertion-results.json`, `summary.json`, `summary.md`, `proposed-budgets.json`; 30 days) |
-| Locally | `CLINICOS_LANE_PORT_OFFSET=<offset> npm run e2e:build`, then `CLINICOS_LANE_PORT_OFFSET=<offset> npm run perf:lhci`; read `test-results/lhci/summary.md` and open the `*.report.html` files |
+| Locally | `CLINICOS_LANE_PORT_OFFSET=<offset> npm run e2e:build`, then `CLINICOS_LANE_PORT_OFFSET=<offset> LHCI_NO_SANDBOX=1 npm run perf:lhci` (`LHCI_NO_SANDBOX=1` on hosts whose AppArmor blocks Chrome's sandbox, e.g. the Ubuntu dev VM; CI sets it through `CI`); read `test-results/lhci/summary.md` and open the `*.report.html` files |
 
 ## 3. Re-baselining the Lighthouse budgets
 
@@ -163,17 +166,21 @@ Lighthouse/Chromium version changes. Never in CI (the spec refuses `LHCI_BASELIN
 
    ```bash
    for i in 1 2 3; do
-     CLINICOS_LANE_PORT_OFFSET=<offset> LHCI_BASELINE=1 npm run perf:lhci
+     CLINICOS_LANE_PORT_OFFSET=<offset> LHCI_BASELINE=1 LHCI_NO_SANDBOX=1 npm run perf:lhci
      cp -r test-results/lhci <evidence-dir>/lhci-baseline-$i
    done
    ```
 
    Each run is itself three Lighthouse runs per route, so the budgets come from 9 measurements per route.
-3. Each run writes `proposed-budgets.json` (medians and the budgets they give, by the rules in §2). Take the run whose
-   proposal is the highest per audit (the most tolerant of the three) unless one run is an outlier you can explain; record
-   the choice. Copy the budgets into `assert.blocking.routes[].assertions` and the runs' paths into `baseline`.
-4. Run `CLINICOS_LANE_PORT_OFFSET=<offset> npm run perf:lhci` once more without `LHCI_BASELINE`: it must pass.
-5. The budget change goes in a PR with the three proposals attached; a budget change needs the PO (06-07 R-5, 15-PLAN D-5).
+3. Each run writes `proposed-budgets.json` (medians and the budgets they give, by the rules in §2). Each budget is the
+   highest of the three runs' proposals per audit (the most tolerant), unless one run is an outlier you can explain;
+   record the choice. Write them into `assert.blocking.routes[].assertions` and the runs' medians into `baseline` with a
+   script over the three files (never by hand).
+4. Run `CLINICOS_LANE_PORT_OFFSET=<offset> LHCI_NO_SANDBOX=1 npm run perf:lhci` once more without `LHCI_BASELINE`: it
+   must pass.
+5. **After the first nightly on GitHub**: the V2-15 budgets come from the dev VM. TBT depends on the CPU; if the runner's
+   medians are higher, re-baseline from the nightly artefact's `proposed-budgets.json` (three nightlies) with PO approval.
+6. The budget change goes in a PR with the three proposals attached; a budget change needs the PO (06-07 R-5, 15-PLAN D-5).
 
 ## 4. k6 load test (nightly, blocking)
 
@@ -205,7 +212,7 @@ pilot day; recalibrate them from `ops.rum_daily` after the first UAT week.
    (mode 0600; Cookie headers; never uploaded, deleted at cleanup);
 4. runs k6 with `BASE_URL` and `WORLD_FILE`; `journeys.js` refuses a non-loopback `BASE_URL`, follows no redirect,
    blacklists every non-loopback IPv4 address and sends no usage report;
-5. always runs `world.ts cleanup` (teardown with the cross-tenant leak check) and stops the server.
+5. always runs `k6-world.ts cleanup` (teardown with the cross-tenant leak check) and stops the server.
 
 **k6 binary.** `scripts/ci/install-k6.sh` installs k6 v1.8.3 (linux-amd64) into `.cache/k6-bin/` (git-ignored), verified
 against a pinned SHA-256 and the release's pinned checksums file. Upgrade: a release at least two weeks old, digests from
@@ -218,12 +225,12 @@ not adopted.
 scripts/ci/install-k6.sh
 npm run stack:recycle
 CLINICOS_LANE_PORT_OFFSET=<offset> npm run e2e:build
-CLINICOS_LANE_PORT_OFFSET=<offset> node scripts/perf/k6-run.mjs --out k6-out
+CLINICOS_LANE_PORT_OFFSET=<offset> node scripts/perf/k6-run.mjs --out test-results/k6
 # a short smoke while developing the script (not evidence; refused in CI):
-CLINICOS_LANE_PORT_OFFSET=<offset> node scripts/perf/k6-run.mjs --out k6-out --duration 60
+CLINICOS_LANE_PORT_OFFSET=<offset> node scripts/perf/k6-run.mjs --out test-results/k6 --duration 60
 ```
 
-Read `k6-out/summary.md` (per journey: requests, p95, threshold, status). Exit 0 = pass, 99 = a threshold failed, 2 = the
+Read `test-results/k6/summary.md` (per journey: requests, p95, threshold, status). Exit 0 = pass, 99 = a threshold failed, 2 = the
 server, the world or k6 could not run.
 
 **Where to read it.** Nightly job `k6`: the table in the job summary; artifact `k6` (`summary.json`, `summary.md`; 30

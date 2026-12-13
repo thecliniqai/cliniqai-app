@@ -16,7 +16,7 @@
  *     line per patient (`changePrescriptionAction`, journey `rx_add`), then moves to the next patient.
  *   - nurse: heartbeat and board only.
  * Thresholds (k6Thresholds): p95 per journey from TEST_STRATEGY (1500 ms), failed requests < 1 %, checks > 99 %, and no
- * exhausted pool. Output: the end-of-test summary (handleSummary) as JSON and markdown in K6_OUT (default k6-out/).
+ * exhausted pool. Output: the end-of-test summary (handleSummary) as JSON and markdown in SUMMARY_DIR (default test-results/k6/; not K6_OUT, which k6 reads as its output option).
  */
 import http from "k6/http";
 import { check, sleep } from "k6";
@@ -46,7 +46,7 @@ if (!Array.isArray(USERS) || USERS.length !== EXPECTED_USERS) {
 }
 const MODEL = CONFIG.model;
 const MODE = { receptionist: "front", doctor: "doctor", nurse: "triage" };
-const OUT_DIR = (__ENV.K6_OUT || "k6-out").replace(/\/+$/, "");
+const OUT_DIR = (__ENV.SUMMARY_DIR || "test-results/k6").replace(/\/+$/, "");
 
 const poolExhausted = new Counter("pool_exhausted");
 
@@ -253,7 +253,10 @@ export function handleSummary(data) {
     const metric = data.metrics[`http_req_duration{journey:${j}}`];
     const p95 = metric ? metric.values["p(95)"] : null;
     const count = metric ? metric.values.count : 0;
-    const ok = metric && metric.thresholds ? Object.values(metric.thresholds).every((t) => t.ok) : false;
+    const reqs = data.metrics[`http_reqs{journey:${j}}`];
+    const allOk = (m) => !!m && !!m.thresholds && Object.values(m.thresholds).every((t) => t.ok);
+    // Both thresholds of the journey: its p95 and at least one request.
+    const ok = allOk(metric) && allOk(reqs);
     return { journey: j, p95Ms: p95 === null ? null : Math.round(p95), count, thresholdMs: CONFIG.p95Ms[j], ok };
   });
   const failed = data.metrics.http_req_failed ? data.metrics.http_req_failed.values.rate : null;
@@ -262,7 +265,7 @@ export function handleSummary(data) {
   const summary = {
     tool: "k6",
     scale: `${CONFIG.scale.clinics} clinics x ${CONFIG.scale.roles.length} users (${CONFIG.scale.roles.join(", ")})`,
-    durationSeconds: CONFIG.durationSeconds,
+    durationSeconds: Math.round((data.state && data.state.testRunDurationMs ? data.state.testRunDurationMs : CONFIG.durationSeconds * 1000) / 1000),
     journeys: rows,
     httpReqFailedRate: failed,
     checksRate: checks,

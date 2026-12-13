@@ -102,6 +102,16 @@ describe("buildLhciConfig", () => {
     expect(ci.collect.settings.chromeFlags).toBe(`--host-resolver-rules="${HOST_RESOLVER_RULES}" --no-sandbox`);
   });
 
+  it("port mode attaches Lighthouse to the spec's Chrome (session in its cookie jar) and puts no Cookie header in the config", () => {
+    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base, port: 9333 });
+    expect(ci.collect.settings.port).toBe(9333);
+    expect(ci.collect.settings).not.toHaveProperty("extraHeaders");
+    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base, port: 9333, cookieHeader: COOKIE })).toThrow(
+      "no Cookie header too",
+    );
+    expect(() => buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base, port: 80 })).toThrow("bad DevTools port 80");
+  });
+
   it("Login and Patients get only the §3.9 targets at warn (report-only), on the median", () => {
     const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, base });
     expect(ci.assert).not.toHaveProperty("assertions");
@@ -177,6 +187,20 @@ describe("buildLhciConfig", () => {
   });
 });
 
+describe("the repository config (V2-15 D-5, phase 2)", () => {
+  it("builds as it is: no placeholder budget left, every blocking budget a measured number with its baseline recorded", () => {
+    const repo = readBaseConfig(path.join(ROOT, BASE_CONFIG_REL));
+    const { ci } = buildLhciConfig({ urls: ["http://127.0.0.1:3100/today"], chromePath: CHROME, outputDir: OUT, base: repo });
+    expect(ci.assert.assertMatrix).toHaveLength(3);
+    for (const route of repo.ci.assert.blocking.routes) {
+      expect(route.baseline, `${route.name} baseline`).toEqual(expect.any(Object));
+      for (const [id, [, options]] of Object.entries(route.assertions) as Array<[string, [string, { maxNumericValue: number }]]>) {
+        expect(options.maxNumericValue, `${route.name} ${id}`).toEqual(expect.any(Number));
+      }
+    }
+  });
+});
+
 describe("proposeBudgets (D-5 margins from the baseline medians)", () => {
   it("applies the documented margins and rounding", () => {
     expect(
@@ -189,7 +213,7 @@ describe("proposeBudgets (D-5 margins from the baseline medians)", () => {
       }),
     ).toEqual({
       "largest-contentful-paint": 2700, // 2653.6 → next 50
-      "total-blocking-time": 210, // 205.9 → next 10
+      "total-blocking-time": 240, // 234 → next 10 (x 1.25)
       "cumulative-layout-shift": 0.1, // max(0.1, 0.032)
       "resource-summary:script:size": 430_080, // 430 080 = 420 kB exactly (1.05 × 400 kB)
       "resource-summary:font:count": 2,

@@ -7,7 +7,9 @@
  * Consult `/consultation/<run visit>` (doctor, as in the M0 baseline). For each group the config is built by
  * scripts/perf/lhci-config.mjs, written under this test's output directory and deleted afterwards; `lhci collect`,
  * `assert` and `upload` run with an explicit minimal environment. Chrome resolves only loopback names, so Turnstile
- * on /login loads nothing (its score is recorded with that note).
+ * on /login loads nothing (its score is recorded with that note). A signed-in group runs in a Chrome the spec starts with the
+ * role's session in its cookie jar (`sessionChrome`; Lighthouse attaches on its loopback DevTools port), so the page's
+ * workers and service worker are signed in as a real browser is; the signed-out group uses LHCI's own Chrome.
  *
  * Three runs per URL (D-5); every assertion is on the median. Login and Patients carry the §3.9 targets at `warn`
  * (report-only). Today and the consult are BLOCKING (V2-15 D-5): their measured budgets (`assert.blocking` in
@@ -22,9 +24,10 @@
  * Output: test-results/lhci/ (scrubbed reports, manifest.json, assertion-results.json, summary.json, summary.md,
  * proposed-budgets.json).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import net from "node:net";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 import { expect, test } from "../fixtures";
@@ -33,6 +36,7 @@ import { readRunData, storageStatePath, type E2eRole } from "../support/run-data
 import {
   BASE_CONFIG_REL,
   BLOCKING_AUDITS,
+  HOST_RESOLVER_RULES,
   blockingRoutes,
   buildLhciConfig,
   proposeBudgets,
@@ -96,6 +100,26 @@ function lhci(args: string[], cwd: string, secrets: readonly string[], allowStat
   return { output: redactToolOutput(output, [...secrets]), status: r.status };
 }
 
+/** `lhci` without blocking the event loop (a collect runs while the spec's own Chrome is up). Same output rules as {@link lhci}. */
+async function lhciAsync(args: string[], cwd: string, secrets: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [LHCI_CLI, ...args], { cwd, env: minimalEnv() });
+    let output = "";
+    child.stdout.on("data", (d) => (output += String(d)));
+    child.stderr.on("data", (d) => (output += String(d)));
+    const timer = setTimeout(() => child.kill("SIGKILL"), 15 * 60_000);
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(new Error(lhciFailureMessage(args[0], null, output, [...secrets], err.message)));
+    });
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      if (status === 0) resolve(redactToolOutput(output, [...secrets]));
+      else reject(new Error(lhciFailureMessage(args[0], status, output, [...secrets], null)));
+    });
+  });
+}
+
 /** The median of the finite values (NaN when there are none). */
 function median(values: number[]): number {
   const v = values.filter(Number.isFinite).sort((a, b) => a - b);
@@ -115,6 +139,101 @@ function auditValues(lhr: Lhr): Record<string, number> {
     "resource-summary:script:size": of("script")?.transferSize ?? Number.NaN,
     "resource-summary:font:count": of("font")?.requestCount ?? 0,
   };
+}
+
+interface StateCookie {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: "Strict" | "Lax" | "None";
+}
+
+function roleCookies(role: E2eRole): StateCookie[] {
+  const state = JSON.parse(fs.readFileSync(storageStatePath(role), "utf8")) as { cookies: StateCookie[] };
+  const host = new URL(E2E_BASE_URL).hostname;
+  const cookies = state.cookies.filter((c) => c.domain.replace(/^\./, "") === host);
+  if (cookies.length === 0) throw new Error(`no cookies for ${E2E_BASE_URL} in the ${role} storage state`);
+  return cookies;
+}
+
+/** A free loopback TCP port for Chrome's DevTools endpoint. */
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const port = (srv.address() as net.AddressInfo).port;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * V2-15 phase 2: a signed-in group's Chrome, with the role's session in the browser's own cookie jar. With only a Cookie
+ * header (`extraHeaders`, page requests only) the app's workers fetched without the session, got 401 and the shell signed
+ * the page out mid-run (baseline run 3: /patients and the consult ended on /login). Same binary and the same loopback-only
+ * resolver lockdown as LHCI's own launch; DevTools on a loopback port; its profile lives in the work dir and is deleted.
+ */
+async function sessionChrome(chromePath: string, profileDir: string, role: E2eRole, noSandbox: boolean): Promise<{ port: number; stop: () => void }> {
+  const port = await freePort();
+  const args = [
+    "--headless=new",
+    `--remote-debugging-port=${port}`,
+    "--remote-debugging-address=127.0.0.1",
+    `--user-data-dir=${profileDir}`,
+    `--host-resolver-rules=${HOST_RESOLVER_RULES}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    ...(noSandbox ? ["--no-sandbox"] : []),
+    "about:blank",
+  ];
+  const child: ChildProcess = spawn(chromePath, args, { stdio: "ignore", env: minimalEnv() });
+  const stop = () => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  };
+  try {
+    let wsUrl = "";
+    for (let i = 0; i < 100 && !wsUrl; i++) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/json/version`); // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request -- Chrome's loopback DevTools endpoint
+        wsUrl = ((await res.json()) as { webSocketDebuggerUrl: string }).webSocketDebuggerUrl;
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    if (!wsUrl) throw new Error("the session Chrome did not open its DevTools port");
+    const cookies = roleCookies(role).map((c) => ({
+      name: c.name,
+      value: c.value,
+      domain: c.domain.replace(/^\./, ""),
+      path: c.path,
+      httpOnly: c.httpOnly,
+      secure: c.secure,
+      sameSite: c.sameSite,
+    }));
+    await new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      const timer = setTimeout(() => reject(new Error("Storage.setCookies timed out")), 10_000);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Storage.setCookies", params: { cookies } }));
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(String(event.data)) as { id?: number; error?: { message: string } };
+        if (msg.id !== 1) return;
+        clearTimeout(timer);
+        ws.close();
+        if (msg.error) reject(new Error(`Storage.setCookies failed: ${msg.error.message}`));
+        else resolve();
+      };
+      ws.onerror = () => reject(new Error("DevTools websocket error"));
+    });
+    return { port, stop };
+  } catch (err) {
+    stop();
+    throw err;
+  }
 }
 
 function roleCookieHeader(role: E2eRole): string {
@@ -156,22 +275,30 @@ test("Lighthouse CI on Login, Today, Patients and Consult (Today and Consult blo
   const secrets: string[] = [];
   let configFile = "";
   try {
+    // GitHub's ubuntu-24.04 runners (and the dev VM, Ubuntu 23.10+ AppArmor) restrict the user namespaces Chrome's sandbox
+    // needs; LHCI_NO_SANDBOX=1 is the local equivalent of CI. Chrome only ever loads the loopback e2e server here.
+    const noSandbox = !!process.env.CI || process.env.LHCI_NO_SANDBOX === "1";
     for (const [i, group] of groups.entries()) {
-      const cookieHeader = group.role ? roleCookieHeader(group.role) : "";
-      secrets.push(...secretsOf(cookieHeader));
-      const config = buildLhciConfig({
-        urls: group.paths.map((p) => `${E2E_BASE_URL}${p}`),
-        chromePath,
-        outputDir: OUT_DIR,
-        base,
-        cookieHeader,
-        noSandbox: !!process.env.CI, // GitHub's ubuntu-24.04 runners restrict the user namespaces Chrome's sandbox needs
-        baseline,
-      });
-      configFile = path.join(workDir, `lighthouserc.${group.name}.json`);
-      fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
-      // The first collect clears .lighthouseci/; the next ones add to it.
-      lhci(["collect", `--config=${configFile}`, ...(i > 0 ? ["--additive"] : [])], workDir, secrets);
+      // The session values are still secrets of the scrub (a page could echo one into a report).
+      if (group.role) secrets.push(...secretsOf(roleCookieHeader(group.role)));
+      const chrome = group.role ? await sessionChrome(chromePath, path.join(workDir, `chrome-${group.name}`), group.role, noSandbox) : null;
+      try {
+        const config = buildLhciConfig({
+          urls: group.paths.map((p) => `${E2E_BASE_URL}${p}`),
+          chromePath,
+          outputDir: OUT_DIR,
+          base,
+          noSandbox,
+          baseline,
+          ...(chrome ? { port: chrome.port } : {}),
+        });
+        configFile = path.join(workDir, `lighthouserc.${group.name}.json`);
+        fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
+        // The first collect clears .lighthouseci/; the next ones add to it.
+        await lhciAsync(["collect", `--config=${configFile}`, ...(i > 0 ? ["--additive"] : [])], workDir, secrets);
+      } finally {
+        chrome?.stop();
+      }
     }
     // Exit 1 is a failed `error` assertion (a blocking budget) only when assert wrote its results; checked below, after
     // the reports and the summary exist. Any other non-zero exit is a tool error.
@@ -184,7 +311,7 @@ test("Lighthouse CI on Login, Today, Patients and Consult (Today and Consult blo
     fs.copyFileSync(path.join(workDir, ".lighthouseci/assertion-results.json"), path.join(OUT_DIR, "assertion-results.json"));
     await testInfo.attach("lhci-assert.txt", { body: assertOutput, contentType: "text/plain" });
   } finally {
-    // The configs and .lighthouseci/ (unscrubbed results, Lighthouse's flags files) hold the Cookie header.
+    // The Chrome profiles (cookie jars) and .lighthouseci/ (unscrubbed results) hold session values.
     fs.rmSync(workDir, { recursive: true, force: true });
     if (fs.existsSync(OUT_DIR)) scrubReportDir(OUT_DIR, secrets);
   }
@@ -225,7 +352,7 @@ test("Lighthouse CI on Login, Today, Patients and Consult (Today and Consult blo
   const rows = lhrs.map((lhr) => {
     const requested = new URL(lhr.requestedUrl).pathname;
     expect(lhr.runtimeError, `Lighthouse runtime error on ${requested}`).toBeUndefined();
-    // A signed-in route that ends on /login measured the login page: the Cookie header did not authenticate.
+    // A signed-in route that ends on /login measured the login page: the session did not hold.
     expect(new URL(lhr.finalDisplayedUrl).pathname, `final URL of ${requested}`).toBe(requested);
     const requests = (lhr.audits["network-requests"]?.details?.items ?? []) as Array<{ url: string; statusCode: number }>;
     expect(requests.length, `network requests recorded for ${requested}`).toBeGreaterThan(0);
@@ -280,7 +407,7 @@ test("Lighthouse CI on Login, Today, Patients and Consult (Today and Consult blo
     ),
     notes: [
       "Chrome runs with --host-resolver-rules mapping every non-loopback host to NOTFOUND: Turnstile on /login loads nothing.",
-      "Signed-in routes carry the role's Cookie header (extraHeaders); it is removed from every report before upload.",
+      "Signed-in routes run in a Chrome holding the role's session in its cookie jar (page, workers and service worker send it); every report is scrubbed of session values before upload.",
     ],
     routes: rows,
   };
