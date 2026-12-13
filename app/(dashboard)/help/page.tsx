@@ -1,4 +1,3 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireServiceContext } from "@/lib/auth/context";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
@@ -15,13 +14,9 @@ export const metadata = {
 
 /**
  * The read of `public.help_support()` (000206): SECURITY DEFINER, signed-in active members only, the three support fields and nothing
- * else. Called on the member's own JWT client. Typed loosely until the lead regenerates types/database.ts after the PR-3 merge
- * (the function is not in the committed types yet). A failed call is logged by tag and the page shows "not set".
+ * else. Called on the member's own JWT client. A failed call is logged by tag and the page shows "not set".
  */
-async function readSupport(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  db: SupabaseClient<any, any, any>,
-): Promise<SupportLinks> {
+async function readSupport(db: Awaited<ReturnType<typeof requireServiceContext>>["db"]): Promise<SupportLinks> {
   const { data, error } = await db.rpc("help_support");
   if (error) {
     log.error({ event: "help.support.failed", code: errorTag(error), requestId: await getRequestId() });
