@@ -6,10 +6,13 @@
  *
  *   0. preconditions: CLINICOS_LANE_PORT_OFFSET is set and not 0, and `supabase status` shows this worktree's stack on
  *      loopback at 54321 + offset (never the shared offset-0 stack, never a hosted project);
- *   1. throwaway state: `supabase db reset --local --version <second-newest migration>`, so exactly the newest migration is
- *      pending, as on production before a release;
+ *   1. throwaway state: `supabase db reset --local --version <REHEARSAL_RESET_TO, default the second-newest migration>`, so
+ *      the newer migrations are pending, as on production before a release (REHEARSAL_RESET_TO=000001 rehearses a nearly
+ *      empty project: no ops schema yet, the dump still runs);
  *   2. `scripts/prod/migrate.mjs guard   --rehearse-local`
- *   3. `scripts/prod/migrate.mjs dry-run --rehearse-local`  (job summary written to a temp GITHUB_STEP_SUMMARY)
+ *   3. `scripts/prod/migrate.mjs dry-run --rehearse-local`  (job summary and the `pending` job output written to temp
+ *      GITHUB_STEP_SUMMARY / GITHUB_OUTPUT files; the output is passed to dump and apply as APPROVED_PENDING, as the
+ *      workflow does; a tampered list is refused before the dump)
  *   4. `scripts/prod/migrate.mjs dump    --rehearse-local`  (ops/backup/backup.sh BACKUP_ENV=local: age to two throwaway
  *      recipients, uploaded to a throwaway bucket on the stack's own Storage S3 endpoint; the pre-migrate/ prefix)
  *   5. `scripts/prod/migrate.mjs apply   --rehearse-local`
@@ -18,7 +21,7 @@
  * The dry-run and apply steps use `supabase migration list/up --local`, the local equivalents of `db push` (agent sessions
  * may not run `supabase db push`, even against loopback); everything else is the workflow's own code path.
  *
- * Usage: CLINICOS_LANE_PORT_OFFSET=<n> node tests/prod/migrate-rehearsal.mjs
+ * Usage: CLINICOS_LANE_PORT_OFFSET=<n> [REHEARSAL_RESET_TO=<6-digit version>] node tests/prod/migrate-rehearsal.mjs
  * Needs Docker, the pinned age binary (ops/bin/install-age.sh) and the pinned AWS CLI image (ops/bin/pins.env).
  * Exit 0 = rehearsal passed, 1 = a step failed, 2 = preconditions refused.
  */
@@ -50,12 +53,16 @@ if (status.API_URL !== `http://127.0.0.1:${54321 + offset}`) refuse(`the running
 if (!/^postgresql:\/\/postgres:postgres@127\.0\.0\.1:\d+\/postgres$/.test(status.DB_URL ?? "")) refuse("the stack's DB_URL is not the loopback local default");
 
 const files = fs.readdirSync(path.join(ROOT, "supabase/migrations")).filter((f) => /^\d{6}_.+\.sql$/.test(f)).sort();
-const newest = files.at(-1);
-const previous = files.at(-2).slice(0, 6);
+const previous = process.env.REHEARSAL_RESET_TO ?? files.at(-2).slice(0, 6);
+if (!/^\d{6}$/.test(previous) || !files.some((f) => f.startsWith(previous)) || previous === files.at(-1).slice(0, 6)) {
+  refuse("REHEARSAL_RESET_TO must be the 6-digit version of a migration older than the newest");
+}
+const expectedPending = files.filter((f) => f.slice(0, 6) > previous);
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "migrate-rehearsal-"));
 const summaryFile = path.join(tmp, "step-summary.md");
-const report = { target: `local lane stack (offset ${offset})`, reset_to: previous, newest, steps: [] };
+const outputFile = path.join(tmp, "github-output.txt");
+const report = { target: `local lane stack (offset ${offset})`, reset_to: previous, expected_pending: expectedPending.length, steps: [] };
 
 function age() {
   const cached = path.join(ROOT, ".cache/ops-bin/age");
@@ -87,18 +94,18 @@ function psql(sql) {
   return execFileSync("docker", ["exec", `supabase_db_${projectId}`, "psql", "-U", "postgres", "-X", "-qAt", "-c", sql], { encoding: "utf8" }).trim();
 }
 
-function step(name, extraEnv = {}) {
+function step(name, extraEnv = {}, expectExit = 0) {
   const started = Date.now();
   const r = spawnSync(process.execPath, [MIGRATE, name, "--rehearse-local"], {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, REHEARSAL_DB_URL: status.DB_URL, GITHUB_STEP_SUMMARY: summaryFile, ...extraEnv },
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, REHEARSAL_DB_URL: status.DB_URL, GITHUB_STEP_SUMMARY: summaryFile, GITHUB_OUTPUT: outputFile, ...extraEnv },
   });
   const out = `${r.stdout}${r.stderr}`;
   const line = out.split("\n").filter((l) => l.startsWith("migrate:")).at(-1) ?? "";
   report.steps.push({ step: name, exit: r.status, seconds: Math.round((Date.now() - started) / 100) / 10, result: line });
-  if (r.status !== 0) {
+  if (r.status !== expectExit) {
     console.error(out.slice(-3000));
     finish(1);
   }
@@ -125,7 +132,7 @@ if (reset.status !== 0) {
   console.error(`${reset.stdout}${reset.stderr}`.slice(-2000));
   finish(1);
 }
-report.pending_before = psql(`select count(*) from supabase_migrations.schema_migrations where version = '${newest.slice(0, 6)}'`) === "0" ? [newest] : [];
+report.pending_before = Number(psql(`select count(*) from supabase_migrations.schema_migrations where version > '${previous}'`)) === 0 ? expectedPending.length : -1;
 
 // Backup prerequisites: two throwaway age recipients and a throwaway target bucket on the stack's Storage S3 endpoint.
 const AGE = age();
@@ -135,16 +142,21 @@ const recipients = ["primary", "breakglass"].map((k) => {
 });
 aws(["s3", "rb", `s3://${BUCKET}`, "--force"]);
 if (aws(["s3", "mb", `s3://${BUCKET}`]).status !== 0) finish(1);
-const runsBefore = psql("select coalesce(max(id), 0) from ops.backup_runs");
+const hasOps = psql("select to_regclass('ops.backup_runs') is not null") === "t";
+report.ops_schema_before = hasOps;
 
 // 2-6. The workflow's steps, in its order.
 step("guard");
 const dry = step("dry-run");
-if (!dry.includes(`1 pending: ${newest}`)) {
-  console.error(`dry run did not list exactly ${newest} as pending`);
+const approved = /^pending=(.*)$/m.exec(fs.existsSync(outputFile) ? fs.readFileSync(outputFile, "utf8") : "")?.[1];
+report.plan_output_pending_count = approved === "none" ? 0 : (approved ?? "").split(",").filter(Boolean).length;
+if (approved !== expectedPending.join(",") || !dry.includes(`${expectedPending.length} pending`)) {
+  console.error("the dry run did not publish exactly the expected pending list");
   finish(1);
 }
-step("dump", {
+// R-4: a list that differs from what is pending now is refused before anything happens.
+step("dump", { APPROVED_PENDING: expectedPending.slice(1).join(",") || "none" }, 2);
+const backupEnv = {
   AGE_BIN: AGE,
   BACKUP_AGE_RECIPIENTS: recipients.join(" "),
   BACKUP_S3_ENDPOINT: status.STORAGE_S3_URL,
@@ -157,17 +169,22 @@ step("dump", {
   STORAGE_S3_KEY_ID: status.S3_PROTOCOL_ACCESS_KEY_ID,
   STORAGE_S3_SECRET: status.S3_PROTOCOL_ACCESS_KEY_SECRET,
   SUPABASE_WORKDIR: ROOT,
-});
-const run = psql(`select status || '|' || coalesce(object_key, '') from ops.backup_runs where id > ${runsBefore} order by id desc limit 1`);
-report.dump = { backup_run: run };
+  APPROVED_PENDING: approved,
+};
+const runsBefore = hasOps ? psql("select coalesce(max(id), 0) from ops.backup_runs") : null;
+const dumpOut = step("dump", backupEnv);
+const digest = /dump done \(local rehearsal\): (pre-migrate\/\S+\.tar\.age) sha256 ([0-9a-f]{64})/.exec(dumpOut);
+report.dump = { object_key: digest?.[1] ?? null, sha256_in_summary: Boolean(digest && fs.readFileSync(summaryFile, "utf8").includes(digest[2])) };
+report.dump.backup_run = hasOps ? psql(`select status || '|' || coalesce(object_key, '') from ops.backup_runs where id > ${runsBefore} order by id desc limit 1`) : "(no ops schema: no row)";
 const listing = aws(["s3", "ls", `s3://${BUCKET}/pre-migrate/`]).stdout.trim();
-report.dump.archive_listed = /\.tar\.age$/m.test(listing);
-if (!run.startsWith("ok|pre-migrate/") || !report.dump.archive_listed) {
-  console.error("the pre-migrate dump left no ok backup_runs row or no archive in the bucket");
+report.dump.archive_listed = Boolean(digest) && listing.includes(digest[1].replace("pre-migrate/", ""));
+if (!digest || !report.dump.sha256_in_summary || !report.dump.archive_listed || (hasOps && !report.dump.backup_run.startsWith(`ok|${digest[1]}`))) {
+  console.error("the pre-migrate dump left no archive, no digest in the summary, or no ok backup_runs row");
   finish(1);
 }
-step("apply");
+step("apply", { APPROVED_PENDING: approved });
 step("verify");
-report.pending_after = psql(`select count(*) from supabase_migrations.schema_migrations where version = '${newest.slice(0, 6)}'`) === "1" ? [] : [newest];
-psql(`delete from ops.backup_runs where id > ${runsBefore}`);
-finish(report.pending_after.length === 0 ? 0 : 1);
+report.pending_after = Number(psql(`select count(*) from supabase_migrations.schema_migrations where version > '${previous}'`)) === expectedPending.length ? 0 : -1;
+if (hasOps) psql(`delete from ops.backup_runs where id > ${runsBefore}`);
+else psql("delete from ops.backup_runs");
+finish(report.pending_after === 0 ? 0 : 1);

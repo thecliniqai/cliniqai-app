@@ -15,7 +15,10 @@
 #   named by vars.SUPABASE_PROJECT_REF_PRODUCTION (the staging target guard's rules: Supabase host or pooler, TLS, no query
 #   parameter); the CLI gets the URL without its password (PGPASSWORD instead). Before applying, `apply` takes an on-demand
 #   FT-02 dump with ops/backup/backup.sh (BACKUP_ENV=production) to the production backup bucket (lane C3's stack); a
-#   failed dump stops the job before anything is applied.
+#   failed dump stops the job before anything is applied. The dump is never skipped (review R-3); its object key and SHA-256
+#   go into the run summary, the digest authority for any restore of that archive (review R-2).
+# - `plan` publishes the pending list it showed (job output `pending`); `apply` recomputes it from the migration history and
+#   refuses on any difference (review R-4), so what the PO approved is what is applied.
 # Rehearsed locally against a throwaway stack: tests/prod/migrate-rehearsal.mjs (same script, --rehearse-local).
 name: Production migrate
 
@@ -41,6 +44,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: production
+    # R-4: the pending list the PO reads before approving `apply`; `apply` refuses unless it recomputes the same list.
+    outputs:
+      pending: ${{ steps.dryrun.outputs.pending }}
     steps:
       - name: Exact ref check (feature/v2, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: production jobs run from feature/v2 only" >&2; exit 1; }'
@@ -56,11 +62,14 @@ jobs:
         env:
           PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
         run: node scripts/prod/migrate.mjs guard
-      - name: Pending migrations (dry run, into the run summary)
+      - name: Pending migrations (migration history + dry run, into the run summary and the job output)
+        id: dryrun
         env:
           PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
         run: node scripts/prod/migrate.mjs dry-run
 
   apply:
@@ -87,11 +96,13 @@ jobs:
         env:
           PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
         run: node scripts/prod/migrate.mjs guard
-      - name: On-demand FT-02 dump before the change (skipped only on an empty project)
+      - name: On-demand FT-02 dump before the change (never skipped; key and SHA-256 into the run summary)
         env:
           PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
           BACKUP_AGE_RECIPIENTS: ${{ vars.PRODUCTION_BACKUP_AGE_RECIPIENTS }}
           BACKUP_S3_ENDPOINT: ${{ vars.PRODUCTION_BACKUP_S3_ENDPOINT }}
           BACKUP_S3_BUCKET: ${{ vars.PRODUCTION_BACKUP_S3_BUCKET }}
@@ -105,14 +116,18 @@ jobs:
           STORAGE_S3_REGION: ${{ vars.PRODUCTION_STORAGE_S3_REGION }}
           STORAGE_S3_KEY_ID: ${{ secrets.PRODUCTION_STORAGE_S3_KEY_ID }}
           STORAGE_S3_SECRET: ${{ secrets.PRODUCTION_STORAGE_S3_SECRET }}
+          APPROVED_PENDING: ${{ needs.plan.outputs.pending }}
         run: node scripts/prod/migrate.mjs dump
       - name: Apply the migrations
         env:
           PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          APPROVED_PENDING: ${{ needs.plan.outputs.pending }}
         run: node scripts/prod/migrate.mjs apply
       - name: Verify nothing is pending
         env:
           PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
         run: node scripts/prod/migrate.mjs verify
