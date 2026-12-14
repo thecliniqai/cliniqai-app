@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextConfig } from "next";
 import { assertDeployEnv, deploymentIdFrom, TEST_CLOCK_TIERS } from "./lib/env";
+import { noindexEnabled, noindexHeaderRules } from "./lib/seo/noindex";
 
 // V2-03 03-01 (P1-15): `next build`, `next start` and `next dev` all load this file, so an environment that breaks a
 // tier rule (e.g. production without real providers) stops the command here. The error names keys, never values.
@@ -94,6 +95,8 @@ const nextConfig: NextConfig = {
         source: "/login",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
+      // CLQ-20: SITE_NOINDEX=true (the demo environment) adds X-Robots-Tag: noindex to every response.
+      ...noindexHeaderRules(noindexEnabled(process.env)),
     ];
   },
 };
