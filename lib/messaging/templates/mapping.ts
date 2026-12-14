@@ -245,6 +245,16 @@ function fitDoctorName(templateName: string, position: number, key: string, valu
 }
 
 /**
+ * {@link fitDoctorName} by parameter key: the doctor name fitted to `templateName`'s text at the position `key` fills. A template
+ * or key not in {@link TEMPLATE_POSITIONAL_MAP} falls back to the key rule alone (`doctor_name` gets exactly one "Dr. ").
+ * The SMS fallbacks use it with their WhatsApp template (`lib/messaging/templates/sms.ts`).
+ */
+export function fitDoctorNameFor(templateName: string, key: string, value: string): string {
+  const position = (TEMPLATE_POSITIONAL_MAP[templateName]?.body.indexOf(key) ?? -1) + 1;
+  return fitDoctorName(templateName, position, key, value);
+}
+
+/**
  * Resolves parameter value from input dictionary using canonical key and alias fallbacks.
  */
 export function resolveParameterValue(

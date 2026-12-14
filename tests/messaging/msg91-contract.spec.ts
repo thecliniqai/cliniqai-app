@@ -178,6 +178,26 @@ describe("MSG91 request shape", () => {
     });
   });
 
+  // Follow-up to PR #64: the SMS fallbacks mirror the WhatsApp wording "with Dr. {{2}}" and carry the platform name that already
+  // starts with "Dr.", so the Flow variable is fitted like the WhatsApp parameter (bare name), never "Dr. Dr. Rao".
+  it.each([
+    ["appointment_booked_sms_fallback", "Dr. Aditi Rao"],
+    ["appointment_booked_sms_fallback", "Dr. Dr. Aditi Rao"],
+    ["appointment_rescheduled_sms_fallback", "dr Aditi Rao"],
+    ["appointment_rescheduled_sms_fallback", "Aditi Rao"],
+  ])("SMS fallback %s fits doctor_name %j to the 'Dr. ##doctor_name##' text (no doubled Dr.)", async (template, doctor) => {
+    server.use(capture(FLOW, () => HttpResponse.json({ type: "success", request_id: "flow-req-dr" })));
+    await provider().sendSms(TO, template, { patient_name: "Synthetic", doctor_name: doctor, clinic_name: "Clinic" });
+    expect(captured[0].body).toMatchObject({ template_id: template, doctor_name: "Aditi Rao" });
+  });
+
+  it("SMS fallback keeps a doctor name that only starts like Dr. (Drew) and an unnamed fallback as they are", async () => {
+    server.use(capture(FLOW, () => HttpResponse.json({ type: "success", request_id: "flow-req-drew" })));
+    await provider().sendSms(TO, "appointment_booked_sms_fallback", { doctor_name: "Drew Menon" });
+    await provider().sendSms(TO, "appointment_booked_sms_fallback", { doctor_name: "Doctor" });
+    expect(captured.map((c) => (c.body as Record<string, string>).doctor_name)).toEqual(["Drew Menon", "Doctor"]);
+  });
+
   it("SMS with a declared template sends only its declared variables", async () => {
     server.use(capture(FLOW, () => HttpResponse.json({ type: "success", request_id: "flow-req-3" })));
     await provider().sendSms(TO, "appointment_rescheduled_sms_fallback", {
