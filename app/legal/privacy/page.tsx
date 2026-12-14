@@ -19,7 +19,9 @@ const PROCESSORS: ReadonlyArray<{ name: string; purpose: string; data: string; l
   { name: "Supabase (on Amazon Web Services)", purpose: "Database, sign-in and file storage", data: "All service data", location: "India (Mumbai)" },
   { name: "Vercel", purpose: "Hosting of the app", data: "Requests to the app and short-lived technical logs", location: "App servers in India (Mumbai); Vercel's global network may handle requests and logs outside India" },
   { name: "Amazon Web Services (S3)", purpose: "Encrypted backups", data: "Encrypted copies of the database and files, kept 30 days", location: "India (Mumbai)" },
-  { name: "Amazon SES", purpose: "Email (sign-in codes, invitations, billing and service notices)", data: "Email addresses and message content", location: "India (Mumbai)" },
+  // PO ruling (roadmap §17.1 erratum X1, docs/runbooks/email-production.md): Resend sends email through UAT and production; SES moves to
+  // V2-16. The Resend sending region is chosen on the domain and is not recorded in the repo (no India region known): PO to confirm.
+  { name: "Resend", purpose: "Email (sign-in codes, invitations, billing and service notices)", data: "Email addresses and message content", location: "Outside India; the exact region is being confirmed" },
   { name: "MSG91 (Walkover Technologies)", purpose: "WhatsApp and SMS messages to patients, sent by the clinic", data: "Patient phone number, name and appointment or document details", location: "India; WhatsApp messages also pass through Meta" },
   { name: "Razorpay", purpose: "Subscription payments and refunds", data: "Clinic owner's billing and payment details (we keep only payment references and a masked payment method)", location: "India" },
   { name: "Google Cloud Vertex AI", purpose: "AI Scribe preview, only if the clinic owner turns it on", data: "Consultation notes with names, phone numbers and ID numbers removed, plus age, sex, vitals and known conditions", location: "India (Mumbai region); see section 9 on abuse monitoring" },
@@ -129,9 +131,9 @@ export default function PrivacyPage() {
 
       <LegalSection id="location" title="5. Where your data is stored">
         <P>
-          The database, files, backups and email service are in India (Mumbai), and the app runs on servers in Mumbai. A few steps happen
-          outside India, as listed above: bot protection (Cloudflare Turnstile), the leaked-password check (which sends no personal data),
-          parts of our hosting provider&apos;s global network, and WhatsApp delivery through Meta.
+          The database, files and backups are in India (Mumbai), and the app runs on servers in Mumbai. A few steps happen outside India,
+          as listed above: sending email (Resend), bot protection (Cloudflare Turnstile), the leaked-password check (which sends no
+          personal data), parts of our hosting provider&apos;s global network, and WhatsApp delivery through Meta.
         </P>
       </LegalSection>
 
