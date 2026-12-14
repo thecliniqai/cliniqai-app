@@ -12,7 +12,8 @@
 -- not done. The public RPC stays SECURITY INVOKER (its 'list' keeps running with service_role's SELECT and its actor guard is
 -- unchanged); only its two write branches call the helper. No table privilege changes: service_role still holds only SELECT on
 -- the table, anon / authenticated hold nothing on it or on either function.
--- The public function's body is its 000185 body with only the 'done' / 'failed' branches changed. CREATE OR REPLACE keeps its
+-- The public function's body is its 000185 body with only the 'done' / 'failed' branches changed and 'attempts' added to each
+-- 'list' item (now that attempts grow, the 50-attempt cap is reachable; the handler alerts on the last attempt). CREATE OR REPLACE keeps its
 -- owner, ACL and comment. Proof: tests/billing/cancel-queue-mark-db.spec.ts.
 
 CREATE FUNCTION billing_internal.cancel_queue_mark(p_sub text, p_done boolean, p_now timestamptz)
@@ -58,7 +59,9 @@ BEGIN
         RAISE EXCEPTION 'ACTOR_INVALID' USING ERRCODE = 'P0001';
     END IF;
     IF p_action = 'list' THEN
-        RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('subscription_id', q.provider_subscription_id, 'at_cycle_end', q.at_cycle_end))
+        -- 000207: 'attempts' added (additive) so billing.housekeeping can raise an alert on the last attempt before the cap.
+        RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('subscription_id', q.provider_subscription_id, 'at_cycle_end', q.at_cycle_end,
+                                                             'attempts', q.attempts))
                            FROM (SELECT * FROM billing_internal.subscriptions_to_cancel x
                                   WHERE x.done_at IS NULL AND x.attempts < 50 ORDER BY x.queued_at LIMIT 200) q), '[]'::jsonb);
     ELSIF p_action = 'done' THEN

@@ -120,9 +120,12 @@ export function purgeDeviceState(targets: PurgeTargets = browserTargets()): Prom
   };
   if (targets.sessionStorage) syncStep("sessionStorage", () => targets.sessionStorage!.clear());
   if (targets.localStorage) syncStep("localStorage", () => purgeLocalStorage(targets.localStorage!));
+  // Cache Storage and IndexedDB run side by side, so a hanging cache step cannot keep IndexedDB from being purged within the cap.
   return (async () => {
-    if (targets.caches) await asyncStep("caches", () => purgeCaches(targets.caches!, targets.origin));
-    if (targets.indexedDB) await asyncStep("indexedDB", () => purgeIndexedDb(targets.indexedDB!));
+    await Promise.all([
+      targets.caches ? asyncStep("caches", () => purgeCaches(targets.caches!, targets.origin)) : undefined,
+      targets.indexedDB ? asyncStep("indexedDB", () => purgeIndexedDb(targets.indexedDB!)) : undefined,
+    ]);
     return { failed };
   })();
 }

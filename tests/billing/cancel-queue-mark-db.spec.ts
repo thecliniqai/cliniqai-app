@@ -9,10 +9,11 @@
  * Synthetic provider ids only.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { BillingProviderError, type BillingProvider, type ProviderSubscription } from "@/lib/billing/provider";
 import { createBillingHousekeepingHandler } from "@/lib/jobs/internal/handlers/billing-housekeeping";
 import type { ClaimedJob, JobContext } from "@/lib/jobs/internal/types";
+import { log } from "@/lib/log";
 import { getAdminClient } from "../helpers/supabase-admin";
 import { psql } from "../helpers/sql";
 
@@ -22,7 +23,10 @@ const created: string[] = [];
 
 function queue(id: string): void {
   created.push(id);
-  psql(`insert into billing_internal.subscriptions_to_cancel (provider_subscription_id, at_cycle_end, reason) values ('${id}', false, 'superseded_checkout')`);
+  // queued_at far in the past: 'list' returns the 200 oldest pending rows, so leftovers on a long-lived stack never hide this one.
+  psql(
+    `insert into billing_internal.subscriptions_to_cancel (provider_subscription_id, at_cycle_end, reason, queued_at) values ('${id}', false, 'superseded_checkout', '2000-01-01T00:00:00Z')`,
+  );
 }
 function row(id: string): { done: boolean; attempts: number } {
   const [line] = psql(`select (done_at is not null)::text || '|' || attempts from billing_internal.subscriptions_to_cancel where provider_subscription_id = '${id}'`);
@@ -110,6 +114,45 @@ describe("billing.housekeeping cancels a queued subscription once, then stops (0
 
     await handler.run(job, {}, ctx);
     expect(cancels.filter((x) => x === id), "not cancelled again on the next run").toHaveLength(1);
+  });
+});
+
+describe("the 50-attempt cap is reachable now, and never silent (000207)", () => {
+  it("the last failed attempt raises billing.cancel_queue_exhausted and the row leaves the list", async () => {
+    const id = subId("x");
+    queue(id);
+    psql(`update billing_internal.subscriptions_to_cancel set attempts = 49 where provider_subscription_id = '${id}'`);
+    const provider = {
+      fetchSubscription: async () => {
+        throw new BillingProviderError("provider_unavailable", true);
+      },
+      cancelSubscription: async () => {
+        throw new BillingProviderError("provider_unavailable", true);
+      },
+    } as unknown as BillingProvider;
+    const errors = vi.spyOn(log, "error");
+    try {
+      const handler = createBillingHousekeepingHandler({ provider: () => provider });
+      const ctx: JobContext = { db: getAdminClient() as never, signal: new AbortController().signal, now: () => new Date() };
+      const job: ClaimedJob = {
+        id: randomUUID(),
+        kind: "billing.housekeeping",
+        tenantId: null,
+        payload: {},
+        attempts: 1,
+        maxAttempts: 8,
+        leaseToken: randomUUID(),
+        runAt: new Date().toISOString(),
+      };
+      const result = await handler.run(job, {}, ctx);
+      expect(result.outcome).toBe("retry");
+      expect(row(id)).toEqual({ done: false, attempts: 50 });
+      expect(errors.mock.calls.some(([fields]) => (fields as { event?: string }).event === "billing.cancel_queue_exhausted")).toBe(true);
+      const listed = await getAdminClient().rpc("billing_cancel_queue_system", { p_action: "list", p_sub: null as never, p_now: new Date().toISOString() });
+      expect((listed.data as Array<{ subscription_id: string }>).map((x) => x.subscription_id)).not.toContain(id);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 
