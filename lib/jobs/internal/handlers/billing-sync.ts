@@ -37,7 +37,7 @@ const PAYLOAD = z
 type Payload = z.infer<typeof PAYLOAD>;
 
 const RESULT = z.object({
-  outcome: z.enum(["applied", "noop", "stale", "unknown_subscription", "refused"]),
+  outcome: z.enum(["applied", "noop", "stale", "unknown_subscription", "refused", "replaced"]),
   transition: z.string().optional(),
 });
 

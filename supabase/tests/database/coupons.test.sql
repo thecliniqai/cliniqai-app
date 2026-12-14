@@ -237,7 +237,8 @@ select is((select ok from (select (count(*) = 0) ok from jsonb_array_elements(bi
 -- An expired campaign (valid_to passed, paused) does not touch an applied redemption.
 update billing_internal.coupons set valid_to = '2026-11-30 00:00+05:30', status = 'paused' where id = current_setting('t.free2')::uuid;
 select is(billing_internal.tenant_access_level(pg_temp.t('0a'), '2027-01-25 09:59+05:30'), 'full', 'an expired coupon does not affect an applied redemption');
-select is(billing_internal.tenant_access_level(pg_temp.t('0a'), '2027-01-25 10:00+05:30'), 'locked', 'no charge by funded_until + buffer: access ends');
+select is(billing_internal.tenant_access_level(pg_temp.t('0a'), '2027-01-28 10:00+05:30'), 'locked',
+  'no charge by funded_until: access ends at funded_until + the first-charge grace (CLQ-23: never at the buffer, no tick needed)');
 -- The first charge on 24 Jan: RENEW, funded_by cleared, a full invoice, the coupon ended.
 select is(billing_internal.apply_provider_state(pg_temp.t('0a'), pg_temp.snap('sub_T13b06A', 'active', 1, '2027-01-24 10:00+05:30',
             '2027-01-24 10:00+05:30', '2027-02-24 10:00+05:30', '2027-01-24 10:10+05:30',

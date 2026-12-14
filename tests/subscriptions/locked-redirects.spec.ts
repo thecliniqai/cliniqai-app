@@ -261,14 +261,15 @@ describe("locked and onboarding clinics: layout redirects, page loaders, destina
       expect(ownerTree).toContain("Synthetic Locked Clinic");
       expect(ownerTree).toContain("Expired");
       expect(ownerTree).toContain("Your clinic's data is safe. Nothing has been deleted.");
-      // V2-13b 13B-05: the owner renews here (re-purchase) and downloads invoices; export arrives with 13C-03.
-      expect(ownerTree).toContain('"repurchaseOnly":true');
+      // V2-13b 13B-05 / CLQ-23: the owner renews here (re-purchase: "Pay ₹X and restart AutoPay") and downloads invoices.
+      expect(ownerTree).toContain('"mode":"repurchase"');
+      expect(ownerTree).toContain("Pay ₹1,768.82 and restart AutoPay");
       expect(ownerTree).toContain('"invoices":');
       expect(ownerTree).not.toContain("Not available"); // the end date is known (access ended 30 days ago)
 
       as("lockedReceptionist");
       const staffTree = JSON.stringify(await LockedStaffPage());
-      expect(staffTree).toContain("Your clinic's subscription is inactive; contact the owner.");
+      expect(staffTree).toContain("Your clinic's subscription is inactive. Contact your clinic owner.");
       expect(staffTree).toContain("Synthetic Locked Clinic");
       expect(staffTree).not.toContain("Expired");
     });

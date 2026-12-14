@@ -6,7 +6,7 @@ the matrix and run `npm run authz:gen`. Every cell below is one pgTAP assertion 
 (principals in a locked, onboarding or none clinic A), run against a synthetic tenant-A row. The platform surface
 and `billing_internal` (V2-14, D-3) are at the end, from `authz_surfaces.test.sql`.
 
-Cells: 16368 table/storage cells (93 targets x 4 operations x 44 principals: 9300 at full access, 7068 at locked/onboarding/none), 560 platform cells (80 functions x 8 callers), and the billing_internal sweep (2 principals x functions and tables, from the live catalogue).
+Cells: 16544 table/storage cells (94 targets x 4 operations x 44 principals: 9400 at full access, 7144 at locked/onboarding/none), 560 platform cells (80 functions x 8 callers), and the billing_internal sweep (2 principals x functions and tables, from the live catalogue).
 
 Legend: `Y` admitted (row visible / inserted / affected) · `-` filtered by RLS (0 rows) · `X` refused with 42501
 (no privilege, RLS WITH CHECK or a guard trigger).
@@ -375,6 +375,10 @@ Principals:
 | `billing_internal.subscriptions_to_cancel` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.subscriptions_to_cancel` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.subscriptions_to_cancel` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.owner_billing_requests` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.owner_billing_requests` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.owner_billing_requests` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
+| `billing_internal.owner_billing_requests` | D | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.coupon_redemptions` | S | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.coupon_redemptions` | I | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `billing_internal.coupon_redemptions` | U | rpc_only | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
@@ -517,6 +521,7 @@ Notes:
 - `billing_internal.billing_notices`: no API role holds USAGE on schema billing_internal; written only by public.billing_notices_system (service role)
 - `billing_internal.reconcile_findings`: no API role holds USAGE on schema billing_internal; written only by the billing jobs (service role)
 - `billing_internal.subscriptions_to_cancel`: no API role holds USAGE on schema billing_internal; written by the billing commands, worked by billing.housekeeping (service role)
+- `billing_internal.owner_billing_requests`: no API role holds USAGE on schema billing_internal; written only by billing_internal.claim_replacement / status_check_allowed (public.billing_owner_command_system, service role)
 - `billing_internal.coupon_redemptions`: no API role holds USAGE on schema billing_internal; written only by the billing_internal coupon functions and the platform.* coupon RPCs
 - `billing_internal.saas_refunds`: no API role holds USAGE on schema billing_internal; written only by billing_internal.refund_request / settle_refund (platform.refund_payment, the refund jobs)
 - `ops.jobs`: no API role holds USAGE on schema ops

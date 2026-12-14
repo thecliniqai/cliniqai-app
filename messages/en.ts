@@ -118,12 +118,35 @@ export const en = {
       access_ended: "Access ended",
       unknown: "Not available",
       data_safe: "Your clinic's data is safe. Nothing has been deleted.",
-      renewal: "Renewal and data export will open on this page soon.",
+      // CLQ-23 (SUB §8.2, §7.2 item 3): renew, check, export and invoices on the locked page.
+      plan: "Plan",
+      amount_due: "Amount due",
+      due_on: "Due on",
+      pay_title: "Pay and restart AutoPay",
+      pay_body:
+        "One payment restarts your plan: AutoPay is set up again and the first month is charged now. Your clinic opens as soon as the payment is confirmed.",
+      pay_button: "Pay {amount} and restart AutoPay",
+      owner_only: "Only the clinic owner can pay or download the clinic's data. Ask the owner to sign in.",
+      no_renewal: "This subscription can't be renewed from here. Contact support.",
     },
     locked_staff: {
       title: "Your clinic's subscription is inactive",
-      body: "Your clinic's subscription is inactive; contact the owner.",
+      body: "Your clinic's subscription is inactive. Contact your clinic owner.",
       clinic: "Clinic",
+    },
+    // CLQ-23 (SUB §6.2 grace, §6.3 T3/T4): the payment-due banner and the status check.
+    payment_due: {
+      title: "Your payment didn't go through",
+      body: "{amount} ({base} + GST) was due on {due}. Access continues until {until}.",
+      body_no_due: "{amount} ({base} + GST) is due. Access continues until {until}.",
+      pay_now: "Pay now and restart AutoPay",
+      owner_only: "Ask the clinic owner to pay.",
+      check_status: "Check payment status",
+      checking: "Checking…",
+      status_unchanged: "No payment has arrived yet. If money was debited, it shows here within a few minutes.",
+      status_throttled: "Checked a moment ago. Try again in a few seconds.",
+      status_paid: "Payment received. Your plan is active.",
+      pending: "A payment is already being confirmed. Use Check payment status in a minute.",
     },
     onboarding: {
       title: "Finish setting up your clinic",

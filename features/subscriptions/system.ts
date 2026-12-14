@@ -74,7 +74,7 @@ export async function beginCheckout(
   return { ok: false, reason: "failed" };
 }
 
-export type SyncOutcome = "applied" | "noop" | "stale" | "unknown_subscription" | "refused" | "failed";
+export type SyncOutcome = "applied" | "noop" | "stale" | "unknown_subscription" | "refused" | "replaced" | "failed";
 
 /** Fetch the clinic's stored provider subscription and apply it (T1 on an authenticated mandate). */
 export async function syncCheckout(tenantId: string): Promise<SyncOutcome> {
@@ -94,7 +94,7 @@ export async function syncCheckout(tenantId: string): Promise<SyncOutcome> {
     }
     const outcome = (data as { outcome?: string } | null)?.outcome;
     log.info({ event: "billing.checkout.synced", reason: logWord(outcome ?? "none") });
-    return (["applied", "noop", "stale", "unknown_subscription", "refused"] as const).find((o) => o === outcome) ?? "failed";
+    return (["applied", "noop", "stale", "unknown_subscription", "refused", "replaced"] as const).find((o) => o === outcome) ?? "failed";
   } catch (error) {
     log.warn({ event: "billing.checkout.sync_failed", code: errorTag(error) });
     return "failed";
@@ -108,7 +108,15 @@ export type OwnerCommandResult = { ok: true; data: Record<string, unknown> } | {
  * caller's resolved session context, never from input). Refusals come back by their fixed P0001 reason.
  */
 export async function ownerCommand(
-  action: "cancel" | "begin_replacement" | "complete_replacement" | "pending" | "replacement_terms",
+  action:
+    | "cancel"
+    | "begin_replacement"
+    | "complete_replacement"
+    | "pending"
+    | "replacement_terms"
+    | "claim_replacement"
+    | "release_claim"
+    | "status_check",
   tenantId: string,
   actorId: string,
   args: Record<string, unknown> = {},
@@ -126,6 +134,63 @@ export async function ownerCommand(
     return { ok: false, reason };
   }
   return { ok: true, data: (data ?? {}) as Record<string, unknown> };
+}
+
+/**
+ * CLQ-23 "Check payment status" (SUB §6.3 T4/T8, late success): provider truth for the session's clinic, never client state.
+ * 1. a PENDING replacement subscription (the owner paid, but the checkout handler never reached the server) is fetched and, when the
+ *    provider has it authenticated or charged, completed (`billing_sync_apply_system` → sync_apply → complete_replacement; the
+ *    database cross-checks notes.tenant_id and the stored pending id);
+ * 2. the stored subscription is fetched and applied (a late retry that succeeded: T4, or T8 after the lock), and its latest payment
+ *    recorded (the GST invoice), as the billing.sync job would.
+ * Answers the replaced subscription to cancel at the provider (the cancel is also queued for billing.housekeeping).
+ */
+export async function refreshFromProvider(
+  tenantId: string,
+  pendingSubscriptionId: string | null,
+): Promise<{ outcome: SyncOutcome | "none"; replaced: { oldSubscriptionId: string; atCycleEnd: boolean } | null }> {
+  const now = billingNow();
+  let replaced: { oldSubscriptionId: string; atCycleEnd: boolean } | null = null;
+  try {
+    if (pendingSubscriptionId) {
+      const pending = await fetchProviderSnapshot(getBillingProvider(), pendingSubscriptionId, now);
+      if (pending.status === "authenticated" || pending.status === "active") {
+        const { data, error } = await db().rpc("billing_sync_apply_system", {
+          p_snapshot: pending as never,
+          p_event_id: null as never,
+          p_now: now.toISOString(),
+        });
+        if (error) log.warn({ event: "billing.status_check.pending_failed", code: errorTag(error) });
+        const d = (data ?? {}) as { outcome?: string; old_subscription_id?: string | null; old_at_cycle_end?: boolean };
+        if (d.outcome === "replaced" && typeof d.old_subscription_id === "string" && d.old_subscription_id !== pendingSubscriptionId) {
+          replaced = { oldSubscriptionId: d.old_subscription_id, atCycleEnd: d.old_at_cycle_end === true };
+        }
+      }
+    }
+    const subscriptionId = await storedSubscriptionId(tenantId);
+    if (!subscriptionId) return { outcome: "unknown_subscription", replaced };
+    const snapshot = await fetchProviderSnapshot(getBillingProvider(), subscriptionId, now);
+    const { data, error } = await db().rpc("billing_sync_apply_system", {
+      p_snapshot: snapshot as never,
+      p_event_id: null as never,
+      p_now: now.toISOString(),
+    });
+    if (error) {
+      log.warn({ event: "billing.status_check.sync_failed", code: errorTag(error) });
+      return { outcome: "failed", replaced };
+    }
+    const recorded = await db().rpc("billing_record_payment_system", { p_snapshot: snapshot as never, p_now: now.toISOString() });
+    if (recorded.error) log.warn({ event: "billing.status_check.payment_record_failed", code: errorTag(recorded.error) });
+    const outcome = (data as { outcome?: string } | null)?.outcome;
+    log.info({ event: "billing.status_check.synced", reason: logWord(outcome ?? "none") });
+    return {
+      outcome: (["applied", "noop", "stale", "unknown_subscription", "refused", "replaced"] as const).find((o) => o === outcome) ?? "failed",
+      replaced,
+    };
+  } catch (error) {
+    log.warn({ event: "billing.status_check.failed", code: errorTag(error) });
+    return { outcome: "failed", replaced };
+  }
 }
 
 /** Marks a queued provider cancel done (13B-08a; the cancel happened at the provider). */
