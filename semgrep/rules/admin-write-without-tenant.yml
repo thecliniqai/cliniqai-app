@@ -1,0 +1,30 @@
+# V2-14 F-6 (14a review M4; SVP §2 rule 3; SEC-05): the write half of `admin-query-without-tenant`. In the service-role
+# modules (ADR-0005 allow-list) an `update` or `delete` bypasses RLS, so without `.eq("tenant_id", …)` (or a primary-key
+# `.eq("id", …)` of a row the job or event names) it can change every clinic's rows. A deliberate cross-tenant write
+# carries `// nosemgrep: admin-write-without-tenant -- <reason>`.
+rules:
+  - id: admin-write-without-tenant
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Service-role `$OP` of `$T` without `.eq("tenant_id", …)` or a primary-key `.eq("id", …)` in the chain (SEC-05). Add
+      the filter, or mark a deliberate cross-tenant write with `// nosemgrep: admin-write-without-tenant -- <reason>`.
+    paths:
+      include:
+        - "/lib/jobs/**"
+        - "/features/*/system.ts"
+        - "/app/api/jobs/**"
+        - "/app/api/webhooks/**"
+        - "/app/api/v1/**"
+        - "/lint-fixtures/semgrep/admin-write-without-tenant.ts"
+    patterns:
+      - pattern-either:
+          - pattern: $DB.from($T).update(...)
+          - pattern: $DB.from($T).delete(...)
+          - pattern: $DB.schema($S).from($T).update(...)
+          - pattern: $DB.schema($S).from($T).delete(...)
+      - pattern: $DB.$FROM(...).$OP(...)
+      - pattern-not-inside: $Q.eq("tenant_id", ...)
+      - pattern-not-inside: $Q.eq("id", ...)
+      - pattern-not-inside: $Q.in("id", ...)
+      - pattern-not-inside: "$Q.match({..., tenant_id: $V, ...})"

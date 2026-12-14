@@ -189,12 +189,14 @@ select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000401', 'b11b0000-0000
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000401', 'b11b0000-0000-4000-8000-00000000040a',
   pg_temp.audit_sql('dpdp.patient_erasure')),
   'denied:AUDIT_ACTION_FORBIDDEN', 'an erasure event for a patient who is not erased is refused, even for the owner');
+-- 000204 (ADV-01): the soft delete is the owner path's write (the DPDP commands run as the owner); a patients:edit holder can no
+-- longer set is_deleted / status through the API (review_fixes_14.test.sql), so the fixture marks the patient erased directly.
+update public.patients set is_deleted = true, status = 'erased' where id = 'b11b0000-0000-4000-8000-000000004001';
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000404', 'b11b0000-0000-4000-8000-00000000040a',
-  'update public.patients set is_deleted = true, status = ''erased'' where id = ''b11b0000-0000-4000-8000-000000004001''; '
-  || pg_temp.audit_sql('dpdp.patient_erasure', '{"status":"erased","retention_policy":"NMC_REGULATION_1.3.1_3_YEAR_MANDATE"}'),
+  pg_temp.audit_sql('dpdp.patient_erasure', '{"status":"erased","retention_policy":"NMC_REGULATION_1.3.1_3_YEAR_MANDATE"}'),
   $$select count(*)::text from public.audit_logs where action = 'dpdp.patient_erasure'
      and entity_id = 'b11b0000-0000-4000-8000-000000004001'$$),
-  '1', 'after the soft delete, a patients:edit holder records the erasure (erasePatientRecord''s order)');
+  '1', 'after the soft delete, a patients:edit holder records the erasure');
 select is(pg_temp.as_user('b11b0000-0000-4000-8000-000000000401', 'b11b0000-0000-4000-8000-00000000040a',
   pg_temp.audit_sql('auth.session_revoked')),
   'denied:AUDIT_ACTION_FORBIDDEN', 'auth.');

@@ -11,6 +11,7 @@
  * patterns are kept, so nothing typed by the caller is logged or stored). Answers `{ ok }` only, never a message or
  * anything stored. A key repeated within a minute on this instance is dropped without a log line (C L-1); the first
  * report refused by the per-instance daily key cap writes one `observability.sink.client_cap_reached` line (C L-2).
+ * V2-14 000203: at most 10 reports a minute per user (`client_error.user`), the rest dropped silently (`{ ok: true }`).
  */
 import { z } from "zod";
 import { resolveServiceContext } from "@/lib/auth/context";
@@ -26,6 +27,7 @@ import {
 } from "@/lib/observability/client-render-event";
 import { admitToSink, sendErrorEvent } from "@/lib/observability/sink";
 import { markAction } from "@/lib/observability/db-timing";
+import { enforce } from "@/lib/rate-limit/limit";
 
 // Unknown keys (a `message`, `tenant_id`, …) are stripped: only the two fields below reach the event builder.
 const reportSchema = z.object({
@@ -37,6 +39,10 @@ export async function reportClientRenderError(report: { name: string; route: str
   await markAction("observability.report_client_render_error");
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return { ok: false };
+  // V2-14 000203 (06-04a): 10 reports a minute per user (`client_error.user`); over it the report is dropped silently (the
+  // boundary has nothing to show, and a render-error loop or a scripted caller must not fill the sink).
+  const limit = await enforce(resolved.ctx.db, "client_error.user");
+  if (!limit.ok) return { ok: true };
   const parsed = reportSchema.safeParse(report);
   if (!parsed.success) return { ok: false };
 

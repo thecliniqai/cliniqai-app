@@ -614,6 +614,8 @@ export interface RouteCall {
   body?: unknown;
   /** Sent as `application/x-www-form-urlencoded` instead of a JSON `body` (03-12b sign-out form). */
   form?: Record<string, string>;
+  /** V2-14 F-1: sent as-is (no JSON encoding, no default content type): malformed and non-JSON bodies. */
+  raw?: string;
 }
 
 export interface RouteResult {
@@ -652,8 +654,9 @@ export async function callRoute(
   const access: string[] = [];
   slot.client = recordingClient(client, access);
   const canHaveBody = !["GET", "HEAD"].includes(c.method);
-  const hasForm = call.form !== undefined && canHaveBody;
-  const hasBody = !hasForm && call.body !== undefined && canHaveBody;
+  const hasRaw = call.raw !== undefined && canHaveBody;
+  const hasForm = !hasRaw && call.form !== undefined && canHaveBody;
+  const hasBody = !hasRaw && !hasForm && call.body !== undefined && canHaveBody;
   const contentType: Record<string, string> = hasForm
     ? { "content-type": "application/x-www-form-urlencoded" }
     : hasBody
@@ -664,7 +667,7 @@ export async function callRoute(
     // V2-12A 12A-02: every call comes from its own synthetic client address, so the public-token legs never share the
     // `public.token_ip` bucket (30 a minute per address); a leg may still set its own.
     headers: { "x-forwarded-for": uniqueSyntheticIp(), ...contentType, ...(call.headers ?? {}) },
-    body: hasForm ? new URLSearchParams(call.form).toString() : hasBody ? JSON.stringify(call.body) : undefined,
+    body: hasRaw ? call.raw : hasForm ? new URLSearchParams(call.form).toString() : hasBody ? JSON.stringify(call.body) : undefined,
   });
   try {
     const res = await handler(req, { params: Promise.resolve(call.params ?? {}) });
@@ -1202,6 +1205,43 @@ export async function rumIngestRouteLegs(slot: RequestSlot, c: RouteCase, world:
   return out;
 }
 
+
+/**
+ * `csp-report` route (V2-14 F-1): anonymous by design. Refusals (a wrong content type 415; oversize 413, declared or read;
+ * malformed JSON and an unknown shape 400) answer a fixed body that echoes nothing of the input; every leg, accepted or
+ * refused, signed out or with a member's session, touches nothing through the request client (no session is read), sets
+ * no cookie and is `no-store`; an accepted report (either format) is 204 with no body. What is stored, and the limiter,
+ * are tests/security/csp-report-route.spec.ts.
+ */
+export async function cspReportRouteLegs(slot: RequestSlot, c: RouteCase, world: GuardWorld): Promise<Violation[]> {
+  const out: Violation[] = [];
+  const marker = "guard-csp-echo-7d1f";
+  const doc = `http://localhost:3000/r/${marker}?token=${marker}`;
+  const legacy = JSON.stringify({ "csp-report": { "document-uri": doc, "blocked-uri": "inline", "effective-directive": "script-src-elem" } });
+  const batch = JSON.stringify([{ type: "csp-violation", url: doc, body: { documentURL: doc, blockedURL: `https://evil.example/${marker}?q=${marker}`, effectiveDirective: "img-src" } }]);
+  const check = (leg: string, r: RouteResult, status: number[]) => {
+    out.push(...expectStatus(c, leg, r, status), ...expectNoAccess(c, leg, r), ...expectNoIds(c, leg, r), ...expectNoB(c, leg, r, world));
+    if (r.body.includes(marker)) out.push(routeV(c, leg, "the response echoes the report"));
+    if (r.headers.get("set-cookie")) out.push(routeV(c, leg, "sets a cookie"));
+    if (!/\bno-store\b/.test(r.headers.get("cache-control") ?? "")) out.push(routeV(c, leg, "no Cache-Control: no-store"));
+  };
+  const legs: Array<[string, object, RouteCall, number[]]> = [
+    ["report-uri report, signed out", anonClient(), { raw: legacy, headers: { "content-type": "application/csp-report" } }, [204]],
+    ["Reporting API batch, signed out", anonClient(), { raw: batch, headers: { "content-type": "application/reports+json" } }, [204]],
+    ["report with a member's session", world.roles.receptionist.client, { raw: legacy, headers: { "content-type": "application/csp-report" } }, [204]],
+    ["wrong content type", anonClient(), { raw: legacy, headers: { "content-type": "text/plain" } }, [415]],
+    ["malformed JSON", anonClient(), { raw: `{"csp-report": ${marker}`, headers: { "content-type": "application/csp-report" } }, [400]],
+    ["unknown shape", anonClient(), { raw: JSON.stringify({ marker }), headers: { "content-type": "application/json" } }, [400]],
+    ["oversize body", anonClient(), { raw: JSON.stringify({ "csp-report": { pad: marker.repeat(2000) } }), headers: { "content-type": "application/csp-report" } }, [413]],
+    ["oversize declared length", anonClient(), { raw: legacy, headers: { "content-type": "application/csp-report", "content-length": "999999" } }, [413]],
+  ];
+  for (const [leg, client, call, status] of legs) {
+    const r = await callRoute(slot, client, c, call);
+    check(leg, r, status);
+    if (status[0] === 204 && r.body !== "") out.push(routeV(c, leg, `a 204 with a body: ${brief(r.body)}`));
+  }
+  return out;
+}
 
 /**
  * 09E-14a (finding A): a read made for another clinic than the session's (the `x-clinicos-tenant` header names tenant B, a tab left open across a

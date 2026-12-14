@@ -91,6 +91,11 @@ insert into auth.sessions (id, user_id, created_at, updated_at, aal) values
   ('c5050000-0000-4000-8000-00000000d004', 'c5050000-0000-4000-8000-000000000109', now(), now(), 'aal1'),
   ('c5050000-0000-4000-8000-00000000d005', 'c5050000-0000-4000-8000-000000000106', now(), now() - interval '1 day', 'aal1');
 update auth.sessions set not_after = now() - interval '1 hour' where id = 'c5050000-0000-4000-8000-00000000d005';
+-- V2-14 000201 (D-9): the acting owners hold a live session whose id is their user id (exec_as sends it as session_id); recent
+-- authentication now also requires a live session.
+insert into auth.sessions (id, user_id, created_at, updated_at, aal) values
+  ('c5050000-0000-4000-8000-000000000101', 'c5050000-0000-4000-8000-000000000101', now(), now(), 'aal1'),
+  ('c5050000-0000-4000-8000-000000000401', 'c5050000-0000-4000-8000-000000000401', now(), now(), 'aal1');
 insert into auth.refresh_tokens (token, user_id, session_id, revoked, created_at, updated_at) values
   ('c505-synthetic-rt-1', 'c5050000-0000-4000-8000-000000000302', 'c5050000-0000-4000-8000-00000000d001', false, now(), now()),
   ('c505-synthetic-rt-2', 'c5050000-0000-4000-8000-000000000302', 'c5050000-0000-4000-8000-00000000d002', false, now(), now()),
@@ -107,7 +112,7 @@ declare
 begin
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims',
-    case when p_user is null then '' else (jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', jsonb_build_array(jsonb_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint))) || p_claims)::text end, true);
+    case when p_user is null then '' else (jsonb_build_object('sub', p_user, 'session_id', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', jsonb_build_array(jsonb_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint))) || p_claims)::text end, true);
   perform set_config('request.headers',
     case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
   begin

@@ -184,6 +184,13 @@ export const specialtyDataSchema = z.discriminatedUnion("specialty", [
 export type SpecialtyData = z.infer<typeof specialtyDataSchema>;
 
 /**
+ * V2-14 (09B S-4, migration 000201): the empty specialty data a visit starts with. The draft schemas accept it or one of the
+ * {@link specialtyDataSchema} shapes, nothing else (the catch-all `z.record` arm is gone); `save_consultation_draft` checks the
+ * same shapes in SQL (`private.specialty_data_ok`).
+ */
+export const emptySpecialtyDataSchema = z.object({}).strict();
+
+/**
  * Follow-up schedule recommendation schema.
  */
 export const followUpSchema = z.object({
@@ -204,7 +211,7 @@ export const saveConsultationDraftSchema = z.object({
   clinical_notes: z.string().nullable().optional(),
   specialty: z.enum(["general_physician", "dental", "pediatrics"]).default("general_physician"),
   specialty_data: z
-    .union([specialtyDataSchema, z.record(z.string(), z.unknown())])
+    .union([specialtyDataSchema, emptySpecialtyDataSchema])
     .nullable()
     .optional(),
   investigations_advised: z.array(z.string()).default([]),
@@ -233,7 +240,7 @@ export const draftPatchSchema = z
     vitals: vitalsSchema.nullable(),
     chief_complaints: z.array(chiefComplaintItemSchema),
     clinical_notes: z.string().nullable(),
-    specialty_data: z.union([specialtyDataSchema, z.record(z.string(), z.unknown())]).nullable(),
+    specialty_data: z.union([specialtyDataSchema, emptySpecialtyDataSchema]).nullable(),
     investigations_advised: z.array(z.string()),
     advice: z.array(z.string()),
     specialty: z.enum(["general_physician", "dental", "pediatrics"]),

@@ -11,7 +11,7 @@
 --   6. the slots equal public.available_slots for each (doctor, date) of a 25-case table: one rule, asserted.
 -- Every call runs under the real principal. The file rolls back. Synthetic data only.
 begin;
-select plan(87);
+select plan(88);
 
 insert into auth.users (id, email) values
   ('c1300000-0000-4000-8000-000000000101', 'c130-owner-a@example.test'),
@@ -262,12 +262,16 @@ select is(pg_temp.range_slots('105', '103', pg_temp.d(5)), pg_temp.slots_of('105
 select is(pg_temp.range_slots('105', '102', pg_temp.d(3)), '[]', 'slots 16: doctor 1 on Thursday (off): none');
 select is(pg_temp.range_slots('105', '101', pg_temp.d(-35)), pg_temp.slots_of('105', '101', pg_temp.d(-35)), 'slots 17: the owner on a day in the past: none on either side');
 select is(pg_temp.range_slots('105', '101', current_date), pg_temp.slots_of('105', '101', current_date), 'slots 18: the owner today: the slots that have started are left out on both sides');
--- Case 19 records a finding of the slot rule itself (private.available_slots_core, 000103; not changed here): on the spring-forward Sunday a shift across the missing
--- hour makes a slot whose end is before its start (02:30 EST .. 03:00 EDT) and tstzrange raises 22000. available_slots raises it today; schedule_range raises the same
--- (one rule): the range read fails for such a clinic and range exactly as the old per-day reads failed. Asia/Kolkata has no daylight saving. 09E-NOTES, PO question.
-select is(pg_temp.range('501', date '2031-03-09', date '2031-03-09', true, 'c1300000-0000-4000-8000-00000000000d'), 'error:22000',
-  'slots 19: New York, the spring-forward Sunday with a shift across the missing hour: the range read raises 22000 ...');
-select is(pg_temp.slots_of('501', '501', date '2031-03-09', 'America/New_York'), 'error:22000', 'slots 19b: ... exactly as public.available_slots does (the same rule)');
+-- Case 19 (09E N7, fixed in 000203): on the spring-forward Sunday a shift across the missing hour used to make a slot whose end is before
+-- its start (02:30 EST .. 03:00 EDT) and tstzrange raised 22000, failing the whole range read and available_slots. The grid now keeps only
+-- slots whose local start exists and whose range is not empty: the gap has no slots, the rest of the day is listed (one rule on both sides).
+-- Asia/Kolkata has no daylight saving.
+select is(pg_temp.range_slots('501', '501', date '2031-03-09', 'c1300000-0000-4000-8000-00000000000d'), '[[60, 30], [90, 30], [180, 30], [210, 30]]',
+  'slots 19: New York, the spring-forward Sunday with a shift across the missing hour: no error; nothing starts 02:00-02:59; 01:00, 01:30, 03:00, 03:30 listed');
+select is(pg_temp.slots_of('501', '501', date '2031-03-09', 'America/New_York'), '[[60, 30], [90, 30], [180, 30], [210, 30]]',
+  'slots 19b: ... and public.available_slots lists the same (the same rule)');
+select is(pg_temp.range('501', date '2031-03-09', date '2031-03-09', true, 'c1300000-0000-4000-8000-00000000000d') like 'error:%', false,
+  'slots 19c: the range read of that day answers without an error');
 select is(pg_temp.range_slots('501', '501', date '2031-03-16', 'c1300000-0000-4000-8000-00000000000d'), pg_temp.slots_of('501', '501', date '2031-03-16', 'America/New_York'),
   'slots 20: New York, an ordinary Sunday');
 select is(pg_temp.range_slots('501', '501', date '2031-03-16', 'c1300000-0000-4000-8000-00000000000d'), '[[60, 30], [90, 30], [120, 30], [150, 30], [180, 30], [210, 30]]',

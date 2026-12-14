@@ -152,6 +152,15 @@ export type RouteGuardKind =
    */
   | { kind: "rum-ingest" }
   /**
+   * V2-14 F-1: the CSP violation report endpoint `POST /api/csp-report`, anonymous by design (the browser posts reports). A
+   * wrong content type 415, an oversize body 413 (declared or read), a malformed or unknown-format body 400, all with a
+   * fixed body that echoes nothing, no request-client data access and nothing stored; a valid report (either format) 204
+   * with no body, `no-store` and no cookie, also when sent with a member's session (no session is read); counted per
+   * client address in its own key space of `public.token_ip` (tests/security/csp-report-route.spec.ts: the stored row
+   * carries no query or path, the 31st report in the window is refused and stores nothing).
+   */
+  | { kind: "csp-report" }
+  /**
    * V2-09e 09E-04 (T-09E-05): the live state `GET /api/live/state`. No session 401; a signed-in user with no membership 403 (membership lookup only); any
    * active member of the clinic, whatever the role, answers 200 with `no-store` and a body of exactly `versions` (the four domains, numbers) and `access`;
    * a forged `?tenant=` / `?tenantId=` naming tenant B changes nothing and nothing of tenant B is in the response; its only data access beyond the
@@ -211,6 +220,8 @@ export const D14_RATE_LIMITED_ROUTES: Readonly<Record<string, AppRateLimitPolicy
   "app/api/reschedule/[token]/route.ts#GET": "public.token_ip",
   "app/api/reschedule/[token]/route.ts#POST": "public.token_ip",
   "app/api/session-status/route.ts#GET": "session.status",
+  // V2-14 F-1: per address, in its own key space (`csp-report:<address>`, lib/security/csp-report.ts).
+  "app/api/csp-report/route.ts#POST": "public.token_ip",
 };
 
 export const D14_RATE_LIMITED_ACTIONS: Readonly<Record<string, AppRateLimitPolicyName>> = {
@@ -218,6 +229,8 @@ export const D14_RATE_LIMITED_ACTIONS: Readonly<Record<string, AppRateLimitPolic
   "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
   "features/staff/actions.ts#resendInvite": "invite.tenant",
   "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+  // V2-14 000203 (06-04a): client render-error reports per user, dropped silently when over.
+  "features/observability/actions.ts#reportClientRenderError": "client_error.user",
 };
 
 /** V2-12A 12A-02: the rate-limit policy each limited action enforces (the action rows' `rateLimit`; see {@link D14_RATE_LIMITED_ACTIONS}). */
@@ -226,6 +239,8 @@ export const ACTION_RATE_LIMITS: Readonly<Record<string, AppRateLimitPolicyName>
   "features/staff/actions.ts#inviteStaffMemberAction": "invite.tenant",
   "features/staff/actions.ts#resendInvite": "invite.tenant",
   "features/queue/actions.ts#searchTodayQueueForPalette": "palette.user",
+  // V2-14 000203 (06-04a): client render-error reports per user, dropped silently when over.
+  "features/observability/actions.ts#reportClientRenderError": "client_error.user",
 };
 
 export const ACTION_GUARDS: Record<string, ActionGuard> = {
@@ -654,6 +669,8 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   // V2-06 06-06 (R-16, R-21): the installed app's session/access/version poll; the tenant comes from the session only.
   // V2-09e 09E-02 (R-20): real-user timings; any active member of a clinic, closed-list samples only, nothing identifying stored.
   "app/api/rum/route.ts#POST": { kind: "rum-ingest" },
+  // V2-14 F-1 (P1-18, D-4 report-to): anonymous CSP violation reports into ops.error_events (closed vocabulary, no URL stored).
+  "app/api/csp-report/route.ts#POST": { kind: "csp-report", rateLimit: "public.token_ip" },
   // V2-09e 09E-04 (R-18): the clinic's versions and access level; any active member, numbers and one word, nothing identifying.
   "app/api/live/state/route.ts#GET": { kind: "live-state", keys: ["versions", "access"], domains: ["schedule", "queue", "billing", "settings"] },
   "app/api/session-status/route.ts#GET": { kind: "session-status", keys: ["deploymentId", "accessLevel", "redirect"], rateLimit: "session.status" },

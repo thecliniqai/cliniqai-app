@@ -279,32 +279,36 @@ describe("ZipWriter: refusals", () => {
 });
 
 describe("ZipWriter: memory", () => {
-  it("streams a 64 MB entry with RSS growth well under the entry size", async () => {
+  // V2-14 close: this used to bound the worker's RSS growth (< 64 MB). RSS counts garbage the GC has not collected yet and
+  // whatever else the worker does, so a full run failed it by 1.5 MB (68681728 vs 67108864) with nothing retained. The
+  // property is now measured directly: at every 1 MB input block, the bytes taken in minus the compressed bytes already
+  // handed to the sink (what the writer can be holding) stay under 4 MB, and the sink has received output before the
+  // input ends (it streams; it does not buffer the entry).
+  it("streams a 64 MB entry: never holds more than 4 MB between input and sink", async () => {
     const block = pseudoRandom(1024 * 1024, 99);
+    let bytes = 0;
+    let fed = 0;
+    let maxInFlight = 0;
+    let sunkBeforeLastBlock = 0;
     async function* sixtyFourMb(): AsyncGenerator<Uint8Array> {
       for (let i = 0; i < 64; i++) {
         await Promise.resolve();
+        maxInFlight = Math.max(maxInFlight, fed - bytes);
+        if (i === 63) sunkBeforeLastBlock = bytes;
+        fed += block.length;
         yield block;
       }
     }
-    let bytes = 0;
     const writer = new ZipWriter(async (chunk) => {
       await Promise.resolve();
       bytes += chunk.length;
     });
-    const before = process.memoryUsage().rss;
-    let peak = before;
-    const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage().rss)), 5);
-    try {
-      const result = await writer.addEntry("big.bin", sixtyFourMb());
-      await writer.finish();
-      peak = Math.max(peak, process.memoryUsage().rss);
-      expect(result.size).toBe(64 * 1024 * 1024);
-      expect(bytes).toBe(writer.bytesWritten);
-      expect(bytes).toBeGreaterThan(64 * 1024 * 1024); // random data does not compress: everything went through the sink
-    } finally {
-      clearInterval(timer);
-    }
-    expect(peak - before).toBeLessThan(64 * 1024 * 1024);
+    const result = await writer.addEntry("big.bin", sixtyFourMb());
+    await writer.finish();
+    expect(result.size).toBe(64 * 1024 * 1024);
+    expect(bytes).toBe(writer.bytesWritten);
+    expect(bytes).toBeGreaterThan(64 * 1024 * 1024); // random data does not compress: everything went through the sink
+    expect(sunkBeforeLastBlock).toBeGreaterThan(32 * 1024 * 1024);
+    expect(maxInFlight).toBeLessThan(4 * 1024 * 1024);
   }, 60_000);
 });

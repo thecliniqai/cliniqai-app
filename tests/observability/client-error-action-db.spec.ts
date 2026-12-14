@@ -22,6 +22,7 @@ import { CLIENT_KEYS, CLIENT_KEYS_PER_DAY, CLIENT_REPEAT_WINDOW_MS, resetClientK
 import { resetSinkFloodState } from "@/lib/observability/sink";
 import { LOCAL_ERROR_INGEST_KEY } from "../setup/test-env";
 import { psql } from "../helpers/sql";
+import { clearBucket } from "../helpers/rate-limit";
 import { createUnlinkedUser, seedTenantWithOwner } from "../helpers/tenants";
 
 const slot = vi.hoisted((): { client: unknown } => ({ client: null }));
@@ -71,10 +72,13 @@ const logged = () =>
   [...vi.mocked(process.stdout.write).mock.calls, ...vi.mocked(process.stderr.write).mock.calls].map((c) => String(c[0])).join("");
 
 let ownerClient: unknown;
+let ownerId: string;
 let outsiderClient: unknown;
 
 beforeAll(async () => {
-  ownerClient = (await seedTenantWithOwner(`Client Error Spec ${TAG}`)).client;
+  const owner = await seedTenantWithOwner(`Client Error Spec ${TAG}`);
+  ownerClient = owner.client;
+  ownerId = owner.userId;
   outsiderClient = (await createUnlinkedUser()).client;
 });
 
@@ -82,6 +86,9 @@ beforeEach(() => {
   psql(`delete from ops.error_events where ${CLEAN}`);
   resetSinkFloodState();
   resetClientKeyState();
+  // V2-14 000203: the per-user limiter (10 a minute) is proven in tests/security/rate-limit-guard.spec.ts; each case here
+  // starts with an empty bucket so the de-dupe and cap rules are what it observes.
+  clearBucket("client_error.user", ownerId);
   vi.stubEnv("ERROR_INGEST_KEY", LOCAL_ERROR_INGEST_KEY);
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -167,11 +174,16 @@ describe("reportClientRenderError → ops.error_events", () => {
   it("C L-2: the first report over the instance's daily key cap writes one counter line; later ones write nothing", async () => {
     vi.stubEnv("ERROR_INGEST_KEY", undefined); // the counting is per instance; no rows needed
     const keys = CLIENT_KEYS;
-    for (const key of keys.slice(0, CLIENT_KEYS_PER_DAY)) expect(await reportClientRenderError(key)).toEqual({ ok: true });
+    // The per-instance cap counts more reports than one user's per-minute budget (client_error.user): empty the bucket first.
+    const report = async (key: (typeof keys)[number]) => {
+      clearBucket("client_error.user", ownerId);
+      return reportClientRenderError(key);
+    };
+    for (const key of keys.slice(0, CLIENT_KEYS_PER_DAY)) expect(await report(key)).toEqual({ ok: true });
     const capLines = () => logged().split("\n").filter((l) => l.includes('"event":"observability.sink.client_cap_reached"'));
     expect(capLines()).toEqual([]);
     for (const key of keys.slice(CLIENT_KEYS_PER_DAY, CLIENT_KEYS_PER_DAY + 3)) {
-      expect(await reportClientRenderError(key)).toEqual({ ok: true });
+      expect(await report(key)).toEqual({ ok: true });
     }
     expect(capLines()).toHaveLength(1);
     expect(JSON.parse(capLines()[0]!)).toMatchObject({ count: CLIENT_KEYS_PER_DAY });

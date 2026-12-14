@@ -25,10 +25,10 @@ multi-role staff, dc31063f). Remaining: V2-14 (G5), V2-15 (G6) and V2-16 (G7), w
 
 ## Current Position
 
-Phase: 14 (V2-14) and 15 (V2-15) in progress, about one third each (lanes 14a PR #22 and 15a PR #21 merged); 16 (V2-16) not started.
+Phase: 14 (V2-14): PR-2 open, awaiting G5 (PO); 15 (V2-15) in progress, about one third (lane 15a PR #21 merged); 16 (V2-16) not started.
 Plan: PR-1 "Quick wins" (CI R4 Playwright container, 000200 CLQ-16 reminder-limit lock, docs) -> PR-2 V2-14 close (G5) -> PR-3 V2-15
 code (production readiness) -> PR-4 signup polish (blocked on the PO's mock approval).
-Status: PR-1 in flight on v2/phase-14-quick-wins. After PR-3, G6 waits on the PO's account work (Razorpay KYC has the longest lead).
+Status: PR-2 open, awaiting G5 (PO) on v2/phase-14-close (PO list in .planning/phases/14-security-verification/14-SUMMARY.md); PR-1 (v2/phase-14-quick-wins) before it. After PR-3, G6 waits on the PO's account work (Razorpay KYC has the longest lead).
 Last activity: 2026-12-12 — PR-1 built (CI ~28 min wall since PR #58: 6 e2e shards, 3 Vitest shards, docs-only skip).
 
 ## Performance Metrics

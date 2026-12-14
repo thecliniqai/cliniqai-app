@@ -65,3 +65,50 @@ Opus reviewer, fresh context, read-only, on dfbf7550: 0 Critical, 0 High, 5 Medi
 | F-5 | Header spec over the full guard-manifest route list (today: page, token page, `/api`, worker variants, signed-in pages); CSP collector on contexts made outside the fixture | 14-03 |
 | F-6 | Semgrep rule widening: `.or($VAR)` with taint, destructured/`tenantId` action params, variable RPC names and table writes for billing, update/delete in service-role modules | 14-05 |
 | F-7 | Vendor a reviewed snapshot of the Semgrep community packs | 14-05 |
+
+## PR-2 V2-14 close (batch)
+
+Branch `v2/phase-14-close` (PR into `feature/v2`), on top of 14a (PR #22) and PR-1 (000200). The batch lead is Claude under the CTO
+delegation; the PO approves G5.
+
+### Lane structure
+
+Five lanes ran in parallel worktrees, each with its own local stack at a port offset (lane stacks at offsets 500-900, never 0, so
+the default stack stayed free). Notes per lane are in `lanes/`.
+
+| Lane | Scope | Notes |
+|---|---|---|
+| B1 | Generated authZ matrix (access level `none`, all CLQ-19 role sets, platform surface, `billing_internal` sweep) | `lanes/14-B1-NOTES.md` |
+| B2 | Abuse suite (webhook forgery, coupons, refunds, AI gating and prompt injection, no AI purchase) and authenticated ZAP nightly | `lanes/14-B2-NOTES.md` |
+| B3 | DB fixes: migrations 000201 and 000202, registries | `lanes/14-B3-NOTES.md` |
+| B4 | App hardening: `/api/csp-report`, header spec, Semgrep widening and vendored packs, limiters, Dependabot cooldown | `lanes/14-B4-NOTES.md` |
+| B5 | Auth verification (D-9 liveness, D5 baseline, deadlock, Today `max_rows`, S-10, invite resend) and triage rows SEC-14-019..036 | `lanes/14-B5-NOTES.md` |
+| Integration, fix round | Merge on the lead stack (000203), then 000204 for the adversarial review, coverage gate, route ceiling | `lanes/14-INTEGRATION-NOTES.md`, `lanes/14-FIXROUND-NOTES.md` |
+
+### Batch decisions (lead and lanes)
+
+| # | Decision | Why |
+|---|---|---|
+| D-15-1 | The authZ matrix extends the existing generator (`scripts/gen-authz-pgtap.ts`, source `tests/authz/table-matrix.ts`) instead of the new files the plan named (D-B1-1). | The SQL was already generated from one source; moving it would churn every importer for no coverage gain. |
+| D-15-2 | Every matrix principal gets an `auth.sessions` row and `session_id` in its claims, plus revoked-session cells (I-2, B3-14). | D-9 session liveness in the database means claims without a live session are refused. |
+| D-15-3 | D-9 scope: `private.assert_session_live()` raises `SESSION_REVOKED` only when there is a user and the session is not live; `private.recent_auth_ok` asks `session_is_live()` at both levels (B3-11). | One change covers every recent-auth command; a call without a user keeps its own actor-check answer. |
+| D-15-4 | The invite resend cap uses `invitations.token_version` (`token_version > 3` raises RATE_LIMITED) (B3-12). | No new column, limiter bucket or action change; it holds for direct RPC calls. |
+| D-15-5 | `/api/csp-report` reuses the `public.token_ip` policy (30 a minute, own key space `csp-report:<address>`, fail closed) (B4-2). | No SQL, no shared budget with token pages. |
+| D-15-6 | Coverage is enforced in the merged CI `test` job by `coverage-summary.mjs --enforce` (80 % lines / 70 % branches per domain, a domain with no matched files fails, a missing summary fails). Deviation from 14-PLAN D-5, which said "thresholds in `vitest.config.ts`". | Per-shard thresholds would fail falsely: each shard sees only part of the code. Floors are unchanged. |
+| D-15-7 | Consult route-JS ceiling `/consultation/[id]` = 480.5 kB gzip, enforced by `--enforce-ceilings` (fails over the ceiling or when the route is missing from the build). Budgets for other routes stay report-only until V2-15. | D-7: block growth now; cuts later. |
+| D-15-8 | ADV-01/02: `REVOKE UPDATE` on `patients` and `tenants`, then column grants for what the app writes, plus BEFORE UPDATE lifecycle guard triggers as a second layer (000204). | Control plus defence in depth; the grants mirror today's writers, and a new editable column needs a grant with its feature. |
+| D-15-9 | ADV-03 is fixed in `public.ops_ingest_error` (CSP fingerprints get their own cap and counter); ADV-04 revokes EXECUTE from PUBLIC and anon on five `private.*` functions; ADV-05 pins the vendored hashes in the script. | Cheapest correct place for each. |
+| D-15-10 | The vitest worker RPC timeout (`Errors 1 error`, exit 1 with all tests passing) was measured, not guessed: the longest event-loop stall was 74.5 s in `backup-roundtrip-db.spec.ts` (`spawnSync`); the lint-gate hypothesis was ruled out. Long child processes in specs now run async. | birpc's 60 s timer fires on a loop that never turns. |
+| D-15-11 | A parity-fixture leftover (the diagnosis parity spec left global fixtures) broke pgTAP on a shared stack; the spec now removes its fixtures. | Found in the re-check round. |
+| D-15-12 | SEC-14-B3-06 / SEC-14-035: Vault least privilege is not revocable from a migration (grants come from `supabase_admin`); recorded as a proposed risk acceptance, not changed. | B3-9. |
+
+### Forward items still open
+
+| # | Item | Owner |
+|---|---|---|
+| F-5b | L11: the CSP violation collector covers only the fixture context; 16 specs open `browser.newContext()`. Proposal: a test-scoped auto fixture wrapping `browser.newContext`. | V2-15 e2e |
+| F-6b | Upsert coverage in the `admin-write-without-tenant` rule (update and delete are covered). | V2-15 |
+| F-7b | p/secrets is not vendored: its rule file trips gitleaks (private-key example, slack-webhook-url example). Needs a gitleaks path allowlist for `semgrep/vendor/secrets.yml`, which the PO must approve. Until then CI reads p/secrets from the registry. | PO, then V2-15 |
+| F-8 | D-7 cheap consult cuts were not done: the ceiling is enforced, the bundle was not reduced. | V2-15 |
+| F-3 | SARIF retention (1 year): done at close by the lead (copy into the phase evidence); not part of this notes commit. | lead |
+| F-9 | `/offline` re-purge, NEW-01 audit trigger, `regprocedure` column, dev-dependency highs: see `docs/v2/RISK_REGISTER.md` RR-11, RR-14, RR-16, RR-17. | PO / V2-15 |

@@ -12,8 +12,10 @@ import { publicEnv } from "@/lib/env";
 import { Database } from "@/lib/db/types";
 import { addMemberToTenant, seedTenantWithOwner, seededUserPassword, type SeededTenant } from "../../helpers/tenants";
 import { totpCode } from "../../helpers/totp";
+import { LOCAL_MAILPIT_API_URL } from "../../setup/test-env";
 
-const MAILPIT = "http://127.0.0.1:54324";
+// The local stack's Mailpit (lane-aware: 54324 + CLINICOS_LANE_PORT_OFFSET).
+const MAILPIT = LOCAL_MAILPIT_API_URL;
 const SUPABASE_URL = publicEnv.NEXT_PUBLIC_SUPABASE_URL;
 const PUBLISHABLE_KEY = publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 

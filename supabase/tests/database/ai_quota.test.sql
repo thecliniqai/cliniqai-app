@@ -12,6 +12,15 @@
 -- Synthetic data only; every probe and the file roll back.
 begin;
 select plan(41);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 -- Fixtures -----------------------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -67,7 +76,7 @@ begin
   begin
     if p_setup is not null then execute p_setup; end if;
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'session_id', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers', '', true);
     if p_user is null then set local role anon; else set local role authenticated; end if;
     execute p_sql into v_out;
@@ -281,7 +290,7 @@ select is(pg_temp.val_as('a1d00000-0000-4000-8000-000000000105',
   $$ with u as (update public.patients set objected_at = now() - interval '1 year', objection_recorded_by = 'a1d00000-0000-4000-8000-000000000101'
                  where id = 'a1d00000-0000-4000-8000-000000001001' returning 1) select count(*)::text from u $$, null,
   $$ select (ai_processing_objected, objected_at is null, objection_recorded_by is null)::text from public.patients where id = 'a1d00000-0000-4000-8000-000000001001' $$),
-  '(f,t,t)', 'the stamp columns cannot be written directly (recomputed from the flag)');
+  'denied:permission denied for table patients', 'the stamp columns cannot be written directly (000204: no column grant; the trigger recomputes them from the flag)');
 select is(pg_temp.val_as('a1d00000-0000-4000-8000-000000000202',
   $$ with u as (update public.patients set ai_processing_objected = true where id = 'a1d00000-0000-4000-8000-000000001001' returning 1)
      select count(*)::text from u $$),

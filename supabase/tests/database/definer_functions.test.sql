@@ -15,6 +15,15 @@
 -- Synthetic data only; every probe and the file roll back.
 begin;
 select plan(112);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 -- 000166 (12B, D-4) ships ai.scribe killed; the gate legs below need it on (rolled back with the file).
 update public.platform_settings set ai_features = ai_features || '{"ai.scribe": true}'::jsonb where id;
 
@@ -101,7 +110,7 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'session_id', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     perform set_config('storage.allow_delete_query', 'true', true);
@@ -131,7 +140,7 @@ begin
   begin
     perform set_config('request.jwt.claim.sub', '', true);
     perform set_config('request.jwt.claims',
-      case when p_user is null then '' else json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
+      case when p_user is null then '' else json_build_object('sub', p_user, 'session_id', p_user, 'role', 'authenticated', 'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text end, true);
     perform set_config('request.headers',
       case when p_header is null then '' else json_build_object('x-clinicos-tenant', p_header)::text end, true);
     if p_user is null then set local role anon; else set local role authenticated; end if;
@@ -294,6 +303,7 @@ insert into c2c_definer values
   ('private.visit_revisions_actor_guard', 'internal', 'trigger: amendment author, database snapshot and number (000068/000075, 05-11a/05-11d)'),
   ('private.step_create_invoice', 'internal', 'step: the visit''s live invoice or a new one; called by create_invoice and collect_payment after their guard block, no API grant (000096, 07-02)'),
   ('private.step_sign_consultation', 'internal', 'step: the sign-off body (visit, prescriptions, audit, outbox); called by sign_consultation after its guard block, no API grant (000097, 07-01)'),
+  ('public.record_vitals', 'bound', 'p_tenant_id = active clinic with vitals:edit; the visit and its notes row are looked up (and locked) in that clinic only, a restricted patient''s visit hidden from the caller reads as not found (000201, V2-14, 09B S-3)'),
   ('public.save_consultation_draft', 'bound', 'p_tenant_id = active clinic with consultations:edit; the visit and its notes row are locked in that clinic only; a sealed, completed or cancelled visit is DRAFT_LOCKED and a stale expected version DRAFT_CONFLICT (000112, 09B-01, R-3)'),
   ('public.change_prescription', 'bound', 'p_tenant_id = active clinic with prescriptions:edit; the visit is locked in that clinic only; every updated or removed item is an item of the visit''s latest header; a sealed, completed or cancelled visit is DRAFT_LOCKED (000117, 09C-01, R-2)'),
   ('public.add_invoice_item', 'bound', 'p_tenant_id = active clinic with billing:collect; the invoice is locked in that clinic only; stale version ROW_CHANGED after the replay; INVOICE_LOCKED once any payment exists (000142, 10-03, D-4)'),
@@ -483,7 +493,7 @@ select set_eq(
     'public.start_consultation:authenticated', 'public.complete_visit:authenticated', 'public.register_patient:authenticated', 'private.visits_status_transition_guard:', 'private.today_signal_send:', 'private.clinic_bump:', 'private.clinic_versions_seed:', 'private.cv_visits_insert:', 'private.cv_visits_update:', 'private.cv_queue_tokens:', 'private.cv_clinical_notes_update:', 'private.cv_invoices_insert:', 'private.cv_invoices_update:', 'private.cv_invoice_items:', 'private.cv_payments:', 'private.cv_schedule_blocks:', 'private.cv_waitlist_entries:', 'private.cv_memberships_change:', 'private.cv_memberships_update:', 'private.cv_tenants_update:', 'private.cv_tenant_subscriptions_update:', 'private.billing_ledger_from_subscription:', 'private.billing_lock_side_effects:', 'private.clinic_creation_verdict:', 'public.save_billing_profile:authenticated', 'public.my_billing_overview:authenticated', 'public.my_clinic_creation_eligibility:authenticated', 'public.mark_signup_completed:authenticated','private.cv_patients_update:', 'private.cv_patients_delete:', 'private.cv_follow_ups_change:', 'private.cv_follow_ups_update:', 'private.reference_catalogue_bump:',
     'public.sign_consultation:authenticated', 'public.reopen_visit_for_amendment:authenticated',
     'public.finalize_visit_amendment:authenticated', 'public.check_in_visit:authenticated',
-    'private.step_sign_consultation:', 'private.step_check_in:', 'public.save_consultation_draft:authenticated', 'public.change_prescription:authenticated', 'public.record_patient_allergies:authenticated', 'public.repeat_visit_plan:authenticated', 'private.step_start_consultation:',
+    'private.step_sign_consultation:', 'private.step_check_in:', 'public.save_consultation_draft:authenticated', 'public.record_vitals:authenticated', 'public.change_prescription:authenticated', 'public.record_patient_allergies:authenticated', 'public.repeat_visit_plan:authenticated', 'private.step_start_consultation:',
     'public.add_invoice_item:authenticated', 'public.update_invoice_item:authenticated', 'public.remove_invoice_item:authenticated', 'public.set_invoice_discount:authenticated',
     'private.invoice_lines_open:', 'private.invoice_lines_result:',
     'public.cancel_invoice:authenticated', 'public.refund_payment:authenticated', 'public.void_invoice:authenticated',
@@ -512,8 +522,8 @@ select set_eq(
     'public.cancel_clinic_deletion:authenticated', 'private.clear_deletion_request_on_restore:',
     'public.tenant_export_system:service_role', 'public.tenant_lifecycle_system:service_role', 'public.backup_request_report_system:service_role',
     'public.storage_deletion_claim_system:service_role', 'public.storage_deletion_finish_system:service_role',
-    'private.retention_execute:', 'private.execute_privacy_request:', 'private.restricted_lookup:anon,authenticated,service_role',
-    'private.retention_active:anon,authenticated,service_role'
+    'private.retention_execute:', 'private.execute_privacy_request:', 'private.restricted_lookup:authenticated,service_role',
+    'private.retention_active:authenticated,service_role'
   ]::text[],
   'every definer function has exactly its expected EXECUTE grantees (anon only for the token, probe and ingest paths)'
 );
@@ -703,7 +713,7 @@ insert into c2c_access values
   ('public.reschedule_visit', 'refuses'), ('public.cancel_visit', 'refuses'), ('public.mark_no_show', 'refuses'),
   ('public.confirm_appointment', 'refuses'), ('public.add_to_waitlist', 'refuses'), ('public.promote_waitlist_entry', 'refuses'),
   ('public.available_slots', 'refuses'), ('public.slot_board', 'refuses'), ('public.slot_check', 'refuses'), ('public.find_patient_duplicates', 'refuses'),
-  ('public.start_consultation', 'refuses'), ('public.save_consultation_draft', 'refuses'), ('public.change_prescription', 'refuses'), ('public.record_patient_allergies', 'refuses'), ('public.repeat_visit_plan', 'refuses'), ('public.complete_visit', 'refuses'),
+  ('public.start_consultation', 'refuses'), ('public.save_consultation_draft', 'refuses'), ('public.record_vitals', 'refuses'), ('public.change_prescription', 'refuses'), ('public.record_patient_allergies', 'refuses'), ('public.repeat_visit_plan', 'refuses'), ('public.complete_visit', 'refuses'),
   ('public.add_invoice_item', 'refuses'), ('public.update_invoice_item', 'refuses'), ('public.remove_invoice_item', 'refuses'), ('public.set_invoice_discount', 'refuses'), ('public.register_patient', 'refuses'),
   ('public.cancel_invoice', 'refuses'), ('public.refund_payment', 'refuses'), ('public.void_invoice', 'refuses'), ('public.void_patient_document', 'refuses'),
   ('public.suspend_member', 'refuses'), ('public.set_member_roles', 'refuses'), ('public.reactivate_member', 'refuses'), ('public.transfer_ownership', 'refuses'), ('private.team_member_auth', 'refuses'),
