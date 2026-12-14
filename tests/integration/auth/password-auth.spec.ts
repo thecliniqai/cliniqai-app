@@ -18,8 +18,10 @@ import { AUTH_MESSAGES, completeReset, requestReset, signIn } from "@/features/a
 import { setNewPassword } from "@/features/auth/service";
 import { addMemberToTenant, seedTenantWithOwner, seededUserPassword, type SeededTenant } from "../../helpers/tenants";
 import { getAdminClient } from "../../helpers/supabase-admin";
+import { LOCAL_MAILPIT_API_URL } from "../../setup/test-env";
 
-const MAILPIT = "http://127.0.0.1:54324";
+// The local stack's Mailpit (lane-aware: 54324 + CLINICOS_LANE_PORT_OFFSET).
+const MAILPIT = LOCAL_MAILPIT_API_URL;
 const INGEST_WAIT_MS = 1_500;
 
 // ---------------------------------------------------------------------------------------------------------------

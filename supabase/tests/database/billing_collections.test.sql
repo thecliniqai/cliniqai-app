@@ -13,6 +13,15 @@
 -- Every call runs under the real principal. The file rolls back. Synthetic data only.
 begin;
 select plan(47);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 insert into auth.users (id, email) values
   ('c1440000-0000-4000-8000-000000000101', 'c144-owner-a@example.test'),
@@ -70,7 +79,7 @@ insert into public.invoice_refunds (id, tenant_id, invoice_id, amount, payment_m
 create function pg_temp.as_user(p_user text, p_sql text, p_active text default 'a') returns text language plpgsql as $f$
 declare v_out text;
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', ('c1440000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', ('c1440000-0000-4000-8000-000000000' || p_user)::uuid, 'session_id', ('c1440000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated')::text, true);
   perform set_config('request.headers', json_build_object('x-clinicos-tenant', ('c1440000-0000-4000-8000-00000000000' || p_active)::uuid)::text, true);
   begin
     set local role authenticated;

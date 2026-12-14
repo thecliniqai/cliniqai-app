@@ -13,7 +13,12 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { parseArgs, parseDiagnostics, runDiagnostics, SQL_FILE } from "../../scripts/db/diagnostics.mjs";
-import { psqlFile } from "../helpers/sql";
+import { localDbContainer, psqlFile } from "../helpers/sql";
+import { lanePortOffset } from "../setup/test-env";
+
+// The local stack's db port and container (a lane stack shifts the port and renames the project; offset 0 = 54322 /
+// supabase_db_clinicos), as scripts/db/diagnostics.mjs reads them from supabase/config.toml.
+const DB_PORT = 54322 + lanePortOffset();
 
 class Sink {
   text = "";
@@ -59,11 +64,11 @@ describe("db:diagnostics target guard (T-05-22)", () => {
 
   it("a loopback --db-url on the local db port is accepted; the query runs in the local container, read only", () => {
     const d = deps({ DOCKER_HOST: "unix:///var/run/docker.sock" });
-    expect(runDiagnostics(["--label", "probe", "--db-url", "postgresql://postgres@127.0.0.1:54322/postgres"], d as never)).toBe(0);
+    expect(runDiagnostics(["--label", "probe", "--db-url", `postgresql://postgres@127.0.0.1:${DB_PORT}/postgres`], d as never)).toBe(0);
     expect(d.spawnSync).toHaveBeenCalledTimes(1);
     const [cmd, args] = d.spawnSync.mock.calls[0] as unknown as [string, string[]];
     expect(cmd).toBe("docker");
-    expect(args.slice(0, 3)).toEqual(["exec", "-i", "supabase_db_clinicos"]);
+    expect(args.slice(0, 3)).toEqual(["exec", "-i", localDbContainer()]);
     expect(args).toContain("begin transaction isolation level repeatable read read only");
     expect(args.at(-1)).toBe("rollback");
     expect(d.writeFile).toHaveBeenCalledTimes(1);
@@ -73,7 +78,7 @@ describe("db:diagnostics target guard (T-05-22)", () => {
   });
 
   it("parseArgs takes --label=… and --out-dir", () => {
-    expect(parseArgs(["--label=before-05-03", "--out-dir", "out"], 54322)).toEqual({ ok: true, label: "before-05-03", outDir: "out" });
+    expect(parseArgs(["--label=before-05-03", "--out-dir", "out"], DB_PORT)).toEqual({ ok: true, label: "before-05-03", outDir: "out" });
   });
 });
 

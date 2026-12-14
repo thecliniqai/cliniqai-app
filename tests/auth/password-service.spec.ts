@@ -39,7 +39,12 @@ function fakeAuth(
     signOut: vi.fn(async () => ({ error: overrides.signOutError ?? null })),
   };
   // 09D-01a (R-S): `session_is_live` (the database's liveness check); live unless the case says otherwise.
-  const rpc = vi.fn(async () => overrides.live ?? { data: true, error: null });
+  // V2-14 SEC-14-020: change password also spends the re-authentication buckets (`rate_limit_hit`); allowed here.
+  const rpc = vi.fn(async (fn?: string) =>
+    fn === "rate_limit_hit"
+      ? { data: [{ allowed: true, remaining: 9, reset_at: new Date(Date.now() + 600_000).toISOString() }], error: null }
+      : (overrides.live ?? { data: true, error: null }),
+  );
   return { db: { auth, rpc } as unknown as Pick<SupabaseClient, "auth" | "rpc">, auth, rpc };
 }
 

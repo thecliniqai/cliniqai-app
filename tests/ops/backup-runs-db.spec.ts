@@ -72,8 +72,9 @@ describe("ops.backup_runner_stale() (dead-man for the scheduler, R-41)", () => {
       "rollback",
     ]);
   const secret = "select vault.create_secret('http://127.0.0.1:3100/api/jobs/run', 'jobs_runner_url') is not null";
-  const run = (minutesAgo: number, ok: boolean) =>
-    `insert into ops.job_runner_runs (worker, source, started_at, finished_at, ok) values ('drill-probe', 'test', now() - interval '${minutesAgo} minutes', now() - interval '${minutesAgo} minutes', ${ok})`;
+  // V2-14 000201: only scheduler (pg_cron) passes count, as runner_stale since 04-07b.
+  const run = (minutesAgo: number, ok: boolean, source = "pg_cron") =>
+    `insert into ops.job_runner_runs (worker, source, started_at, finished_at, ok) values ('drill-probe', '${source}', now() - interval '${minutesAgo} minutes', now() - interval '${minutesAgo} minutes', ${ok})`;
 
   it("is false while no runner is configured (no jobs_runner_url in Vault), even with no runner pass", () => {
     expect(probe([])).toEqual(["f"]);
@@ -86,6 +87,10 @@ describe("ops.backup_runner_stale() (dead-man for the scheduler, R-41)", () => {
 
   it("is false when a configured runner finished ok within 15 minutes", () => {
     expect(probe([secret, run(2, true)])).toEqual(["t", "f"]);
+  });
+
+  it("V2-14 000201: a recent ok pass that pg_cron did not trigger (manual, test) does not clear it", () => {
+    expect(probe([secret, run(2, true, "manual"), run(1, true, "test")])).toEqual(["t", "t"]);
   });
 
   it("is executable by no API role and pins an empty search_path", () => {

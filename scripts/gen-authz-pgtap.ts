@@ -2,7 +2,11 @@
  * Authorisation matrix generator (V2-05 05-01b, rulings R-17, R-42; `npm run authz:gen`).
  *
  * Reads the single source `tests/authz/table-matrix.ts` and writes, deterministically (fixed order, no timestamps):
- *   - supabase/tests/database/authz_matrix.test.sql       one pgTAP cell per principal x target x operation;
+ *   - supabase/tests/database/authz_matrix.test.sql       one pgTAP cell per principal x target x operation (principals
+ *     at full access); authz_matrix_access.test.sql the same for principals in a locked/onboarding/none clinic (V2-14);
+ *   - supabase/tests/database/authz_surfaces.test.sql     V2-14 (D-3): platform.* and its public wrappers x callers
+ *     (tenant sessions, aal1, revoked admin, aal2 control), and the billing_internal sweep as anon and authenticated;
+ *   - supabase/tests/database/access_lock_rls.test.sql    the 05-10a locked/onboarding/none sweep over the live catalogue;
  *   - supabase/tests/database/authz_completeness.test.sql the catalogue equals the matrix's targets (`set_eq`), no
  *     policy calls a legacy membership helper, and every public table grants `anon`/`authenticated` exactly the
  *     privileges its matrix row needs (05-02c grants hardening);
@@ -31,6 +35,10 @@ import {
   accessOf,
   accessSql,
   activeMemberships,
+  BILLING_INTERNAL_CALLERS,
+  PLATFORM_CALLERS,
+  PLATFORM_FUNCTIONS,
+  PLATFORM_USERS,
   OPS,
   primaryRole,
   rolesOf,
@@ -39,8 +47,11 @@ import {
   TENANT_IDS,
   q,
   targetName,
+  type AccessLevel,
   type Op,
   type MemberRole,
+  type PlatformCaller,
+  type PlatformRule,
   type Principal,
   type Row,
   type Rule,
@@ -56,6 +67,8 @@ export const COMPLETENESS_SQL = "supabase/tests/database/authz_completeness.test
 export const MATRIX_MD = ".planning/phases/05-db-authorisation-entitlements/AUTHZ-MATRIX.md";
 /** 05-10a (SUB-02, acceptance 8, RLS and storage half): the locked/onboarding sweep over the live catalogue. */
 export const ACCESS_LOCK_SQL = "supabase/tests/database/access_lock_rls.test.sql";
+/** V2-14 (14-03 steps 1 and 3, D-3): the platform surface and billing_internal from tenant sessions and aal1. */
+export const SURFACES_SQL = "supabase/tests/database/authz_surfaces.test.sql";
 
 export type Outcome = "1" | "0" | "ok" | "denied";
 
@@ -120,10 +133,15 @@ export function admits(rule: Rule, p: Principal, t: Target, row: Row): boolean {
       return tenant !== null && activeMemberships(p)[tenant] !== undefined;
     }
     case "billing": {
-      // 05-10a: authz.billing_tenant_ids admits a full, locked or onboarding clinic (every level the matrix uses).
+      // 05-10a: authz.billing_tenant_ids admits a full, locked or onboarding clinic; V2-14: never a `none` (purged) one.
       const tenant = rowTenant(t, row, rule.tenantColumn);
       const roles = tenant ? activeMemberships(p)[tenant] : undefined;
-      return tenant !== null && activeTenant(p) === tenant && (roles?.includes("owner") === true || roles?.includes("admin") === true);
+      return (
+        tenant !== null &&
+        activeTenant(p) === tenant &&
+        accessOf(p, tenant) !== "none" &&
+        (roles?.includes("owner") === true || roles?.includes("admin") === true)
+      );
     }
     case "full": {
       // 05-10a: authz.full_tenant_ids admits the active clinic only while its access level is `full`.
@@ -228,14 +246,45 @@ export function cellSql(t: Target, op: Op): { setup: string | null; sql: string 
 
 /** 05-10a: the access-level statement of a principal (null when every clinic is `full`). */
 export function principalAccessSql(p: Principal): string | null {
-  const entries = Object.entries(p.access ?? {}) as [TenantKey, "locked" | "onboarding"][];
+  const entries = Object.entries(p.access ?? {}) as [TenantKey, Exclude<AccessLevel, "full">][];
   if (entries.length === 0) return null;
   if (entries.length > 1) throw new Error(`${p.id}: one non-full clinic per principal`);
   return accessSql(entries[0][0], entries[0][1]);
 }
 
-function claimsOf(p: Principal): string {
-  return p.userId ? JSON.stringify({ sub: p.userId, role: "authenticated" }) : "";
+/**
+ * V2-14 D-9 (000201): every principal signs in with a live session. Its `auth.sessions` row (id = the user id, inserted
+ * by baseFixtures) is named in the claims, so the matrix reflects a real session (`public.session_is_live()` holds on the
+ * api_keys update and webhook_subscriptions delete policies). REVOKED_SESSION_CELLS covers a session that has ended.
+ */
+function claimsOf(p: Principal, sessionId: string | null | undefined = p.userId): string {
+  return p.userId ? JSON.stringify({ sub: p.userId, role: "authenticated", session_id: sessionId }) : "";
+}
+
+/** A session id with no `auth.sessions` row: "sign out everywhere" ended it, the JWT is still unexpired (D-9). */
+export const REVOKED_SESSION_ID = "a5a00000-0000-4000-8000-00000000dead";
+
+/**
+ * V2-14 D-9: the policies that also require a live session (000201 `AND public.session_is_live()`). For each, the
+ * principals admitted with their live session are re-run with REVOKED_SESSION_ID and must see no row (RLS filters, 0).
+ */
+export const REVOKED_SESSION_CELLS: readonly { table: string; op: Op }[] = [
+  { table: "api_keys", op: "update" },
+  { table: "webhook_subscriptions", op: "delete" },
+];
+
+export function revokedSessionCells(): Cell[] {
+  const out: Cell[] = [];
+  for (const { table, op } of REVOKED_SESSION_CELLS) {
+    const target = TARGETS.find((t) => t.kind === "table" && t.schema === "public" && t.table === table);
+    if (!target) throw new Error(`no target public.${table}`);
+    for (const principal of PRINCIPALS) {
+      if (principal.access || !principal.userId) continue;
+      if (expectedOutcome(target, op, principal) !== "1") continue;
+      out.push({ target, op, principal, expected: "0" });
+    }
+  }
+  return out;
 }
 
 function headersOf(p: Principal): string {
@@ -273,6 +322,10 @@ function baseFixtures(): string[] {
     "insert into auth.users (id, email) values\n" +
       [...users].map(([uid, name]) => `  ('${uid}', 'authz-${name.replace(/_/g, "-")}@example.test')`).join(",\n") +
       ";",
+  );
+  // V2-14 D-9: one live session per user (id = user id), named by claimsOf.
+  lines.push(
+    "insert into auth.sessions (id, user_id) values\n" + [...users.keys()].map((uid) => `  ('${uid}', '${uid}')`).join(",\n") + ";",
   );
   // Clinic B is listed in the referral directory (05-06): the referral fixture and insert cells name it as the
   // in-network target, which the directory trigger refuses for an unlisted clinic.
@@ -385,12 +438,32 @@ begin
 end;
 $fn$;`;
 
-export function matrixSql(): string {
-  const all = cells();
+/**
+ * V2-14: the cells are split over two files by principal (one transaction each): the cell cost grows with the number of
+ * subtransactions already in the transaction, so one 16k-cell file took 2.4x the time of the two halves.
+ *   - authz_matrix.test.sql: every principal at full access (roles, CLQ-19 role sets, removed/suspended, other clinic,
+ *     anon, the dual member);
+ *   - authz_matrix_access.test.sql: every principal acting in a clinic A that is locked, onboarding or none (05-10a, D-3).
+ */
+export const MATRIX_ACCESS_SQL = "supabase/tests/database/authz_matrix_access.test.sql";
+export const MATRIX_SHARDS: readonly { file: string; what: string; principals: (p: Principal) => boolean }[] = [
+  { file: MATRIX_SQL, what: "principals at full access", principals: (p) => !p.access },
+  { file: MATRIX_ACCESS_SQL, what: "principals in a locked, onboarding or none (purged) clinic A", principals: (p) => !!p.access },
+];
+
+export function matrixSql(shard: (typeof MATRIX_SHARDS)[number] = MATRIX_SHARDS[0]): string {
+  const all = cells().filter((c) => shard.principals(c.principal));
+  const revoked = shard === MATRIX_SHARDS[0] ? revokedSessionCells() : [];
+  const principals = PRINCIPALS.filter(shard.principals);
   const out: string[] = [];
-  out.push(HEADER(`${all.length} cells: ${TARGETS.length} targets x ${OPS.length} operations x ${PRINCIPALS.length} principals.`));
+  out.push(
+    HEADER(
+      `${all.length} cells: ${TARGETS.length} targets x ${OPS.length} operations x ${principals.length} ${shard.what}\n` +
+        `-- (the other principals: ${MATRIX_SHARDS.filter((s) => s !== shard).map((s) => s.file.replace(/^.*\//, "")).join(", ")}).`,
+    ),
+  );
   out.push("begin;");
-  out.push(`select plan(${all.length});`);
+  out.push(`select plan(${all.length + revoked.length});`);
   out.push("");
   out.push("-- Base fixtures: principals, clinics A and B, memberships (the dual member is a doctor in A, a receptionist in B;");
   out.push("-- 05-05: a removed owner and a suspended doctor of A, both with a valid JWT; 05-10a: the access-level principals");
@@ -416,6 +489,19 @@ export function matrixSql(): string {
     }, ${dollar(sql)}, ${lit(c.op)}`;
     const call = access === null ? `pg_temp.authz_cell(${args})` : `pg_temp.authz_cell_at(${dollar(access)}, ${args})`;
     out.push(`select is(${call}, ${lit(c.expected)}, ${lit(`${name} ${c.op}: ${c.principal.label}`)});`);
+  }
+  if (revoked.length > 0) {
+    out.push("");
+    out.push("-- V2-14 D-9 (000201): the same principals with a session that has ended (no auth.sessions row) see no row.");
+    for (const c of revoked) {
+      const { setup, sql } = cellSql(c.target, c.op);
+      const args = `${lit(c.principal.dbRole)}, ${lit(claimsOf(c.principal, REVOKED_SESSION_ID))}, ${lit(headersOf(c.principal))}, ${
+        setup === null ? "null" : dollar(setup)
+      }, ${dollar(sql)}, ${lit(c.op)}`;
+      out.push(
+        `select is(pg_temp.authz_cell(${args}), ${lit(c.expected)}, ${lit(`${targetName(c.target)} ${c.op}: ${c.principal.label}, revoked session`)});`,
+      );
+    }
   }
   out.push("");
   out.push("select * from finish();");
@@ -532,7 +618,18 @@ export function matrixMd(): string {
     "Generated by `scripts/gen-authz-pgtap.ts` from `tests/authz/table-matrix.ts` (V2-05 05-01b, R-17). Do not edit: change",
   );
   lines.push("the matrix and run `npm run authz:gen`. Every cell below is one pgTAP assertion in");
-  lines.push("`supabase/tests/database/authz_matrix.test.sql`, run against a synthetic tenant-A row.");
+  lines.push("`supabase/tests/database/authz_matrix.test.sql` (principals at full access) or `authz_matrix_access.test.sql`");
+  lines.push("(principals in a locked, onboarding or none clinic A), run against a synthetic tenant-A row. The platform surface");
+  lines.push("and `billing_internal` (V2-14, D-3) are at the end, from `authz_surfaces.test.sql`.");
+  lines.push("");
+  const all = cells();
+  const surface = platformCells();
+  lines.push(
+    `Cells: ${all.length} table/storage cells (${TARGETS.length} targets x ${OPS.length} operations x ${PRINCIPALS.length} principals: ` +
+      `${all.filter((c) => !c.principal.access).length} at full access, ${all.filter((c) => !!c.principal.access).length} at locked/onboarding/none), ` +
+      `${surface.length} platform cells (${Object.keys(PLATFORM_FUNCTIONS).length} functions x ${PLATFORM_CALLERS.length} callers), and the ` +
+      `billing_internal sweep (${BILLING_INTERNAL_CALLERS.length} principals x functions and tables, from the live catalogue).`,
+  );
   lines.push("");
   lines.push("Legend: `Y` admitted (row visible / inserted / affected) · `-` filtered by RLS (0 rows) · `X` refused with 42501");
   lines.push("(no privilege, RLS WITH CHECK or a guard trigger).");
@@ -544,6 +641,9 @@ export function matrixMd(): string {
   lines.push("the helpers, so a removed or suspended member is refused every cell with a still-valid JWT (acceptance 4).");
   lines.push("Access level (05-10a, SUB-02, acceptance 8): the `*_locked` and `*_onboarding` principals see clinic A locked or");
   lines.push("onboarding; only `member` (tenants, own memberships) and `billing` (owner/admin: subscriptions) rules still admit them.");
+  lines.push("V2-14 (D-3): the `*_none` principals see clinic A purged (`none`, the tombstone): only the `member` rules admit (the");
+  lines.push("billing rows go too; memberships themselves are deleted at purge, SUB §6.6). Every CLQ-19 role set (two or more of");
+  lines.push("admin, doctor, nurse and receptionist; owner is never combined) is a principal; permissions are the union of the roles.");
   lines.push("");
   lines.push("Principals:");
   lines.push("");
@@ -561,6 +661,33 @@ export function matrixMd(): string {
   lines.push("Notes:");
   lines.push("");
   for (const t of TARGETS) if (t.note) lines.push(`- \`${targetName(t)}\`: ${t.note}`);
+  lines.push("");
+  lines.push("## Platform surface (V2-14, `authz_surfaces.test.sql`)");
+  lines.push("");
+  lines.push("Every `platform.*` function, every `public` wrapper that calls one, and `public.is_platform_admin()`, called with NULL");
+  lines.push("arguments by each caller. Legend: `X` refused with 42501 · `Y` admitted (returned, or failed on its NULL input after the");
+  lines.push("gate) · `v` a value is asserted (`whoami`: `{\"admin\": false}` for a non-admin; `isAdmin`: true only for the aal2 admin) ·");
+  lines.push("blank: not applicable (`p_actor` callers only for `platform.*` functions that take arguments).");
+  lines.push("");
+  lines.push("Callers:");
+  lines.push("");
+  for (const c of PLATFORM_CALLERS) lines.push(`- \`${c.id}\`: ${c.label}`);
+  lines.push("");
+  lines.push(`| Function | Rule | ${PLATFORM_CALLERS.map((c) => `\`${c.id}\``).join(" | ")} |`);
+  lines.push(`|---|---|${PLATFORM_CALLERS.map(() => "---").join("|")}|`);
+  for (const [fn, rule] of Object.entries(PLATFORM_FUNCTIONS)) {
+    const row = PLATFORM_CALLERS.map((c) => {
+      const cell = surface.find((x) => x.fn === fn && x.caller === c);
+      if (!cell) return "";
+      return cell.expected === "denied" ? "X" : cell.expected === "admitted" ? "Y" : "v";
+    });
+    lines.push(`| \`${fn}\` | ${rule} | ${row.join(" | ")} |`);
+  }
+  lines.push("");
+  lines.push("`billing_internal`: every function is CALLED and every table is touched (select, insert, update, delete) as " +
+    BILLING_INTERNAL_CALLERS.map((id) => `\`${id}\``).join(" and ") +
+    "; each attempt must fail with 42501 (SUB §6.2 exposure rules, acceptance 9). The sweep reads the live catalogue, so a new");
+  lines.push("function or table is covered without an entry in the matrix.");
   return lines.join("\n") + "\n";
 }
 
@@ -577,7 +704,7 @@ function principalById(id: string): Principal {
   return p;
 }
 
-function withAccess(p: Principal, level: "full" | "locked" | "onboarding"): Principal {
+function withAccess(p: Principal, level: AccessLevel): Principal {
   return level === "full" ? p : { ...p, id: `${p.id}_${level}`, access: { A: level } };
 }
 
@@ -607,13 +734,14 @@ export function visibleObjects(p: Principal): number {
 
 export function accessLockSql(): string {
   const A = TENANT_IDS.A;
-  const levels = ["full", "locked", "onboarding"] as const;
+  const levels = ["full", "locked", "onboarding", "none"] as const;
   const storageTargets = TARGETS.filter(
     (t): t is Extract<Target, { kind: "storage" }> => t.kind === "storage" && t.insertObject.includes(A),
   );
   const tests: string[] = [];
-  const allowedLocked = (id: string) =>
-    ["owner_a", "admin_a"].includes(id)
+  // V2-14: at `none` (purged) only the `member` rules admit, for every role (no billing row either).
+  const allowedLocked = (id: string, level: "locked" | "onboarding" | "none") =>
+    level !== "none" && ["owner_a", "admin_a"].includes(id)
       ? "billing_profiles,clinic_versions,memberships,saas_invoices,saas_payments,subscription_events,tenant_deletion_requests,tenant_exports,tenant_subscriptions,tenants"
       : "clinic_versions,memberships,tenants";
   for (const id of LOCK_ROLES) {
@@ -621,16 +749,16 @@ export function accessLockSql(): string {
     for (const level of levels) {
       const p = withAccess(base, level);
       const expected = visibleTables(p).join(",") + `|storage:${visibleObjects(p)}`;
-      if (level !== "full" && expected !== `${allowedLocked(id)}|storage:0`) {
-        throw new Error(`access_lock_rls: ${p.id} expected ${expected}, the lock rule says ${allowedLocked(id)}|storage:0`);
+      if (level !== "full" && expected !== `${allowedLocked(id, level)}|storage:0`) {
+        throw new Error(`access_lock_rls: ${p.id} expected ${expected}, the lock rule says ${allowedLocked(id, level)}|storage:0`);
       }
       const what =
         level === "full"
           ? `control: ${base.label} with A full sees its tenant-A rows`
-          : `${base.label} with A ${level}: only ${allowedLocked(id).replace(/,/g, ", ")}; no storage object`;
+          : `${base.label} with A ${level}: only ${allowedLocked(id, level).replace(/,/g, ", ")}; no storage object`;
       tests.push(`select is(pg_temp.lock_view(${lit(level)}, '${base.userId}'), ${lit(expected)}, ${lit(what)});`);
     }
-    for (const level of ["locked", "onboarding"] as const) {
+    for (const level of ["locked", "onboarding", "none"] as const) {
       const outcomes = storageTargets.map(() => "denied").join(",");
       tests.push(
         `select is(pg_temp.lock_uploads(${lit(level)}, '${base.userId}'), ${lit(outcomes)}, ${lit(
@@ -642,14 +770,15 @@ export function accessLockSql(): string {
   const tenantTables = TARGETS.filter(
     (t): t is TableTarget => t.kind === "table" && t.schema === "public" && t.table !== "tenants" && "tenant_id" in t.fixture,
   ).length;
-  const levelSql = (level: "locked" | "onboarding") => accessSql("A", level).replace(/'/g, "''");
+  const levelSql = (level: Exclude<AccessLevel, "full">) => accessSql("A", level).replace(/'/g, "''");
   const uploads = storageTargets.map((t) => `('${t.bucket}', '${t.insertObject}')`).join(", ");
   const out: string[] = [];
   out.push(
     HEADER(
       `Acceptance 8 (RLS and storage half, 05-10a): with clinic A locked (trialing, access_ends_at before the transaction\n` +
         `-- started) or onboarding, every role reads only tenants and memberships (owner/admin also the subscription and its\n` +
-        `-- events) and no storage object, over EVERY public table with a tenant_id in the live catalogue; uploads are refused.`,
+        `-- events) and no storage object, over EVERY public table with a tenant_id in the live catalogue; uploads are refused.\n` +
+        `-- V2-14 (D-3): the same at none (purged), where owner/admin lose the billing rows too.`,
     ),
   );
   out.push("begin;");
@@ -676,6 +805,8 @@ begin
             execute '${levelSql("locked")}';
         elsif p_level = 'onboarding' then
             execute '${levelSql("onboarding")}';
+        elsif p_level = 'none' then
+            execute '${levelSql("none")}';
         end if;
         perform set_config('request.jwt.claim.sub', '', true);
         perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
@@ -725,8 +856,10 @@ begin
         begin
             if p_level = 'locked' then
                 execute '${levelSql("locked")}';
-            else
+            elsif p_level = 'onboarding' then
                 execute '${levelSql("onboarding")}';
+            else
+                execute '${levelSql("none")}';
             end if;
             perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
             perform set_config('request.headers', '', true);
@@ -757,12 +890,256 @@ $fn$;
   return out.join("\n") + "\n";
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// authz_surfaces.test.sql (V2-14 14-03 steps 1 and 3, D-3): platform.* from tenant sessions and aal1; billing_internal
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** What a platform cell returns: `denied` (42501), `admitted` (past the gate), or the function's value (whoami, isAdmin). */
+export function platformExpected(rule: PlatformRule, c: PlatformCaller): string {
+  if (c.kind === "anon") return "denied";
+  const admin = c.kind === "admin";
+  switch (rule) {
+    case "adminAal2":
+      return admin && c.aal === "aal2" ? "admitted" : "denied";
+    case "adminSession":
+      return admin ? "admitted" : "denied";
+    case "whoami":
+      // jsonb text form (keys ordered by length, then bytes); no verified factor in the fixtures.
+      return admin ? `{"aal": "${c.aal}", "admin": true, "verified_factors": 0}` : `{"admin": false}`;
+    case "isAdmin":
+      return admin && c.aal === "aal2" ? "true" : "false";
+  }
+}
+
+export interface PlatformCell {
+  fn: string;
+  rule: PlatformRule;
+  caller: PlatformCaller;
+  expected: string;
+}
+
+/** Every platform function x caller; the `p_actor` callers only where the function takes arguments (platform.*). */
+export function platformCells(): PlatformCell[] {
+  const out: PlatformCell[] = [];
+  for (const [fn, rule] of Object.entries(PLATFORM_FUNCTIONS)) {
+    const takesActor = fn.startsWith("platform.") && !fn.endsWith("()");
+    for (const caller of PLATFORM_CALLERS) {
+      if (caller.actor === "admin" && !takesActor) continue;
+      out.push({ fn, rule, caller, expected: platformExpected(rule, caller) });
+    }
+  }
+  return out;
+}
+
+const sessionOf = (i: number) => `a5a00000-0000-4000-8000-${(0x500 + i).toString(16).padStart(12, "0")}`;
+
+function platformClaims(c: PlatformCaller): string {
+  if (!c.userId) return "";
+  const i = PLATFORM_CALLERS.indexOf(c);
+  return JSON.stringify({ sub: c.userId, role: "authenticated", aal: c.aal, session_id: sessionOf(i) });
+}
+
+const SURFACE_FUNCTIONS = `-- One platform cell: call p_fn (every argument NULL, p_actor = p_actor where given) as the caller, in a subtransaction
+-- that is always rolled back. 'denied' = 42501; 'admitted' = the call returned, or failed on its NULL input after the
+-- gate (P0001, P0002, class 22/23); p_value returns the value instead (whoami, is_platform_admin); else error:<sqlstate>.
+create function pg_temp.platform_cell(p_fn text, p_role text, p_claims text, p_actor uuid, p_value boolean)
+returns text
+language plpgsql
+as $fn$
+declare
+    v_oid oid := p_fn::regprocedure;
+    v_name text;
+    v_names text[];
+    v_n int;
+    v_args text;
+    v_val text;
+    v_out text;
+begin
+    select format('%I.%I', n.nspname, p.proname), coalesce(p.proargnames, '{}'), p.pronargs
+      into v_name, v_names, v_n
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.oid = v_oid;
+    if p_actor is not null and not ('p_actor' = any(v_names)) then
+        return 'error:no p_actor parameter';
+    end if;
+    select coalesce(string_agg(case when v_names[i] = 'p_actor' and p_actor is not null then quote_literal(p_actor) || '::uuid'
+                                    else 'null' end, ', ' order by i), '')
+      into v_args from generate_series(1, v_n) i;
+    begin
+        perform set_config('request.jwt.claim.sub', '', true);
+        perform set_config('request.jwt.claims', p_claims, true);
+        perform set_config('request.headers', '', true);
+        execute format('set local role %I', p_role);
+        execute format('select (%s(%s))::text', v_name, v_args) into v_val;
+        v_out := case when p_value then coalesce(v_val, 'null') else 'admitted' end;
+        raise exception 'platform cell sentinel' using errcode = 'AZ999';
+    exception
+        when sqlstate 'AZ999' then
+            null;
+        when insufficient_privilege then
+            v_out := 'denied';
+        when raise_exception or no_data_found or data_exception or integrity_constraint_violation then
+            v_out := case when p_value then 'error:' || sqlstate else 'admitted' end;
+        when others then
+            v_out := 'error:' || sqlstate;
+    end;
+    return v_out;
+end;
+$fn$;
+
+-- billing_internal as an API role: call every function (NULL arguments) and touch every table with each operation; return
+-- the objects that did NOT fail with 42501 (empty = sealed). Each attempt runs in its own rolled-back subtransaction. The
+-- INSERT uses DEFAULT VALUES and the UPDATE a plain column, so no generated/identity column error (428C9) can mask the
+-- privilege check.
+create function pg_temp.billing_internal_leaks(p_role text, p_claims text, p_kind text)
+returns text
+language plpgsql
+as $fn$
+declare
+    v_obj record;
+    v_sql text;
+    v_bad text[] := '{}';
+begin
+    for v_obj in
+        select format('%I.%I', n.nspname, p.proname) as name, p.pronargs as nargs, null::text as col, null::text as op
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where p_kind = 'functions' and n.nspname = 'billing_internal' and p.prokind = 'f'
+        union all
+        select format('%I.%I', n.nspname, c.relname), 0,
+               (select quote_ident(a.attname) from pg_attribute a
+                 where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = '' and a.attidentity <> 'a'
+                 order by a.attnum limit 1), o.op
+          from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         cross join (values ('select'), ('insert'), ('update'), ('delete')) o(op)
+         where p_kind = 'tables' and n.nspname = 'billing_internal' and c.relkind in ('r', 'p', 'v', 'm')
+         order by 1, 4
+    loop
+        v_sql := case
+            when v_obj.op is null then
+                format('select %s(%s)', v_obj.name, (select coalesce(string_agg('null', ', '), '') from generate_series(1, v_obj.nargs)))
+            when v_obj.op = 'select' then format('select 1 from %s limit 1', v_obj.name)
+            when v_obj.op = 'insert' then format('insert into %s default values', v_obj.name)
+            when v_obj.op = 'update' then format('update %s set %s = %s where false', v_obj.name, v_obj.col, v_obj.col)
+            else format('delete from %s where false', v_obj.name) end;
+        begin
+            perform set_config('request.jwt.claim.sub', '', true);
+            perform set_config('request.jwt.claims', p_claims, true);
+            perform set_config('request.headers', '', true);
+            execute format('set local role %I', p_role);
+            execute v_sql;
+            v_bad := v_bad || (v_obj.name || coalesce(' ' || v_obj.op, '') || ': ran');
+            raise exception 'billing_internal sentinel' using errcode = 'AZ999';
+        exception
+            when sqlstate 'AZ999' then
+                null;
+            when insufficient_privilege then
+                null;
+            when others then
+                v_bad := v_bad || (v_obj.name || coalesce(' ' || v_obj.op, '') || ': ' || sqlstate);
+        end;
+    end loop;
+    return array_to_string(v_bad, '; ');
+end;
+$fn$;`;
+
+/** The `schema.name(types)` of the catalogue's platform surface (what PLATFORM_FUNCTIONS must equal). */
+const PLATFORM_CATALOGUE = `select n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')'
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'platform'
+        or (n.nspname = 'public' and (p.prosrc ~ '\\mplatform\\.' or p.proname = 'is_platform_admin'))`;
+
+export function surfacesSql(): string {
+  const cellsOut = platformCells();
+  const keys = Object.keys(PLATFORM_FUNCTIONS).sort();
+  const arr = (xs: string[]) => `array[${xs.map((x) => lit(x)).join(", ")}]::text[]`;
+  const tenantClaims = (id: string) => {
+    const p = principalById(id);
+    return p.userId ? JSON.stringify({ sub: p.userId, role: "authenticated", aal: "aal2" }) : "";
+  };
+  const fixed = 6 + BILLING_INTERNAL_CALLERS.length * 2;
+  const out: string[] = [];
+  out.push(
+    HEADER(
+      `V2-14 (14-03 steps 1 and 3, D-3): the platform surface (${keys.length} functions) x ${PLATFORM_CALLERS.length} callers\n` +
+        `-- (${cellsOut.length} cells) from tenant sessions, aal1 and a revoked admin; billing_internal swept as anon and authenticated.`,
+    ),
+  );
+  out.push("begin;");
+  out.push(`select plan(${cellsOut.length + fixed});`);
+  out.push("");
+  out.push("-- Base fixtures: the matrix principals (clinics A and B, their members), plus an active and a revoked platform admin.");
+  out.push(...baseFixtures());
+  out.push(
+    "insert into auth.users (id, email) values\n" +
+      `  ('${PLATFORM_USERS.admin}', 'authz-platform-admin@example.test'),\n` +
+      `  ('${PLATFORM_USERS.revokedAdmin}', 'authz-platform-revoked@example.test');`,
+  );
+  out.push(
+    `insert into public.platform_admins (user_id, granted_by) values ('${PLATFORM_USERS.admin}', null), ('${PLATFORM_USERS.revokedAdmin}', '${PLATFORM_USERS.admin}');`,
+  );
+  out.push(`update public.platform_admins set revoked_at = now() where user_id = '${PLATFORM_USERS.revokedAdmin}';`);
+  out.push("");
+  out.push(SURFACE_FUNCTIONS);
+  out.push("");
+  out.push("-- Completeness: the catalogue's platform surface equals tests/authz/table-matrix.ts PLATFORM_FUNCTIONS.");
+  out.push(`select set_eq(\n  $$ ${PLATFORM_CATALOGUE} $$,\n  ${arr(keys)},\n  'every platform function and public wrapper is classified in PLATFORM_FUNCTIONS, and nothing else'\n);`);
+  out.push(
+    `select is_empty(\n  $$ select c.relname::text || ':' || r.rolname from pg_class c join pg_namespace n on n.oid = c.relnamespace\n` +
+      `      cross join (values ('anon'), ('authenticated')) r(rolname)\n` +
+      `      where n.nspname = 'platform' and has_table_privilege(r.rolname, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') $$,\n` +
+      `  'no relation in the platform schema is reachable by anon or authenticated'\n);`,
+  );
+  out.push(
+    `select is(array[has_schema_privilege('anon', 'platform', 'USAGE'), has_schema_privilege('anon', 'billing_internal', 'USAGE'), has_schema_privilege('authenticated', 'billing_internal', 'USAGE')], array[false, false, false], 'anon holds no USAGE on platform or billing_internal; authenticated none on billing_internal');`,
+  );
+  out.push(
+    `select cmp_ok((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'billing_internal' and p.prokind = 'f'), '>', 0, 'the billing_internal sweep sees functions (not vacuous)');`,
+  );
+  out.push(
+    `select cmp_ok((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'billing_internal' and c.relkind in ('r', 'p')), '>', 0, 'the billing_internal sweep sees tables (not vacuous)');`,
+  );
+  out.push(
+    `select ok(pg_temp.platform_cell('public.is_platform_admin()', 'authenticated', ${lit(platformClaims(PLATFORM_CALLERS.find((c) => c.id === "admin_aal2")!))}, null, true) = 'true', 'control: the fixture admin at aal2 is a platform admin');`,
+  );
+  out.push("");
+  out.push("-- billing_internal (SUB §6.2, acceptance 9): every function called and every table touched; nothing may run.");
+  for (const id of BILLING_INTERNAL_CALLERS) {
+    const p = principalById(id);
+    for (const kind of ["functions", "tables"] as const) {
+      out.push(
+        `select is(pg_temp.billing_internal_leaks(${lit(p.dbRole)}, ${lit(tenantClaims(id))}, '${kind}'), '', ${lit(
+          `billing_internal: every ${kind === "functions" ? "function call" : "table select/insert/update/delete"} fails with 42501 as ${p.label}`,
+        )});`,
+      );
+    }
+  }
+  let current = "";
+  for (const c of cellsOut) {
+    if (c.fn !== current) {
+      out.push("");
+      out.push(`-- ${c.fn} (${c.rule})`);
+      current = c.fn;
+    }
+    const value = c.rule === "whoami" || c.rule === "isAdmin";
+    const actor = c.caller.actor === "admin" ? `'${PLATFORM_USERS.admin}'` : "null";
+    out.push(
+      `select is(pg_temp.platform_cell(${lit(c.fn)}, ${lit(c.caller.dbRole)}, ${lit(platformClaims(c.caller))}, ${actor}, ${value}), ${lit(
+        c.expected,
+      )}, ${lit(`${c.fn}: ${c.caller.label}`)});`,
+    );
+  }
+  out.push("");
+  out.push("select * from finish();");
+  out.push("rollback;");
+  return out.join("\n") + "\n";
+}
+
 export function generateAll(): Record<string, string> {
   return {
-    [MATRIX_SQL]: matrixSql(),
+    ...Object.fromEntries(MATRIX_SHARDS.map((shard) => [shard.file, matrixSql(shard)])),
     [COMPLETENESS_SQL]: completenessSql(),
     [MATRIX_MD]: matrixMd(),
     [ACCESS_LOCK_SQL]: accessLockSql(),
+    [SURFACES_SQL]: surfacesSql(),
   };
 }
 

@@ -365,9 +365,15 @@ const A7_ROUTE = "app/api/billing/export/[id]/route.ts";
 // The V2-03 register (03-02/03-04): the P1-37 entry plus three V2-04 entries, five globs. 04-03c deleted the V2-04 ones.
 const V2_03_REGISTER = ["app/api/v1/**", "lib/api/**", "app/api/cron/**", "lib/messaging/dispatcher.ts", "lib/webhooks/**"];
 
+// V2-14 close: both real-tree tests below read the same counters, so the three type-aware lint passes over app code run once
+// (shared promise) instead of twice. CI took 105 s per call on feature/v2 (run 48990187371) and 181-183 s per call on PR #62's
+// first run (49066083318: shard CPU contention), past the old 180 s budget; the first caller pays once, with a 360 s budget.
+let realTreeCounters: Promise<Counters> | undefined;
+const realTree = () => (realTreeCounters ??= p134Counters({ cwd: ROOT }) as Promise<Counters>);
+
 describe("P1-34 acceptance counters (scripts/ci/p1-34-counters.mjs, static-checks.json)", () => {
   it("the real tree: 1 service-role factory, 0 boundary messages, every system importer allowed", async () => {
-    const c = (await p134Counters({ cwd: ROOT })) as Counters;
+    const c = await realTree();
     expect(c.files_linted).toBeGreaterThan(250);
     expect(c.service_role_factories).toEqual(["lib/supabase/system.ts"]);
     expect(c.p1_34_boundary_messages).toBe(0);
@@ -395,17 +401,17 @@ describe("P1-34 acceptance counters (scripts/ci/p1-34-counters.mjs, static-check
     // No importer is left on a deleted register path (the files are gone or moved to the job runner).
     const all = [...c.system_module_importers.factory, ...c.system_module_importers.feature_system];
     expect(all.filter((f) => /^(app\/api\/cron\/|lib\/webhooks\/|lib\/messaging\/)/.test(f))).toEqual([]);
-  }, 180_000);
+  }, 360_000);
 
   it("12A-05: the ADR-0005 exception register is empty (smaller than V2-03's), and nothing imports the factory from /api/v1 or lib/api", async () => {
-    const c = (await p134Counters({ cwd: ROOT })) as Counters;
+    const c = await realTree();
     expect(c.exception_register).toEqual([]);
     expect(c.exception_register_entries).toBe(0);
     expect(c.exception_register_entries).toBeLessThan(V2_03_REGISTER.length);
     expect(c.exception_register_importers).toEqual([]);
     const all = [...c.system_module_importers.factory, ...c.system_module_importers.feature_system];
     expect(all.filter((f) => /^(app\/api\/v1\/|lib\/api\/)/.test(f))).toEqual([]);
-  }, 180_000);
+  }, 360_000);
 
   it("the counters see the fixtures' second factories, system importers, directives and UTC patterns", async () => {
     const c = (await p134Counters({ cwd: ROOT, targets: ["lint-fixtures/p1-34"], ignore: false })) as Counters;

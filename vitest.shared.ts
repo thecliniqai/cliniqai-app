@@ -9,9 +9,11 @@ import type { CoverageOptions } from "vitest/node";
 export const testInclude = ["tests/**/*.spec.ts"];
 export const testExclude = ["tests/e2e/**", "**/node_modules/**"];
 
-// V2-02 02-05 (P1-41): report-only coverage. Off by default so local runs stay fast; CI and `npm run
-// test:coverage` turn it on with `--coverage.enabled` in the same run that produces the JSON report. No
-// thresholds until V2-14 (G2: 80% lines / 70% branches on the TEST_STRATEGY §9.5 domain modules).
+// V2-02 02-05 (P1-41): coverage. Off by default so local runs stay fast; CI and `npm run test:coverage` turn it on
+// with `--coverage.enabled` in the same run that produces the JSON report. No `thresholds` here on purpose: CI runs
+// Vitest in 3 shards, and a per-shard threshold would fail falsely (each shard covers part of a module). The G2 floors
+// (80% lines / 70% branches on the TEST_STRATEGY §9.5 domain modules; V2-14 14-PLAN D-5) are enforced by
+// `scripts/ci/coverage-summary.mjs --enforce` in the CI `test` gate job, on the merged report (vitest.merge.config.ts).
 export const coverage = {
   provider: "v8",
   enabled: false,

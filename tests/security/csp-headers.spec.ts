@@ -7,8 +7,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
+import nextConfig from "@/next.config";
 import { proxy } from "@/proxy";
+import { SERVER_ROUTE_PATTERNS } from "@/lib/observability/server-routes";
 import { contentSecurityPolicy, isPagePath, newNonce, pageSecurityHeaders } from "@/lib/security/headers";
+import { ROUTE_GUARDS } from "./guard-manifest";
+import { uniqueSyntheticIp } from "../helpers/rate-limit";
 
 const SUPABASE = "https://abcdefgh.supabase.co";
 
@@ -32,6 +36,12 @@ describe("contentSecurityPolicy", () => {
   it("only next dev adds unsafe-eval", () => {
     const dev = contentSecurityPolicy({ nonce: "x", pathname: "/today", supabaseUrl: SUPABASE, dev: true });
     expect(directive(dev, "script-src")).toContain("'unsafe-eval'");
+  });
+
+  it("V2-14 F-1: violations are reported to /api/csp-report (report-uri) and the csp Reporting-Endpoints group (report-to)", () => {
+    expect(directive(policy, "report-uri")).toEqual(["/api/csp-report"]);
+    expect(directive(policy, "report-to")).toEqual(["csp"]);
+    expect(pageSecurityHeaders({ nonce: "x", pathname: "/today", supabaseUrl: SUPABASE })["reporting-endpoints"]).toBe('csp="/api/csp-report"');
   });
 
   it("locks down plugins, base, framing, workers and the manifest", () => {
@@ -158,5 +168,132 @@ describe("proxy.ts applies the headers", () => {
       expect(response.headers.get("content-security-policy"), path).toBeNull();
       expect(response.headers.get("x-middleware-request-content-security-policy"), path).toBeNull();
     }
+  });
+});
+
+/**
+ * V2-14 F-5 (14-NOTES L6, L11; inherited "/SW.JS header quirk"): the header contract over EVERY route the guard manifest
+ * lists (generated from the manifest, never typed by hand), every page pattern of the app (generated route list) and the
+ * case variants of both. A route handler gets no page policy and no forged one; its static headers come from next.config.ts;
+ * a page (and any case variant of a route, which Next serves as an HTML page) gets the full page set.
+ */
+const FORGED = "Zm9yZ2Vk";
+const SYNTHETIC_SEGMENT = "f5synthetic000000000000000000001";
+
+/** A concrete path for a route pattern or manifest file (`app/api/r/[token]/route.ts` → `/api/r/<synthetic>`). */
+function concretePath(pattern: string): string {
+  return pattern
+    .split("/")
+    .filter((seg) => !/^\(.+\)$/.test(seg) && !seg.startsWith("@"))
+    .map((seg) => (seg.startsWith("[") ? SYNTHETIC_SEGMENT : seg))
+    .join("/") || "/";
+}
+
+function manifestRoutes(): Array<{ key: string; path: string; method: string }> {
+  return Object.keys(ROUTE_GUARDS).map((key) => {
+    const [file, method] = key.split("#");
+    return { key, method: method!, path: concretePath("/" + file!.replace(/^app\//, "").replace(/\/route\.ts$/, "")) };
+  });
+}
+
+async function proxied(path: string, method = "GET"): Promise<Response> {
+  return proxy(
+    new NextRequest(`http://127.0.0.1:3000${path}`, {
+      method,
+      headers: { "content-security-policy": `script-src 'nonce-${FORGED}'`, "x-nonce": FORGED, "x-forwarded-for": uniqueSyntheticIp() },
+    }),
+  );
+}
+
+/** The static next.config.ts headers whose `source` covers `path` (only the source shapes the config uses). */
+async function staticHeaders(path: string): Promise<Record<string, string>> {
+  const rules = (await nextConfig.headers?.()) ?? [];
+  const out: Record<string, string> = {};
+  for (const rule of rules) {
+    const src = rule.source;
+    const covered = src.endsWith("/:path*") ? path === src.slice(0, -7) || path.startsWith(src.slice(0, -6)) || src === "/:path*" : path === src;
+    if (covered) for (const h of rule.headers) out[h.key.toLowerCase()] = h.value;
+  }
+  return out;
+}
+
+function expectPagePolicy(res: Response, label: string): void {
+  const policy = res.headers.get("content-security-policy") ?? "";
+  expect(policy, label).toContain("'strict-dynamic'");
+  expect(policy, label).not.toContain(FORGED);
+  expect(directive(policy, "report-uri"), label).toEqual(["/api/csp-report"]);
+  expect(res.headers.get("reporting-endpoints"), label).toBe('csp="/api/csp-report"');
+  expect(res.headers.get("x-frame-options"), label).toBe("DENY");
+  expect(res.headers.get("permissions-policy"), label).toContain("microphone=()");
+  expect(res.headers.get("cross-origin-opener-policy"), label).toMatch(/^same-origin/);
+  expect(res.headers.get("referrer-policy"), label).toMatch(/^(no-referrer|strict-origin-when-cross-origin)$/);
+}
+
+describe("F-5: headers over every guard-manifest route and every page", () => {
+  const routes = manifestRoutes();
+
+  it("the route list is the manifest's (every inventoried route method)", () => {
+    expect(routes.length).toBe(Object.keys(ROUTE_GUARDS).length);
+    expect(routes.length).toBeGreaterThan(40);
+  });
+
+  const apiRoutes = routes.filter((r) => r.path.startsWith("/api/"));
+  const otherRoutes = routes.filter((r) => !r.path.startsWith("/api/"));
+
+  it("route handlers outside /api are exactly the worker script and the sign-out form POST", () => {
+    expect([...new Set(otherRoutes.map((r) => r.path))].sort()).toEqual(["/auth/signout", "/sw.js"]);
+  });
+
+  it("the sign-out route answers with the page set (a redirect or 403, never JSON or a PDF), the forged policy dropped", async () => {
+    expectPagePolicy(await proxied("/auth/signout", "POST"), "/auth/signout");
+  });
+
+  it.each(apiRoutes.map((r) => [r.key, r] as const))("route %s: no page policy, the forged one dropped, static /api headers", async (_k, r) => {
+    const res = await proxied(r.path, r.method);
+    expect(res.headers.get("content-security-policy")).toBeNull();
+    expect(res.headers.get("x-middleware-request-content-security-policy")).toBeNull();
+    expect(res.headers.get("x-middleware-request-x-nonce")).toBeNull();
+    expect(res.headers.get("reporting-endpoints")).toBeNull();
+    const fixed = await staticHeaders(r.path);
+    expect(fixed["strict-transport-security"]).toBe("max-age=63072000; includeSubDomains; preload");
+    expect(fixed["x-content-type-options"]).toBe("nosniff");
+    expect(fixed["x-frame-options"]).toBe("SAMEORIGIN");
+  });
+
+  it.each(routes.map((r) => [r.key, r] as const))("route %s, upper-case variant: an HTML page, so the full page set", async (_k, r) => {
+    const upper = r.path.toUpperCase();
+    expect(isPagePath(upper)).toBe(true);
+    const res = await proxied(upper);
+    // PO-16 / AR2-H2: the v1 switch check runs on the normalised path, so `/API/V1/...` is the proxy's own empty 404 (no
+    // document, nothing to protect); every other variant is an HTML page (sign-in redirect or 404) with the page set.
+    if (res.status === 404 && (await res.text()) === "") {
+      expect(r.path.startsWith("/api/v1"), upper).toBe(true);
+      return;
+    }
+    expectPagePolicy(res, upper);
+  });
+
+  const handlerPaths = new Set(routes.map((r) => r.path));
+  const pages = (SERVER_ROUTE_PATTERNS as readonly string[]).filter((p) => !handlerPaths.has(concretePath(p)));
+
+  it("covers every page pattern of the app", () => {
+    expect(pages.length).toBeGreaterThan(30);
+  });
+
+  it.each(pages)("page %s and its upper-case variant: the full page set with a fresh nonce", async (pattern) => {
+    const path = concretePath(pattern);
+    for (const variant of [path, path.toUpperCase()]) {
+      expectPagePolicy(await proxied(variant), variant);
+    }
+    const fixed = await staticHeaders(path);
+    expect(fixed["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("the worker script and its case variant: /sw.js keeps its own script policy, /SW.JS is a page", async () => {
+    const sw = await proxied("/sw.js");
+    expect(sw.headers.get("content-security-policy")).toBeNull();
+    expect((await staticHeaders("/sw.js"))["content-security-policy"]).toBe("default-src 'self'; script-src 'self'");
+    expectPagePolicy(await proxied("/SW.JS"), "/SW.JS");
+    expectPagePolicy(await proxied("/Sw.Js"), "/Sw.Js");
   });
 });

@@ -2,23 +2,57 @@
 -- change the matrix and run `npm run authz:gen`. Acceptance 8 (RLS and storage half, 05-10a): with clinic A locked (trialing, access_ends_at before the transaction
 -- started) or onboarding, every role reads only tenants and memberships (owner/admin also the subscription and its
 -- events) and no storage object, over EVERY public table with a tenant_id in the live catalogue; uploads are refused.
+-- V2-14 (D-3): the same at none (purged), where owner/admin lose the billing rows too.
 -- Synthetic data only; everything runs inside one transaction that is rolled back.
 begin;
-select plan(26);
+select plan(36);
 
 insert into auth.users (id, email) values
-  ('a5a00000-0000-4000-8000-000000000101', 'authz-owner-a-onboarding@example.test'),
-  ('a5a00000-0000-4000-8000-000000000102', 'authz-admin-a-onboarding@example.test'),
-  ('a5a00000-0000-4000-8000-000000000103', 'authz-doctor-a-onboarding@example.test'),
+  ('a5a00000-0000-4000-8000-000000000101', 'authz-owner-a-none@example.test'),
+  ('a5a00000-0000-4000-8000-000000000102', 'authz-admin-a-none@example.test'),
+  ('a5a00000-0000-4000-8000-000000000103', 'authz-doctor-a-none@example.test'),
   ('a5a00000-0000-4000-8000-000000000104', 'authz-doctor2-a@example.test'),
-  ('a5a00000-0000-4000-8000-000000000105', 'authz-nurse-a-onboarding@example.test'),
-  ('a5a00000-0000-4000-8000-000000000106', 'authz-receptionist-a-onboarding@example.test'),
-  ('a5a00000-0000-4000-8000-000000000109', 'authz-admin-doctor-a@example.test'),
-  ('a5a00000-0000-4000-8000-00000000010a', 'authz-front-nurse-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000105', 'authz-nurse-a-none@example.test'),
+  ('a5a00000-0000-4000-8000-000000000106', 'authz-receptionist-a-none@example.test'),
+  ('a5a00000-0000-4000-8000-000000000109', 'authz-admin-doctor-a-none@example.test'),
+  ('a5a00000-0000-4000-8000-00000000010a', 'authz-front-nurse-a-onboarding@example.test'),
   ('a5a00000-0000-4000-8000-000000000107', 'authz-removed-a@example.test'),
   ('a5a00000-0000-4000-8000-000000000108', 'authz-suspended-a@example.test'),
   ('a5a00000-0000-4000-8000-000000000201', 'authz-owner-b@example.test'),
-  ('a5a00000-0000-4000-8000-000000000301', 'authz-dual-locked@example.test');
+  ('a5a00000-0000-4000-8000-000000000301', 'authz-dual-locked@example.test'),
+  ('a5a00000-0000-4000-8000-000000000120', 'authz-multi-admin-nurse-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000121', 'authz-multi-admin-receptionist-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000122', 'authz-multi-doctor-nurse-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000123', 'authz-multi-doctor-receptionist-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000124', 'authz-multi-admin-doctor-nurse-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000125', 'authz-multi-admin-doctor-receptionist-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000126', 'authz-multi-admin-nurse-receptionist-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000127', 'authz-multi-doctor-nurse-receptionist-a@example.test'),
+  ('a5a00000-0000-4000-8000-000000000128', 'authz-multi-admin-doctor-nurse-receptionist-a@example.test'),
+  ('a5a00000-0000-4000-8000-00000000010b', 'authz-removed-multi-a@example.test');
+insert into auth.sessions (id, user_id) values
+  ('a5a00000-0000-4000-8000-000000000101', 'a5a00000-0000-4000-8000-000000000101'),
+  ('a5a00000-0000-4000-8000-000000000102', 'a5a00000-0000-4000-8000-000000000102'),
+  ('a5a00000-0000-4000-8000-000000000103', 'a5a00000-0000-4000-8000-000000000103'),
+  ('a5a00000-0000-4000-8000-000000000104', 'a5a00000-0000-4000-8000-000000000104'),
+  ('a5a00000-0000-4000-8000-000000000105', 'a5a00000-0000-4000-8000-000000000105'),
+  ('a5a00000-0000-4000-8000-000000000106', 'a5a00000-0000-4000-8000-000000000106'),
+  ('a5a00000-0000-4000-8000-000000000109', 'a5a00000-0000-4000-8000-000000000109'),
+  ('a5a00000-0000-4000-8000-00000000010a', 'a5a00000-0000-4000-8000-00000000010a'),
+  ('a5a00000-0000-4000-8000-000000000107', 'a5a00000-0000-4000-8000-000000000107'),
+  ('a5a00000-0000-4000-8000-000000000108', 'a5a00000-0000-4000-8000-000000000108'),
+  ('a5a00000-0000-4000-8000-000000000201', 'a5a00000-0000-4000-8000-000000000201'),
+  ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-000000000301'),
+  ('a5a00000-0000-4000-8000-000000000120', 'a5a00000-0000-4000-8000-000000000120'),
+  ('a5a00000-0000-4000-8000-000000000121', 'a5a00000-0000-4000-8000-000000000121'),
+  ('a5a00000-0000-4000-8000-000000000122', 'a5a00000-0000-4000-8000-000000000122'),
+  ('a5a00000-0000-4000-8000-000000000123', 'a5a00000-0000-4000-8000-000000000123'),
+  ('a5a00000-0000-4000-8000-000000000124', 'a5a00000-0000-4000-8000-000000000124'),
+  ('a5a00000-0000-4000-8000-000000000125', 'a5a00000-0000-4000-8000-000000000125'),
+  ('a5a00000-0000-4000-8000-000000000126', 'a5a00000-0000-4000-8000-000000000126'),
+  ('a5a00000-0000-4000-8000-000000000127', 'a5a00000-0000-4000-8000-000000000127'),
+  ('a5a00000-0000-4000-8000-000000000128', 'a5a00000-0000-4000-8000-000000000128'),
+  ('a5a00000-0000-4000-8000-00000000010b', 'a5a00000-0000-4000-8000-00000000010b');
 insert into public.tenants (id, name, referral_directory_listed) values
   ('a5a00000-0000-4000-8000-00000000000a', 'Synthetic Clinic A', false),
   ('a5a00000-0000-4000-8000-00000000000b', 'Synthetic Clinic B', true);
@@ -35,7 +69,17 @@ insert into public.memberships (user_id, tenant_id, role, roles, status, removed
   ('a5a00000-0000-4000-8000-000000000108', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor}', 'suspended', null),
   ('a5a00000-0000-4000-8000-000000000201', 'a5a00000-0000-4000-8000-00000000000b', 'owner', '{owner}', 'active', null),
   ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor}', 'active', null),
-  ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-00000000000b', 'receptionist', '{receptionist}', 'active', null);
+  ('a5a00000-0000-4000-8000-000000000301', 'a5a00000-0000-4000-8000-00000000000b', 'receptionist', '{receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000120', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,nurse}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000121', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000122', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor,nurse}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000123', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor,receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000124', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,doctor,nurse}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000125', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,doctor,receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000126', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,nurse,receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000127', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', '{doctor,nurse,receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-000000000128', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,doctor,nurse,receptionist}', 'active', null),
+  ('a5a00000-0000-4000-8000-00000000010b', 'a5a00000-0000-4000-8000-00000000000a', 'admin', '{admin,doctor}', 'removed', now());
 
 insert into public.invitations (id, tenant_id, role, invited_address, token_hash, expires_at, created_by) values ('a5a00000-0000-4000-8000-00000000203b', 'a5a00000-0000-4000-8000-00000000000a', 'doctor', 'invitee-a@example.test', repeat('1', 64), '2030-01-01T00:00:00Z', 'a5a00000-0000-4000-8000-000000000101');
 insert into public.patients (id, tenant_id, full_name, phone, created_by) values ('a5a00000-0000-4000-8000-000000001001', 'a5a00000-0000-4000-8000-00000000000a', 'Synthetic Patient', '+919000000001', 'a5a00000-0000-4000-8000-000000000101');
@@ -144,6 +188,8 @@ begin
             execute 'update public.tenant_subscriptions set access_ends_at = now() - interval ''1 day'' where tenant_id = ''a5a00000-0000-4000-8000-00000000000a''';
         elsif p_level = 'onboarding' then
             execute 'update public.tenant_subscriptions set status = ''incomplete'', comp_until = null where tenant_id = ''a5a00000-0000-4000-8000-00000000000a''';
+        elsif p_level = 'none' then
+            execute 'update public.tenant_subscriptions set status = ''purged'', purged_at = now() where tenant_id = ''a5a00000-0000-4000-8000-00000000000a''';
         end if;
         perform set_config('request.jwt.claim.sub', '', true);
         perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
@@ -193,8 +239,10 @@ begin
         begin
             if p_level = 'locked' then
                 execute 'update public.tenant_subscriptions set access_ends_at = now() - interval ''1 day'' where tenant_id = ''a5a00000-0000-4000-8000-00000000000a''';
-            else
+            elsif p_level = 'onboarding' then
                 execute 'update public.tenant_subscriptions set status = ''incomplete'', comp_until = null where tenant_id = ''a5a00000-0000-4000-8000-00000000000a''';
+            else
+                execute 'update public.tenant_subscriptions set status = ''purged'', purged_at = now() where tenant_id = ''a5a00000-0000-4000-8000-00000000000a''';
             end if;
             perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
             perform set_config('request.headers', '', true);
@@ -217,28 +265,38 @@ select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c
 select is(pg_temp.lock_view('full', 'a5a00000-0000-4000-8000-000000000101'), 'ai_calls,api_key_usage_daily,api_keys,appointment_reminders,audit_logs,billing_profiles,clinic_locations,clinic_versions,clinical_notes,communication_queue,consent_records,consultation_diagnoses,consultations,doctor_custom_diagnoses,doctor_prescription_templates,document_share_tokens,follow_ups,invitations,invoice_items,invoice_refunds,invoices,memberships,patient_documents,patients,payments,prescription_items,prescriptions,privacy_requests,queue_tokens,referrals,saas_invoices,saas_payments,schedule_blocks,subscription_events,tenant_ai_settings,tenant_api_settings,tenant_deletion_requests,tenant_exports,tenant_messaging_config,tenant_retention_settings,tenant_subscriptions,tenants,visit_revisions,visits,waitlist_entries,webhook_delivery_queue,webhook_subscriptions|storage:4', 'control: owner of A with A full sees its tenant-A rows');
 select is(pg_temp.lock_view('locked', 'a5a00000-0000-4000-8000-000000000101'), 'billing_profiles,clinic_versions,memberships,saas_invoices,saas_payments,subscription_events,tenant_deletion_requests,tenant_exports,tenant_subscriptions,tenants|storage:0', 'owner of A with A locked: only billing_profiles, clinic_versions, memberships, saas_invoices, saas_payments, subscription_events, tenant_deletion_requests, tenant_exports, tenant_subscriptions, tenants; no storage object');
 select is(pg_temp.lock_view('onboarding', 'a5a00000-0000-4000-8000-000000000101'), 'billing_profiles,clinic_versions,memberships,saas_invoices,saas_payments,subscription_events,tenant_deletion_requests,tenant_exports,tenant_subscriptions,tenants|storage:0', 'owner of A with A onboarding: only billing_profiles, clinic_versions, memberships, saas_invoices, saas_payments, subscription_events, tenant_deletion_requests, tenant_exports, tenant_subscriptions, tenants; no storage object');
+select is(pg_temp.lock_view('none', 'a5a00000-0000-4000-8000-000000000101'), 'clinic_versions,memberships,tenants|storage:0', 'owner of A with A none: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_uploads('locked', 'a5a00000-0000-4000-8000-000000000101'), 'denied,denied,denied,denied,denied,denied', 'owner of A with A locked: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_uploads('onboarding', 'a5a00000-0000-4000-8000-000000000101'), 'denied,denied,denied,denied,denied,denied', 'owner of A with A onboarding: every storage class refuses an upload (6 classes)');
+select is(pg_temp.lock_uploads('none', 'a5a00000-0000-4000-8000-000000000101'), 'denied,denied,denied,denied,denied,denied', 'owner of A with A none: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_view('full', 'a5a00000-0000-4000-8000-000000000102'), 'ai_calls,api_key_usage_daily,api_keys,appointment_reminders,audit_logs,billing_profiles,clinic_locations,clinic_versions,communication_queue,consent_records,follow_ups,invitations,invoice_items,invoice_refunds,invoices,memberships,patients,payments,privacy_requests,queue_tokens,saas_invoices,saas_payments,schedule_blocks,subscription_events,tenant_ai_settings,tenant_api_settings,tenant_deletion_requests,tenant_exports,tenant_messaging_config,tenant_retention_settings,tenant_subscriptions,tenants,visits,waitlist_entries,webhook_delivery_queue,webhook_subscriptions|storage:1', 'control: admin of A with A full sees its tenant-A rows');
 select is(pg_temp.lock_view('locked', 'a5a00000-0000-4000-8000-000000000102'), 'billing_profiles,clinic_versions,memberships,saas_invoices,saas_payments,subscription_events,tenant_deletion_requests,tenant_exports,tenant_subscriptions,tenants|storage:0', 'admin of A with A locked: only billing_profiles, clinic_versions, memberships, saas_invoices, saas_payments, subscription_events, tenant_deletion_requests, tenant_exports, tenant_subscriptions, tenants; no storage object');
 select is(pg_temp.lock_view('onboarding', 'a5a00000-0000-4000-8000-000000000102'), 'billing_profiles,clinic_versions,memberships,saas_invoices,saas_payments,subscription_events,tenant_deletion_requests,tenant_exports,tenant_subscriptions,tenants|storage:0', 'admin of A with A onboarding: only billing_profiles, clinic_versions, memberships, saas_invoices, saas_payments, subscription_events, tenant_deletion_requests, tenant_exports, tenant_subscriptions, tenants; no storage object');
+select is(pg_temp.lock_view('none', 'a5a00000-0000-4000-8000-000000000102'), 'clinic_versions,memberships,tenants|storage:0', 'admin of A with A none: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_uploads('locked', 'a5a00000-0000-4000-8000-000000000102'), 'denied,denied,denied,denied,denied,denied', 'admin of A with A locked: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_uploads('onboarding', 'a5a00000-0000-4000-8000-000000000102'), 'denied,denied,denied,denied,denied,denied', 'admin of A with A onboarding: every storage class refuses an upload (6 classes)');
+select is(pg_temp.lock_uploads('none', 'a5a00000-0000-4000-8000-000000000102'), 'denied,denied,denied,denied,denied,denied', 'admin of A with A none: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_view('full', 'a5a00000-0000-4000-8000-000000000103'), 'appointment_reminders,clinic_locations,clinic_versions,clinical_notes,communication_queue,consent_records,consultation_diagnoses,consultations,doctor_custom_diagnoses,doctor_custom_medicines,doctor_prescription_templates,doctor_text_macros,document_share_tokens,follow_ups,in_app_notifications,invoice_items,invoice_refunds,invoices,memberships,patient_documents,patients,payments,prescription_items,prescriptions,privacy_requests,queue_tokens,referrals,schedule_blocks,tenant_ai_settings,tenant_messaging_config,tenant_retention_settings,tenants,visit_revisions,visits,waitlist_entries|storage:4', 'control: doctor of A with A full sees its tenant-A rows');
 select is(pg_temp.lock_view('locked', 'a5a00000-0000-4000-8000-000000000103'), 'clinic_versions,memberships,tenants|storage:0', 'doctor of A with A locked: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_view('onboarding', 'a5a00000-0000-4000-8000-000000000103'), 'clinic_versions,memberships,tenants|storage:0', 'doctor of A with A onboarding: only clinic_versions, memberships, tenants; no storage object');
+select is(pg_temp.lock_view('none', 'a5a00000-0000-4000-8000-000000000103'), 'clinic_versions,memberships,tenants|storage:0', 'doctor of A with A none: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_uploads('locked', 'a5a00000-0000-4000-8000-000000000103'), 'denied,denied,denied,denied,denied,denied', 'doctor of A with A locked: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_uploads('onboarding', 'a5a00000-0000-4000-8000-000000000103'), 'denied,denied,denied,denied,denied,denied', 'doctor of A with A onboarding: every storage class refuses an upload (6 classes)');
+select is(pg_temp.lock_uploads('none', 'a5a00000-0000-4000-8000-000000000103'), 'denied,denied,denied,denied,denied,denied', 'doctor of A with A none: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_view('full', 'a5a00000-0000-4000-8000-000000000105'), 'appointment_reminders,clinic_locations,clinic_versions,clinical_notes,communication_queue,consent_records,consultation_diagnoses,consultations,doctor_custom_diagnoses,doctor_prescription_templates,document_share_tokens,follow_ups,memberships,patient_documents,patients,queue_tokens,referrals,schedule_blocks,tenant_ai_settings,tenant_messaging_config,tenants,visit_revisions,visits,waitlist_entries|storage:2', 'control: nurse of A with A full sees its tenant-A rows');
 select is(pg_temp.lock_view('locked', 'a5a00000-0000-4000-8000-000000000105'), 'clinic_versions,memberships,tenants|storage:0', 'nurse of A with A locked: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_view('onboarding', 'a5a00000-0000-4000-8000-000000000105'), 'clinic_versions,memberships,tenants|storage:0', 'nurse of A with A onboarding: only clinic_versions, memberships, tenants; no storage object');
+select is(pg_temp.lock_view('none', 'a5a00000-0000-4000-8000-000000000105'), 'clinic_versions,memberships,tenants|storage:0', 'nurse of A with A none: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_uploads('locked', 'a5a00000-0000-4000-8000-000000000105'), 'denied,denied,denied,denied,denied,denied', 'nurse of A with A locked: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_uploads('onboarding', 'a5a00000-0000-4000-8000-000000000105'), 'denied,denied,denied,denied,denied,denied', 'nurse of A with A onboarding: every storage class refuses an upload (6 classes)');
+select is(pg_temp.lock_uploads('none', 'a5a00000-0000-4000-8000-000000000105'), 'denied,denied,denied,denied,denied,denied', 'nurse of A with A none: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_view('full', 'a5a00000-0000-4000-8000-000000000106'), 'appointment_reminders,clinic_locations,clinic_versions,communication_queue,consent_records,follow_ups,invoice_items,invoice_refunds,invoices,memberships,patients,payments,privacy_requests,queue_tokens,schedule_blocks,tenant_ai_settings,tenant_messaging_config,tenant_retention_settings,tenants,visits,waitlist_entries|storage:1', 'control: receptionist of A with A full sees its tenant-A rows');
 select is(pg_temp.lock_view('locked', 'a5a00000-0000-4000-8000-000000000106'), 'clinic_versions,memberships,tenants|storage:0', 'receptionist of A with A locked: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_view('onboarding', 'a5a00000-0000-4000-8000-000000000106'), 'clinic_versions,memberships,tenants|storage:0', 'receptionist of A with A onboarding: only clinic_versions, memberships, tenants; no storage object');
+select is(pg_temp.lock_view('none', 'a5a00000-0000-4000-8000-000000000106'), 'clinic_versions,memberships,tenants|storage:0', 'receptionist of A with A none: only clinic_versions, memberships, tenants; no storage object');
 select is(pg_temp.lock_uploads('locked', 'a5a00000-0000-4000-8000-000000000106'), 'denied,denied,denied,denied,denied,denied', 'receptionist of A with A locked: every storage class refuses an upload (6 classes)');
 select is(pg_temp.lock_uploads('onboarding', 'a5a00000-0000-4000-8000-000000000106'), 'denied,denied,denied,denied,denied,denied', 'receptionist of A with A onboarding: every storage class refuses an upload (6 classes)');
+select is(pg_temp.lock_uploads('none', 'a5a00000-0000-4000-8000-000000000106'), 'denied,denied,denied,denied,denied,denied', 'receptionist of A with A none: every storage class refuses an upload (6 classes)');
 
 select * from finish();
 rollback;

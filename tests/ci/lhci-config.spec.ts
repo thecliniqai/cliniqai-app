@@ -110,6 +110,31 @@ describe("cookie header and secrets", () => {
     expect(cookieHeaderFor(cookies, "http://127.0.0.1:3100/")).toBe(COOKIE);
     expect(secretsOf(COOKIE)).toEqual([COOKIE, SESSION_VALUE]);
   });
+
+  it("V2-14 (06-09a I-2): a chunked base64- Supabase session is joined and decoded; its tokens are secrets and get scrubbed", () => {
+    const b64url = (v: string) => Buffer.from(v).toString("base64url");
+    // Synthetic, JWT-shaped, built at run time; never a real token.
+    const access = [b64url('{"alg":"HS256"}'), b64url(`{"sub":"synthetic-${process.pid}","role":"authenticated"}`), b64url(`sig-${"s".repeat(30)}`)].join(".");
+    const refresh = `synthetic-refresh-${process.pid}-${"r".repeat(20)}`;
+    const value = `base64-${b64url(JSON.stringify({ access_token: access, refresh_token: refresh, token_type: "bearer", expires_in: 3600 }))}`;
+    const cut = Math.floor(value.length / 2);
+    // Chunks out of order in the header (the browser keeps no order); the second chunk alone decodes to nothing.
+    const header = `sb-127-auth-token.1=${value.slice(cut)}; lane=a; sb-127-auth-token.0=${value.slice(0, cut)}`;
+    const secrets = secretsOf(header);
+    for (const s of [access, refresh, ...access.split("."), value.slice(0, cut), value.slice(cut)]) expect(secrets).toContain(s);
+
+    const lhr = {
+      requests: [
+        { url: `http://127.0.0.1:3100/rest/v1/x`, headers: { "x-echo": `Bearer ${access}` } },
+        { url: `ws://127.0.0.1:3100/realtime/v1/websocket?access_token=${access}` },
+        { note: `refresh ${refresh}`, payload: access.split(".")[1] },
+      ],
+    };
+    const text = JSON.stringify(scrubLhr(lhr, secrets));
+    expect(text).not.toContain(access);
+    expect(text).not.toContain(refresh);
+    expect(text).not.toContain(access.split(".")[1]);
+  });
 });
 
 describe("report scrub", () => {

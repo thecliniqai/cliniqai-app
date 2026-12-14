@@ -8,6 +8,10 @@
  */
 import { expect, test } from "../fixtures";
 import { storageStatePath } from "../support/run-data";
+import { lanePortOffset } from "../../setup/test-env";
+
+/** The loopback stack's API port (54321, shifted by a parallel lane's CLINICOS_LANE_PORT_OFFSET). */
+const STACK = `127.0.0.1:${54321 + lanePortOffset()}`;
 
 const SIGNED_OUT = { cookies: [], origins: [] };
 
@@ -43,8 +47,12 @@ test.describe("signed out", () => {
     expect(directive(policy, "frame-ancestors")).toEqual(["'none'"]);
     expect(directive(policy, "worker-src")).toEqual(["'self'"]);
     expect(directive(policy, "manifest-src")).toEqual(["'self'"]);
+    // V2-14 F-1: violations are reported to the app's own endpoint.
+    expect(directive(policy, "report-uri")).toEqual(["/api/csp-report"]);
+    expect(directive(policy, "report-to")).toEqual(["csp"]);
+    expect(first.headers()["reporting-endpoints"]).toBe('csp="/api/csp-report"');
     // The loopback stack's REST/Auth and Realtime origins (a hosted deployment: https and wss).
-    expect(directive(policy, "connect-src")).toEqual(expect.arrayContaining(["'self'", "http://127.0.0.1:54321", "ws://127.0.0.1:54321"]));
+    expect(directive(policy, "connect-src")).toEqual(expect.arrayContaining(["'self'", `http://${STACK}`, `ws://${STACK}`]));
 
     const nonce = nonceOf(policy);
     expect(nonceOf(second.headers()["content-security-policy"])).not.toBe(nonce);
@@ -91,6 +99,22 @@ test.describe("signed out", () => {
     expect(cspViolations.every((v) => v.startsWith("script-src"))).toBe(true);
     // Provoked on purpose and asserted: cleared so the fixture's zero-violation check covers the rest of the test only.
     cspViolations.length = 0;
+  });
+
+  test("V2-14 F-1: the report endpoint takes a browser report (204, no body, no cookie) and refuses anything else", async ({ request }) => {
+    const report = {
+      "csp-report": { "document-uri": "http://127.0.0.1/r/synthetic-e2e-token?x=1", "blocked-uri": "inline", "effective-directive": "script-src-elem" },
+    };
+    const ok = await request.post("/api/csp-report", { data: JSON.stringify(report), headers: { "content-type": "application/csp-report" } });
+    expect(ok.status()).toBe(204);
+    expect(await ok.text()).toBe("");
+    expect(ok.headers()["set-cookie"]).toBeUndefined();
+    expect(ok.headers()["cache-control"]).toBe("private, no-store");
+    const wrongType = await request.post("/api/csp-report", { data: "x", headers: { "content-type": "text/plain" } });
+    expect(wrongType.status()).toBe(415);
+    const malformed = await request.post("/api/csp-report", { data: "{not json", headers: { "content-type": "application/csp-report" } });
+    expect(malformed.status()).toBe(400);
+    expect(await malformed.text()).not.toContain("not json");
   });
 
   test("security headers on pages, token pages, /api and static assets", async ({ request }) => {

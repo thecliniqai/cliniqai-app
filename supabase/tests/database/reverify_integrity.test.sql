@@ -337,7 +337,7 @@ select is(pg_temp.rc($$insert into public.patients (tenant_id, full_name, phone,
   'ok', 'control: as itself it can');
 select is(pg_temp.rc($$update public.patients set created_by = 'c11d0000-0000-4000-8000-000000000102'
     where id = 'c11d0000-0000-4000-8000-000000001001' returning 'ok'$$),
-  'denied:ACTOR_INVALID', 'N-5 repro: created_by never changes');
+  'denied:permission denied for table patients', 'N-5 repro: created_by never changes (000204: no column grant; patients_actor_guard behind it)');
 select is(pg_temp.rc($$update public.patients set full_name = 'Synthetic Patient One B'
     where id = 'c11d0000-0000-4000-8000-000000001001' returning 'ok'$$),
   'ok', 'control: other demographics stay editable');

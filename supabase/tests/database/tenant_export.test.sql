@@ -8,6 +8,15 @@
 -- Synthetic data only; the file rolls back.
 begin;
 select plan(17);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 insert into auth.users (id, email) values
   ('13c03000-0000-4000-8000-000000000001', 'c13c03-owner@example.test'),
@@ -30,7 +39,7 @@ create function pg_temp.as_user(p_user uuid, p_sql text) returns text language p
 declare v_out text;
 begin
   begin
-    perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'session_id', p_user, 'role', 'authenticated', 'aal', 'aal1')::text, true);
     set local role authenticated;
     execute p_sql into v_out;
     reset role;

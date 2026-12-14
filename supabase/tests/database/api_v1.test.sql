@@ -12,6 +12,15 @@
 -- Every API call runs as anon (the role the route's client has). The file rolls back. Synthetic data only.
 begin;
 select plan(81);
+-- V2-14 000201 (D-9, SEC-14-019): the sensitive commands refuse a JWT whose session is not live. Every user this file creates gets a
+-- live auth.sessions row with id = user id, and the claims below carry it as session_id (rolled back with the file).
+create function pg_temp.b3_live_session() returns trigger language plpgsql as $b3$
+begin
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (new.id, new.id, now(), now()) on conflict do nothing;
+  return new;
+end
+$b3$;
+create trigger b3_live_session after insert on auth.users for each row execute function pg_temp.b3_live_session();
 
 insert into auth.users (id, email) values
   ('c1630000-0000-4000-8000-000000000101', 'c163-owner-a@example.test'),
@@ -55,7 +64,7 @@ create function pg_temp.as_user(p_user text, p_sql text, p_active text default '
 declare v_out text;
 begin
   -- V2-11 11-07: a password proven now (the D-11 commands check recent authentication in the database).
-  perform set_config('request.jwt.claims', json_build_object('sub', ('c1630000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated', 'aal', 'aal1',
+  perform set_config('request.jwt.claims', json_build_object('sub', ('c1630000-0000-4000-8000-000000000' || p_user)::uuid, 'session_id', ('c1630000-0000-4000-8000-000000000' || p_user)::uuid, 'role', 'authenticated', 'aal', 'aal1',
     'amr', json_build_array(json_build_object('method', 'password', 'timestamp', floor(extract(epoch from now()))::bigint)))::text, true);
   perform set_config('request.headers', json_build_object('x-clinicos-tenant', ('c1630000-0000-4000-8000-00000000000' || p_active)::uuid)::text, true);
   begin
