@@ -10,12 +10,13 @@
 --   7. the status-check throttle (one provider fetch per clinic per 10 s).
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(33);
+select plan(36);
 
 insert into public.tenants (id, name) values
   ('c1230000-0000-4000-8000-0000000000a1', 'Synthetic CLQ23 trial'),
   ('c1230000-0000-4000-8000-0000000000b1', 'Synthetic CLQ23 expired'),
-  ('c1230000-0000-4000-8000-0000000000c1', 'Synthetic CLQ23 past due');
+  ('c1230000-0000-4000-8000-0000000000c1', 'Synthetic CLQ23 past due'),
+  ('c1230000-0000-4000-8000-0000000000d1', 'Synthetic CLQ23 recovered');
 create function pg_temp.std_price() returns uuid language sql stable as
   $$ select pp.id from public.plan_prices pp join public.plans p on p.id = pp.plan_id where p.code = 'standard' order by pp.active_from limit 1 $$;
 -- A: trial ended 24 Nov 10:00 IST, access_ends_at = + 24 h; no charge, no job.
@@ -145,6 +146,30 @@ select lives_ok($s$select pg_temp.cmd('begin_replacement', 'c1230000-0000-4000-8
 select is(pg_temp.cmd('complete_replacement', 'c1230000-0000-4000-8000-0000000000c1',
   jsonb_build_object('snapshot', pg_temp.snap('sub_Clq23C1', 'active', 1, now(), now() + interval '1 month'))) -> 'applied' ->> 'transition', 'T4',
   'the charged snapshot applies at once: T4');
+
+-- 6b. Review M1: the old subscription's retry recovered the clinic while the pay-now checkout was open --------------------------------
+reset role;
+update public.tenant_subscriptions s set status = 'past_due', plan_price_id = pg_temp.std_price(), trial_start = now() - interval '16 days',
+       trial_end = now() - interval '2 days', trial_consumed = true, past_due_since = now() - interval '2 days',
+       grace_until = now() + interval '2 days', access_ends_at = now() + interval '2 days',
+       provider_subscription_id = 'sub_Clq23D0', provider_status = 'pending'
+ where s.tenant_id = 'c1230000-0000-4000-8000-0000000000d1';
+set local role service_role;
+select lives_ok($s$select pg_temp.cmd('begin_replacement', 'c1230000-0000-4000-8000-0000000000d1',
+  '{"mode": "change_method", "subscription_id": "sub_Clq23D1"}')$s$, 'pay now begun from past due');
+reset role;
+-- The old subscription's bank retry succeeds first (T4 by its webhook).
+update public.tenant_subscriptions set status = 'active', past_due_since = null, grace_until = null, current_period_start = now(),
+       current_period_end = now() + interval '1 month', access_ends_at = now() + interval '1 month 1 day', provider_paid_count = 1
+ where tenant_id = 'c1230000-0000-4000-8000-0000000000d1';
+set local role service_role;
+select is(pg_temp.cmd('complete_replacement', 'c1230000-0000-4000-8000-0000000000d1',
+  jsonb_build_object('snapshot', pg_temp.snap('sub_Clq23D1', 'active', 1, now(), now() + interval '1 month'))) ->> 'old_at_cycle_end', 'false',
+  'the old subscription is cancelled now, not at cycle end (no further retries or renewals on it)');
+reset role;
+select is((select count(*)::int from billing_internal.reconcile_findings where tenant_id = 'c1230000-0000-4000-8000-0000000000d1'
+            and details ->> 'reason' = 'pay_now_after_recovery'), 1, 'the possible double charge is a divergence the PO is alerted to');
+set local role service_role;
 
 -- 7. The status-check throttle ----------------------------------------------------------------------------------------------------------
 select is(array[(pg_temp.cmd('status_check', 'c1230000-0000-4000-8000-0000000000c1') ->> 'allowed')::boolean,

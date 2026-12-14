@@ -225,6 +225,8 @@ const FINAL_DELETE: Record<string, string> = {
   "billing_internal.billing_notices": "rpc_only",
   "billing_internal.reconcile_findings": "rpc_only",
   "billing_internal.subscriptions_to_cancel": "rpc_only",
+  // CLQ-23: the owner's replacement-checkout claim and the status-check throttle.
+  "billing_internal.owner_billing_requests": "rpc_only",
   // V2-13b 13B-06/13B-07: coupon redemptions and SaaS refunds (billing_internal functions only).
   "billing_internal.coupon_redemptions": "rpc_only",
   "billing_internal.saas_refunds": "rpc_only",

@@ -321,13 +321,16 @@ BEGIN
     END IF;
     SELECT * INTO r FROM billing_internal.owner_billing_requests x WHERE x.tenant_id = p_tenant;
     IF FOUND AND r.client_request_id = p_request THEN
-        -- The same request again (a double click, a retried action).
-        IF r.provider_subscription_id IS NULL THEN
+        -- The same request again (a double click, a retried action); a stale claim (the process died) falls through to a new one.
+        IF r.provider_subscription_id IS NULL AND r.claimed_at > p_now - interval '2 minutes' THEN
             RETURN jsonb_build_object('state', 'in_progress');
-        ELSIF s.pending_provider_subscription_id = r.provider_subscription_id THEN
+        ELSIF r.provider_subscription_id IS NOT NULL AND s.pending_provider_subscription_id = r.provider_subscription_id
+              AND s.pending_started_at > p_now - interval '60 minutes' THEN
             RETURN jsonb_build_object('state', 'existing', 'subscription_id', r.provider_subscription_id, 'mode', r.mode);
+        ELSIF r.provider_subscription_id IS NOT NULL AND s.provider_subscription_id = r.provider_subscription_id THEN
+            -- Completed: this request's subscription is the clinic's subscription now.
+            RETURN jsonb_build_object('state', 'done');
         END IF;
-        RETURN jsonb_build_object('state', 'done');
     END IF;
     IF FOUND AND r.client_request_id IS NOT NULL AND r.provider_subscription_id IS NULL AND r.claimed_at > p_now - interval '2 minutes' THEN
         -- Another request of this clinic is creating its provider subscription right now.
@@ -411,9 +414,26 @@ AS $$
 DECLARE
     v_before text;
     v_res jsonb;
+    v_began_from text;
 BEGIN
     SELECT t.status INTO v_before FROM public.tenant_subscriptions t WHERE t.tenant_id = p_tenant FOR UPDATE;
+    -- The status the checkout started from (an immediate first charge when past due, expired or archived).
+    SELECT e.from_status INTO v_began_from FROM public.subscription_events e
+     WHERE e.tenant_id = p_tenant AND e.type = 'checkout.started' AND e.payload ->> 'provider_subscription_id' = (p_snapshot ->> 'subscription_id')
+     ORDER BY e.occurred_at DESC LIMIT 1;
     v_res := billing_internal.complete_replacement(p_tenant, p_snapshot, p_now);
+    IF v_res ->> 'outcome' = 'replaced' AND v_began_from IN ('past_due', 'expired', 'archived') AND v_before IN ('trialing', 'active') THEN
+        -- Review M1: the old subscription's retry recovered the clinic while this pay-now checkout was open, so the clinic may have been
+        -- charged twice for one period. The new mandate goes forward (it is the one the owner just authorised); the old one is cancelled
+        -- NOW, not at cycle end, and the double charge is a divergence the PO is alerted to (refund through the admin refund path).
+        UPDATE billing_internal.subscriptions_to_cancel c SET at_cycle_end = false
+         WHERE c.provider_subscription_id = v_res ->> 'old_subscription_id' AND c.done_at IS NULL;
+        v_res := v_res || jsonb_build_object('old_at_cycle_end', false);
+        INSERT INTO billing_internal.reconcile_findings (kind, tenant_id, found_at, details)
+        VALUES ('divergence', p_tenant, p_now, jsonb_build_object('reason', 'pay_now_after_recovery',
+                'old_subscription', v_res ->> 'old_subscription_id', 'new_subscription', p_snapshot ->> 'subscription_id'));
+        v_res := v_res || jsonb_build_object('applied', billing_internal.apply_provider_state(p_tenant, p_snapshot, p_event_id, p_now));
+    END IF;
     IF v_res ->> 'outcome' = 'replaced' AND v_before IN ('past_due', 'expired', 'archived')
        AND (v_res ->> 'mode') IS DISTINCT FROM 'repurchase' THEN
         -- A past-due method change starts at once: its first charge is the debit that failed (T4 when the snapshot is charged; T8

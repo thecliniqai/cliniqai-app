@@ -60,6 +60,8 @@ export function useReplacementCheckout(provider: "razorpay" | "fake", onPaid: ()
         return;
       }
       if (result.state !== "checkout") {
+        // Review L2: a new click after a non-checkout answer is a new request (a stale claim never sticks to this screen).
+        requestIds.current.delete(mode);
         setNotice(en.subscription.payment_due.pending);
         return;
       }
@@ -146,7 +148,7 @@ export function CheckPaymentStatusButton(props: { leaveTo?: string | null; testI
       const result = await checkPaymentStatusAction();
       if (!result.ok) return setMessage({ tone: "error", text: result.message });
       if (result.throttled) return setMessage({ tone: "info", text: t.status_throttled });
-      if (result.status === "active" || result.status === "trialing") {
+      if (result.status === "active") {
         setMessage({ tone: "info", text: t.status_paid });
         after();
         return;

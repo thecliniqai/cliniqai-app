@@ -1,7 +1,6 @@
 import "server-only";
 
 import { CalendarClock } from "lucide-react";
-import { Banner } from "@/components/ui/banner";
 import { createClient } from "@/lib/supabase/server";
 import { readBillingOverview } from "@/features/subscriptions/queries";
 import { formatINR } from "@/lib/money/format";
@@ -39,26 +38,30 @@ export async function PaymentDueBanner({ roles }: { roles: RoleSet }) {
   const isOwner = hasRole(roles, "owner");
   const provider = serverEnv().BILLING_PROVIDER === "fake" ? "fake" : "razorpay";
   return (
-    <section aria-labelledby="payment-due-title" data-testid="payment-due-banner">
-      <Banner
-        tone="past-due"
-        icon={<CalendarClock />}
-        className="flex-wrap py-3"
-        action={
-          <div className="flex flex-wrap items-start gap-2">
-            {isOwner ? (
-              <PayNowButton provider={provider} mode="change_method" label={t.pay_now} testId="banner-pay-now" messagesId="banner-pay" size="sm" />
-            ) : null}
-            <CheckPaymentStatusButton testId="banner-check-status" messagesId="banner-check" size="sm" />
-          </div>
-        }
-      >
-        <span id="payment-due-title" className="font-semibold">
-          {t.title}.
-        </span>{" "}
-        <span data-testid="payment-due-text">{text}</span>
-        {isOwner ? null : <span className="block">{t.owner_only}</span>}
-      </Banner>
+    // The Banner primitive's `past-due` tone (DESIGN_SYSTEM §6.8), laid out in two rows so the two actions wrap at 360 px (the
+    // primitive keeps its action on one unshrinkable line).
+    <section
+      aria-labelledby="payment-due-title"
+      data-testid="payment-due-banner"
+      data-banner="past-due"
+      className="w-full space-y-2 bg-(--banner-past-due-bg) px-4 py-3 text-body-sm text-(--banner-past-due-fg)"
+    >
+      <div className="flex items-start gap-2">
+        <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <p className="min-w-0">
+          <span id="payment-due-title" className="font-semibold">
+            {t.title}.
+          </span>{" "}
+          <span data-testid="payment-due-text">{text}</span>
+          {isOwner ? null : <span className="block">{t.owner_only}</span>}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-start gap-2 pl-6">
+        {isOwner ? (
+          <PayNowButton provider={provider} mode="change_method" label={t.pay_now} testId="banner-pay-now" messagesId="banner-pay" size="sm" />
+        ) : null}
+        <CheckPaymentStatusButton testId="banner-check-status" messagesId="banner-check" size="sm" />
+      </div>
     </section>
   );
 }
