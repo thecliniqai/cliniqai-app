@@ -55,6 +55,8 @@ const APP_ASSETS: Record<string, string> = {
   "manifest.ts": "/manifest.webmanifest",
   "icon.svg": "/icon.svg",
   "apple-icon.png": "/apple-icon.png",
+  // CLQ-20: the robots metadata route.
+  "robots.ts": "/robots.txt",
 };
 
 /** `app/` root metadata assets and every file under `public/` (served at `/<path>`). */
