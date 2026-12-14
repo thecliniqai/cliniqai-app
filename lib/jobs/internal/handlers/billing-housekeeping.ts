@@ -101,8 +101,13 @@ export function createBillingHousekeepingHandler(options: BillingHousekeepingOpt
         } catch (err) {
           done = err instanceof BillingProviderError && err.code === "provider_not_found";
         }
-        await ctx.db.rpc("billing_cancel_queue_system", { p_action: done ? "done" : "failed", p_sub: item.subscription_id, p_now: at });
-        if (!done) failed += 1;
+        // 000207: a marker that cannot be written is a failure, never silent (before 000207 it was 42501 every time, so the row stayed
+        // queued and was cancelled again on every run).
+        const marked = await ctx.db
+          .rpc("billing_cancel_queue_system", { p_action: done ? "done" : "failed", p_sub: item.subscription_id, p_now: at })
+          .abortSignal(ctx.signal);
+        if (marked.error) log.warn({ event: "billing.cancel_queue_mark_failed", code: errorTag(marked.error) });
+        if (!done || marked.error) failed += 1;
       }
       // 13B-06 (SUB §14.5 step 4): checkout coupon reservations past their 60 minutes free their slot.
       const released = await ctx.db
