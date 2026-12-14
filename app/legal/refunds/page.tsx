@@ -29,15 +29,15 @@ export default function RefundsPage() {
     >
       <LegalSection id="how" title="1. How to cancel">
         <P>
-          The clinic owner cancels in the app: Settings → Plan &amp; billing → Cancel. You do not need to contact us. Cancelling the
+          The clinic owner cancels in the app: Settings → Plan &amp; billing → Cancel subscription. You do not need to contact us. Cancelling the
           AutoPay mandate from your UPI app or bank also cancels the subscription.
         </P>
       </LegalSection>
 
       <LegalSection id="trial" title="2. Cancelling during the free trial">
         <P>
-          If you cancel during the 14-day trial, you are not charged anything. You keep access until the trial ends. The ₹5 verification
-          charge taken when you set up AutoPay is refunded automatically by your bank or UPI app.
+          If you cancel during the 14-day trial, you are not charged anything. You keep access until the trial ends. The ₹5 authorisation
+          charge taken through Razorpay when you set up AutoPay is refunded automatically.
         </P>
       </LegalSection>
 

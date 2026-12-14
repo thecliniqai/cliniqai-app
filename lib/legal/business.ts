@@ -6,6 +6,11 @@
  * - `SUPPORT_EMAIL` and `GRIEVANCE_EMAIL`: aliases the PO creates (the grievance alias forwards to the Grievance Officer; his
  *   personal address is never published).
  * - `SUPPORT_PHONE`: null until the PO supplies a number; the pages then show "to be added" (never an invented number).
+ *
+ * The pages also state values that are platform settings (SUB §4, R2): the ₹1,499 + GST price, the 14-day trial, the 4/7-day
+ * grace, the 30-day lock window, the 180-day purge horizon (000084 seeds) and the retention schedule (DATA_HANDLING §5). A change
+ * to `plans`, `plan_prices`, `platform_settings` or the retention registry needs the matching copy change here and in
+ * `app/legal/**`, and a new `LEGAL_LAST_UPDATED`.
  */
 import { formatClinicDate } from "@/lib/datetime/format";
 

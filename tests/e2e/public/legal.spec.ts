@@ -7,20 +7,13 @@
  * - The contact page names the legal entity, the registered address, the support and grievance aliases and the Grievance Officer.
  * - Sign in, sign up and password reset show the legal footer; sign up links the Terms (in the checkbox label) and the Privacy
  *   Policy (in the DPDP notice), both opening in a new tab so the typed form is kept.
- * - axe (0 serious or critical, M0 tags) and no horizontal scroll at 360, 820 and 1280 px on desktop Chromium, at the device's own
- *   width on the phone projects.
- * - Settings → Legal (owner) lists the five pages.
+ * - axe (0 serious or critical, M0 tags) and no horizontal scroll at 320, 360, 820 and 1280 px on desktop Chromium, at the device's
+ *   own width on Pixel 7 (tests/e2e/public/support.ts). The signup new-tab test is @golden, so iPhone 15 (WebKit) runs it too.
+ * - Settings → Legal (owner) lists the five pages and the account menu links it.
  */
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "../fixtures";
 import { storageStatePath } from "../support/run-data";
-
-const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
-const WIDTHS = [
-  { width: 360, height: 780 },
-  { width: 820, height: 1180 },
-  { width: 1280, height: 800 },
-] as const;
+import { expectPublicHeaders, expectPublicPageClean, widthsFor } from "./support";
 
 const PAGES = [
   { path: "/legal", h1: "Legal" },
@@ -38,10 +31,10 @@ test.describe("signed out", () => {
 
   for (const { path } of PAGES) {
     test(`${path} answers 200 signed out with the page security headers and no cookie`, async ({ request }) => {
+      // 200 without a redirect, no-store, no Set-Cookie (the public-page helper), then the page security headers.
+      await expectPublicHeaders(request, path);
       const res = await request.get(path, { maxRedirects: 0 });
-      expect(res.status()).toBe(200);
       const headers = res.headers();
-      expect(headers["set-cookie"], "no Set-Cookie on a public page").toBeUndefined();
       expect(headers["content-security-policy"]).toMatch(/script-src[^;]*'nonce-[^']+'/);
       expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
       expect(headers["x-frame-options"]).toBe("DENY");
@@ -51,8 +44,7 @@ test.describe("signed out", () => {
 
   for (const { path, h1 } of PAGES) {
     test(`${path} renders its heading, the last-updated date and the legal footer; axe clean, no horizontal scroll`, async ({ page }, testInfo) => {
-      const widths = testInfo.project.name === "desktop-chrome" ? WIDTHS : [null];
-      for (const size of widths) {
+      for (const size of widthsFor(testInfo.project.name)) {
         if (size) await page.setViewportSize(size);
         await page.goto(path);
         await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, "\\/")}$`));
@@ -60,15 +52,7 @@ test.describe("signed out", () => {
         await expect(page.getByTestId("legal-last-updated")).toHaveText(/^Last updated: \d{1,2} [A-Z][a-z]{2} \d{4}$/);
         const footer = page.getByRole("navigation", { name: "Legal" });
         for (const name of FOOTER_LINKS) await expect(footer.getByRole("link", { name, exact: true })).toBeVisible();
-
-        const width = page.viewportSize()?.width ?? 0;
-        const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-        const blocking = result.violations
-          .filter((v) => v.impact === "serious" || v.impact === "critical")
-          .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`);
-        expect(blocking, `axe ${path} at ${width}px`).toEqual([]);
-        const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-        expect(scrolls, `horizontal scroll ${path} at ${width}px`).toBe(false);
+        await expectPublicPageClean(page, testInfo, path);
       }
     });
   }
@@ -94,7 +78,7 @@ test.describe("signed out", () => {
     });
   }
 
-  test("sign up links the Terms in the consent checkbox and the Privacy Policy in the notice, in a new tab", async ({ page, context }) => {
+  test("sign up links the Terms in the consent checkbox and the Privacy Policy in the notice, in a new tab @golden", async ({ page, context }) => {
     await page.goto("/signup");
     const terms = page.getByTestId("signup-terms-link");
     await expect(terms).toHaveAttribute("href", "/legal/terms");
@@ -132,5 +116,14 @@ test.describe("settings", () => {
       await expect(list.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     }
     await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Legal" })).toBeVisible();
+  });
+
+  test("the account menu links Settings → Legal", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-chrome", "one shell check: desktop-chrome only");
+    await page.goto("/today");
+    await page.getByRole("button", { name: /^Account menu/ }).click();
+    await page.getByRole("menuitem", { name: "Legal" }).click();
+    await expect(page).toHaveURL(/\/settings\/legal$/);
+    await expect(page.getByTestId("settings-legal")).toBeVisible();
   });
 });

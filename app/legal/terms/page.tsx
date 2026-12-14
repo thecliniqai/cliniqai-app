@@ -50,8 +50,8 @@ export default function TermsPage() {
       <LegalSection id="trial" title="3. Free trial and AutoPay">
         <List>
           <li>Each new clinic gets a 14-day free trial of the Standard plan. One free trial is allowed per clinic and per owner account; a later clinic started by the same owner begins its paid plan at once.</li>
-          <li>To start the trial, the owner sets up an AutoPay mandate with UPI AutoPay or a card. Your bank or UPI app may take a small verification charge of ₹5, which is refunded automatically.</li>
-          <li>Nothing is charged during the trial. Unless you cancel first, the first monthly payment is taken on day 15 (the day you sign up is day 1). We remind you by email before the first payment.</li>
+          <li>To start the trial, the owner sets up an AutoPay mandate with UPI AutoPay or a card. A ₹5 authorisation charge is taken through Razorpay and refunded automatically.</li>
+          <li>Nothing is charged during the trial, apart from the refunded ₹5 authorisation. Unless you cancel first, the first monthly payment is taken on day 15 (the day you sign up is day 1). We remind you by email before the first payment.</li>
         </List>
       </LegalSection>
 
@@ -59,7 +59,7 @@ export default function TermsPage() {
         <List>
           <li>The Standard plan costs ₹1,499 per clinic per month plus GST. At the current GST rate of 18% the monthly payment is ₹1,768.82.</li>
           <li>Payment is taken automatically every month on the same date through your AutoPay mandate, via our payment partner Razorpay. We issue a GST tax invoice for each payment.</li>
-          <li>Prices do not include GST; GST is charged at the rate the law sets. If the GST rate changes, the amount changes with it.</li>
+          <li>Prices do not include GST; GST is charged at the rate the law sets. If the GST rate changes, we will ask the owner to approve a new AutoPay mandate for the new amount.</li>
           <li>
             If we change the price, existing subscriptions keep their price until the owner approves a new AutoPay mandate for the new
             price. We will tell you before any change applies to you.
@@ -93,11 +93,11 @@ export default function TermsPage() {
       <LegalSection id="end" title="7. When access ends, archive and deletion">
         <P>When a subscription ends (after a cancellation, or when a failed payment is not fixed in time):</P>
         <List>
-          <li>Access stops at once. Signed-in users see only the billing page; the owner can renew, download the clinic&apos;s data or manage the account. Patient share links stop working.</li>
+          <li>Access stops at once. Signed-in users see only the billing page; the owner can renew, download the clinic&apos;s data or manage the account. Links shared with patients stop working (a prescription&apos;s verification link shows only that the prescription is genuine).</li>
           <li>The clinic&apos;s data is kept unchanged for 30 days. Renewing in that time restores everything at once.</li>
           <li>After 30 days the clinic is archived. Message history, AI usage logs and similar working data are deleted; the records themselves are kept, locked. The owner can still download the data or renew, which restores the records.</li>
           <li>180 days after access ended, the clinic&apos;s data and files are permanently deleted. We email the owner before archiving (7 days and 1 day before) and before deletion (30, 7 and 1 days before), and issue a deletion certificate.</li>
-          <li>The owner can also ask for the clinic to be deleted from Settings → Plan &amp; billing. Access ends at once and the data is deleted after a 7-day cooling-off period, during which the request can be withdrawn.</li>
+          <li>The owner can also ask for the clinic to be deleted from Settings → Plan &amp; billing. Access ends at once and working data such as message history is deleted; the records are permanently deleted no earlier than 7 days later. The request can be withdrawn during those 7 days.</li>
           <li>Deleted data can remain in our encrypted backups for up to 30 days before it is overwritten.</li>
         </List>
         <P>

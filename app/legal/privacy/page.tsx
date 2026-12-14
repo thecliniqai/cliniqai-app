@@ -23,7 +23,7 @@ const PROCESSORS: ReadonlyArray<{ name: string; purpose: string; data: string; l
   { name: "MSG91 (Walkover Technologies)", purpose: "WhatsApp and SMS messages to patients, sent by the clinic", data: "Patient phone number, name and appointment or document details", location: "India; WhatsApp messages also pass through Meta" },
   { name: "Razorpay", purpose: "Subscription payments and refunds", data: "Clinic owner's billing and payment details (we keep only payment references and a masked payment method)", location: "India" },
   { name: "Google Cloud Vertex AI", purpose: "AI Scribe preview, only if the clinic owner turns it on", data: "Consultation notes with names, phone numbers and ID numbers removed, plus age, sex, vitals and known conditions", location: "India (Mumbai region); see section 9 on abuse monitoring" },
-  { name: "Cloudflare Turnstile", purpose: "Bot protection on sign-up, sign-in and password reset", data: "A challenge token, IP address and browser signals", location: "Outside India" },
+  { name: "Cloudflare Turnstile", purpose: "Bot protection on sign-up, sign-in, verification codes and password reset", data: "A challenge token, IP address and browser signals", location: "Outside India" },
   { name: "Have I Been Pwned (Pwned Passwords)", purpose: "Checking new passwords against known leaks", data: "The first 5 characters of a one-way hash of the password; never the password, and no personal data", location: "Outside India" },
 ];
 
@@ -65,7 +65,7 @@ export default function PrivacyPage() {
         <List>
           <li>Name, email address, phone number and role in the clinic.</li>
           <li>For doctors: qualifications, medical council registration number and signature, which appear on prescriptions.</li>
-          <li>Sign-in and security records: when you sign in, how (password, code or authenticator app), and the type of browser and operating system. We do not store your IP address in these records.</li>
+          <li>Sign-in and security records: when you sign in, how (password, code or authenticator app), and the type of browser and operating system.</li>
         </List>
         <P><strong>About the clinic and its billing:</strong></P>
         <List>
@@ -75,13 +75,14 @@ export default function PrivacyPage() {
         </List>
         <P><strong>About patients (entered by the clinic):</strong></P>
         <List>
-          <li>Identity and contact details: name, age or date of birth, sex, phone, address, guardian and emergency contact.</li>
+          <li>Identity and contact details: name, age or date of birth, sex, phone, address, guardian and emergency contact, and ABHA or other health ID numbers if the clinic enters them.</li>
           <li>Health records: visits, vitals, complaints, notes, diagnoses, prescriptions, allergies, lab reports and other documents.</li>
           <li>Appointments, bills and payments, reminders sent, consent records and privacy requests.</li>
         </List>
         <P>
-          <strong>Technical data:</strong> error reports with patient data removed, and page timing measurements that are stored without
-          any user or clinic identifier.
+          <strong>Technical data:</strong> IP addresses, in our sign-in provider&apos;s security logs and our hosting provider&apos;s short-lived
+          logs, and as a one-way code used to limit repeated requests; error reports with patient data removed; and page timing
+          measurements that are stored without any user or clinic identifier.
         </P>
       </LegalSection>
 
@@ -107,7 +108,7 @@ export default function PrivacyPage() {
         <ul className="flex flex-col gap-3" aria-label="Sub-processors">
           {PROCESSORS.map((p) => (
             <li key={p.name} className="rounded-lg border border-border bg-surface p-4">
-              <p className="text-body font-semibold text-fg">{p.name}</p>
+              <h3 className="text-body font-semibold text-fg">{p.name}</h3>
               <dl className="mt-2 grid gap-x-4 gap-y-1 text-body-sm sm:grid-cols-[7rem_1fr]">
                 <dt className="font-semibold text-fg-secondary">Purpose</dt>
                 <dd className="text-fg">{p.purpose}</dd>
@@ -137,18 +138,18 @@ export default function PrivacyPage() {
       <LegalSection id="retention" title="6. How long we keep it">
         <P><strong>Patient data</strong> is kept as the clinic decides, within these defaults:</P>
         <List>
-          <li>Clinical records: 7 years after the patient&apos;s last visit (the clinic can choose 3 to 10 years); for a patient under 18, at least until they turn 21. After that, the patient&apos;s identity is removed and their files are deleted.</li>
+          <li>Clinical records: 7 years after the patient&apos;s last visit (the clinic can choose 3 to 10 years); for a patient under 18, at least until they turn 21; and never less than 8 years after the patient&apos;s latest bill. After that, the patient&apos;s identity is removed and their files are deleted.</li>
           <li>Patient bills: 8 years.</li>
           <li>Messages and reminders: 12 months; phone numbers and message details are cleared 30 days after sending.</li>
           <li>Consent records: for the life of the record plus 1 year.</li>
         </List>
-        <P><strong>When a clinic&apos;s subscription ends</strong>, its data is locked and kept for 30 days, then archived, and permanently deleted 180 days after access ended (or 7 days after the owner asks for deletion). See section 7 of our <Link href="/legal/terms" className={linkClass}>Terms of Service</Link>.</P>
+        <P><strong>When a clinic&apos;s subscription ends</strong>, its data is locked and kept for 30 days, then archived, and permanently deleted 180 days after access ended (or, if the owner asks for deletion, from 7 days after the request). See section 7 of our <Link href="/legal/terms" className={linkClass}>Terms of Service</Link>.</P>
         <P><strong>Account, billing and security data:</strong></P>
         <List>
           <li>Account details: while the account is active. When a staff member is removed, their profile details are cleared 1 year later.</li>
           <li>Our invoices, payments and refunds: 72 months after the related tax return, as GST law requires.</li>
           <li>Sign-in records: 180 days. Our admin audit log: 1 year. A clinic&apos;s own audit log: 3 years.</li>
-          <li>Error reports: 30 days. AI usage records (no text): 90 days.</li>
+          <li>Error reports: 30 days. AI usage records (no text): 90 days. Clinic data export files: 30 days after they are made.</li>
         </List>
         <P>Deleted data can remain in our encrypted backups for up to 30 days before the backups expire.</P>
       </LegalSection>
@@ -158,7 +159,7 @@ export default function PrivacyPage() {
           <li>Each clinic&apos;s data is kept separate by access rules enforced in the database, and every request is checked against the user&apos;s clinic and role.</li>
           <li>Data is encrypted in transit (HTTPS) and at rest by our hosting providers. Backups are encrypted before they are stored.</li>
           <li>Owners and admins can turn on two-step sign-in with an authenticator app; sensitive actions ask for the password again.</li>
-          <li>Changes to records, and each opening of a patient&apos;s record, are written to an audit trail that cannot be edited.</li>
+          <li>Changes to records, and each opening of a patient&apos;s record, are written to an audit trail that is protected against changes.</li>
           <li>Our team never needs to open patient records to run the service, and the platform admin tools do not show clinical data.</li>
         </List>
         <P>
@@ -170,7 +171,7 @@ export default function PrivacyPage() {
       <LegalSection id="messages" title="8. Messages to patients">
         <P>
           Clinics can send appointment reminders and document links to patients by WhatsApp or SMS through MSG91. Reminders are sent only
-          when the clinic has recorded the patient&apos;s consent, and a patient can stop them by replying STOP or by asking the clinic.
+          when the clinic has recorded the patient&apos;s consent, and a patient can stop them by replying STOP on WhatsApp or by asking the clinic.
         </P>
       </LegalSection>
 

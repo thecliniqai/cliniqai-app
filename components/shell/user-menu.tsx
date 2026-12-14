@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Dropdown, DropdownItem, DropdownLink, DropdownSeparator } from "@/components/ui/dropdown";
-import { LogOut, Building, Shield, User, MonitorSmartphone, RefreshCw, Users } from "lucide-react";
+import { LogOut, Building, Shield, User, MonitorSmartphone, RefreshCw, Users, Scale } from "lucide-react";
 import { hardSignOut } from "@/lib/auth/hard-sign-out";
 import { cn } from "@/lib/utils";
 import { FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
@@ -122,6 +122,11 @@ export function UserMenu({ userEmail, roles, tenantName, clinics = [], activeCli
           Clinic Profile
         </DropdownLink>
       )}
+
+      {/* CLQ-24: the Terms, Privacy, Refund, Shipping and Contact pages, for every role (Settings → Legal). */}
+      <DropdownLink href="/settings/legal" icon={<Scale aria-hidden="true" />}>
+        Legal
+      </DropdownLink>
 
       {/* V2-06 06-06 (PWA §6.1-§6.3): "Install app" / "Open in Chrome" / "Open in Safari" when an install path exists. */}
       <InstallMenuItem />

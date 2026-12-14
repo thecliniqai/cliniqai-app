@@ -9,7 +9,8 @@ export const metadata = {
 
 /**
  * CLQ-24: Settings → Legal. Links to the public legal pages (`/legal/**`, signed out by design). Reads no clinic or patient data, so
- * every member who reaches Settings may open it; the dashboard layout's session and membership checks still apply.
+ * every member may open it: owners and admins from the Settings tab bar, every role from the account menu (Legal). The dashboard
+ * layout's session and membership checks still apply.
  */
 async function LegalSettingsPage() {
   return (

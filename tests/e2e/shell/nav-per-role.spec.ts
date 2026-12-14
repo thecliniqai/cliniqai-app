@@ -37,6 +37,8 @@ const NOT_IN_NAV: Record<string, string> = {
   "/": "a redirect to /today (V2-08 R-14); the PWA start URL and old bookmarks land on it",
   // CLQ-16 (PO 2026-12-11): a sub-view of the schedule, not a nav destination.
   "/schedule/missed-reminders": "CLQ-16: the Missed reminders button on Schedule and the link on the reminders settings card",
+  // CLQ-24: links to the public legal pages, for every role.
+  "/settings/legal": "CLQ-24: the account menu (Legal) and the Settings tab bar",
 };
 
 test.beforeEach(({}, testInfo) => {
