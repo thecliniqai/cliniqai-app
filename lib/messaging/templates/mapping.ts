@@ -7,6 +7,8 @@
  * 
  * Traceability: REQ-reminders-notifications, T-05.1-01, T-05.1-02
  */
+// The JSON itself, not ./index (which re-exports this module): no import cycle.
+import templatesJson from "./whatsapp-templates.json";
 
 export interface TemplatePositionalConfig {
   body: string[];
@@ -192,9 +194,60 @@ export function extractUrlToken(urlOrToken: string): string {
 export const extractDocumentToken = extractUrlToken;
 
 /**
+ * A message's doctor name as the platform builds it (`private.doctor_display_name`, `doctorDisplayName`) already starts
+ * with "Dr.". A leading "Dr." / "Dr " (repeated or not, any case) is matched as SQL matches it (`dr.%`, `dr %`), so a
+ * name such as "Drew" is never cut.
+ */
+const DOCTOR_PREFIX = /^\s*dr(?:\.\s*|\s+)/i;
+
+/** The name without any leading "Dr." prefix ("Dr. Dr. Aditi Rao" -> "Aditi Rao"); empty when nothing else is left. */
+export function stripDoctorPrefix(name: string): string {
+  let out = name.trim();
+  while (DOCTOR_PREFIX.test(out)) out = out.replace(DOCTOR_PREFIX, "").trim();
+  return out;
+}
+
+/**
+ * The producers' fallbacks for a doctor without a name ("Doctor": `private.doctor_display_name`; "your doctor":
+ * `private.produce_appointment_reminders`). Never prefixed, and replaced at send time when the real name is known.
+ */
+export const UNNAMED_DOCTOR: ReadonlySet<string> = new Set(["doctor", "your doctor"]);
+
+/** The name with exactly one "Dr. " prefix; an unnamed fallback ("Doctor", "your doctor") is kept as it is. */
+export function withDoctorPrefix(name: string): string {
+  const bare = stripDoctorPrefix(name);
+  if (!bare || UNNAMED_DOCTOR.has(bare.toLowerCase())) return bare || name.trim();
+  return `Dr. ${bare}`;
+}
+
+/**
+ * Per template, the 1-based body positions the approved text already prefixes with "Dr. " (`Dr. {{2}}`), read from
+ * whatsapp-templates.json (the text submitted to Meta), so a wording change is followed without touching this file.
+ */
+export const DOCTOR_PREFIXED_POSITIONS: Readonly<Record<string, ReadonlySet<number>>> = Object.fromEntries(
+  (templatesJson as Array<{ template_name: string; components: Array<{ type: string; text?: string }> }>).map((t) => {
+    const body = t.components.find((c) => c.type === "BODY")?.text ?? "";
+    const positions = new Set<number>();
+    for (const m of body.matchAll(/\bDr\.\s*\{\{(\d+)\}\}/g)) positions.add(Number(m[1]));
+    return [t.template_name, positions];
+  })
+);
+
+/**
+ * The one place a doctor name is fitted to the template text: a position written "Dr. {{n}}" gets the bare name (never
+ * "Dr. Dr. X"); a `doctor_name` position without that prefix in the text (appointment_reminder: "with {{5}}") gets the
+ * prefixed name. Callers may send either form.
+ */
+function fitDoctorName(templateName: string, position: number, key: string, value: string): string {
+  if (DOCTOR_PREFIXED_POSITIONS[templateName]?.has(position)) return stripDoctorPrefix(value);
+  if (key === "doctor_name") return withDoctorPrefix(value);
+  return value;
+}
+
+/**
  * Resolves parameter value from input dictionary using canonical key and alias fallbacks.
  */
-function resolveParameterValue(
+export function resolveParameterValue(
   canonicalKey: string,
   params: Record<string, unknown>
 ): unknown {
@@ -235,7 +288,8 @@ export function buildPositionalComponents(
   config.body.forEach((key, idx) => {
     const rawVal = resolveParameterValue(key, params);
     const fallback = DEFAULT_PARAMETER_FALLBACKS[key] || "-";
-    const sanitized = sanitizeTemplateParameter(rawVal, fallback, 1024);
+    const fitted = rawVal === undefined ? undefined : fitDoctorName(templateName, idx + 1, key, String(rawVal));
+    const sanitized = sanitizeTemplateParameter(fitted, fallback, 1024);
     components[`body_${idx + 1}`] = {
       type: "text",
       value: sanitized,

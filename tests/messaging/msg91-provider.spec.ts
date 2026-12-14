@@ -37,7 +37,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       expect(components).toEqual({
         body_1: { type: "text", value: "Rahul Sharma" },
-        body_2: { type: "text", value: "Dr. Aditi Rao" },
+        // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+        body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Pune Care Clinic" },
         body_4: { type: "text", value: "Wednesday, Oct 28 at 10:30 AM" },
       });
@@ -53,7 +54,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       expect(components).toEqual({
         body_1: { type: "text", value: "Rahul Sharma" },
-        body_2: { type: "text", value: "Dr. Aditi Rao" },
+        // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+        body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Pune Care Clinic" },
         button_1: { type: "url", value: "rx-token-abc-123" },
       });
@@ -86,7 +88,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       expect(components).toEqual({
         body_1: { type: "text", value: "Rahul Sharma" },
-        body_2: { type: "text", value: "Dr. Aditi Rao" },
+        // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+        body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Dr. Suresh Patil" },
         body_4: { type: "text", value: "Pune Care Clinic" },
         button_1: { type: "url", value: "ref-letter-789" },
@@ -398,7 +401,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
                 to: ["919876543210"],
                 components: {
                   body_1: { type: "text", value: "Rahul Sharma" },
-                  body_2: { type: "text", value: "Dr. Aditi Rao" },
+                  // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+                  body_2: { type: "text", value: "Aditi Rao" },
                   body_3: { type: "text", value: "Pune Care Clinic" },
                   body_4: { type: "text", value: "Wednesday, Oct 28 at 10:30 AM" },
                 },
