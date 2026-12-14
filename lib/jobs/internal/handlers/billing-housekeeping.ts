@@ -18,6 +18,8 @@ import type { HandlerResult, JobHandler } from "../types";
 
 export const BILLING_HOUSEKEEPING_KIND = "billing.housekeeping";
 const MAX_MS = 50_000;
+/** The queue's cap (`attempts < 50` in billing_cancel_queue_system 'list', migrations 000185 / 000207). */
+export const CANCEL_QUEUE_MAX_ATTEMPTS = 50;
 
 const STALE = z.array(z.object({ tenant_id: z.string().uuid(), subscription_id: z.string().regex(PROVIDER_ID_PATTERN) }));
 
@@ -88,7 +90,7 @@ export function createBillingHousekeepingHandler(options: BillingHousekeepingOpt
       // 13B-08a (adv M-4): superseded and replaced provider subscriptions queued by the commands are cancelled here with retries.
       const queued = await ctx.db.rpc("billing_cancel_queue_system", { p_action: "list", p_sub: null as never, p_now: at }).abortSignal(ctx.signal);
       if (queued.error) return { outcome: "retry", code: `billing_cancel_queue:${errorTag(queued.error)}`.slice(0, 64) };
-      for (const item of (queued.data ?? []) as Array<{ subscription_id: string; at_cycle_end: boolean }>) {
+      for (const item of (queued.data ?? []) as Array<{ subscription_id: string; at_cycle_end: boolean; attempts?: number }>) {
         if (ctx.signal.aborted || !PROVIDER_ID_PATTERN.test(item.subscription_id)) continue;
         let done = false;
         try {
@@ -101,8 +103,18 @@ export function createBillingHousekeepingHandler(options: BillingHousekeepingOpt
         } catch (err) {
           done = err instanceof BillingProviderError && err.code === "provider_not_found";
         }
-        await ctx.db.rpc("billing_cancel_queue_system", { p_action: done ? "done" : "failed", p_sub: item.subscription_id, p_now: at });
-        if (!done) failed += 1;
+        // 000207: a marker that cannot be written is a failure, never silent (before 000207 it was 42501 every time, so the row stayed
+        // queued and was cancelled again on every run).
+        const marked = await ctx.db
+          .rpc("billing_cancel_queue_system", { p_action: done ? "done" : "failed", p_sub: item.subscription_id, p_now: at })
+          .abortSignal(ctx.signal);
+        if (marked.error) log.warn({ event: "billing.cancel_queue_mark_failed", code: errorTag(marked.error) });
+        if (!done || marked.error) failed += 1;
+        // 000207: attempts now grow, so the cap is reachable; the row then leaves the list for good. An exhausted cancel is an
+        // error event (ops alerting), never silent: a superseded provider subscription may still be live.
+        if (!done && !marked.error && (item.attempts ?? 0) + 1 >= CANCEL_QUEUE_MAX_ATTEMPTS) {
+          log.error({ event: "billing.cancel_queue_exhausted", count: CANCEL_QUEUE_MAX_ATTEMPTS });
+        }
       }
       // 13B-06 (SUB §14.5 step 4): checkout coupon reservations past their 60 minutes free their slot.
       const released = await ctx.db

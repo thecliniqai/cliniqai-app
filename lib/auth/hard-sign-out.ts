@@ -260,12 +260,23 @@ async function run(state: RunState, deps: HardSignOutDeps): Promise<void> {
         reportClientError("auth.hard_sign_out_conceal", err);
       }
     }
-    const purged = await within(() => deps.purge(), PURGE_TIMEOUT_MS);
+    // J-A7 follow-up: the purge is started here, synchronously, not from a microtask, so its synchronous storage steps
+    // (`sessionStorage` cleared, `lib/pwa/purge.ts`) are done before anything below runs, whether the purge then settles or
+    // is given up after PURGE_TIMEOUT_MS. The idle email written after it therefore always survives; the purge's
+    // asynchronous remainder (Cache Storage, IndexedDB) never touches sessionStorage.
+    let purging: Promise<{ failed: string[] }>;
+    try {
+      purging = deps.purge();
+    } catch (err) {
+      purging = Promise.reject(err);
+    }
+    const purged = await within(() => purging, PURGE_TIMEOUT_MS);
     if (purged instanceof Error) reportClientError("auth.hard_sign_out_purge", purged);
     else if (purged !== TIMEOUT && purged.failed.length > 0) {
       reportClientError("auth.hard_sign_out_purge", new Error(`purge failed: ${purged.failed.join(",")}`));
     }
     const partial = outcome === "partial" || (state.wantsGlobal && outcome !== "done");
+    // Written after the purge's sessionStorage step (above), never before: the purge would clear it.
     if (state.loginEmail && deps.rememberLoginEmail) {
       try {
         deps.rememberLoginEmail(state.loginEmail);

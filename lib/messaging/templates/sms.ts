@@ -1,3 +1,5 @@
+import { fitDoctorNameFor } from "./mapping";
+
 /**
  * MSG91 SMS Flow variables (V2-04 04-07a, review B H-1 / triage H-SMS).
  *
@@ -22,6 +24,16 @@ export const SMS_FLOW_VARIABLES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * The WhatsApp template each SMS fallback stands in for. The fallback's text follows that template's wording ("with Dr. {{2}}"),
+ * and its `doctor_name` is the same platform-built name that already starts with "Dr." (`private.doctor_display_name`), so it
+ * is fitted exactly as the WhatsApp send fits it (PR #64, `fitDoctorName`): never "Dr. Dr. Rao".
+ */
+export const SMS_FALLBACK_WHATSAPP_TEMPLATE: Readonly<Record<string, string>> = {
+  appointment_booked_sms_fallback: "appointment_booked",
+  appointment_rescheduled_sms_fallback: "appointment_rescheduled",
+};
+
+/**
  * The template variables of an SMS Flow request: exactly the template's declared variables that the params carry
  * (exact key match). An SMS template with no declared set gets no variables at all (04-07d, re-verification L-A: an
  * allow-list, not a deny-list of control keys, so a key such as `MOBİLES`, `mobiles ` or `schtime` can never reach the
@@ -32,7 +44,9 @@ export function smsFlowVariables(templateId: string, params: Record<string, stri
   if (!Object.prototype.hasOwnProperty.call(SMS_FLOW_VARIABLES, templateId)) return {};
   const vars: Record<string, string> = {};
   for (const key of SMS_FLOW_VARIABLES[templateId]) {
-    if (Object.prototype.hasOwnProperty.call(params, key) && typeof params[key] === "string") vars[key] = params[key];
+    if (!Object.prototype.hasOwnProperty.call(params, key) || typeof params[key] !== "string") continue;
+    const whatsapp = SMS_FALLBACK_WHATSAPP_TEMPLATE[templateId];
+    vars[key] = key === "doctor_name" && whatsapp ? fitDoctorNameFor(whatsapp, key, params[key]) : params[key];
   }
   return vars;
 }
