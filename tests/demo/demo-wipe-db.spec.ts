@@ -11,6 +11,8 @@ import { seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 
 const admin = getAdminClient();
 const tag = randomBytes(4).toString("hex");
+/** Every clinic slug of this file starts with this, and every wipe is scoped to it (a developer's own demo seed stays). */
+const scope = `wt${tag}`;
 const password = `Dm-${randomBytes(18).toString("base64url")}9!`;
 
 async function demoClinic(slug: string): Promise<{ tenantId: string; userId: string }> {
@@ -46,35 +48,53 @@ afterAll(async () => {
 
 describe("demo wipe", () => {
   it("removes demo clinics and demo logins only, and counts every other clinic as foreign", async () => {
-    const demo = await demoClinic(`wipe${tag}`);
-    const found = await findDemoTenants(admin);
+    const demo = await demoClinic(`${scope}a`);
+    const found = await findDemoTenants(admin, scope);
     expect(found.tenantIds).toContain(demo.tenantId);
     expect(found.tenantIds).not.toContain(foreign.tenantId);
 
     const { count: total } = await admin.from("tenants").select("id", { count: "exact", head: true });
-    expect(await foreignTenantCount(admin)).toBe((total ?? 0) - found.tenantIds.length);
+    const allDemo = await findDemoTenants(admin);
+    expect(await foreignTenantCount(admin)).toBe((total ?? 0) - allDemo.tenantIds.length);
     expect(await foreignTenantCount(admin)).toBeGreaterThanOrEqual(1);
 
-    const wiped = await wipeDemo(admin, () => {});
+    const wiped = await wipeDemo(admin, () => {}, scope);
     expect(wiped.clinics).toBeGreaterThanOrEqual(1);
     expect(await tenantExists(demo.tenantId)).toBe(false);
     expect(await userExists(demo.userId)).toBe(false);
     expect(await tenantExists(foreign.tenantId)).toBe(true);
     expect(await userExists(foreign.userId)).toBe(true);
-    expect((await findDemoTenants(admin)).tenantIds).toEqual([]);
+    expect((await findDemoTenants(admin, scope)).tenantIds).toEqual([]);
   });
 
   it("stops before deleting anything when a demo login is a member of a clinic that is not a demo clinic", async () => {
-    const demo = await demoClinic(`stray${tag}`);
+    const demo = await demoClinic(`${scope}b`);
     strays.push(demo.userId);
     const { error } = await admin.from("memberships").insert({ tenant_id: foreign.tenantId, user_id: demo.userId, role: "receptionist", roles: ["receptionist"] });
     expect(error).toBeNull();
-    await expect(wipeDemo(admin, () => {})).rejects.toThrow(/not demo clinics/);
+    await expect(wipeDemo(admin, () => {}, scope)).rejects.toThrow(/not demo clinics/);
     expect(await tenantExists(demo.tenantId)).toBe(true);
     expect(await tenantExists(foreign.tenantId)).toBe(true);
     // Clean up: the stray membership, then the demo clinic through the wipe.
     await admin.from("memberships").delete().eq("tenant_id", foreign.tenantId).eq("user_id", demo.userId);
-    await wipeDemo(admin, () => {});
+    await wipeDemo(admin, () => {}, scope);
     expect(await tenantExists(demo.tenantId)).toBe(false);
+  });
+
+  it("never treats a clinic as demo because its ownership moved to a demo login: the wipe refuses", async () => {
+    // A real clinic whose owner row now belongs to a demo login, its original owner still a member.
+    const real = await seedTenantWithOwner(`Transferred clinic ${tag}`);
+    const { data: u, error } = await admin.auth.admin.createUser({ email: `owner@${scope}c.demo.example.test`, password, email_confirm: true });
+    expect(error).toBeNull();
+    strays.push(u.user!.id);
+    expect((await admin.from("memberships").update({ role: "admin", roles: ["admin"] }).eq("tenant_id", real.tenantId).eq("user_id", real.userId)).error).toBeNull();
+    expect((await admin.from("memberships").insert({ tenant_id: real.tenantId, user_id: u.user!.id, role: "owner", roles: ["owner"] })).error).toBeNull();
+    const found = await findDemoTenants(admin, scope);
+    expect(found.tenantIds).not.toContain(real.tenantId);
+    expect(found.mixedTenantIds).toContain(real.tenantId);
+    await expect(wipeDemo(admin, () => {}, scope)).rejects.toThrow(/nothing was deleted/);
+    expect(await tenantExists(real.tenantId)).toBe(true);
+    expect(await userExists(real.userId)).toBe(true);
+    await admin.from("memberships").delete().eq("tenant_id", real.tenantId).eq("user_id", u.user!.id);
   });
 });

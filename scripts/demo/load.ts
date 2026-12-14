@@ -144,17 +144,40 @@ async function listAllUsers(admin: SupabaseClient): Promise<{ id: string; email:
   return out;
 }
 
-/** Demo tenants: clinics whose owner's login is a demo login (`*.demo.example.test`). The only clinics a reset touches. */
-export async function findDemoTenants(admin: SupabaseClient): Promise<{ tenantIds: string[]; demoUserIds: string[] }> {
+/**
+ * Demo tenants: clinics whose owner's login is a demo login (`*.demo.example.test`) AND every one of whose members is a
+ * demo login. A clinic owned by a demo login that also has any other member (e.g. ownership was transferred into a real
+ * clinic) is "mixed": it is never treated as demo, and the wipe refuses to run while one exists.
+ * `scope` (tests) limits the search to logins of `<scope>*.demo.example.test` clinics.
+ */
+export async function findDemoTenants(
+  admin: SupabaseClient,
+  scope?: string,
+): Promise<{ tenantIds: string[]; demoUserIds: string[]; mixedTenantIds: string[]; outsideMemberships: number }> {
   const users = await listAllUsers(admin);
-  const demoUserIds = users.filter((u) => isDemoEmail(u.email)).map((u) => u.id);
-  const tenantIds = new Set<string>();
+  const demoUsers = users.filter((u) => isDemoEmail(u.email) && (!scope || u.email!.toLowerCase().split("@")[1].startsWith(scope)));
+  const demoUserIds = demoUsers.map((u) => u.id);
+  const demoSet = new Set(demoUserIds);
+  const owned = new Set<string>();
+  const memberOf = new Set<string>();
   for (const part of chunks(demoUserIds, 100)) {
-    const { data, error } = await admin.from("memberships").select("tenant_id").in("user_id", part).eq("role", "owner");
+    const { data, error } = await admin.from("memberships").select("tenant_id, role").in("user_id", part);
     if (error) throw new Error(`finding demo clinics failed: ${error.message}`);
-    for (const r of data ?? []) tenantIds.add(r.tenant_id as string);
+    for (const r of data ?? []) {
+      memberOf.add(r.tenant_id as string);
+      if (r.role === "owner") owned.add(r.tenant_id as string);
+    }
   }
-  return { tenantIds: [...tenantIds], demoUserIds };
+  const tenantIds: string[] = [];
+  const mixedTenantIds: string[] = [];
+  for (const id of owned) {
+    const { data, error } = await admin.from("memberships").select("user_id").eq("tenant_id", id);
+    if (error) throw new Error(`reading a clinic's members failed: ${error.message}`);
+    if ((data ?? []).every((m) => demoSet.has(m.user_id as string))) tenantIds.push(id);
+    else mixedTenantIds.push(id);
+  }
+  const outsideMemberships = [...memberOf].filter((t) => !tenantIds.includes(t)).length;
+  return { tenantIds, demoUserIds, mixedTenantIds, outsideMemberships };
 }
 
 /** Clinics in the target that are NOT demo clinics. A demo database must have none (checked before every demo write). */
@@ -165,15 +188,16 @@ export async function foreignTenantCount(admin: SupabaseClient): Promise<number>
   return (count ?? 0) - tenantIds.length;
 }
 
-/** Deletes the demo clinics (every tenant table cascades from tenants) and the demo logins; nothing else. */
-export async function wipeDemo(admin: SupabaseClient, log: Log): Promise<{ clinics: number; users: number }> {
-  const { tenantIds, demoUserIds } = await findDemoTenants(admin);
-  // A demo login that belongs to a clinic that is not a demo clinic is left alone, and the run stops: someone added it there.
-  if (demoUserIds.length) {
-    const { data, error } = await admin.from("memberships").select("tenant_id").in("user_id", demoUserIds);
-    if (error) throw new Error(`checking demo logins failed: ${error.message}`);
-    const outside = (data ?? []).filter((m) => !tenantIds.includes(m.tenant_id as string));
-    if (outside.length) throw new Error(`${outside.length} demo login membership(s) are in clinics that are not demo clinics; resolve by hand`);
+/**
+ * Deletes the demo clinics (every tenant table cascades from tenants) and the demo logins; nothing else. Refuses, before
+ * deleting anything, when a demo login is a member of any clinic that is not a pure demo clinic.
+ */
+export async function wipeDemo(admin: SupabaseClient, log: Log, scope?: string): Promise<{ clinics: number; users: number }> {
+  const { tenantIds, demoUserIds, mixedTenantIds, outsideMemberships } = await findDemoTenants(admin, scope);
+  if (mixedTenantIds.length || outsideMemberships) {
+    throw new Error(
+      `demo logins belong to ${outsideMemberships} clinic(s) that are not demo clinics (${mixedTenantIds.length} owned by a demo login with other members); nothing was deleted, resolve by hand`,
+    );
   }
   for (const id of tenantIds) {
     const { error } = await admin.from("tenants").delete().eq("id", id);
@@ -185,6 +209,14 @@ export async function wipeDemo(admin: SupabaseClient, log: Log): Promise<{ clini
   }
   log(`wiped ${tenantIds.length} demo clinic(s) and ${demoUserIds.length} demo login(s)`);
   return { clinics: tenantIds.length, users: demoUserIds.length };
+}
+
+/** No demo clinic may have clinic messaging switched on (the seed never sends; nor may the app for these clinics). */
+export async function assertMessagingOff(admin: SupabaseClient, tenantIds: string[]): Promise<void> {
+  if (!tenantIds.length) return;
+  const { data, error } = await admin.from("tenant_messaging_config").select("tenant_id").in("tenant_id", tenantIds).or("whatsapp_enabled.eq.true,sms_enabled.eq.true");
+  if (error) throw new Error(`checking clinic messaging failed: ${error.message}`);
+  if ((data ?? []).length) throw new Error(`${data!.length} demo clinic(s) have messaging switched on; switch it off before seeding`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -527,14 +559,9 @@ async function runLiveVisit(ctx: Ctx, v: LiveVisit, now: Date): Promise<void> {
 }
 
 async function seedLive(ctx: Ctx, now: Date): Promise<void> {
-  // In time order per doctor, so a doctor's consultations do not race; doctors run side by side.
-  const byDoctor = new Map<string, LiveVisit[]>();
-  for (const v of ctx.plan.live) byDoctor.set(v.doctorKey, [...(byDoctor.get(v.doctorKey) ?? []), v]);
-  await Promise.all(
-    [...byDoctor.values()].map(async (list) => {
-      for (const v of list) await runLiveVisit(ctx, v, now);
-    }),
-  );
+  // One at a time, in the plan's order (day, doctor, slot): the front desk issues queue tokens and books slots one after
+  // another, and parallel walk-ins of one clinic day can deadlock on the token counter.
+  for (const v of ctx.plan.live) await runLiveVisit(ctx, v, now);
   ctx.log(`${ctx.plan.clinic.key}: ${ctx.plan.live.length} visits today and in the next days`);
 }
 
@@ -568,6 +595,7 @@ export async function seedDemo(
     await seedLive(ctx, now);
     results.push({ clinic: plan.clinic.key, tenantId: ctx.tenantId, counts: await countRows(ctx) });
   }
+  await assertMessagingOff(admin, results.map((r) => r.tenantId));
   return results;
 }
 

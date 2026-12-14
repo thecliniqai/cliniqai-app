@@ -13,7 +13,7 @@ when they are created. The proposed defaults below may still change.
 | Hosting | a separate Vercel project (own env vars, domain and access; pinned to a release) |
 | URL | `demo.thecliniqai.com` |
 | Database | a separate Supabase project (own auth, storage and keys; no shared data) |
-| Reset | nightly, plus on demand |
+| Reset | daily before opening (about 06:00 IST), plus on demand |
 | Specialty | General Physician only (CLQ-18) |
 
 ## 1. What gets seeded
@@ -38,6 +38,12 @@ Each clinic gets:
 All dates are computed from the day the seed runs (Asia/Kolkata), so the data never goes stale. Every clinic opens on
 Sunday mornings, so a demo on any day has a live front desk.
 
+Today's progress does not depend on the time of the run: the earliest third of each doctor's day is done, then come
+"to bill", one patient with the doctor, a short queue, and bookings. A reset at night therefore completes morning visits
+before their slot time, and a reset late in the evening leaves earlier bookings still "booked" (one per doctor becomes
+a no-show once its time has passed). Run the scheduled reset early in the morning (about 06:00 IST) so the board reads
+naturally for the working day.
+
 Counts from the local run on 2026-12-14 (seed `clinicos-demo-v1`):
 
 | Clinic | Patients | Visits | Prescriptions | Follow-ups | Invoices | Payments | Today (done / to bill / with doctor / waiting / booked) | Next 4 days |
@@ -46,7 +52,7 @@ Counts from the local run on 2026-12-14 (seed `clinicos-demo-v1`):
 | multi | 459 | 3,692 | 3,342 | 1,134 | 3,336 | 3,428 | 13 / 6 / 3 / 6 / 10 (one became a no-show) | 58 |
 | small | 200 | 1,841 | 1,698 | 608 | 1,694 | 1,738 | 9 / 4 / 2 / 4 / 7 | 37 |
 
-A full seed (`--reset`) took 161 s on a local stack.
+A full seed (`--reset`) took 128 s on a local stack (live window run one visit at a time).
 
 ### Synthetic data rules
 
@@ -92,22 +98,25 @@ npm run seed:demo -- --reset
 npm run seed:demo -- --wipe-only
 
 # the hosted demo project (only from the demo GitHub Environment, see §6)
-npx tsx scripts/seed-demo.ts --reset --demo-project-ref=<demo ref>
+npx tsx scripts/seed-demo.ts --first-run --demo-project-ref=<demo ref>   # once, on the new empty demo database
+npx tsx scripts/seed-demo.ts --reset --demo-project-ref=<demo ref>       # every reset after that
 ```
 
 Options: `--seed=<text>` (default `clinicos-demo-v1`), `--credentials-file=<path outside the repo>`,
 `--credentials-only` (write the logins file from `DEMO_PASSWORD_SECRET` and stop; no database call).
 
 Without `--reset` the script refuses when demo clinics already exist. `--reset` deletes the demo clinics and the demo
-logins, then seeds again. Only **demo clinics** are deleted: a clinic whose owner's login is in `*.demo.example.test`.
-If a demo login is a member of any other clinic, the wipe stops before deleting anything.
+logins, then seeds again. Only **demo clinics** are deleted: a clinic whose owner's login is in `*.demo.example.test` and all of whose members
+are demo logins. If a demo login is a member of any other clinic (including a clinic whose ownership was moved to a demo
+login), the wipe stops before deleting anything. The credentials file is checked and written before the wipe, so a bad
+path never leaves the demo empty. Never run two seeds at once (the workflow uses one `concurrency` group).
 
 ### Logins
 
 Every staff member of every clinic gets a login (11 in total). Passwords are:
 
 1. derived from `DEMO_PASSWORD_SECRET` when it is set (at least 32 characters; HMAC per login, so the passwords stay
-   the same across nightly resets and marketing's password manager stays valid); otherwise
+   the same across daily resets and marketing's password manager stays valid); otherwise
 2. reused from the existing credentials file; otherwise
 3. generated.
 
@@ -120,21 +129,27 @@ through the password manager, never in a ticket, chat or the repo.
 The script refuses (exit 1, before any database call) unless the target is one of:
 
 - **local:** no `--demo-project-ref`; the checkout's own Supabase stack. Any Supabase URL in the shell must be loopback,
-  and the test lane's loopback guard (`assertLocalTestEnv`) runs as for `npm run seed:local`.
+  and the test lane's loopback guard (`assertLocalTestEnv`) runs as for `npm run seed:local`: it also pins the local
+  offline providers (`MESSAGING_PROVIDER=dev`, `APP_ENV=test` when unset), so run it from a clean shell.
 - **demo:** `--demo-project-ref=<ref>` with `DEMO_SUPABASE_URL` exactly `https://<ref>.supabase.co`, a hosted secret
   key (`DEMO_SECRET_KEY`, `sb_secret_...`) and publishable key (`DEMO_PUBLISHABLE_KEY`). `SUPABASE_PROJECT_REF_STAGING`
-  and `SUPABASE_PROJECT_REF_PRODUCTION` must both be set and must differ from the demo ref. Before writing, the script
-  also refuses a database that holds **any clinic that is not a demo clinic**, so it cannot run against a staging or
-  production database even with a wrong ref.
+  and `SUPABASE_PROJECT_REF_PRODUCTION` must both be set and must differ from the demo ref, and the ref must equal the
+  environment's own `DEMO_PROJECT_REF`. Before writing, the script also refuses a database that holds **any clinic that
+  is not a demo clinic** (a staging or live production database), and a database with **no demo clinic** unless
+  `--first-run` is given (so the scheduled reset cannot seed a fresh, empty project such as a new production database).
 
 On both targets it also refuses when:
 
-- `APP_ENV` is `staging` or `production`;
+- `APP_ENV` is anything but unset, `development`, `test` or `demo` (so `staging` and `production` are refused);
 - a live provider is configured: `MESSAGING_PROVIDER` msg91, twilio or gupshup; `EMAIL_PROVIDER` ses or resend;
   a `RAZORPAY_KEY_ID` that is not `rzp_test_...`; or any of `MSG91_AUTH_KEY`, `TWILIO_AUTH_TOKEN`,
-  `TWILIO_ACCOUNT_SID`, `GUPSHUP_API_KEY`, `RESEND_API_KEY`, `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY` is present;
+  `TWILIO_ACCOUNT_SID`, `GUPSHUP_API_KEY`, `RESEND_API_KEY`, `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`,
+  `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` is present, or `RAZORPAY_KEY_SECRET` without a test-mode key id;
 - on the demo target, `MESSAGING_PROVIDER` is not explicitly `sink` or `disabled`, or `EMAIL_PROVIDER` is not
   explicitly `disabled` (fail closed: the run must state the demo's offline providers).
+
+After seeding, the script also fails if any demo clinic has WhatsApp or SMS switched on (the seed creates none).
+The provider checks cover the seed's own shell; what the demo app sends is decided by its Vercel settings (§4).
 
 Tests: `tests/demo/guard.spec.ts` (every refusal), `tests/demo/generator.spec.ts` (determinism and invariants),
 `tests/demo/demo-wipe-db.spec.ts` (the wipe touches demo clinics only).
@@ -151,12 +166,12 @@ The demo app runs with the `staging` tier's fail-closed rules (there is no separ
 | `MESSAGING_PROVIDER` | `sink` | the queue and runner work, nothing is sent (the numbers are synthetic as well) |
 | `EMAIL_PROVIDER` | `disabled` | no auth or alert email; demo logins are created with passwords |
 | `BILLING_PROVIDER` | `fake`, or `razorpay` with `RAZORPAY_KEY_ID=rzp_test_...` only | no real money; the demo clinics are comped and never reach checkout |
-| `SITE_NOINDEX` | `true` | `X-Robots-Tag: noindex, nofollow, noarchive` on every response and a disallow-all `/robots.txt` |
+| `SITE_NOINDEX` | `true` | `X-Robots-Tag: noindex, nofollow, noarchive` on every response and a disallow-all `/robots.txt` (a crawler that obeys robots.txt never fetches a page, so a URL linked from elsewhere can still appear as a bare link; nothing of the page is indexed) |
 | `AI_ENABLED`, `AI_PROVIDER`, Vertex variables | as staging, or off | AI sees only the synthetic data |
 | secrets (`CRON_SECRET`, `JOBS_RUNNER_SECRET`, `SESSION_CONTEXT_SECRET`, `RATE_LIMIT_KEY_SECRET`, `ERROR_INGEST_KEY`, ...) | the demo's own values | never copied from staging or production |
 
 In the demo Supabase project: keep `platform_settings.public_signup_open = false` (a clinic created by a visitor is
-"not a demo clinic", and the nightly reset then refuses to run until it is removed), and leave clinic messaging off.
+"not a demo clinic", and the scheduled reset then refuses to run until it is removed), and leave clinic messaging off.
 
 ## 5. Upgrade the demo to a release
 
@@ -178,12 +193,13 @@ If a release needs a new demo setting, add it to §4 in the same change.
    off automatic production deploys from branches (deploy only chosen releases).
 3. Create a GitHub Environment `demo` with required reviewers, holding `DEMO_SUPABASE_URL`, `DEMO_SECRET_KEY`,
    `DEMO_PUBLISHABLE_KEY`, `DEMO_PASSWORD_SECRET` (`openssl rand -hex 32`), the demo database URL for migrations, and
-   the variables `SUPABASE_PROJECT_REF_STAGING`, `SUPABASE_PROJECT_REF_PRODUCTION`, `DEMO_PROJECT_REF`.
-4. Ask Claude to add the `demo.yml` workflow: migrations on demand (§5), and the reset nightly (cron, about 02:00 IST)
-   and on demand, running `scripts/seed-demo.ts --reset --demo-project-ref=$DEMO_PROJECT_REF` with
+   the variables `SUPABASE_PROJECT_REF_STAGING`, `SUPABASE_PROJECT_REF_PRODUCTION` (create or reserve the production
+   project first, so this is its real ref), `DEMO_PROJECT_REF`.
+4. Ask Claude to add the `demo.yml` workflow (one `concurrency` group): migrations on demand (§5), and the reset daily
+   (cron, about 06:00 IST, see §1) and on demand, running `scripts/seed-demo.ts --reset --demo-project-ref=$DEMO_PROJECT_REF` with
    `MESSAGING_PROVIDER=sink EMAIL_PROVIDER=disabled`. The workflow uploads nothing; the credentials file stays on the
    runner and is discarded with it.
    For the password manager, write the same logins on a trusted machine without touching any database:
    `DEMO_PASSWORD_SECRET=<the secret> npx tsx scripts/seed-demo.ts --credentials-only --demo-project-ref=<ref>`.
-5. Run the first migration and reset, check §5 step 5, and share the logins with marketing.
+5. Run the first migration and the first seed (`--first-run`), check §5 step 5, and share the logins with marketing.
 6. Decide who owns keeping the demo on the latest release (CLQ-20 open question).

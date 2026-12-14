@@ -9,7 +9,9 @@
  *   - demo:  `--demo-project-ref=<ref>`, and `DEMO_SUPABASE_URL` is exactly `https://<ref>.supabase.co`, the keys are hosted
  *     keys, and `SUPABASE_PROJECT_REF_STAGING` and `SUPABASE_PROJECT_REF_PRODUCTION` are both set and differ from the
  *     demo ref (so the operator has to know them, and a copy-paste of either is refused). The seed then also refuses a
- *     database that holds any clinic that is not a demo clinic (`load.ts` `foreignTenantCount`).
+ *     database that holds any clinic that is not a demo clinic (`load.ts` `foreignTenantCount`), and a database with no
+ *     demo clinic at all unless `--first-run` is given (so a scheduled reset can never seed a fresh, empty project such
+ *     as a new production database). `--demo-project-ref` must also equal `DEMO_PROJECT_REF`.
  * On both targets it refuses when `APP_ENV` says staging or production, and when any live provider is configured:
  * a real messaging provider, a real email provider, a live Razorpay key, or the credential of any of them. On the demo
  * target the messaging and email providers must be stated explicitly as offline (fail closed).
@@ -34,7 +36,11 @@ export const LIVE_CREDENTIALS = [
   "RESEND_API_KEY",
   "SES_ACCESS_KEY_ID",
   "SES_SECRET_ACCESS_KEY",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
 ] as const;
+/** The only APP_ENV values a demo seed shell may carry (unset included). */
+export const SEED_APP_ENVS = ["", "development", "test", "demo"] as const;
 
 export interface DemoArgs {
   reset: boolean;
@@ -42,6 +48,8 @@ export interface DemoArgs {
   demoProjectRef: string | null;
   credentialsFile: string | null;
   seed: string | null;
+  /** The very first seed of an empty demo database (required then; refused once demo clinics exist). */
+  firstRun: boolean;
   /** Write the credentials file from DEMO_PASSWORD_SECRET and stop; no database is contacted. */
   credentialsOnly: boolean;
 }
@@ -52,7 +60,7 @@ export interface GuardDecision {
 }
 
 export function parseDemoArgs(argv: string[]): { args: DemoArgs; problems: string[] } {
-  const args: DemoArgs = { reset: false, wipeOnly: false, demoProjectRef: null, credentialsFile: null, seed: null, credentialsOnly: false };
+  const args: DemoArgs = { reset: false, wipeOnly: false, demoProjectRef: null, credentialsFile: null, seed: null, firstRun: false, credentialsOnly: false };
   const problems: string[] = [];
   for (const raw of argv) {
     const [flag, ...rest] = raw.split("=");
@@ -60,6 +68,7 @@ export function parseDemoArgs(argv: string[]): { args: DemoArgs; problems: strin
     if (flag === "--reset" && rest.length === 0) args.reset = true;
     else if (flag === "--wipe-only" && rest.length === 0) args.wipeOnly = true;
     else if (flag === "--credentials-only" && rest.length === 0) args.credentialsOnly = true;
+    else if (flag === "--first-run" && rest.length === 0) args.firstRun = true;
     else if (flag === "--demo-project-ref" && value) args.demoProjectRef = value;
     else if (flag === "--credentials-file" && value) args.credentialsFile = value;
     else if (flag === "--seed" && value) args.seed = value;
@@ -83,8 +92,10 @@ function isLoopbackUrl(url: string | undefined): boolean {
 /** Problems common to both targets: the tier and every live provider. */
 export function liveProviderProblems(env: Env, target: "local" | "demo"): string[] {
   const problems: string[] = [];
-  const appEnv = (env.APP_ENV ?? "").toLowerCase();
-  if (appEnv === "staging" || appEnv === "production") problems.push(`APP_ENV is "${appEnv}": the demo seed never runs in a staging or production environment`);
+  const appEnv = (env.APP_ENV ?? "").trim().toLowerCase();
+  if (!(SEED_APP_ENVS as readonly string[]).includes(appEnv)) {
+    problems.push(`APP_ENV is "${appEnv}": the demo seed never runs in a staging or production environment (allowed: unset, development, test, demo)`);
+  }
   if ((env.VERCEL_ENV ?? "") === "production" && target === "local") problems.push("VERCEL_ENV=production on a local run");
 
   const messaging = env.MESSAGING_PROVIDER;
@@ -101,6 +112,7 @@ export function liveProviderProblems(env: Env, target: "local" | "demo"): string
   }
   const rzp = env.RAZORPAY_KEY_ID ?? "";
   if (rzp !== "" && !rzp.startsWith("rzp_test_")) problems.push("RAZORPAY_KEY_ID is not a test-mode key (rzp_test_...)");
+  if ((env.RAZORPAY_KEY_SECRET ?? "") !== "" && !rzp.startsWith("rzp_test_")) problems.push("RAZORPAY_KEY_SECRET is set without a test-mode RAZORPAY_KEY_ID");
   for (const name of LIVE_CREDENTIALS) {
     const v = env[name];
     if (v !== undefined && v !== "" && v !== "x" && !v.endsWith("-not-real")) problems.push(`${name} is set: a live provider credential is present`);
@@ -129,6 +141,7 @@ export function demoTargetDecision(args: DemoArgs, env: Env): GuardDecision {
   if (!PROJECT_REF.test(production)) problems.push(`${PRODUCTION_REF_VAR} must be set (20-character ref) so the demo ref can be checked against it`);
   if (ref === staging) problems.push("--demo-project-ref is the STAGING project");
   if (ref === production) problems.push("--demo-project-ref is the PRODUCTION project");
+  if ((env.DEMO_PROJECT_REF ?? "") !== ref) problems.push("--demo-project-ref must equal DEMO_PROJECT_REF (the demo environment's own variable)");
   const url = env.DEMO_SUPABASE_URL ?? "";
   if (url !== `https://${ref}.supabase.co`) problems.push("DEMO_SUPABASE_URL must be exactly https://<demo-project-ref>.supabase.co");
   for (const key of ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL"]) {

@@ -13,7 +13,7 @@ const DEMO = "demoaaaaaaaaaaaaaaaa";
 const STAGING = "stagingbbbbbbbbbbbbb";
 const PROD = "productionccccccccccc".slice(0, 20);
 
-const localArgs: DemoArgs = { reset: false, wipeOnly: false, demoProjectRef: null, credentialsFile: null, seed: null, credentialsOnly: false };
+const localArgs: DemoArgs = { reset: false, wipeOnly: false, demoProjectRef: null, credentialsFile: null, seed: null, firstRun: false, credentialsOnly: false };
 const demoArgs: DemoArgs = { ...localArgs, demoProjectRef: DEMO };
 const demoEnv: Env = {
   DEMO_SUPABASE_URL: `https://${DEMO}.supabase.co`,
@@ -21,6 +21,7 @@ const demoEnv: Env = {
   DEMO_PUBLISHABLE_KEY: "sb_publishable_synthetic-not-real",
   SUPABASE_PROJECT_REF_STAGING: STAGING,
   SUPABASE_PROJECT_REF_PRODUCTION: PROD,
+  DEMO_PROJECT_REF: DEMO,
   MESSAGING_PROVIDER: "sink",
   EMAIL_PROVIDER: "disabled",
 };
@@ -45,7 +46,7 @@ describe("demo guard: local target", () => {
     refused(localArgs, { [key]: value }, /not a loopback URL/);
   });
 
-  it.each(["staging", "production", "PRODUCTION"])("refuses APP_ENV=%s", (appEnv) => {
+  it.each(["staging", "production", "PRODUCTION", "staging ", "prod", "e2e"])("refuses APP_ENV=%s (allow list)", (appEnv) => {
     refused(localArgs, { APP_ENV: appEnv }, /never runs in a staging or production/);
     refused(demoArgs, { ...demoEnv, APP_ENV: appEnv }, /never runs in a staging or production/);
   });
@@ -63,9 +64,11 @@ describe("demo guard: local target", () => {
   it("refuses a live Razorpay key and accepts a test one", () => {
     refused(localArgs, { RAZORPAY_KEY_ID: "rzp_live_ABCDEF123456" }, /test-mode key/);
     expect(demoTargetDecision(demoArgs, { ...demoEnv, RAZORPAY_KEY_ID: "rzp_test_ABCDEF123456" }).target).toBe("demo");
+    refused(localArgs, { RAZORPAY_KEY_SECRET: "a-secret-value" }, /RAZORPAY_KEY_SECRET is set without a test-mode/);
+    expect(demoTargetDecision(localArgs, { APP_ENV: "development" }).target).toBe("local");
   });
 
-  it.each(["MSG91_AUTH_KEY", "TWILIO_AUTH_TOKEN", "GUPSHUP_API_KEY", "RESEND_API_KEY", "SES_SECRET_ACCESS_KEY"])("refuses when %s is present", (name) => {
+  it.each(["MSG91_AUTH_KEY", "TWILIO_AUTH_TOKEN", "GUPSHUP_API_KEY", "RESEND_API_KEY", "SES_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])("refuses when %s is present", (name) => {
     refused(localArgs, { [name]: "a-real-looking-value" }, new RegExp(name));
     // A placeholder is not a credential.
     expect(demoTargetDecision(localArgs, { [name]: "placeholder-not-real" }).target).toBe("local");
@@ -78,8 +81,13 @@ describe("demo guard: hosted demo target", () => {
   });
 
   it("refuses the staging ref and the production ref", () => {
-    refused({ ...demoArgs, demoProjectRef: STAGING }, { ...demoEnv, DEMO_SUPABASE_URL: `https://${STAGING}.supabase.co` }, /STAGING project/);
-    refused({ ...demoArgs, demoProjectRef: PROD }, { ...demoEnv, DEMO_SUPABASE_URL: `https://${PROD}.supabase.co` }, /PRODUCTION project/);
+    refused({ ...demoArgs, demoProjectRef: STAGING }, { ...demoEnv, DEMO_PROJECT_REF: STAGING, DEMO_SUPABASE_URL: `https://${STAGING}.supabase.co` }, /STAGING project/);
+    refused({ ...demoArgs, demoProjectRef: PROD }, { ...demoEnv, DEMO_PROJECT_REF: PROD, DEMO_SUPABASE_URL: `https://${PROD}.supabase.co` }, /PRODUCTION project/);
+  });
+
+  it("refuses a ref that is not the environment's own DEMO_PROJECT_REF", () => {
+    refused(demoArgs, { ...demoEnv, DEMO_PROJECT_REF: undefined }, /must equal DEMO_PROJECT_REF/);
+    refused(demoArgs, { ...demoEnv, DEMO_PROJECT_REF: "otheraaaaaaaaaaaaaaa" }, /must equal DEMO_PROJECT_REF/);
   });
 
   it("refuses when the staging or production ref is not given (nothing to compare with)", () => {
@@ -120,6 +128,7 @@ describe("demo arguments", () => {
     expect(parseDemoArgs(["--demo-project-ref"]).problems).toHaveLength(1);
     expect(parseDemoArgs(["--reset", "--wipe-only"]).problems).toContain("--reset and --wipe-only are exclusive");
     expect(parseDemoArgs(["--credentials-only", "--reset"]).problems).toContain("--credentials-only does not seed or wipe");
+    expect(parseDemoArgs(["--first-run"]).args.firstRun).toBe(true);
   });
 });
 
@@ -130,6 +139,10 @@ describe("demo credentials file", () => {
     expect(() => credentialsPath("local", path.join(repo, "logins.tsv"), repo)).toThrow(/outside the repository/);
     expect(() => credentialsPath("local", path.join(repo, "tmp", "x.tsv"), repo)).toThrow(/outside the repository/);
     expect(() => credentialsPath("local", repo, repo)).toThrow(/outside the repository/);
+    expect(() => credentialsPath("local", path.join(repo, "..logins.tsv"), repo)).toThrow(/outside the repository/);
+    const linkDir = fs.mkdtempSync(path.join(os.tmpdir(), "clq20-link-"));
+    fs.symlinkSync(repo, path.join(linkDir, "repo"));
+    expect(() => credentialsPath("local", path.join(linkDir, "repo", "logins.tsv"), repo)).toThrow(/outside the repository/);
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "clq20-home-"));
     expect(credentialsPath("local", null, repo, home)).toBe(path.join(home, ".clinicos-demo", "local-logins.tsv"));
   });
@@ -147,5 +160,10 @@ describe("demo credentials file", () => {
     expect([...derived.values()].every((p) => p.length >= 20)).toBe(true);
     expect(derived.get("owner@multi.demo.example.test")).toBe(derivePassword(secret, "owner@multi.demo.example.test"));
     expect(() => passwordsFor(file, "short")).toThrow(/at least 32/);
+    // An existing directory is never chmod-ed: one others can enter is refused and left as it was.
+    const shared = fs.mkdtempSync(path.join(os.tmpdir(), "clq20-shared-"));
+    fs.chmodSync(shared, 0o755);
+    expect(() => writeCredentials(path.join(shared, "x.tsv"), [])).toThrow(/accessible to other users/);
+    expect(fs.statSync(shared).mode & 0o777).toBe(0o755);
   });
 });

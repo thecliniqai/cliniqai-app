@@ -5,7 +5,8 @@
  *   npx tsx scripts/seed-demo.ts                       seed the local stack (refuses if demo clinics already exist)
  *   npx tsx scripts/seed-demo.ts --reset               wipe the demo clinics and logins, then seed again
  *   npx tsx scripts/seed-demo.ts --wipe-only           wipe the demo clinics and logins only
- *   npx tsx scripts/seed-demo.ts --reset --demo-project-ref=<ref>    the hosted demo project (see docs/runbooks/demo.md)
+ *   npx tsx scripts/seed-demo.ts --reset --demo-project-ref=<ref>    the hosted demo project (see docs/runbooks/demo.md);
+ *                                                                    its very first seed: --first-run instead of --reset
  *   npx tsx scripts/seed-demo.ts --credentials-only [--demo-project-ref=<ref>]   write the logins file from DEMO_PASSWORD_SECRET
  *   options: --seed=<text> (default clinicos-demo-v1), --credentials-file=<path outside the repo>
  *
@@ -15,7 +16,7 @@
  * any clinic that is not a demo clinic. Only demo clinics (owner login in `*.demo.example.test`) are ever deleted.
  *
  * Logins: one per staff member per clinic. Passwords are derived from DEMO_PASSWORD_SECRET when it is set (stable
- * across nightly resets; at least 32 characters), else reused from the credentials file, else generated. They are
+ * across daily resets; at least 32 characters), else reused from the credentials file, else generated. They are
  * written only to the credentials file (mode 600, directory 700, outside the repository) and never printed.
  */
 import path from "node:path";
@@ -72,17 +73,31 @@ async function main(): Promise<number> {
     target = { url: process.env.DEMO_SUPABASE_URL!, publishableKey: process.env.DEMO_PUBLISHABLE_KEY!, secretKey: process.env.DEMO_SECRET_KEY! };
   }
   const label = decision.target === "local" ? "local" : `demo ${args.demoProjectRef}`;
-  const admin = adminClient(target);
+  // The credentials file first: a bad path or a non-private directory stops the run before anything is wiped.
+  const file = credentialsPath(decision.target === "local" ? "local" : args.demoProjectRef!, args.credentialsFile, ROOT);
+  const passwords = passwordsFor(file, process.env.DEMO_PASSWORD_SECRET);
+  if (!args.wipeOnly) writeCredentials(file, demoLogins(passwords));
 
+  const admin = adminClient(target);
+  const existing = await findDemoTenants(admin);
   if (decision.target === "demo") {
     const foreign = await foreignTenantCount(admin);
     if (foreign > 0) {
       console.error(`${TAG} REFUSED: the target holds ${foreign} clinic(s) that are not demo clinics; this is not a demo database.`);
       return 1;
     }
+    // A database with no demo clinic is seeded only on purpose (never by the scheduled reset): an empty project could be
+    // a new production database.
+    if (existing.tenantIds.length === 0 && !args.firstRun) {
+      console.error(`${TAG} REFUSED: ${label} holds no demo clinic; the very first seed of a demo database needs --first-run.`);
+      return 1;
+    }
+    if (existing.tenantIds.length > 0 && args.firstRun) {
+      console.error(`${TAG} REFUSED: --first-run on a database that already holds demo clinics.`);
+      return 1;
+    }
   }
 
-  const existing = await findDemoTenants(admin);
   if (args.wipeOnly || args.reset) {
     await wipeDemo(admin, log);
     if (args.wipeOnly) return 0;
@@ -90,10 +105,6 @@ async function main(): Promise<number> {
     console.error(`${TAG} demo clinics already exist on ${label}; run with --reset to rebuild them.`);
     return 1;
   }
-
-  const file = credentialsPath(decision.target === "local" ? "local" : args.demoProjectRef!, args.credentialsFile, ROOT);
-  const passwords = passwordsFor(file, process.env.DEMO_PASSWORD_SECRET);
-  writeCredentials(file, demoLogins(passwords));
 
   const now = new Date();
   const seed = args.seed ?? DEFAULT_SEED;
