@@ -4,7 +4,7 @@
  * Every `page.tsx` and `route.ts` under `app/` is enumerated (route groups dropped, dynamic segments filled), so:
  * - every dashboard and onboarding page is protected, and so is any page outside the known public directories
  *   (default deny: a new page is protected without editing anything);
- * - exactly the (auth), share-token, reschedule and `/offline` pages are public;
+ * - exactly the (auth), share-token, reschedule, `/offline` and `/legal` (CLQ-24) pages are public;
  * - no `/api` route is ever redirected (handlers authenticate themselves);
  * - every public prefix matches at least one existing page, route or PWA asset (no stale entries);
  * - V2-06 06-05 (PWA_STRATEGY §3.1): the manifest (`app/manifest.ts` → `/manifest.webmanifest`), every `public/**` file
@@ -83,7 +83,7 @@ const PAGES = FILES.filter((f) => f.kind === "page");
 const ROUTES = FILES.filter((f) => f.kind === "route");
 
 /** The public pages R-28 names, by directory. Anything else must be protected. */
-const PUBLIC_DIRS = ["app/(auth)/", "app/r/", "app/reports/", "app/reschedule/", "app/offline/"];
+const PUBLIC_DIRS = ["app/(auth)/", "app/r/", "app/reports/", "app/reschedule/", "app/offline/", "app/legal/"];
 const PROTECTED_DIRS = ["app/(dashboard)/", "app/(onboarding)/"];
 
 describe("03-12b public paths (enumerated from app/)", () => {
@@ -102,7 +102,7 @@ describe("03-12b public paths (enumerated from app/)", () => {
     },
   );
 
-  it("exactly the (auth), share-token, reschedule and offline pages are public; every other page is protected", () => {
+  it("exactly the (auth), share-token, reschedule, offline and legal pages are public; every other page is protected", () => {
     const publicPages = PAGES.filter((p) => !pageNeedsSession(p.url)).map((p) => p.file).sort();
     expect(publicPages).toEqual(PAGES.filter((p) => PUBLIC_DIRS.some((d) => p.file.startsWith(d))).map((p) => p.file).sort());
     expect(publicPages.map((f) => f.replace(/\/page\.tsx$/, ""))).toEqual([
@@ -110,6 +110,12 @@ describe("03-12b public paths (enumerated from app/)", () => {
       "app/(auth)/join",
       "app/(auth)/login",
       "app/(auth)/signup",
+      "app/legal/contact",
+      "app/legal",
+      "app/legal/privacy",
+      "app/legal/refunds",
+      "app/legal/shipping",
+      "app/legal/terms",
       "app/offline",
       "app/r/[token]",
       "app/reports/view",
@@ -196,6 +202,8 @@ describe("03-12b public paths (enumerated from app/)", () => {
       "/offline-patients",
       "/manifest.webmanifestx",
       "/manifest",
+      "/legalx",
+      "/legal-terms",
     ]) {
       expect(pageNeedsSession(p), p).toBe(true);
     }
@@ -210,6 +218,9 @@ describe("03-12b public paths (enumerated from app/)", () => {
       "/manifest.webmanifest",
       "/sw.js",
       "/offline",
+      "/legal",
+      "/legal/terms",
+      "/legal/privacy",
     ]) {
       expect(pageNeedsSession(p), p).toBe(false);
     }
@@ -218,6 +229,8 @@ describe("03-12b public paths (enumerated from app/)", () => {
   it("encoded separators and dot segments cannot make a protected page public", () => {
     for (const p of [
       "/r/..%2Fpatients",
+      "/legal/..%2Fpatients",
+      "/legal%2F..%2Fsettings/team",
       "/offline/..%2Fpatients",
       "/offline%2F..%2Fpatients",
       "/sw.js/..%2F..%2Fpatients",

@@ -20,6 +20,9 @@ export const PUBLIC_PAGE_PREFIXES = [
   "/r",
   "/reports/view",
   "/reschedule",
+  // CLQ-24 (PO decision D2, roadmap SUB-10): the legal pages (Terms, Privacy, Refunds, Shipping, Contact). Static, PHI-free, read no
+  // request data; Razorpay KYC checks they are reachable without signing in.
+  "/legal",
   // Auth route handlers outside /api (`POST /auth/signout` must work with an expired or missing session).
   "/auth",
   // PWA public assets (PWA_STRATEGY §3.1 rule; V2-06 06-05): static and PHI-free. Browsers fetch the manifest without

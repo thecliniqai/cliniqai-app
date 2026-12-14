@@ -21,6 +21,7 @@ import { IDLE_LOGIN_EMAIL_KEY, PARTIAL_SIGN_OUT_NOTICE } from "@/lib/auth/hard-s
 import { PRODUCT_NAME } from "@/lib/design/brand";
 import { recordSignInAction } from "@/features/auth/security-actions";
 import { TOTP_PROMPT_FLAG } from "@/components/shell/totp-prompt";
+import { LegalLinks } from "@/components/legal/legal-links";
 
 /** 06-09a (M-EVERYWHERE): `?signout=partial` (from hardSignOut or the no-JS form) shows PARTIAL_SIGN_OUT_NOTICE. */
 const noSubscription = () => () => undefined;
@@ -262,6 +263,8 @@ export default function LoginPage() {
               {en.auth.signup.new_clinic}
             </Link>
           </p>
+          {/* CLQ-24: the public legal pages. */}
+          <LegalLinks />
         </div>
       </div>
     </main>
