@@ -526,7 +526,7 @@ const SETTLING_TRANSITIONS: ReadonlySet<Transition> = new Set<Transition>(["T3",
  * CLQ-23 (SUB §6.2, §6.3 T3): the state the clinic is really in at `now`: the stored row moved through every due time rule (the
  * tick, until nothing more is due). Access and the status shown are decided on it, so a lifecycle job that ran late (or not at all)
  * never shortens access: a trial past its anchor + buffer is past_due with the first-charge grace, never locked at the buffer.
- * SQL twin: `billing_internal.effective_state` (migration 000206); tests/billing/effective-state-cases.ts runs both.
+ * SQL twin: `billing_internal.effective_state` (migration 000208); tests/billing/effective-state-cases.ts runs both.
  */
 export function effectiveState(state: SubscriptionState, now: Date, cfg: LifecycleConfig = DEFAULT_LIFECYCLE_CONFIG): SubscriptionState {
   let current = state;

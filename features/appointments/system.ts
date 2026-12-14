@@ -98,7 +98,8 @@ export async function notifyAppointmentRescheduled(sys: AppointmentSystemContext
           templateId: "appointment_rescheduled",
           templateParams: {
             patient_name: patient.full_name || "Patient",
-            doctor_name: "Doctor",
+            // The doctor's and the clinic's names are read from the visit and the tenant when the message is sent
+            // (message.send enrichNames), never a placeholder here.
             new_date_time: formattedDateTime,
           },
           recipientPhone: patient.phone,

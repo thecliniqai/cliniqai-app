@@ -12,9 +12,50 @@ import {
   PARTIAL_SIGN_OUT_TARGET,
   readServerOutcome,
   SUPABASE_AUTH_COOKIE,
+  IDLE_LOGIN_EMAIL_KEY,
+  PURGE_TIMEOUT_MS,
   type HardSignOutDeps,
 } from "@/lib/auth/hard-sign-out";
 import { registerCleanup, runCleanups } from "@/lib/pwa/cleanup";
+import { purgeDeviceState } from "@/lib/pwa/purge";
+
+/** A tab's sessionStorage stand-in that records every write and clear, in order. */
+class RecordingStorage {
+  readonly data = new Map<string, string>();
+  readonly log: string[] = [];
+  get length() {
+    return this.data.size;
+  }
+  key(i: number) {
+    return [...this.data.keys()][i] ?? null;
+  }
+  getItem(k: string) {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    this.log.push(`set ${k}`);
+    this.data.set(k, v);
+  }
+  removeItem(k: string) {
+    this.data.delete(k);
+  }
+  clear() {
+    this.log.push("clear");
+    this.data.clear();
+  }
+}
+
+/** The real purge over stand-ins whose Cache Storage answers only after `cacheDelayMs` (a slow device, a loaded CI runner). */
+function slowDevicePurge(session: RecordingStorage, cacheDelayMs: number) {
+  const caches = {
+    keys: () => new Promise<string[]>((resolve) => setTimeout(() => resolve(["next-data"]), cacheDelayMs)),
+    open: async () => {
+      throw new Error("unused");
+    },
+    delete: async () => true,
+  };
+  return () => purgeDeviceState({ origin: "http://127.0.0.1:3100", caches, sessionStorage: session });
+}
 
 function deps(fetchImpl: HardSignOutDeps["fetch"], overrides: Partial<HardSignOutDeps> = {}) {
   const calls: string[] = [];
@@ -87,6 +128,38 @@ describe("hardSignOut", () => {
     expect(calls.slice(-3)).toEqual(["purge", "rememberLoginEmail", "replace /login"]);
     expect(remembered).toEqual(["dr.a+1@example.test"]);
     expect(calls.some((c) => c.includes("email="))).toBe(false);
+  });
+
+  it("J-A7 race: a purge slower than its 3 s cap clears sessionStorage BEFORE the idle email is written; the email survives and the sign-out completes", async () => {
+    vi.useFakeTimers();
+    const session = new RecordingStorage();
+    session.setItem("draft", "x");
+    session.log.length = 0;
+    const { d, calls } = deps(revoked, {
+      purge: slowDevicePurge(session, PURGE_TIMEOUT_MS + 2000),
+      rememberLoginEmail: (email) => session.setItem(IDLE_LOGIN_EMAIL_KEY, email),
+    });
+    const done = hardSignOut("idle", d, { email: "dr.a+1@example.test" });
+    await vi.advanceTimersByTimeAsync(PURGE_TIMEOUT_MS);
+    await done;
+    expect(calls.at(-1), "the sign-out completed while the purge was still running").toBe("replace /login");
+    // The purge's slow Cache Storage step now settles, after the navigation was asked for.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(session.log).toEqual(["clear", `set ${IDLE_LOGIN_EMAIL_KEY}`]);
+    expect(session.getItem(IDLE_LOGIN_EMAIL_KEY)).toBe("dr.a+1@example.test");
+    expect(session.getItem("draft")).toBeNull();
+  });
+
+  it("J-A7 race: with a purge that settles in time the order is the same (clear, then the email)", async () => {
+    const session = new RecordingStorage();
+    const { d, calls } = deps(revoked, {
+      purge: slowDevicePurge(session, 0),
+      rememberLoginEmail: (email) => session.setItem(IDLE_LOGIN_EMAIL_KEY, email),
+    });
+    await hardSignOut("idle", d, { email: "dr.b@example.test" });
+    expect(session.log).toEqual(["clear", `set ${IDLE_LOGIN_EMAIL_KEY}`]);
+    expect(session.getItem(IDLE_LOGIN_EMAIL_KEY)).toBe("dr.b@example.test");
+    expect(calls.at(-1)).toBe("replace /login");
   });
 
   it("'everywhere' posts scope=global; every other reason posts scope=local", async () => {

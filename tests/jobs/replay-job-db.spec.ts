@@ -21,9 +21,11 @@ import { deliveryRow, insertDelivery, subscribe, webhookJobsFor } from "./webhoo
 
 let owner: SeededTenant;
 let patient: SeededPatient;
+let clinicName: string;
 
 beforeAll(async () => {
-  owner = await seedTenantWithOwner(`Replay Spec ${letters(6)}`);
+  clinicName = `Replay Spec ${letters(6)}`;
+  owner = await seedTenantWithOwner(clinicName);
   patient = await seedPatient(owner.tenantId, owner.userId);
 });
 
@@ -151,7 +153,8 @@ describe("ops.replay_job (R-35)", () => {
     const provider = recordingProvider();
     await runMessages(onlyFor(patient.phone, provider), "replay-spec-2");
     expect(provider.calls.filter((c) => c.templateId === "appointment_cancelled").map((c) => c.params)).toEqual([
-      { patient_name: "Synthetic", reason: "Schedule conflict", clinic_name: "Clinic" },
+      // clinic_name: read from the row's tenant at send time (2026-12-14), no longer the "Clinic" default.
+      { patient_name: "Synthetic", reason: "Schedule conflict", clinic_name: clinicName },
     ]);
   });
 

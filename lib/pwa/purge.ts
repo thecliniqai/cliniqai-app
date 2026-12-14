@@ -11,7 +11,8 @@ import { isDevicePrefKey } from "@/lib/pwa/device-prefs";
  * - `localStorage`: every key outside `lib/pwa/device-prefs.ts` removed.
  * - IndexedDB: every database deleted.
  *
- * Each step runs even when an earlier one failed; the result names the steps that failed (never any stored value).
+ * Each step runs even when an earlier one failed; the result names the steps that failed (never any stored value). The
+ * synchronous storage steps run first, before the call returns (see `purgeDeviceState`).
  * The names below must equal the worker's (`lib/pwa/service-worker-source.ts`; tests/pwa/purge.spec.ts compares them).
  * Since 06-09a the shell cache is named per build (`shell-<stamp>`); the worker deletes older ones on activate.
  */
@@ -94,20 +95,39 @@ async function purgeIndexedDb(factory: NonNullable<PurgeTargets["indexedDB"]>): 
   }
 }
 
-export async function purgeDeviceState(targets: PurgeTargets = browserTargets()): Promise<PurgeResult> {
+/**
+ * J-A7 follow-up: the synchronous steps (`sessionStorage`, `localStorage`) run before this function first yields, i.e. they are
+ * done when the call returns its promise. `hardSignOut` caps the purge at purge budget (`PURGE_TIMEOUT_MS`) and then writes the
+ * idle sign-out's login email into `sessionStorage`; a purge that cleared `sessionStorage` only after its slow Cache Storage step
+ * could do that after the cap, wiping the email (the J-A7 flake). Only the asynchronous steps (Cache Storage, IndexedDB) may
+ * still be running after the cap, and neither touches `sessionStorage`.
+ */
+export function purgeDeviceState(targets: PurgeTargets = browserTargets()): Promise<PurgeResult> {
   const failed: PurgeStep[] = [];
-  const step = async (name: PurgeStep, run: () => unknown) => {
+  const syncStep = (name: PurgeStep, run: () => void) => {
+    try {
+      run();
+    } catch {
+      failed.push(name);
+    }
+  };
+  const asyncStep = async (name: PurgeStep, run: () => Promise<void>) => {
     try {
       await run();
     } catch {
       failed.push(name);
     }
   };
-  if (targets.caches) await step("caches", () => purgeCaches(targets.caches!, targets.origin));
-  if (targets.sessionStorage) await step("sessionStorage", () => targets.sessionStorage!.clear());
-  if (targets.localStorage) await step("localStorage", () => purgeLocalStorage(targets.localStorage!));
-  if (targets.indexedDB) await step("indexedDB", () => purgeIndexedDb(targets.indexedDB!));
-  return { failed };
+  if (targets.sessionStorage) syncStep("sessionStorage", () => targets.sessionStorage!.clear());
+  if (targets.localStorage) syncStep("localStorage", () => purgeLocalStorage(targets.localStorage!));
+  // Cache Storage and IndexedDB run side by side, so a hanging cache step cannot keep IndexedDB from being purged within the cap.
+  return (async () => {
+    await Promise.all([
+      targets.caches ? asyncStep("caches", () => purgeCaches(targets.caches!, targets.origin)) : undefined,
+      targets.indexedDB ? asyncStep("indexedDB", () => purgeIndexedDb(targets.indexedDB!)) : undefined,
+    ]);
+    return { failed };
+  })();
 }
 
 /** The real browser objects; any the browser blocks (privacy modes) is skipped. */

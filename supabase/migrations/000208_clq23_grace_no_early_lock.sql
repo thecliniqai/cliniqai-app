@@ -1,4 +1,4 @@
--- Migration: 000206_clq23_grace_no_early_lock.sql
+-- Migration: 000208_clq23_grace_no_early_lock.sql
 -- CLQ-23 (PO 2026-12-14; SUBSCRIPTIONS_AND_PLANS.md §6.2, §6.3 T3/T4/T5/T8, §8.2): no lock without the grace period, and the
 -- owner's pay-now path.
 --

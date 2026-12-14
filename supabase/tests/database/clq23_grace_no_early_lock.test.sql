@@ -1,4 +1,4 @@
--- clq23_grace_no_early_lock.test.sql — CLQ-23 (migration 000206; SUB §6.2, §6.3 T3/T4/T5/T8, §8.2).
+-- clq23_grace_no_early_lock.test.sql — CLQ-23 (migration 000208; SUB §6.2, §6.3 T3/T4/T5/T8, §8.2).
 --   1. grants: the new functions and the claim table are not reachable by clients;
 --   2. the staging defect: a trial past trial_end + 24 h with NO lifecycle job is `full` (T3 grace), not locked; it locks at the grace end;
 --      resolve_entitlement gives it the base plan (no longer a trial);
