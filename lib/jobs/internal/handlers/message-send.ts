@@ -7,7 +7,9 @@
  *    never send one row). No row: a terminal or missing row → done; `processing` (another sender, or a crash the
  *    delivery reaper will reclaim after 240 s) → defer 60 s; `pending`/`failed` not yet due → defer to its time
  *    (04-07b, independent review M2: a deferral returns the job attempt, so polling never dead-letters a message).
- * 2. Send with the provider, passing the runner's abort signal.
+ * 2. Fill the names the approved templates print (`enrichNames`): the clinic's name from the row's tenant and the doctor's
+ *    display name from the row's visit, prescription or referral (tenant-scoped reads), when the queued params lack them
+ *    or carry a placeholder. Then send with the provider, passing the runner's abort signal.
  * 3. Success → `communication_queue_finish(success)` + one `communication_sent` audit row (no phone) → done.
  *    `retryable: false` (the `disabled` provider, a synthetic recipient, an MSG91 4xx, no recipient) →
  *    `communication_queue_dead_letter` → dead, no SMS fallback (03-01 handover). A retryable failure →
@@ -23,6 +25,8 @@ import { errorTag, log } from "@/lib/log";
 import { getMessagingProvider } from "@/lib/messaging";
 import type { InteractiveButton, MessagingProvider, MessagingSendResult } from "@/lib/messaging/types";
 import { enqueueMessageAsSystem } from "@/lib/jobs/enqueue";
+import { resolveParameterValue, TEMPLATE_POSITIONAL_MAP, UNNAMED_DOCTOR, withDoctorPrefix } from "@/lib/messaging/templates/mapping";
+import { SMS_FLOW_VARIABLES } from "@/lib/messaging/templates/sms";
 import type { HandlerResult, JobContext, JobHandler } from "../types";
 
 export const MESSAGE_SEND_KIND = "message.send";
@@ -60,10 +64,114 @@ function failureCode(result: MessagingSendResult): string {
   return "provider_failed";
 }
 
-async function send(provider: MessagingProvider, row: QueueRow, signal: AbortSignal): Promise<MessagingSendResult> {
+/** `private.message_safe_name`: control characters become spaces, a link marker is broken; empty when nothing is left. */
+export function messageSafeName(name: string | null | undefined): string {
+  return (name ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/(https?):/gi, "$1")
+    .replace(/www\./gi, "www ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Values that stand in for a missing name (SQL's and the callers' fallbacks): replaced when the real name is known. */
+const PLACEHOLDER_DOCTOR = new Set(["", "dr", "dr.", ...UNNAMED_DOCTOR]);
+const PLACEHOLDER_CLINIC = new Set(["", "clinic", "your clinic"]);
+
+/** The value the mapper would print for `key` (canonical key or an alias), lower-cased; "" when none. */
+function queued(params: Record<string, string>, key: string): string {
+  const v = resolveParameterValue(key, params);
+  return v === undefined ? "" : String(v).trim().toLowerCase();
+}
+
+/** A failed read is logged (code only) and treated as "no name": the send goes on with the queued value. */
+function readFailed(error: unknown, row: QueueRow): boolean {
+  if (!error) return false;
+  log.warn({ event: "messaging.enrich_names.failed", code: errorTag(error), tenantId: row.tenant_id });
+  return true;
+}
+
+function templateNeeds(templateId: string, key: string): boolean {
+  return (
+    (TEMPLATE_POSITIONAL_MAP[templateId]?.body.includes(key) ?? false) ||
+    (SMS_FLOW_VARIABLES[templateId]?.includes(key) ?? false)
+  );
+}
+
+function metadataId(row: QueueRow, key: string): string | null {
+  const v = row.metadata?.[key];
+  return typeof v === "string" && z.string().guid().safeParse(v).success ? v : null;
+}
+
+/** The doctor behind the message: the row's visit, else the prescription or referral named in its metadata (same tenant). */
+async function doctorIdFor(ctx: JobContext, row: QueueRow): Promise<string | null> {
+  const lookups: Array<[string, string, string | null]> = [
+    ["visits", "doctor_id", row.appointment_id],
+    ["prescriptions", "doctor_id", metadataId(row, "prescription_id")],
+    ["referrals", "referring_doctor_id", metadataId(row, "referral_id")],
+  ];
+  for (const [table, column, id] of lookups) {
+    if (!id) continue;
+    const { data, error } = await ctx.db
+      .from(table as "visits")
+      .select(column)
+      .eq("id", id)
+      .eq("tenant_id", row.tenant_id)
+      .abortSignal(ctx.signal)
+      .maybeSingle();
+    if (readFailed(error, row)) return null;
+    const doctorId = (data as Record<string, unknown> | null)?.[column];
+    if (typeof doctorId === "string") return doctorId;
+  }
+  return null;
+}
+
+/**
+ * The approved templates print the clinic's and the doctor's names (whatsapp-templates.json). Several producers queue
+ * without them (register_and_book has no clinic_name; reschedule, cancellation, prescription, referral and receipt
+ * shares lack one or both), and the positional mapper would then print "Clinic" / "Doctor". Names are read here from
+ * the records, at send time, scoped to the row's tenant: the clinic from `tenants`, the doctor's display name (with its
+ * "Dr. " prefix, as `private.doctor_display_name` builds it; the mapper fits the prefix to each template's text) from
+ * `memberships`. Best effort: a failed read keeps the queued value and the mapper's fallback.
+ */
+async function enrichNames(ctx: JobContext, row: QueueRow, params: Record<string, string>): Promise<void> {
+  try {
+    if (PLACEHOLDER_CLINIC.has(queued(params, "clinic_name"))) {
+      const { data, error } = await ctx.db
+        .from("tenants")
+        .select("name")
+        .eq("id", row.tenant_id)
+        .abortSignal(ctx.signal)
+        .maybeSingle();
+      const name = readFailed(error, row) ? "" : messageSafeName((data as { name?: string | null } | null)?.name);
+      if (name) params.clinic_name = name.slice(0, 200);
+    }
+    if (
+      templateNeeds(row.template_id, "doctor_name") &&
+      PLACEHOLDER_DOCTOR.has(queued(params, "doctor_name"))
+    ) {
+      const doctorId = await doctorIdFor(ctx, row);
+      if (doctorId) {
+        const { data, error } = await ctx.db
+          .from("memberships")
+          .select("full_name")
+          .eq("tenant_id", row.tenant_id)
+          .eq("user_id", doctorId)
+          .abortSignal(ctx.signal)
+          .maybeSingle();
+        const name = readFailed(error, row) ? "" : messageSafeName((data as { full_name?: string | null } | null)?.full_name);
+        if (name) params.doctor_name = withDoctorPrefix(name).slice(0, 200);
+      }
+    }
+  } catch (err) {
+    log.warn({ event: "messaging.enrich_names.failed", code: errorTag(err), tenantId: row.tenant_id });
+  }
+  if (!queued(params, "clinic_name")) params.clinic_name = "Clinic";
+}
+
+async function send(ctx: JobContext, provider: MessagingProvider, row: QueueRow, signal: AbortSignal): Promise<MessagingSendResult> {
   const params: Record<string, string> = {};
   for (const [k, v] of Object.entries(row.template_params ?? {})) params[k] = String(v);
-  if (!params.clinic_name) params.clinic_name = "Clinic";
 
   if (row.channel === "in_app") {
     return { success: true, channelUsed: "whatsapp", externalMessageId: `in-app-${row.id}` };
@@ -71,6 +179,7 @@ async function send(provider: MessagingProvider, row: QueueRow, signal: AbortSig
   if (!row.recipient_phone) {
     return { success: false, channelUsed: row.channel, error: "recipient_missing", code: "recipient_missing", retryable: false };
   }
+  await enrichNames(ctx, row, params);
   if (row.channel === "sms") return provider.sendSms(row.recipient_phone, row.template_id, params, { signal });
   const buttons = (row.metadata?.buttons as InteractiveButton[] | undefined) ?? [];
   return provider.sendWhatsApp(row.recipient_phone, row.template_id, params, buttons, { signal });
@@ -172,7 +281,7 @@ export function createMessageSendHandler(
 
       let result: MessagingSendResult;
       try {
-        result = await send(providerFor(), row, ctx.signal);
+        result = await send(ctx, providerFor(), row, ctx.signal);
       } catch (err) {
         result = { success: false, channelUsed: "whatsapp", code: `send_threw:${errorTag(err)}`.slice(0, 64), retryable: true };
       }

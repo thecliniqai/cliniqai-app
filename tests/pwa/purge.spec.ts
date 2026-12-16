@@ -150,6 +150,35 @@ describe("purgeDeviceState", () => {
     expect(d.idb.names.size).toBe(0);
   });
 
+  it("J-A7: sessionStorage and localStorage are purged before the call returns, while Cache Storage and IndexedDB are still pending", async () => {
+    const d = await device();
+    d.session.setItem("draft", "y");
+    let releaseKeys: (names: string[]) => void = () => {};
+    const pending = purgeDeviceState({
+      origin: ORIGIN,
+      caches: {
+        keys: () => new Promise<string[]>((resolve) => (releaseKeys = resolve)),
+        open: async () => {
+          throw new Error("unused");
+        },
+        delete: async () => true,
+      },
+      sessionStorage: d.session,
+      localStorage: d.local,
+      indexedDB: d.idb as unknown as IDBFactory,
+    });
+    // Nothing awaited yet: the synchronous steps are already done.
+    expect(d.session.length).toBe(0);
+    expect(d.local.keys()).not.toContain("lastPatient");
+    expect(d.idb.names.size).toBe(2);
+    // A value written now (the idle sign-out's email) is not cleared by the rest of the purge.
+    d.session.setItem("clinicos.idle.loginEmail", "dr.c@example.test");
+    releaseKeys([]);
+    expect(await pending).toEqual({ failed: [] });
+    expect(d.session.getItem("clinicos.idle.loginEmail")).toBe("dr.c@example.test");
+    expect(d.idb.names.size).toBe(0);
+  });
+
   it("missing browser objects (blocked storage, no indexedDB.databases) are skipped, not errors", async () => {
     expect(await purgeDeviceState({ origin: ORIGIN })).toEqual({ failed: [] });
     const result = await purgeDeviceState({

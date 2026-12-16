@@ -179,7 +179,7 @@ async function standardPriceId(admin: SupabaseClient): Promise<string> {
  * to billing, with the Standard keys (a comp without a price has none, Pitfall 8). The row exists from the clinic's
  * creation (`tenants_create_subscription`, `incomplete`); the seed shapes it with the service role.
  */
-async function compDemoClinic(admin: SupabaseClient, clinicId: string): Promise<void> {
+export async function compDemoClinic(admin: SupabaseClient, clinicId: string): Promise<void> {
   const price = await standardPriceId(admin);
   const now = Date.now();
   const iso = (ms: number) => new Date(ms).toISOString();

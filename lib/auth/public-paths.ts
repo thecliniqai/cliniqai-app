@@ -35,6 +35,8 @@ export const PUBLIC_PAGE_PREFIXES = [
   // RFC 9116 security contact (V2-15 15-03, D-9): `public/.well-known/security.txt`, PHI-free, fetched by researchers
   // who have no session.
   "/.well-known",
+  // CLQ-20: `app/robots.ts` (crawlers have no session; with SITE_NOINDEX=true it disallows everything).
+  "/robots.txt",
 ] as const;
 
 /**

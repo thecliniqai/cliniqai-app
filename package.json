@@ -41,6 +41,7 @@
     "perf:db-top": "tsx scripts/perf/db-top-queries.ts",
     "perf:staging-smoke": "tsx scripts/perf/staging-smoke.ts",
     "seed:local": "tsx scripts/seed-local-dev.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts",
     "seed:cdci": "npx tsx --env-file=.env scripts/seed-cdci.ts",
     "seed:cdci:test": "npx tsx --env-file=.env scripts/seed-cdci-test-fixture.ts",
     "seed:diagnoses": "npx tsx --env-file=.env scripts/seed-opd-diagnoses.ts",

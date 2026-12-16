@@ -258,6 +258,7 @@ const shapeSchema = z.object({
   SESSION_CONTEXT_SECRET: text.optional(),
   RATE_LIMIT_KEY_SECRET: text.optional(),
   DIAG_ERROR_ROUTE_ENABLED: flag.optional(),
+  SITE_NOINDEX: flag.optional(),
   BILLING_PROVIDER: z.enum(BILLING_PROVIDERS).optional(),
   RAZORPAY_KEY_ID: text.optional(),
   RAZORPAY_KEY_SECRET: text.optional(),
@@ -356,6 +357,8 @@ export interface Env {
   /** 12A-06a (M-2): HMAC key of the `ip` rate-limit keys; required in staging/production (a local fallback key elsewhere). */
   RATE_LIMIT_KEY_SECRET?: string;
   DIAG_ERROR_ROUTE_ENABLED: boolean;
+  /** CLQ-20: keep this deployment out of search engines (X-Robots-Tag on every response, robots.txt disallow-all). */
+  SITE_NOINDEX: boolean;
   /** 13B-01 (D-2): `fake` outside staging/production by default, `razorpay` there; production refuses `fake`. */
   BILLING_PROVIDER: BillingProviderName;
   /** 13B-01: Razorpay key id (`rzp_test_` / `rzp_live_`); production refuses a test key. Server only. */
@@ -963,6 +966,7 @@ export function parseEnv(source: EnvSource): Env {
     API_V1_ENABLED: s.API_V1_ENABLED === "true",
     AI_ENABLED: s.AI_ENABLED === "true",
     DIAG_ERROR_ROUTE_ENABLED: s.DIAG_ERROR_ROUTE_ENABLED === "true",
+    SITE_NOINDEX: s.SITE_NOINDEX === "true",
     JOBS_DRILL_ENABLED: s.JOBS_DRILL_ENABLED === "true",
     // Checked above: present in staging/production.
     EMAIL_PROVIDER: s.EMAIL_PROVIDER ?? "disabled",
@@ -1273,6 +1277,14 @@ export const ENV_DOCS: Record<
     notes: [
       "true | false (default false). POST /api/diag/error (CRON_SECRET bearer) throws a synthetic error (R-18).",
       "Refused in production; on staging true only during PO action E9.",
+    ],
+    example: "false",
+  },
+  SITE_NOINDEX: {
+    group: "Observability",
+    notes: [
+      "true | false (default false). CLQ-20: keeps the deployment out of search engines: X-Robots-Tag: noindex, nofollow, noarchive",
+      "on every response (next.config.ts, read at build) and a disallow-all /robots.txt. Set true on the demo environment.",
     ],
     example: "false",
   },
