@@ -4,6 +4,7 @@ import { AUTH_ERROR_MESSAGES, authErrorCodeOf, isRateLimitCode } from "./errors"
 import { signupCodeSchema, signupDetailsSchema, type SignupDetailsInput } from "./schemas";
 import { signIn, type CaptchaInput } from "./password-flows";
 import { reportClientError } from "@/lib/log/client";
+import { LEGAL_LAST_UPDATED } from "@/lib/legal/business";
 
 /**
  * Owner signup (V2-13b 13B-02; AUTH-07, AUTH_REDESIGN §3.1). Runs in the browser through the auth-page client (no device session
@@ -39,8 +40,11 @@ export type SignupFlowCode =
 
 export type SignupFlowResult = { ok: true } | { ok: false; code: SignupFlowCode; message: string };
 
-/** The Terms version the signup form shows; stored on the account (user metadata `terms_version`). */
-export const TERMS_VERSION = "2026-11-30";
+/**
+ * The Terms version the signup form shows; stored on the account (user metadata `terms_version`). CLQ-24: the date of the published
+ * Terms of Service (`/legal/terms`), so an acceptance names the text that was live (was "2026-11-30" before the pages existed).
+ */
+export const TERMS_VERSION = LEGAL_LAST_UPDATED;
 
 function fail(code: SignupFlowCode, message: string): SignupFlowResult {
   return { ok: false, code, message };

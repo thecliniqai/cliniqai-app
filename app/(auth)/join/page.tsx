@@ -7,6 +7,7 @@ import { en } from "@/messages/en";
 import { parseRoleSet } from "@/lib/permissions";
 import { formatRoleList } from "@/features/staff/formatters";
 import { JoinAcceptButton, JoinSetPasswordForm } from "./join-forms";
+import { LegalLinks } from "@/components/legal/legal-links";
 
 /**
  * `/join?token=…` (V2-05 05-07b; AUTH-06, AUTH_REDESIGN §3.2; styled on the V2-06 tokens in V2-11 11-03, R-31: plain links and forms only, so
@@ -103,6 +104,8 @@ export default async function JoinClinicPage({ searchParams }: { searchParams: P
           </div>
         )}
       </div>
+      {/* CLQ-24: the public legal pages. */}
+      <LegalLinks className="mt-4 w-full max-w-md" />
     </main>
   );
 }

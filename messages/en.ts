@@ -89,8 +89,14 @@ export const en = {
       failed: "We couldn't finish creating your account. Try again.",
       session_lost: "Your sign-up session ended. Enter the code again or start over.",
       terms_required: "Accept the Terms of Service to continue",
-      privacy_notice:
-        "Your name, email and phone are used to run your ClinicOS account and to send you service and billing notices. See the Privacy notice for how long we keep them and your rights.",
+      // CLQ-24: the DPDP notice links the public Privacy Policy (`/legal/privacy`); the Terms checkbox links `/legal/terms`.
+      privacy_notice: "Your name, email and phone are used to run your account and to send you service and billing notices.",
+      privacy_more_before: "See the",
+      privacy_more_link: "Privacy Policy",
+      privacy_more_after: "for how long we keep them and your rights.",
+      terms_before: "I accept the",
+      terms_link: "Terms of Service",
+      new_tab: "(opens in a new tab)",
       have_account: "Already have an account?",
       new_clinic: "New clinic? Create an account",
       // CLQ-14 (AUTH §3.1, PO 2026-12-10): the password sign-in after the code did not go through.
