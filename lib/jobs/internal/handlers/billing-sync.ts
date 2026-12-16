@@ -37,8 +37,11 @@ const PAYLOAD = z
 type Payload = z.infer<typeof PAYLOAD>;
 
 const RESULT = z.object({
-  outcome: z.enum(["applied", "noop", "stale", "unknown_subscription", "refused"]),
+  outcome: z.enum(["applied", "noop", "stale", "unknown_subscription", "refused", "replaced"]),
   transition: z.string().optional(),
+  // CLQ-23: a pending replacement completed by this snapshot; the replaced subscription to cancel at the provider.
+  old_subscription_id: z.string().regex(PROVIDER_ID_PATTERN).nullable().optional(),
+  old_at_cycle_end: z.boolean().optional(),
 });
 
 export interface BillingSyncOptions {
@@ -87,6 +90,18 @@ export function createBillingSyncHandler(options: BillingSyncOptions = {}): JobH
       }
       const parsed = RESULT.safeParse(data);
       if (!parsed.success) return { outcome: "retry", code: "billing_sync_bad_result" };
+
+      // CLQ-23 (review M1): the replaced subscription is cancelled now (queued in the same transaction; housekeeping retries a failure),
+      // so its bank retries cannot charge after the new mandate's first charge.
+      const oldId = parsed.data.outcome === "replaced" ? parsed.data.old_subscription_id : null;
+      if (oldId && oldId !== payload.subscription_id) {
+        try {
+          await providerOf().cancelSubscription(oldId, { atCycleEnd: parsed.data.old_at_cycle_end === true });
+          await ctx.db.rpc("billing_cancel_queue_system", { p_action: "done", p_sub: oldId, p_now: now().toISOString() }).abortSignal(ctx.signal);
+        } catch (err) {
+          log.warn({ event: "jobs.billing_sync.old_cancel_deferred", code: err instanceof BillingProviderError ? err.code : errorTag(err) });
+        }
+      }
 
       // 13B-04 (FF-3): the snapshot's latest payment is recorded for the clinic whose stored subscription it names; a captured
       // charge is invoiced once (gapless number) and the owner is told the invoice is in the app (no attachment, no link).

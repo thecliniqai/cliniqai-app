@@ -3,7 +3,8 @@
 -- billing_internal.tenant_access_level(p_tenant, p_now) is called as postgres with p_now moved around the boundaries
 -- (pgTAP's now() is frozen per transaction, research Pitfall 10, so time travel goes through p_now only):
 --   incomplete → onboarding; trialing before trial_end, inside the pending-charge buffer, at and after access_ends_at;
---   a cancelled trial locks exactly at trial_end (no buffer); an active subscription cancelling locks at
+--   a cancelled trial locks exactly at trial_end (no buffer); CLQ-23: a trialing/active row past access_ends_at with no job
+--   run gets the T3 grace (locks at anchor + grace days); an active subscription cancelling locks at
 --   current_period_end; past_due locks at least(grace_until, halted_at); grace and buffer 0; comp on incomplete and on
 --   expired → full, an elapsed comp → locked, comp on purged → none; archived → locked; a stale or NULL access_ends_at
 --   → locked; no row → NULL (never full).
@@ -39,8 +40,8 @@ update public.tenant_subscriptions set status = 'trialing', plan_price_id = pg_t
 select is(pg_temp.lvl(2, (select p from c09a_p) - interval '1 day'), 'full', 'trialing before trial_end → full');
 select is(pg_temp.lvl(2, (select p from c09a_p) + interval '12 hours'), 'full', 'trialing inside the pending-charge buffer → full');
 select is(pg_temp.lvl(2, (select p from c09a_p) + interval '24 hours' - interval '1 second'), 'full', 'trialing one second before access_ends_at → full');
-select is(pg_temp.lvl(2, (select p from c09a_p) + interval '24 hours'), 'locked', 'trialing exactly at access_ends_at → locked');
-select is(pg_temp.lvl(2, (select p from c09a_p) + interval '30 days'), 'locked', 'trialing long after access_ends_at (stale status, no job ran) → locked');
+select is(pg_temp.lvl(2, (select p from c09a_p) + interval '24 hours'), 'full', 'CLQ-23: trialing at access_ends_at with no job run → full (the T3 time rule gives the 4-day grace)');
+select is(pg_temp.lvl(2, (select p from c09a_p) + interval '4 days'), 'locked', 'CLQ-23: trialing, no job ran, locked exactly at trial_end + first_charge_grace_days');
 
 -- 3 trial cancelled: access_ends_at = trial_end (no buffer) ----------------------------------------------------------
 update public.tenant_subscriptions set status = 'trialing', plan_price_id = pg_temp.std_price(),
@@ -65,7 +66,7 @@ update public.tenant_subscriptions set status = 'active', plan_price_id = pg_tem
        access_ends_at = (select p from c09a_p) + interval '24 hours'
  where tenant_id = pg_temp.t(5);
 select is(pg_temp.lvl(5, (select p from c09a_p) + interval '23 hours'), 'full', 'active, renewal debit in flight (inside the buffer) → full');
-select is(pg_temp.lvl(5, (select p from c09a_p) + interval '24 hours'), 'locked', 'active past current_period_end + buffer with no renewal recorded → locked');
+select is(pg_temp.lvl(5, (select p from c09a_p) + interval '7 days'), 'locked', 'CLQ-23: active with no renewal recorded and no job run → locked at current_period_end + renewal_grace_days');
 
 -- 6 past_due: grace first / halted first -----------------------------------------------------------------------------
 update public.tenant_subscriptions set status = 'past_due', plan_price_id = pg_temp.std_price(),
@@ -134,7 +135,7 @@ select is((select count(*)::int from public.subscription_events
             where tenant_id = pg_temp.t(17) and type = 'trial.started' and from_status = 'incomplete' and to_status = 'trialing'
               and occurred_at = '2026-11-10 15:20:00+05:30'), 1, 'exactly one trial.started event at T0');
 select is(pg_temp.lvl(17, '2026-11-25 09:59:59+05:30'), 'full', 'the started trial is full until access_ends_at');
-select is(pg_temp.lvl(17, '2026-11-25 10:00:00+05:30'), 'locked', 'and locked from access_ends_at (no charge recorded)');
+select is(pg_temp.lvl(17, '2026-11-28 10:00:00+05:30'), 'locked', 'CLQ-23: and locked at trial_end + the 4-day grace (no charge recorded, no job run)');
 
 -- buffer 0: access_ends_at = trial_end
 update public.platform_settings set pending_charge_buffer_hours = 0 where id;
@@ -143,7 +144,7 @@ select lives_ok($$select billing_internal.start_trial(pg_temp.t(18), pg_temp.std
 select is((select access_ends_at = trial_end and trial_end = '2026-11-24 10:00:00+05:30'::timestamptz
              from public.tenant_subscriptions where tenant_id = pg_temp.t(18)), true,
   'buffer 0: access_ends_at = trial_end (late-evening signup still anchors on the IST date)');
-select is(pg_temp.lvl(18, '2026-11-24 10:00:00+05:30'), 'locked', 'buffer 0: locked exactly at trial_end');
+select is(pg_temp.lvl(18, '2026-11-28 10:00:00+05:30'), 'locked', 'buffer 0: locked at trial_end + the 4-day grace (CLQ-23)');
 update public.platform_settings set pending_charge_buffer_hours = 24 where id;
 
 -- refusals

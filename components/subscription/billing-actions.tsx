@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { FormMessage } from "@/components/auth/auth-form-parts";
-import { CheckoutModal, type CheckoutResult } from "@/components/subscription/checkout-modal";
-import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction, type ReplacementMode } from "@/features/subscriptions/commands";
+import { useReplacementCheckout } from "@/components/subscription/pay-now";
+import { cancelSubscriptionAction } from "@/features/subscriptions/commands";
 import { en } from "@/messages/en";
 
 /**
@@ -32,49 +32,37 @@ export function BillingActions(props: {
 }) {
   const tc = en.subscription.coupon;
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [checkout, setCheckout] = useState<{ subscriptionId: string; keyId: string | null } | null>(null);
-
-  const start = async (mode: ReplacementMode) => {
-    setBusy(true);
-    setError(null);
-    const result = await startReplacementAction(mode);
-    setBusy(false);
-    if (!result.ok) return setError(result.message);
-    if (result.state !== "checkout") return setNotice("A payment-method change is already being confirmed. Try again in a few minutes.");
-    setCheckout({ subscriptionId: result.subscriptionId, keyId: result.keyId });
-  };
-
-  const done = async (outcome: CheckoutResult) => {
-    setCheckout(null);
-    if (outcome.kind !== "paid") return;
-    setBusy(true);
-    const verified = await verifyReplacementAction(outcome.result);
-    setBusy(false);
-    if (!verified.ok) return setError(verified.message);
-    if (props.repurchaseOnly) {
+  const repurchaseOnly = props.repurchaseOnly === true;
+  const afterPaid = useCallback(() => {
+    if (repurchaseOnly) {
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/today");
       return;
     }
     router.refresh();
-  };
+  }, [repurchaseOnly, router]);
+  // CLQ-23: one request id per mode (a double click creates one provider subscription); see components/subscription/pay-now.tsx.
+  const replacement = useReplacementCheckout(props.provider, afterPaid);
+  const { start, modal, setError, setNotice } = replacement;
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const busy = replacement.busy || cancelBusy;
+  const { error, notice } = replacement;
 
   const cancel = async () => {
-    setBusy(true);
+    setCancelBusy(true);
     setError(null);
     const result = await cancelSubscriptionAction({ expectedVersion: props.version });
-    setBusy(false);
+    setCancelBusy(false);
     if (!result.ok) return setError(result.message);
     setNotice(result.message);
     router.refresh();
   };
 
-  const canCancel = !props.repurchaseOnly && (props.status === "trialing" || props.status === "active") && !props.cancelAtPeriodEnd;
-  const canResume = !props.repurchaseOnly && (props.status === "trialing" || props.status === "active") && props.cancelAtPeriodEnd;
-  const canChange = !props.repurchaseOnly && ["trialing", "active", "past_due"].includes(props.status) && !props.cancelAtPeriodEnd;
+  const canCancel = !repurchaseOnly && (props.status === "trialing" || props.status === "active") && !props.cancelAtPeriodEnd;
+  const canResume = !repurchaseOnly && (props.status === "trialing" || props.status === "active") && props.cancelAtPeriodEnd;
+  const canChange = !repurchaseOnly && ["trialing", "active"].includes(props.status) && !props.cancelAtPeriodEnd;
+  // CLQ-23 (SUB §6.3 T3/T4): past due, the method change starts at once: its first charge is the debit that failed.
+  const canPayNow = !repurchaseOnly && props.status === "past_due" && !props.cancelAtPeriodEnd;
   const canRepurchase = props.status === "expired" || props.status === "archived";
 
   const canReconfirm = !props.repurchaseOnly && props.reconfirm === true && canChange;
@@ -99,7 +87,7 @@ export function BillingActions(props: {
           {tc.resume_forfeit}
         </p>
       ) : null}
-      {canChange && props.discountEndsOnChange ? (
+      {(canChange || canPayNow) && props.discountEndsOnChange ? (
         <p className="text-xs text-fg-muted" data-testid="billing-change-method-forfeit">
           {tc.change_method_forfeit}
         </p>
@@ -113,6 +101,11 @@ export function BillingActions(props: {
         {canResume ? (
           <Button variant="primary" loading={busy} onClick={() => start("resume")} data-testid="billing-resume">
             Resume subscription
+          </Button>
+        ) : null}
+        {canPayNow ? (
+          <Button variant="primary" loading={busy} onClick={() => start("change_method")} data-testid="billing-pay-now">
+            {en.subscription.payment_due.pay_now}
           </Button>
         ) : null}
         {canChange ? (
@@ -147,7 +140,7 @@ export function BillingActions(props: {
           </AlertDialog>
         ) : null}
       </div>
-      {checkout ? <CheckoutModal provider={props.provider} keyId={checkout.keyId} subscriptionId={checkout.subscriptionId} onDone={done} /> : null}
+      {modal}
     </div>
   );
 }

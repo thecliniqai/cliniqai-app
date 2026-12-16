@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect, unstable_rethrow } from "next/navigation";
 import {
   ActiveClinicMembershipEndedError,
@@ -32,6 +33,7 @@ import { ResumeRefresh } from "@/components/shell/resume-refresh";
 import { LiveProvider } from "@/lib/live/provider";
 import { ReferenceSync } from "@/components/shell/reference-sync";
 import { CATALOGUE_PERMISSION, DEVICE_CATALOGUES } from "@/features/reference/catalogues";
+import { PaymentDueBanner } from "@/components/subscription/payment-due-banner";
 
 /**
  * V2-06 06-05: the worker never registers under `next dev`. 06-09a (IND L-5): an environment the schema refuses makes
@@ -147,6 +149,15 @@ export default async function DashboardLayout({
             swEnabled={serviceWorkerEnabled()}
             shellClinic={shellClinic}
             activeClinicId={membership.tenantId}
+            banner={
+              // CLQ-23 (SUB §6.1): owner/admin of a past-due clinic see the payment-due banner on every page; streamed, so the page
+              // never waits for its one read, and no other role makes it.
+              hasPerm(membership.roles, "clinic:manage") ? (
+                <Suspense fallback={null}>
+                  <PaymentDueBanner roles={membership.roles} />
+                </Suspense>
+              ) : null
+            }
           >
             <QueryScreens>
               <LiveProvider tenantId={membership.tenantId}>

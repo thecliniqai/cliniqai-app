@@ -23,6 +23,7 @@ export function SessionShell({
   swEnabled,
   shellClinic,
   activeClinicId,
+  banner = null,
   children,
 }: {
   fallback: { clinicName: string; roles: readonly UserRole[]; zone: string | null; clinics: { id: string; name: string }[] };
@@ -30,6 +31,8 @@ export function SessionShell({
   swEnabled: boolean;
   shellClinic: string | null;
   activeClinicId: string;
+  /** CLQ-23: the payment-due banner (server-rendered by the layout for owner/admin), under the top bar. */
+  banner?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const bootstrap = useSessionBootstrap();
@@ -49,6 +52,7 @@ export function SessionShell({
         shellClinic={shellClinic}
         clinics={clinics}
         activeClinicId={activeClinicId}
+        banner={banner}
       >
         {children}
       </AppShell>

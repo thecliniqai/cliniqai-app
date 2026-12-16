@@ -100,8 +100,8 @@ select is(
   'T1: trialing, trial_end = start_at (24 Nov 10:00 IST), access_ends_at = + 24 h buffer, trial consumed, version 2, mandate, price');
 select is(billing_internal.tenant_access_level('13b01000-0000-4000-8000-00000000000a', '2026-11-10T10:00:00Z'), 'full',
   'the clinic''s access level is full after T1');
-select is(billing_internal.tenant_access_level('13b01000-0000-4000-8000-00000000000a', '2026-11-25T04:30:00Z'), 'locked',
-  'and locked once access_ends_at passes without a charge (timestamp rule)');
+select is(billing_internal.tenant_access_level('13b01000-0000-4000-8000-00000000000a', '2026-11-28T04:30:00Z'), 'locked',
+  'and locked once the first-charge grace passes without a charge (timestamp rule; CLQ-23: never at the buffer)');
 select is(
   (select row(type, from_status, to_status, actor_type, provider_event_id, payload ->> 'transition')::text
      from public.subscription_events where tenant_id = '13b01000-0000-4000-8000-00000000000a'),

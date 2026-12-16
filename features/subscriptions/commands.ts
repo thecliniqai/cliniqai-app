@@ -2,6 +2,7 @@
 
 import { hasRole } from "@/lib/permissions";
 import { resolveServiceContext } from "@/lib/auth/context";
+import { forgetSessionContext } from "@/lib/auth/tenant";
 import { requireRecentAuth } from "@/lib/auth/recent-auth";
 import { headers } from "next/headers";
 import { clientIp, enforce } from "@/lib/rate-limit/limit";
@@ -25,6 +26,7 @@ import {
   couponRelease,
   couponReserve,
   ownerCommand,
+  refreshFromProvider,
   replacementTerms,
   type CouponTerms,
   storedSubscriptionId,
@@ -340,18 +342,26 @@ async function cancelAtProvider(subscriptionId: string, atCycleEnd: boolean): Pr
 
 export type ReplacementMode = "resume" | "change_method" | "repurchase" | "reconfirm";
 
+const CLIENT_REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /**
- * Resume, change the payment method, or re-purchase (SUB §5.3, §8.2, T8): a NEW provider subscription (Razorpay subscriptions cannot
- * be restarted or have their mandate changed) is created and stored as pending before checkout opens; `verifyReplacementAction`
- * completes it from provider truth. Start: resume/change method at the next anchor (trial end or period end), past due and
- * re-purchase at once.
+ * Resume, change the payment method, re-purchase, or (CLQ-23) "Pay now and restart AutoPay" from past due (SUB §5.3, §8.2, T4, T8):
+ * a NEW provider subscription (Razorpay subscriptions cannot be restarted or have their mandate changed) is created and stored as
+ * pending before checkout opens; `verifyReplacementAction` completes it from provider truth. Start: resume/change method at the next
+ * anchor (trial end or period end), past due and re-purchase at once (the first charge is the authorisation).
+ *
+ * CLQ-23 idempotency: `clientRequestId` (one per click intent, made by the screen) is claimed in the database BEFORE the provider
+ * subscription is created (`claim_replacement`, under the clinic's row lock). The same request again (a double click, a retry), or
+ * any request while this clinic's checkout is open, gets the SAME pending subscription back, so a double click creates one provider
+ * subscription. The database first writes any due time rule (a trial past its grace is expired before a re-purchase).
  */
-export async function startReplacementAction(mode: ReplacementMode): Promise<StartCheckoutResult> {
+export async function startReplacementAction(mode: ReplacementMode, clientRequestId?: unknown): Promise<StartCheckoutResult> {
   await markAction("subscriptions.start_replacement");
   const guard = await ownerOnly("billing.mandate.change");
   if (!guard.ok) return guard;
   const { ctx } = guard;
   if (mode !== "resume" && mode !== "change_method" && mode !== "repurchase" && mode !== "reconfirm") return { ok: false, message: t().failed };
+  if (typeof clientRequestId !== "string" || !CLIENT_REQUEST_ID.test(clientRequestId)) return { ok: false, message: t().failed };
   const overview = await readBillingOverview(ctx.db);
   if (!overview?.price) return { ok: false, message: t().unavailable };
   // 13B-08a (adv L-7): no new mandate (and so no debit) while the supplier GSTIN is missing (D-10).
@@ -361,12 +371,63 @@ export async function startReplacementAction(mode: ReplacementMode): Promise<Sta
   const fake = env.BILLING_PROVIDER === "fake";
   const planId = price?.providerPlanId ?? (fake ? "plan_fake_standard" : null);
   if (!price || !planId || !PROVIDER_ID_PATTERN.test(planId)) return { ok: false, message: t().unavailable };
+  const checkoutOf = (subscriptionId: string): StartCheckoutResult => ({
+    ok: true,
+    state: "checkout",
+    provider: fake ? "fake" : "razorpay",
+    keyId: fake ? null : (env.RAZORPAY_KEY_ID ?? null),
+    subscriptionId,
+    trial: false,
+  });
+
+  const claim = await ownerCommand("claim_replacement", ctx.tenantId, ctx.userId, { mode, client_request_id: clientRequestId });
+  if (!claim.ok) return { ok: false, message: t().failed };
+  const claimed = claim.data.state;
+  if (claimed === "in_progress") return { ok: true, state: "pending" };
+  if (claimed === "done") return { ok: true, state: "started" };
+  if (claimed === "existing") {
+    // Reopen the checkout on the subscription already created for this clinic (never a second one) while the provider still has it
+    // unauthorised; once authorised or charged it is being confirmed ("Check payment status" completes it from provider truth).
+    // Review M4: whatever mode opened it (the banner's pay-now, then the grace ran out): completing it from expired is T8.
+    const existingId = typeof claim.data.subscription_id === "string" ? claim.data.subscription_id : null;
+    if (!existingId) return { ok: true, state: "pending" };
+    try {
+      const sub = await getBillingProvider().fetchSubscription(existingId);
+      return sub.status === "created" ? checkoutOf(existingId) : { ok: true, state: "pending" };
+    } catch {
+      return { ok: true, state: "pending" };
+    }
+  }
+  if (claimed !== "claimed") return { ok: false, message: t().failed };
+  const release = () => ownerCommand("release_claim", ctx.tenantId, ctx.userId, { client_request_id: clientRequestId });
+
+  // Review M3: an older pending subscription (its checkout window passed) may have been paid without reaching us; ask the provider
+  // before it is superseded (and cancelled), and complete it instead of charging again.
+  const stale = await ownerCommand("pending", ctx.tenantId, ctx.userId);
+  const staleId = stale.ok && typeof stale.data.pending_subscription_id === "string" ? stale.data.pending_subscription_id : null;
+  if (staleId) {
+    try {
+      const prior = await getBillingProvider().fetchSubscription(staleId);
+      if (prior.status !== "created") {
+        const refreshed = await refreshFromProvider(ctx.tenantId, staleId);
+        if (refreshed.replaced) await cancelAtProvider(refreshed.replaced.oldSubscriptionId, refreshed.replaced.atCycleEnd);
+        await release();
+        return refreshed.replaced ? { ok: true, state: "started" } : { ok: true, state: "pending" };
+      }
+    } catch {
+      await release();
+      return { ok: true, state: "pending" };
+    }
+  }
 
   const now = billingNow().getTime();
   // 13B-06 (SUB §14.6): the first charge and the offer come from the database: resume carries the coupon (same deferred debit,
   // same offer), a method change carries free time and a `forever` offer, re-confirm applies the coupon the admin attached.
   const terms = await replacementTerms(ctx.tenantId, ctx.userId, mode);
-  if (!terms.allowed) return { ok: false, message: t().mode_unavailable };
+  if (!terms.allowed) {
+    await release();
+    return { ok: false, message: t().mode_unavailable };
+  }
   const anchor = terms.startAt;
   const startAt = anchor && Date.parse(anchor) > now ? Math.floor(Date.parse(anchor) / 1000) : undefined;
 
@@ -383,12 +444,16 @@ export async function startReplacementAction(mode: ReplacementMode): Promise<Sta
     subscriptionId = created.id;
   } catch (error) {
     log.warn({ event: "subscriptions.replacement_create_failed", code: error instanceof BillingProviderError ? error.code : errorTag(error) });
+    await release();
     return { ok: false, message: t().unavailable };
   }
+  // The claim wrote any due time rule (a new version): the stored row is read again for the version check.
+  const settled = await readBillingOverview(ctx.db);
   const begun = await ownerCommand("begin_replacement", ctx.tenantId, ctx.userId, {
     subscription_id: subscriptionId,
     mode,
-    expected_version: overview.version,
+    expected_version: settled?.version ?? overview.version,
+    client_request_id: clientRequestId,
   });
   if (!begun.ok) {
     try {
@@ -396,17 +461,11 @@ export async function startReplacementAction(mode: ReplacementMode): Promise<Sta
     } catch (error) {
       log.warn({ event: "subscriptions.checkout_orphan_cancel_failed", code: errorTag(error) });
     }
+    await release();
     if (begun.reason === "CHECKOUT_IN_PROGRESS") return { ok: true, state: "pending" };
     return { ok: false, message: begun.reason === "ROW_CHANGED" ? t().profile_changed : t().mode_unavailable };
   }
-  return {
-    ok: true,
-    state: "checkout",
-    provider: fake ? "fake" : "razorpay",
-    keyId: fake ? null : (env.RAZORPAY_KEY_ID ?? null),
-    subscriptionId,
-    trial: false,
-  };
+  return checkoutOf(subscriptionId);
 }
 
 /** The replacement checkout's result: signature over the PENDING subscription of this clinic, then provider truth completes it. */
@@ -419,7 +478,11 @@ export async function verifyReplacementAction(input: unknown): Promise<ConfirmCh
   if (!parsed.success) return { ok: false, message: t().verify_failed };
   const pending = await ownerCommand("pending", ctx.tenantId, ctx.userId);
   const pendingId = pending.ok ? pending.data.pending_subscription_id : null;
-  if (typeof pendingId !== "string" || pendingId !== parsed.data.subscriptionId) return { ok: false, message: t().verify_failed };
+  // Review M2: the provider's webhook (or a status check) may have completed this replacement before the checkout handler ran: the
+  // subscription is then the clinic's stored one. The signature is still required.
+  const alreadyDone =
+    typeof pendingId !== "string" && pending.ok && pending.data.subscription_id === parsed.data.subscriptionId;
+  if (!alreadyDone && (typeof pendingId !== "string" || pendingId !== parsed.data.subscriptionId)) return { ok: false, message: t().verify_failed };
   let valid = false;
   try {
     valid = getBillingProvider().verifyCheckoutSignature(parsed.data);
@@ -427,6 +490,14 @@ export async function verifyReplacementAction(input: unknown): Promise<ConfirmCh
     valid = false;
   }
   if (!valid) return { ok: false, message: t().verify_failed };
+  if (alreadyDone) {
+    // The device's cached access level (session-context cookie) predates the payment: forget it, or /today and /billing/locked
+    // would disagree (a redirect loop) until the next status poll.
+    await forgetSessionContext();
+    const now = await readBillingOverview(ctx.db);
+    return { ok: true, status: now?.status ?? "unknown" };
+  }
+  if (typeof pendingId !== "string") return { ok: false, message: t().verify_failed };
   let snapshot;
   try {
     snapshot = await fetchSnapshot(pendingId);
@@ -441,6 +512,8 @@ export async function verifyReplacementAction(input: unknown): Promise<ConfirmCh
     // Change method in a paid period: the old mandate covers the running cycle and ends at its end (SUB §8.2).
     await cancelAtProvider(oldId, done.data.old_at_cycle_end === true);
   }
+  // CLQ-23: the subscription changed in the app: the device's cached access level is stale (a locked clinic is open again).
+  await forgetSessionContext();
   const after = await readBillingOverview(ctx.db);
   return { ok: true, status: after?.status ?? "unknown" };
 }
@@ -460,4 +533,34 @@ export async function refreshCheckoutAction(): Promise<ConfirmCheckoutResult> {
   await syncCheckout(ctx.tenantId);
   const after = await readBillingOverview(ctx.db);
   return { ok: true, status: after?.status ?? before.status };
+}
+
+export type PaymentStatusResult = { ok: true; status: string; accessLevel: string; throttled: boolean } | Msg;
+
+/**
+ * CLQ-23 "Check payment status" (SUB §6.3 T4/T8 late success; §10.1 API as truth): owner or admin of the session's clinic, at any
+ * access level but purged. Re-fetches the clinic's provider subscription (and a pending replacement whose checkout never reached the
+ * server) and applies it, so a late successful debit or retry unlocks the clinic without waiting for the webhook or the daily
+ * reconcile. One provider fetch per clinic per 10 s (`status_check`, the database throttle); nothing comes from the caller.
+ */
+export async function checkPaymentStatusAction(): Promise<PaymentStatusResult> {
+  await markAction("subscriptions.check_payment_status");
+  const resolved = await resolveServiceContext("clinic:manage", "billing");
+  if (!resolved.ok) return { ok: false, message: resolved.error };
+  const { ctx } = resolved;
+  const before = await readBillingOverview(ctx.db);
+  if (!before) return { ok: false, message: t().failed };
+  if (before.status === "incomplete" || before.status === "purged") return { ok: true, status: before.status, accessLevel: before.accessLevel, throttled: false };
+  const allowed = await ownerCommand("status_check", ctx.tenantId, ctx.userId);
+  if (!allowed.ok) return { ok: false, message: t().failed };
+  if (allowed.data.allowed !== true) return { ok: true, status: before.status, accessLevel: before.accessLevel, throttled: true };
+  const pending = await ownerCommand("pending", ctx.tenantId, ctx.userId);
+  const pendingId = pending.ok && typeof pending.data.pending_subscription_id === "string" ? pending.data.pending_subscription_id : null;
+  const refreshed = await refreshFromProvider(ctx.tenantId, pendingId);
+  if (refreshed.replaced) await cancelAtProvider(refreshed.replaced.oldSubscriptionId, refreshed.replaced.atCycleEnd);
+  // Review L4: a provider or database failure is said as such, never as "no payment yet".
+  if (refreshed.outcome === "failed" && !refreshed.replaced) return { ok: false, message: t().unavailable };
+  const after = await readBillingOverview(ctx.db);
+  if (after && after.accessLevel !== before.accessLevel) await forgetSessionContext();
+  return { ok: true, status: after?.status ?? before.status, accessLevel: after?.accessLevel ?? before.accessLevel, throttled: false };
 }

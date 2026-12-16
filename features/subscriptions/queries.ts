@@ -4,7 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * The caller-bound billing read (V2-13b 13B-02): `public.my_billing_overview()` for owner/admin of the session's active clinic
- * (NULL for anyone else). No provider ids reach the client.
+ * (NULL for anyone else). No provider ids reach the client. CLQ-23: the status and dates are the clinic's EFFECTIVE state (every due time
+ * rule applied at read time), so a late lifecycle job never shows "Free trial" after the trial ended.
  */
 
 export interface BillingProfileView {
@@ -44,6 +45,9 @@ export interface BillingOverview {
   cancelAtPeriodEnd: boolean;
   canceledAt: string | null;
   graceUntil: string | null;
+  /** CLQ-23: when the unpaid debit was due (the anchor of the grace) and when access ended. */
+  pastDueSince: string | null;
+  expiredAt: string | null;
   compUntil: string | null;
   mandateMethod: "upi" | "card" | null;
   mandateDisplay: string | null;
@@ -52,7 +56,8 @@ export interface BillingOverview {
   checkoutStartedAt: string | null;
   version: number;
   profile: BillingProfileView | null;
-  price: { id: string; basePaise: number; chargePaise: number; trialDays: number } | null;
+  /** The purchasable Standard price: what a new subscription (pay now, renew) charges. */
+  price: { id: string; basePaise: number; chargePaise: number; trialDays: number; planName: string } | null;
   signupOpen: boolean;
   /** 13B-06: the coupon-deferred first debit and whether the current period is coupon-funded. */
   fundedUntil: string | null;
@@ -84,6 +89,8 @@ export function parseBillingOverview(raw: unknown): BillingOverview | null {
     cancelAtPeriodEnd: r.cancel_at_period_end === true,
     canceledAt: str(r.canceled_at),
     graceUntil: str(r.grace_until),
+    pastDueSince: str(r.past_due_since),
+    expiredAt: str(r.expired_at),
     compUntil: str(r.comp_until),
     mandateMethod: r.mandate_method === "upi" || r.mandate_method === "card" ? r.mandate_method : null,
     mandateDisplay: str(r.mandate_display),
@@ -104,7 +111,13 @@ export function parseBillingOverview(raw: unknown): BillingOverview | null {
         }
       : null,
     price: pr
-      ? { id: String(pr.id), basePaise: Number(pr.base_paise), chargePaise: Number(pr.charge_paise), trialDays: Number(pr.trial_days ?? 14) }
+      ? {
+          id: String(pr.id),
+          basePaise: Number(pr.base_paise),
+          chargePaise: Number(pr.charge_paise),
+          trialDays: Number(pr.trial_days ?? 14),
+          planName: typeof pr.plan_name === "string" ? pr.plan_name : "Standard",
+        }
       : null,
     signupOpen: r.signup_open === true,
     fundedUntil: str(r.funded_until),

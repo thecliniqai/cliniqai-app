@@ -385,6 +385,9 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/subscriptions/commands.ts#cancelSubscriptionAction": "clinic:manage",
   "features/subscriptions/commands.ts#startReplacementAction": "clinic:manage",
   "features/subscriptions/commands.ts#verifyReplacementAction": "clinic:manage",
+  // CLQ-23: "Check payment status" on the locked page and the payment-due banner: owner or admin (billing access), no input; a
+  // provider re-fetch of the session clinic's own subscription, throttled per clinic in the database (status_check).
+  "features/subscriptions/commands.ts#checkPaymentStatusAction": "clinic:manage",
   "features/clinics/actions.ts#createClinic":
     { authenticated: "Onboarding: a signed-in user without a clinic creates one; create_clinic_with_owner binds the owner membership to auth.uid()." },
   "features/clinics/actions.ts#switchClinic":

@@ -1678,6 +1678,18 @@ export const TARGETS: readonly Target[] = [
     rules: opsRules,
     note: "no API role holds USAGE on schema billing_internal; written by the billing commands, worked by billing.housekeeping (service role)",
   },
+  // CLQ-23: the owner's replacement-checkout claim (client_request_id) and the payment-status throttle, one row per clinic.
+  {
+    kind: "table",
+    schema: "billing_internal",
+    table: "owner_billing_requests",
+    key: ["tenant_id"],
+    fixture: { tenant_id: A, status_checked_at: "now()" },
+    insert: { tenant_id: q(FX.tenantB), status_checked_at: "now()" },
+    update: "status_checked_at",
+    rules: opsRules,
+    note: "no API role holds USAGE on schema billing_internal; written only by billing_internal.claim_replacement / status_check_allowed (public.billing_owner_command_system, service role)",
+  },
   // V2-13b 13B-06 (SUB §14.3): a coupon on a clinic; owners read it only through my_billing_overview (no code, no id).
   {
     kind: "table",

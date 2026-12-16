@@ -519,6 +519,52 @@ export function nextState(
   }
 }
 
+/** The time rules the lifecycle job writes (T9 archive is the tenant.archive job's; it never changes access). */
+const SETTLING_TRANSITIONS: ReadonlySet<Transition> = new Set<Transition>(["T3", "T5", "T6", "T7", "FUND"]);
+
+/**
+ * CLQ-23 (SUB §6.2, §6.3 T3): the state the clinic is really in at `now`: the stored row moved through every due time rule (the
+ * tick, until nothing more is due). Access and the status shown are decided on it, so a lifecycle job that ran late (or not at all)
+ * never shortens access: a trial past its anchor + buffer is past_due with the first-charge grace, never locked at the buffer.
+ * SQL twin: `billing_internal.effective_state` (migration 000208); tests/billing/effective-state-cases.ts runs both.
+ */
+export function effectiveState(state: SubscriptionState, now: Date, cfg: LifecycleConfig = DEFAULT_LIFECYCLE_CONFIG): SubscriptionState {
+  let current = state;
+  // At most trialing → (FUND) active → past_due (T3) → expired (T5).
+  for (let i = 0; i < 4; i++) {
+    const step = nextState(current, { kind: "tick" }, now, cfg);
+    if (step.transition === null || !SETTLING_TRANSITIONS.has(step.transition)) break;
+    current = step.state;
+  }
+  return current;
+}
+
+export type AccessLevel = "full" | "locked" | "onboarding" | "none";
+
+/**
+ * SUB §6.2 + CLQ-23: the access level at `now` (SQL twin: `billing_internal.tenant_access_level`). `compUntil` is the platform's
+ * comp flag (not part of the lifecycle state).
+ */
+export function accessLevelAt(
+  state: SubscriptionState,
+  now: Date,
+  cfg: LifecycleConfig = DEFAULT_LIFECYCLE_CONFIG,
+  compUntil: string | null = null,
+): AccessLevel {
+  const t = now.getTime();
+  if (state.status === "purged") return "none";
+  const comp = ms(compUntil);
+  if (comp !== null && t < comp) return "full";
+  if (state.status === "incomplete") return "onboarding";
+  const inAccess = (s: SubscriptionState) => {
+    const ends = ms(s.access_ends_at);
+    return (s.status === "trialing" || s.status === "active" || s.status === "past_due") && ends !== null && t < ends;
+  };
+  if (inAccess(state)) return "full";
+  if ((state.status === "trialing" || state.status === "active") && inAccess(effectiveState(state, now, cfg))) return "full";
+  return "locked";
+}
+
 /** A blank `incomplete` row (what the tenants trigger creates). */
 export function incompleteState(): SubscriptionState {
   return {

@@ -58,6 +58,7 @@ export function AppShell({
   shellClinic = null,
   clinics = [],
   activeClinicId = "",
+  banner = null,
   children,
 }: {
   model: NavModel;
@@ -69,6 +70,8 @@ export function AppShell({
   /** Every clinic of the user (V2-08 08-05, R-17); with two or more the shell offers the switcher. */
   clinics?: readonly ClinicOption[];
   activeClinicId?: string;
+  /** CLQ-23: a page-level banner in flow under the top bar (the payment-due banner, DESIGN_SYSTEM §6.8 placement). */
+  banner?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const pathname = usePathname() || "/";
@@ -147,6 +150,7 @@ export function AppShell({
           clinics={clinics}
           activeClinicId={activeClinicId}
         />
+        {banner}
         <main
           id="main"
           tabIndex={-1}

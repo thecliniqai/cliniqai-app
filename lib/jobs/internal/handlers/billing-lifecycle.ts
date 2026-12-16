@@ -3,8 +3,8 @@
  * (`ops.enqueue_billing_job`):
  *
  * - `billing.tick` (every 15 min): `billing_tick_system` → `billing_internal.lifecycle_tick` at the billing clock (T3, T5, T6, T7). The
- *   access rule never depends on it having run (tenant_access_level reads timestamps); it tidies the stored status, writes events and
- *   triggers the locking side effects.
+ *   access rule never depends on it having run (CLQ-23: tenant_access_level decides a stale row on its effective state, so a late tick
+ *   never cuts the grace short); it tidies the stored status, writes events and triggers the locking side effects.
  * - `billing.reconcile` (03:00 IST): every non-terminal subscription with a provider id is fetched and applied (provider truth); a
  *   correction (`applied`) is recorded as a divergence finding, which the `billing_divergence` alert reports. 13B-07 (FF-13): EVERY
  *   paid invoice of the subscription is recorded (a charge missed across two cycles is invoiced too), and each payment whose provider
