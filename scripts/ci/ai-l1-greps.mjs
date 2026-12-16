@@ -49,6 +49,10 @@ const LLM_FEATURE_FILES = new Set([
   // V2-12B: the AI Scribe panel (12B-03) and the owner's AI opt-in page (12B-02). No price copy (L1-R6 has no exceptions).
   "components/consultation/scribe-panel.tsx",
   "app/(dashboard)/settings/ai/page.tsx",
+  // CLQ-24: the public Terms and Privacy Policy must disclose the AI Scribe preview (owner opt-in, Vertex processing, patient
+  // objection). Disclosure only, no feature label; L1-R6 (AI next to a price) still applies to both with no exception.
+  "app/legal/terms/page.tsx",
+  "app/legal/privacy/page.tsx",
 ]);
 const MAX_WAIVER_DAYS = 90;
 const SOURCE_RE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;

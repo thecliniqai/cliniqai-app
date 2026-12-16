@@ -18,6 +18,7 @@ import { Field } from "@/components/ui/field";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { publicEnv } from "@/lib/env";
 import { en } from "@/messages/en";
+import { LegalLinks } from "@/components/legal/legal-links";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 const SENT_NOTICE = `If an account exists for this email, we've sent an ${RECOVERY_CODE_LENGTH}-digit code. It can take a minute to arrive.`;
@@ -384,6 +385,8 @@ export default function ForgotPasswordPage() {
               )}
             </div>
           )}
+          {/* CLQ-24: the public legal pages. */}
+          <LegalLinks />
         </div>
       </div>
     </main>

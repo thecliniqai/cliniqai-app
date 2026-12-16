@@ -19,8 +19,10 @@ import { Field } from "@/components/ui/field";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { publicEnv } from "@/lib/env";
 import { en } from "@/messages/en";
+import { LegalLinks } from "@/components/legal/legal-links";
 
 const RESEND_COOLDOWN_SECONDS = 60;
+const NOTICE_LINK = "font-semibold text-accent underline underline-offset-2 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 
 /**
  * `/signup` (V2-13b 13B-02; AUTH-07, AUTH_REDESIGN §3.1): owner signup. Step 1 (name, email, password, Terms, the separate DPDP
@@ -227,8 +229,14 @@ export default function SignupPage() {
                 />
               </Field>
 
+              {/* CLQ-24: the notice and the Terms link the public legal pages in a new tab, so the typed form is kept. */}
               <p className="text-xs text-fg-muted leading-relaxed" data-testid="signup-privacy-notice">
-                {t.privacy_notice}
+                {t.privacy_notice} {t.privacy_more_before}{" "}
+                <Link href="/legal/privacy" target="_blank" rel="noopener" className={NOTICE_LINK} data-testid="signup-privacy-link">
+                  {t.privacy_more_link}
+                  <span className="sr-only"> {t.new_tab}</span>
+                </Link>{" "}
+                {t.privacy_more_after}
               </p>
               <label className="flex items-start gap-3 text-sm text-fg-secondary min-h-11">
                 <input
@@ -238,7 +246,14 @@ export default function SignupPage() {
                   onChange={(e) => setAcceptTerms(e.target.checked)}
                   className="mt-0.5 h-5 w-5 shrink-0 accent-accent"
                 />
-                <span>I accept the Terms of Service.</span>
+                <span>
+                  {t.terms_before}{" "}
+                  <Link href="/legal/terms" target="_blank" rel="noopener" className={NOTICE_LINK} data-testid="signup-terms-link">
+                    {t.terms_link}
+                    <span className="sr-only"> {t.new_tab}</span>
+                  </Link>
+                  .
+                </span>
               </label>
 
               <TurnstileField ref={detailsTurnstile} siteKey={siteKey} id="signup-turnstile" action="sign-up" />
@@ -325,6 +340,8 @@ export default function SignupPage() {
               Sign in
             </Link>
           </p>
+          {/* CLQ-24: the public legal pages. */}
+          <LegalLinks />
         </div>
       </div>
     </main>
