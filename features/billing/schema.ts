@@ -113,7 +113,12 @@ export const completeAndBillSchema = z.object({
     .number({ error: "Enter the consultation fee." })
     .min(0, "Consultation fee cannot be negative")
     .max(INVOICE_ITEM_LIMITS.priceMax, "Consultation fee cannot be more than ₹10,00,000"),
-  additional_items: z.array(invoiceItemSchema).optional().default([]),
+  /**
+   * Bill items beyond the consultation fee (procedure, medicine, other). CLQ-28: the Sign & Bill modal sends them while the clinic's
+   * `doctor_bill_items_enabled` is on; with it off the database refuses any from a caller without billing:collect (DOCTOR_BILL_ITEMS_OFF). With the fee
+   * line the bill keeps the database's 1 to 50 items.
+   */
+  additional_items: z.array(invoiceItemSchema).max(49, "A bill can have at most 50 items.").optional().default([]),
   discount: z.coerce.number().min(0).optional().default(0),
   payment_collected: z.boolean().default(true),
   payment_method: z.enum(["cash", "upi", "card"]).default("cash"),
@@ -320,6 +325,8 @@ export const signAndBillContextRowSchema = z.object({
   invoice: z
     .object({ id: z.string().guid(), row_version: z.number().int().nonnegative(), total: z.number().nonnegative(), paid: z.number().nonnegative() })
     .nullable(),
+  /** CLQ-28 (migration 000210): the clinic's `doctor_bill_items_enabled`. */
+  bill_items: z.boolean(),
 });
 
 export type PaymentMethod = "cash" | "upi" | "card";
@@ -334,4 +341,6 @@ export interface SignAndBillContext {
   visit: { id: string; rowVersion: number; status: string };
   /** The visit's live invoice (made at the desk before the sign-off), or null. */
   invoice: { id: string; rowVersion: number; totalPaise: number; paidPaise: number } | null;
+  /** CLQ-28: the clinic lets the doctor add bill items here (procedure, medicine, other); off, the modal offers none and the server refuses them. */
+  billItems: boolean;
 }

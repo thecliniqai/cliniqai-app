@@ -21,6 +21,8 @@ export interface Tenant {
   default_consultation_fee?: number;
   default_followup_fee?: number;
   accepted_payment_methods?: string[];
+  /** CLQ-28 (migration 000210): doctors may add bill items on Sign & Bill (default true). */
+  doctor_bill_items_enabled?: boolean;
   clinical_establishment_reg_no?: string | null;
   state_medical_council_reg_no?: string | null;
   gstin?: string | null;

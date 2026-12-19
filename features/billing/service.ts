@@ -73,6 +73,13 @@ import { invoiceMoney } from "./invoice-money";
 export const BILLING_COLLECT_FORBIDDEN_MESSAGE =
   "Only the front desk can collect payments. Sign and route the bill to reception instead.";
 
+/**
+ * CLQ-28 (migration 000210): fixed text when a doctor without billing:collect sends bill items beyond the consultation fee while the clinic has turned
+ * doctor bill items off (`tenants.doctor_bill_items_enabled`). The database refuses it (DOCTOR_BILL_ITEMS_OFF); nothing is signed or billed.
+ */
+export const DOCTOR_BILL_ITEMS_OFF_MESSAGE =
+  "Your clinic has turned off adding bill items at sign-off. Reception can add them to the invoice.";
+
 /** Fixed text when a bill's lines or discount are locked (V2-10 10-03, D-4: once any payment exists, or the invoice is not issued). */
 export const INVOICE_LOCKED_MESSAGE = "Money was already taken on this bill. Refund or void to change this bill.";
 
@@ -141,6 +148,7 @@ export const INVOICE_COMMAND_MESSAGES = {
   VALIDATION_FAILED: "Validation failed for invoice items.",
   // One text per cause (V2-07 07-04a F-8; the database raises one reason per cause).
   ...INVOICE_ITEM_REASON_MESSAGES,
+  DOCTOR_BILL_ITEMS_OFF: DOCTOR_BILL_ITEMS_OFF_MESSAGE,
   AMOUNT_INVALID: "Payment amount must be greater than zero.",
   METHOD_INVALID: "Invalid payment details.",
   OVERPAYMENT: "The amount is more than the balance due on this invoice.",
@@ -716,6 +724,7 @@ export async function getSignAndBillContext(ctx: ServiceContext, visitId: string
       invoice: row.invoice
         ? { id: row.invoice.id, rowVersion: row.invoice.row_version, totalPaise: toPaise(row.invoice.total), paidPaise: toPaise(row.invoice.paid) }
         : null,
+      billItems: row.bill_items,
     },
   };
 }
@@ -1164,6 +1173,7 @@ export const COMPLETE_AND_BILL_MESSAGES = {
   SIGN_CONTENT_REQUIRED: "Cannot sign off consultation without recording at least one diagnosis or clinical note.",
   VISIT_NOT_SIGNABLE: "Check the patient in before signing this consultation.",
   ...INVOICE_ITEM_REASON_MESSAGES,
+  DOCTOR_BILL_ITEMS_OFF: DOCTOR_BILL_ITEMS_OFF_MESSAGE,
   AMOUNT_INVALID: "Payment amount must be greater than zero.",
   METHOD_INVALID: "Invalid payment details.",
   OVERPAYMENT: "The amount is more than the balance due on this invoice.",

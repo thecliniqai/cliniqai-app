@@ -7,10 +7,11 @@
 --      the owner answer;
 --   3. the exact allow-list of key paths (with and without an invoice); no patient, name, phone or note key at any level;
 --   4. values: the clinic's fees (650 / 300; null when the clinic set none), methods, the visit's row_version and status (also after the visit moved, from
---      the same statement), the live invoice with its paid total (null with none, null for a cancelled one).
+--      the same statement), the live invoice with its paid total (null with none, null for a cancelled one);
+--   5. CLQ-28 (000210): bill_items, the clinic's doctor_bill_items_enabled: true by default (an existing and a new clinic), false once turned off.
 -- Every call runs under the real principal. The file rolls back. Synthetic data only.
 begin;
-select plan(30);
+select plan(33);
 
 insert into auth.users (id, email) values
   ('c1410000-0000-4000-8000-000000000101', 'c141-owner-a@example.test'),
@@ -123,10 +124,10 @@ select is((select string_agg(r, ',' order by r) from unnest(array['101', '102', 
 
 -- 3. The exact allow-list -----------------------------------------------------------------------------------------------------
 select is(pg_temp.path_set(pg_temp.ctx('102', '2001')),
-  'fee,fee.consultation,fee.followup,invoice,methods,visit,visit.id,visit.row_version,visit.status',
+  'bill_items,fee,fee.consultation,fee.followup,invoice,methods,visit,visit.id,visit.row_version,visit.status',
   'every key path of the answer without an invoice is exactly the allow-list');
 select is(pg_temp.path_set(pg_temp.ctx('102', '2002')),
-  'fee,fee.consultation,fee.followup,invoice,invoice.id,invoice.paid,invoice.row_version,invoice.total,methods,visit,visit.id,visit.row_version,visit.status',
+  'bill_items,fee,fee.consultation,fee.followup,invoice,invoice.id,invoice.paid,invoice.row_version,invoice.total,methods,visit,visit.id,visit.row_version,visit.status',
   'every key path of the answer with an invoice is exactly the allow-list');
 select is(pg_temp.path_set(pg_temp.ctx('104', '2002')), pg_temp.path_set(pg_temp.ctx('102', '2002')), 'the receptionist''s answer has the same key paths as the doctor''s (no role sees more)');
 select is((select count(*)::integer from pg_temp.paths(pg_temp.ctx('101', '2002')::jsonb) p
@@ -152,6 +153,12 @@ select is(pg_temp.ctx('102', '2002')::jsonb -> 'invoice',
 select is(pg_temp.ctx('102', '2003')::jsonb -> 'invoice', 'null'::jsonb, 'invoice: a cancelled invoice is not the live one (null)');
 update public.tenants set default_consultation_fee = 725.50 where id = 'c1410000-0000-4000-8000-00000000000a';
 select is(pg_temp.ctx('104', '2001')::jsonb #>> '{fee,consultation}', '725.50', 'a fee changed in Settings is answered at once (read, never held)');
+
+-- 5. CLQ-28 bill_items ------------------------------------------------------------------------------------------------------------
+select is(pg_temp.ctx('102', '2001')::jsonb -> 'bill_items', 'true'::jsonb, 'bill_items: on by default (the clinic inserted without the column)');
+select is(pg_temp.ctx('201', '2004', 'b')::jsonb -> 'bill_items', 'true'::jsonb, 'bill_items: on by default for the other clinic too');
+update public.tenants set doctor_bill_items_enabled = false where id = 'c1410000-0000-4000-8000-00000000000a';
+select is(pg_temp.ctx('102', '2001')::jsonb -> 'bill_items', 'false'::jsonb, 'bill_items: false once the clinic turned it off (read, never held)');
 
 select * from finish();
 rollback;

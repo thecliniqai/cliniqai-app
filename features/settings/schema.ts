@@ -109,6 +109,8 @@ export const clinicSettingsSchema = z.object({
   default_consultation_fee: z.coerce.number().min(0, "Fee cannot be negative").default(500),
   default_followup_fee: z.coerce.number().min(0, "Fee cannot be negative").default(300),
   accepted_payment_methods: z.array(z.enum(["cash", "upi", "card"])).min(1, "Select at least one payment method").default(["cash", "upi", "card"]),
+  /** CLQ-28 (migration 000210): doctors may add bill items on Sign & Bill. Left out, the stored value is kept. */
+  doctor_bill_items_enabled: z.boolean().optional(),
   
   // Statutory Healthcare Establishment & Regulatory Registrations (DPDP & NMC D-16)
   clinical_establishment_reg_no: z.string().trim().optional().nullable(),

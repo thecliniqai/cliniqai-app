@@ -61,6 +61,7 @@ describe("getSignAndBillContext (service)", () => {
         methods: ["cash", "upi"],
         visit: { id: v.visitId, rowVersion: row.row_version, status: "waiting" },
         invoice: null,
+        billItems: true,
       },
     });
   });
