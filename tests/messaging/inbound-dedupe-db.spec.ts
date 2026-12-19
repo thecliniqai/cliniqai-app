@@ -44,6 +44,7 @@ import {
   useWebhookSecret,
   visitStatus,
   type Conversation,
+  resetUnmatchedThrottle,
 } from "./inbound-helpers";
 
 const OK = { status: 200, text: JSON.stringify({ ok: true }) };
@@ -59,6 +60,7 @@ let factorySpy: { mock: { calls: unknown[] } };
 
 beforeEach(() => {
   useWebhookSecret();
+  resetUnmatchedThrottle();
   factorySpy = vi.spyOn(messaging, "getMessagingProvider");
 });
 
@@ -112,7 +114,7 @@ describe("inbound replies: exactly-once effect, at most one queued reply", () =>
   });
 
   it("a body without a message id is keyed by its hash: a byte-identical retry is a duplicate", async () => {
-    const body = { customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Can I come an hour later?" };
+    const body = { direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Can I come an hour later?" };
     track(body);
     expect(keyFor(body)).toMatch(/^in:sha256:[0-9a-f]{64}$/);
     expect(await postMsg91(body)).toEqual(OK);
@@ -283,7 +285,7 @@ describe("delivery reports: one transition and one audit row per report, monoton
 describe("unmatched sender: one tenant-less reply job, phone erased when it finishes (R-25)", () => {
   it("an Indian sender with no matching message → one message.reply_unmatched job, even when posted twice", async () => {
     const phone = `+9190000000${String(Math.floor(Math.random() * 100)).padStart(2, "0")}`;
-    const body = track({ uuid: randomUUID(), customerNumber: senderOf(phone), text: "hello" });
+    const body = track({ uuid: randomUUID(), direction: "0", customerNumber: senderOf(phone), text: "hello" });
     const replyKey = `bot:${keyFor(body)}:bot_not_found`;
     replyKeys.push(replyKey);
     expect(await postMsg91(body)).toEqual(OK);
@@ -310,7 +312,7 @@ describe("unmatched sender: one tenant-less reply job, phone erased when it fini
 
   it("a non-retryable refusal (disabled provider) dead-letters the reply at once and erases the phone", async () => {
     const phone = `+9190000000${String(Math.floor(Math.random() * 100)).padStart(2, "0")}`;
-    const body = track({ uuid: randomUUID(), customerNumber: senderOf(phone), text: "hi" });
+    const body = track({ uuid: randomUUID(), direction: "0", customerNumber: senderOf(phone), text: "hi" });
     const replyKey = `bot:${keyFor(body)}:bot_not_found`;
     replyKeys.push(replyKey);
     expect(await postMsg91(body)).toEqual(OK);
@@ -327,7 +329,7 @@ describe("unmatched sender: one tenant-less reply job, phone erased when it fini
   });
 
   it("a foreign sender with no match gets no reply job (only Indian mobiles are answered)", async () => {
-    const body = track({ uuid: randomUUID(), customerNumber: "14155550123", text: "hello" });
+    const body = track({ uuid: randomUUID(), direction: "0", customerNumber: "14155550123", text: "hello" });
     expect(await postMsg91(body)).toEqual(OK);
     expect(replyJob(`bot:${keyFor(body)}:bot_not_found`)).toBeNull();
     expect(inboundEvent("msg91", keyFor(body))).toMatchObject({ outcome: "ignored", processed: true });

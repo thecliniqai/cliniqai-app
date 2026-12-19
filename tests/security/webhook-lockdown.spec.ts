@@ -212,6 +212,8 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
     providerFactory = vi.spyOn(messagingModule, "getMessagingProvider");
     await resetVisit(A);
     await resetVisit(B);
+    // 000209: one unmatched reply per number per 24 h; each test starts with no claim.
+    psql("delete from ops.unmatched_reply_throttle");
   });
 
   afterEach(() => {
@@ -275,7 +277,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
 
   describe("TC-WH-02/03: MSG91 header secret, constant time, fail closed", () => {
     const cancelA = () => ({
-      customerNumber: A.patientPhone.replace("+", ""),
+      direction: "0", customerNumber: A.patientPhone.replace("+", ""),
       replyMsgId: A.replyMsgId,
       interactive: button("btn_cancel"),
     });
@@ -349,7 +351,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       for (const action of ["btn_confirm", "btn_cancel", "btn_reschedule"]) {
         const res = await routeModule.POST(
           webhook("msg91", {
-            customerNumber: A.patientPhone.replace("+", ""), // tenant A's patient replying to tenant B's message
+            direction: "0", customerNumber: A.patientPhone.replace("+", ""), // tenant A's patient replying to tenant B's message
             replyMsgId: B.replyMsgId,
             interactive: button(action),
           }),
@@ -363,13 +365,14 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       // No reply about either visit (no link): the sender is unmatched and gets the queued "not found" reply only.
       expect(await repliesFor(B.visitId, since)).toEqual([]);
       expect(await repliesFor(A.visitId, since)).toEqual([]);
-      expect(unmatchedJobsSince(since)).toEqual(["bot_not_found", "bot_not_found", "bot_not_found"]);
+      // 000209: the three replies come from one number, so only the first queues a "not found" reply (one per 24 h).
+      expect(unmatchedJobsSince(since)).toEqual(["bot_not_found"]);
     });
 
     it("a tenant-B replyMsgId from tenant B's recipient acts only on tenant B; tenant A is untouched", async () => {
       const res = await routeModule.POST(
         webhook("msg91", {
-          customerNumber: B.patientPhone.replace("+", ""),
+          direction: "0", customerNumber: B.patientPhone.replace("+", ""),
           replyMsgId: B.replyMsgId,
           interactive: button("btn_confirm"),
         }),
@@ -385,7 +388,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       await admin.from("visits").update({ status: "waiting" }).eq("id", B.visitId);
       const res = await routeModule.POST(
         webhook("msg91", {
-          customerNumber: B.patientPhone.replace("+", ""),
+          direction: "0", customerNumber: B.patientPhone.replace("+", ""),
           replyMsgId: B.replyMsgId,
           interactive: button("btn_confirm"),
         }),
@@ -421,7 +424,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
       const res = await routeModule.POST(
         webhook("msg91", {
-          customerNumber: B.patientPhone.replace("+", ""),
+          direction: "0", customerNumber: B.patientPhone.replace("+", ""),
           replyMsgId: forgedId,
           interactive: button("btn_cancel"),
         }),
@@ -445,7 +448,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
       const res = await routeModule.POST(
         webhook("msg91", {
-          customerNumber: A.patientPhone.replace("+", ""),
+          direction: "0", customerNumber: A.patientPhone.replace("+", ""),
           replyMsgId: makeId(A.replyMsgId),
           interactive: button("btn_cancel"),
         }),
@@ -463,7 +466,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
       for (const phone of [A.patientPhone, A.patientPhone.replace("+", ""), A.patientPhone.slice(-10)]) {
         const res = await routeModule.POST(
-          webhook("msg91", { customerNumber: phone, interactive: button("btn_cancel") }),
+          webhook("msg91", { direction: "0", customerNumber: phone, interactive: button("btn_cancel") }),
           ctx("msg91")
         );
         expect(res.status).toBe(200);
@@ -472,15 +475,15 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       expect(cancelSpy).not.toHaveBeenCalled();
       expect(await visitStatus(A.visitId)).toBe("booked");
       expect(await repliesFor(A.visitId, since)).toEqual([]);
-      // The two spellings with the country code are an Indian sender: one queued "not found" reply each; the bare
-      // 10-digit sender is not (AR3-N3) and gets nothing.
-      expect(unmatchedJobsSince(since)).toEqual(["bot_not_found", "bot_not_found"]);
+      // The two spellings with the country code are an Indian sender (the same number, so one queued "not found" reply:
+      // 000209, one per number per 24 h); the bare 10-digit sender is not (AR3-N3) and gets nothing.
+      expect(unmatchedJobsSince(since)).toEqual(["bot_not_found"]);
     });
 
     it("the correct tenant-A replyMsgId cancels tenant A's visit and only that visit", async () => {
       const res = await routeModule.POST(
         webhook("msg91", {
-          customerNumber: A.patientPhone.replace("+", ""),
+          direction: "0", customerNumber: A.patientPhone.replace("+", ""),
           replyMsgId: A.replyMsgId,
           interactive: button("btn_cancel"),
         }),
@@ -496,7 +499,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
   describe("01-09 review round 2 (AR2-L3, AR2-L4)", () => {
     const reply = (side: SeededSide, action: string, customerNumber = side.patientPhone.replace("+", "")) =>
       routeModule.POST(
-        webhook("msg91", { customerNumber, replyMsgId: side.replyMsgId, interactive: button(action) }),
+        webhook("msg91", { direction: "0", customerNumber, replyMsgId: side.replyMsgId, interactive: button(action) }),
         ctx("msg91")
       );
 
@@ -653,7 +656,7 @@ describe("P0-03 messaging webhook lockdown (SEC-04, SEC-19, SEC-15, D9)", () => 
       ["triage", { text: "Can I come an hour later?" }],
     ])("inbound %s", async (_label, extra) => {
       const res = await routeModule.POST(
-        webhook("msg91", { customerNumber: A.patientPhone.replace("+", ""), replyMsgId: A.replyMsgId, ...extra }),
+        webhook("msg91", { direction: "0", customerNumber: A.patientPhone.replace("+", ""), replyMsgId: A.replyMsgId, ...extra }),
         ctx("msg91")
       );
       expect(res.status).toBe(200);

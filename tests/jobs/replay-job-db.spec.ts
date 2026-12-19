@@ -92,6 +92,9 @@ describe("ops.replay_job (R-35)", () => {
     expect(() => replay(randomUUID())).toThrow(/JOB_NOT_REPLAYABLE/);
 
     const replyKey = `bot:replay-${randomUUID()}:bot_not_found`;
+    // 000209: the unmatched reply is free text, queued only inside the number's 24 h window and once per 24 h.
+    psql(`select public.whatsapp_service_window_record('+919000000042')`);
+    psql(`delete from ops.unmatched_reply_throttle`);
     const { data: replyJobId, error } = await getAdminClient().rpc("enqueue_unmatched_reply_system", {
       p_system_actor: "system:messaging_webhook",
       p_to: "+919000000042",
