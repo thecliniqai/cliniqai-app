@@ -22,6 +22,7 @@ import { maxDuration, POST } from "@/app/api/jobs/run/route";
 import { mintRunnerToken } from "@/lib/jobs/auth";
 import { getJobHandlers } from "@/lib/jobs/internal/registry";
 import {
+  LANE_HEADROOM_MS,
   LONG_PASS_CONFIG,
   ROUTE_MAX_DURATION_S,
   RUN_LANES,
@@ -119,8 +120,9 @@ describe("runner lanes: every registered kind is claimable by a scheduled pass",
       expect.arrayContaining(["billing.tick", "billing.housekeeping", "billing.reconcile", "billing.notify", "tenant.lifecycle", "tenant.export"]),
     );
     for (const kind of long) {
-      expect(jobCostMs(handlers[kind]), kind).toBeGreaterThan(RUN_PASS_CONFIG.budgetMs);
-      expect(jobCostMs(handlers[kind]), kind).toBeLessThanOrEqual(LONG_PASS_CONFIG.budgetMs);
+      expect(jobCostMs(handlers[kind]), kind).toBeGreaterThan(RUN_PASS_CONFIG.budgetMs - LANE_HEADROOM_MS);
+      // Headroom: the first claim happens after the begin RPC, so a kind costing the whole budget would never fit.
+      expect(jobCostMs(handlers[kind]), kind).toBeLessThanOrEqual(LONG_PASS_CONFIG.budgetMs - LANE_HEADROOM_MS);
     }
   });
 
@@ -130,6 +132,9 @@ describe("runner lanes: every registered kind is claimable by a scheduled pass",
     const long = kindsForLane(handlers, "long");
     expect(standard.filter((k) => long.includes(k))).toEqual([]);
     expect([...standard, ...long].sort()).toEqual(Object.keys(handlers).sort());
+    for (const kind of standard) {
+      expect(jobCostMs(handlers[kind]), kind).toBeLessThanOrEqual(RUN_PASS_CONFIG.budgetMs - LANE_HEADROOM_MS);
+    }
   });
 });
 

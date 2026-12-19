@@ -219,7 +219,12 @@ select kind, status, count(*), min(run_at) from ops.jobs group by 1, 2 order by 
 - **Accepted residual (R-49):** any role that can log in to the database can read a queued token while it waits for the
   pg_net worker and replay it within its 120 s window. A replay only runs the idempotent runner over due work.
 - `service_role` holds Supabase's default Vault grant (not reachable through the API). No API role may execute
-  `ops.kick_job_runner()` or `ops.drill_enqueue()` or use `cron`.
+  `ops.kick_job_runner(text)` or `ops.drill_enqueue()` or use `cron`.
+- **Lane residual (000211):** the token does not cover the body, so a replayed token (the R-49 residual above) may
+  choose either lane. Both lanes run only due work under the same claim and lease fencing; the worst case is an extra
+  long pass (up to 120 s of function time) over due billing/lifecycle/export jobs.
+- **Hosting (000211):** the route's `maxDuration` is 120 s. That needs Vercel Fluid compute (on by default for new
+  projects, up to 300 s on every plan); without it Hobby caps functions at 60 s and a long pass is cut off mid-job.
 
 ## 8. Retention
 

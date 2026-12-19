@@ -1,7 +1,7 @@
 /**
  * POST /api/jobs/run (V2-04 04-02; P0-12, C22, RL-23; rulings R-17, R-18; threat T-04-01): one runner pass.
  *
- * pg_cron calls it every minute through pg_net (`ops.kick_job_runner()`, migrations 000033/000034) with a short-lived
+ * pg_cron calls it every minute through pg_net (`ops.kick_job_runner(lane)`, migrations 000033/000034/000211) with a short-lived
  * token derived from the Vault-held secret; an operator may mint one by hand (docs/runbooks/jobs.md §5). Order:
  *   1. `Authorization: Bearer v1.<unix_ts>.<hmac_sha256(secret, "jobs-run|v1|" + unix_ts)>` with |now − ts| ≤ 120 s and
  *      the HMAC of `JOBS_RUNNER_SECRET` or `JOBS_RUNNER_SECRET_NEXT`, compared in constant time (`lib/jobs/auth.ts`,

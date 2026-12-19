@@ -83,10 +83,20 @@ export const SCHEDULED_LANES = [
   kickTimeoutMs: number;
 }>;
 
+/**
+ * Budget a kind must leave free in its lane: the pass's first claim happens after the begin RPC, so a kind costing the
+ * whole budget would never fit the time left (review finding, 000211). tests/jobs/run-lanes.spec.ts requires every
+ * kind's cost to be at most its lane's budget minus this.
+ */
+export const LANE_HEADROOM_MS = 1_000;
+
 /** The lane of a kind whose start cost (runner `jobCostMs`) is `costMs`: standard when it fits that lane's budget. */
 export function laneOfCost(costMs: number): RunLane {
-  return costMs <= RUN_PASS_CONFIG.budgetMs ? "standard" : "long";
+  return costMs <= RUN_PASS_CONFIG.budgetMs - LANE_HEADROOM_MS ? "standard" : "long";
 }
 
-/** The route's hard limit (`maxDuration` in app/api/jobs/run/route.ts; Vercel functions allow up to 300 s). */
+/**
+ * The route's hard limit (`maxDuration` in app/api/jobs/run/route.ts). Needs Vercel Fluid compute (up to 300 s on every
+ * plan); without it Hobby caps functions at 60 s and the long lane would be cut off mid-job.
+ */
 export const ROUTE_MAX_DURATION_S = 120;

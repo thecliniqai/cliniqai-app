@@ -21,7 +21,7 @@
  *   that does not is abandoned WITH its lease: the job stays `running` until the lease expires, so no other runner can
  *   start it while the abandoned run may still act, and if it settles later in this process it is finished under its
  *   token (fenced: refused if the job was re-claimed meanwhile).
- * - Every queue RPC has a hard timeout (`rpcTimeoutMs`, review A L-3); see `run-config.ts` for the 60 s bound.
+ * - Every queue RPC has a hard timeout (`rpcTimeoutMs`, review A L-3); see `run-config.ts` for the per-lane bounds.
  * - Fencing is the database's: a runner whose lease was taken over gets `false` / `stale` / `null` and changes nothing.
  * - No env reads (the caller passes config), no `getSystemDb` (the route passes the client), no payload or job kind in
  *   logs: one `jobs.run.completed` line with counts.

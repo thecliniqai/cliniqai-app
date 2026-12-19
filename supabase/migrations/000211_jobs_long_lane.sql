@@ -25,8 +25,12 @@
 --    and `ops.enqueue_billing_housekeeping` call it after each enqueue, so a runner outage leaves at most one pending
 --    job per kind instead of one per slot.
 -- 4. The backlog: `ops.supersede_periodic_backlog()` keeps the newest pending or running job of each periodic kind and
---    supersedes the rest; this migration runs it once (staging: about 1 390 jobs since 2026-12-08 become 'cancelled'
---    'superseded'; five remain, one per kind, and the long lane runs them). postgres only; the runbook (jobs.md §6)
+--    supersedes the rest; this migration runs it once (staging: the billing.tick, billing.housekeeping and daily slots
+--    queued since 2026-12-08 become 'cancelled' 'superseded'; one remains per kind, and the long lane runs it). A
+--    `running` job is kept only while it can still run (live lease, or attempts left after the lease expires), else the
+--    newest pending job is kept, so the reaper can never dead-letter the only job of a kind.
+--    A pending "Run lifecycle now" job (platform.run_lifecycle_now) is superseded like any other tenant.lifecycle job: the
+--    newer job does the same run; its platform audit row keeps the cancelled job's id. postgres only; the runbook (jobs.md §6)
 --    keeps it for later outages.
 --
 -- Grants: every function here is executable by no API role (postgres, pg_cron and definer callers only).
@@ -334,12 +338,15 @@ DECLARE
     r RECORD;
     v_out JSONB := '{}'::jsonb;
 BEGIN
-    -- Per periodic kind: the newest pending or running tenant-less job stays; older pending ones are superseded.
+    -- Per periodic kind: the newest live tenant-less job stays (pending, or running while it can still run: lease live,
+    -- or attempts left so a claim takes it again); older pending ones are superseded. A running job with an expired
+    -- lease and no attempts left is the reaper's (dead) and is never the one kept.
     FOR r IN
         SELECT DISTINCT ON (j.kind) j.kind, j.id
           FROM ops.jobs j
          WHERE j.tenant_id IS NULL
-           AND j.status IN ('pending', 'running')
+           AND (j.status = 'pending'
+                OR (j.status = 'running' AND (j.locked_until >= now() OR j.attempts < j.max_attempts)))
            AND j.kind = ANY (ARRAY['billing.tick', 'billing.housekeeping', 'billing.reconcile', 'billing.notify',
                                    'tenant.lifecycle'])
          ORDER BY j.kind, j.created_at DESC, j.id DESC

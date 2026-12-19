@@ -20,6 +20,12 @@ import { psql, psqlSession } from "../helpers/sql";
 
 const PERIODIC = ["billing.housekeeping", "billing.notify", "billing.reconcile", "billing.tick", "tenant.lifecycle"] as const;
 
+/**
+ * Removes (inside the case's rolled-back transaction) every tenant-less job of the periodic kinds, so a case sees only
+ * its own rows whatever a long-lived stack holds (a real slot's job that is dead, a running manual lifecycle job).
+ */
+const ISOLATE = `delete from ops.jobs where tenant_id is null and kind in (${PERIODIC.map((k) => `'${k}'`).join(", ")})`;
+
 /** A dedupe-key prefix unique to one case (hex: SQL-safe by construction). */
 const prefix = () => `spec-supersede-${randomBytes(6).toString("hex")}`;
 
@@ -61,6 +67,7 @@ describe("000211: enqueueing a periodic job supersedes the older pending ones of
     const p = prefix();
     const lines = psqlSession([
       "begin",
+      ISOLATE,
       ...job(p, "billing.tick", "old1", "3 hours"),
       ...job(p, "billing.tick", "old2", "2 hours"),
       ...job(p, "billing.tick", "running", "4 hours", "running"),
@@ -92,6 +99,7 @@ describe("000211: enqueueing a periodic job supersedes the older pending ones of
     const days = Array.from({ length: 11 }, (_, i) => i + 1);
     const lines = psqlSession([
       "begin",
+      ISOLATE,
       ...days.flatMap((d) => job(p, kind, `d${String(d).padStart(2, "0")}`, `${d} days`)),
       `${enqueue} is not null`,
       rowsOf(p),
@@ -105,6 +113,7 @@ describe("000211: enqueueing a periodic job supersedes the older pending ones of
   it("a repeated enqueue in the same slot returns the same job and supersedes nothing more", () => {
     const lines = psqlSession([
       "begin",
+      ISOLATE,
       "select 'A|' || ops.enqueue_billing_job('billing.tick', interval '15 minutes')",
       "select 'B|' || ops.enqueue_billing_job('billing.tick', interval '15 minutes')",
       "select 'S|' || ops.supersede_periodic_jobs('billing.tick', (select id from ops.jobs where dedupe_key like 'billing.tick:%' order by created_at desc limit 1))",
@@ -125,10 +134,10 @@ describe("000211: ops.supersede_periodic_backlog() (the migration's one-off, kep
       // Newer than anything else of the kind in the database, so it is the one kept.
       ...job(p, kind, `${kind}-3-newest`, "-1 hour"),
     ]);
-    const lines = psqlSession(["begin", ...setup, "select 'R|' || ops.supersede_periodic_backlog()::text", rowsOf(p), "rollback"]);
+    const lines = psqlSession(["begin", ISOLATE, ...setup, "select 'R|' || ops.supersede_periodic_backlog()::text", rowsOf(p), "rollback"]);
     const result = JSON.parse(lines.find((l) => l.startsWith("R|"))!.slice(2)) as Record<string, number>;
     expect(Object.keys(result).sort()).toEqual([...PERIODIC]);
-    for (const kind of PERIODIC) expect(result[kind], kind).toBeGreaterThanOrEqual(2);
+    for (const kind of PERIODIC) expect(result[kind], kind).toBe(2);
     const rows = jobs(lines);
     for (const kind of PERIODIC) {
       expect(rows[`${kind}-1-oldest`], kind).toBe("cancelled|superseded|true");
@@ -141,6 +150,7 @@ describe("000211: ops.supersede_periodic_backlog() (the migration's one-off, kep
     const p = prefix();
     const lines = psqlSession([
       "begin",
+      ISOLATE,
       ...job(p, "billing.tick", "old", "2 days"),
       ...job(p, "billing.tick", "live", "-1 hour", "running"),
       ...job(p, "audit.seal", "other", "3 days"),
@@ -155,10 +165,30 @@ describe("000211: ops.supersede_periodic_backlog() (the migration's one-off, kep
     });
   });
 
+  it("never keeps a running job the reaper will dead-letter (expired lease, no attempts left): the newest pending is kept", () => {
+    const p = prefix();
+    const lines = psqlSession([
+      "begin",
+      ISOLATE,
+      ...job(p, "billing.notify", "old", "3 days"),
+      ...job(p, "billing.notify", "pending-newest", "1 day"),
+      ...job(p, "billing.notify", "exhausted", "-1 hour", "running"),
+      `update ops.jobs set locked_until = now() - interval '1 minute', attempts = max_attempts where dedupe_key = '${p}:exhausted'`,
+      "select 'R|' || ops.supersede_periodic_backlog()::text",
+      rowsOf(p),
+      "rollback",
+    ]);
+    expect(jobs(lines)).toEqual({
+      exhausted: "running|-|false",
+      old: "cancelled|superseded|true",
+      "pending-newest": "pending|-|false",
+    });
+  });
+
   it("nothing pending: supersedes nothing", () => {
     const lines = psqlSession([
       "begin",
-      "update ops.jobs set status = 'cancelled' where status = 'pending' and tenant_id is null and kind like any (array['billing.%', 'tenant.lifecycle'])",
+      ISOLATE,
       "select 'R|' || ops.supersede_periodic_backlog()::text",
       "rollback",
     ]);
@@ -175,6 +205,7 @@ describe("000211: ops.supersede_periodic_jobs guards and grants", () => {
     const p = prefix();
     const lines = psqlSession([
       "begin",
+      ISOLATE,
       ...job(p, "billing.tick", "old", "1 day"),
       ...job(p, "billing.notify", "notify", "-1 hour"),
       "select 'U|' || ops.supersede_periodic_jobs('billing.tick', gen_random_uuid())",

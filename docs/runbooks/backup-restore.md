@@ -152,7 +152,7 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
    per bucket (buckets already exist from `storage.buckets` in `data.sql`).
 4. Re-create the schedules (04-07c, M-RESTORE): `cron.job` is not in the dump and the restored migration history
    means no migration re-runs its `cron.schedule` call, so the project would otherwise send nothing and alert on
-   nothing. SQL editor: `select ops.ensure_schedules();` re-creates the ten schedules (`jobs-kick`, `jobs-reap`,
+   nothing. SQL editor: `select ops.ensure_schedules();` re-creates the schedules (`jobs-kick`, `jobs-reap`,
    `cron-history-cleanup`, `delivery-reap`, `ops-evaluate-alerts`, `ops-heartbeat`, `ops-quota-snapshot`,
    `ops-quota-weekly-summary`, `ops-cleanup`, `reminder-scan` (000162), and the later ones: the audit, retention, storage,
    billing and tenant-lifecycle schedules and `jobs-kick-long` (000211)) with **both runner kicks (`jobs-kick`,

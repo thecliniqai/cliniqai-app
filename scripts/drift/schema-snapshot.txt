@@ -2331,7 +2331,7 @@ function ops.rum_report(p_days integer) returns TABLE(environment text, screen t
 function ops.rum_user_daily_cap() returns bigint lang=sql security_definer=f volatility=i config=search_path="" body_md5=ff093bced019415415e111dba47c994b
 function ops.scrub_text(p_text text) returns text lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=0f77a1b8ed4621eeb8f1017a3d70eda6
 function ops.seal_audit_day(p_day date) returns integer lang=plpgsql security_definer=f volatility=v config=lock_timeout=5s,search_path="" body_md5=a2f65455c4e5a0a48cd1fd7587f02473
-function ops.supersede_periodic_backlog() returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=464308696f0c82a209b1af2fb9daf983
+function ops.supersede_periodic_backlog() returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=3412916b556a61cb2ff834a5479b4ac2
 function ops.supersede_periodic_jobs(p_kind text, p_keep uuid) returns integer lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=39dbf075eac9ce177f6bbc90c8fa0c03
 function ops.utc_text(p_at timestamp with time zone) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=42079a21f3de41233494ff11a2fa1e07
 function ops.verify_audit_seals(p_from date, p_to date) returns TABLE(scope text, tenant_id uuid, day date, problem text) lang=sql security_definer=f volatility=s config=search_path="" body_md5=8a831d4daead79cc125826d176500079
