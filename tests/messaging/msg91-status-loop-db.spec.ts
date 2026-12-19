@@ -72,7 +72,8 @@ function inboundText(customer: string, text: string, over: Record<string, string
   return {
     crqid: "",
     companyId: "100001",
-    requestedAt: "2026-12-19T13:25:55+05:30",
+    // The provider's message time is "now" (a fixed date would age out of the 24 h window).
+    requestedAt: new Date().toISOString(),
     customerNumber: customer,
     requestId: "",
     reason: "",
@@ -87,7 +88,7 @@ function inboundText(customer: string, text: string, over: Record<string, string
     text,
     button: "",
     interactive: "",
-    ts: "2026-12-19T13:25:55+05:30",
+    ts: new Date().toISOString(),
     ...over,
   };
 }
@@ -332,5 +333,63 @@ describe("free-text WhatsApp only inside the 24 h customer-service window (00020
     expect(queueState(freeText)).toMatchObject({ status: "dead_letter", error: "outside_service_window" });
     expect(queueState(template)).toMatchObject({ status: "sent" });
     expect(provider.calls.map((call) => call.templateId)).toEqual(["appointment_booked"]);
+  });
+});
+
+describe("review fixes (independent + adversarial review)", () => {
+  it("the integrated number matches however it is spelled (10 digits, 91…, +91…)", () => {
+    const body = JSON.stringify(inboundText("919000000011", "hi", { integratedNumber: "919000099999" }));
+    for (const configured of ["9000099999", "919000099999", "+91 90000 99999"]) {
+      expect(parseMsg91Payload(body, { integratedNumber: configured }).type).toBe("inbound");
+    }
+  });
+
+  it("Twilio sends every WhatsApp message as free text, so every Twilio WhatsApp send is window-gated", async () => {
+    const { isWhatsAppFreeText } = await import("@/lib/messaging/service-window");
+    expect(isWhatsAppFreeText("appointment_booked", "msg91")).toBe(false);
+    expect(isWhatsAppFreeText("conversational_triage", "msg91")).toBe(true);
+    expect(isWhatsAppFreeText("appointment_booked", "twilio")).toBe(true);
+  });
+
+  it("the window matches a stored recipient in any Indian-mobile spelling", async () => {
+    const phone = syntheticMobile();
+    closeWindow(phone);
+    expect(await postMsg91(track(inboundText(senderOf(phone), "hello")))).toEqual(OK);
+    const national = phone.slice(-10);
+    for (const spelling of [phone, national, `0${national}`, `+91 ${national.slice(0, 5)} ${national.slice(5)}`]) {
+      expect(psql(`select public.whatsapp_service_window_open('${spelling}')`)[0], spelling).toBe("t");
+    }
+  });
+
+  it("an inbound message the provider dates more than 24 h ago (late retry or replay) opens no window and gets no reply", async () => {
+    const phone = syntheticMobile();
+    closeWindow(phone);
+    const since = now();
+    const old = new Date(Date.now() - 30 * 3600_000).toISOString();
+    expect(await postMsg91(track(inboundText(senderOf(phone), "hello", { ts: old, requestedAt: old })))).toEqual(OK);
+    expect(windowOpen(phone)).toBe(false);
+    expect(unmatchedJobsSince(since)).toBe(0);
+  });
+
+  it("a message answering one of the bot's own replies (an auto-responder quoting it) queues nothing", async () => {
+    const c = await seedConversation("loop-bot-to-bot");
+    const botMsgId = wamid();
+    const { error } = await getAdminClient().from("communication_queue").insert({
+      tenant_id: c.tenantId,
+      patient_id: c.patientId,
+      appointment_id: c.visitId,
+      channel: "whatsapp",
+      message_type: "conversational_triage",
+      template_id: "conversational_triage",
+      recipient_phone: c.phone,
+      status: "sent",
+      external_message_id: botMsgId,
+    });
+    if (error) throw new Error(`seed bot reply failed: ${error.code}`);
+    const since = now();
+    const before = (await botReplies(c.visitId)).length;
+    expect(await postMsg91(track(inboundText(senderOf(c.phone), "Auto-reply: we are away", { replyMsgId: botMsgId })))).toEqual(OK);
+    expect((await botReplies(c.visitId)).length).toBe(before);
+    expect(unmatchedJobsSince(since)).toBe(0);
   });
 });

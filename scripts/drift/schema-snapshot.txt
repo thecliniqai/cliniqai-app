@@ -2588,6 +2588,7 @@ function private.ret_tenant_archive(p_mode text, p_now timestamp with time zone,
 function private.ret_tenant_purge(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=10c6cc0f10b714a5160544c0b8a2dab6
 function private.ret_unconfirmed_users_7d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=be1d0f9ffed26706448484abe33c6a44
 function private.ret_webhook_payloads_90d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=1569fa3df7c6788daf8af54666023a78
+function private.ret_whatsapp_reply_guards_1d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=ad421168e631e8506428f979743a9522
 function private.retention_active() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=07b7d2f2b9d7d8b06f143782a75e7512
 function private.retention_check(p_mode text, p_now timestamp with time zone, p_batch integer) returns void lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=65529d1a59f5db89a715152f06378d74
 function private.retention_execute(p_rule text, p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=755c2164763a50ab3edec914891b96c9
@@ -2646,6 +2647,7 @@ function private.webhook_event_subject(p_event_type text, p_subject_id uuid, OUT
 function private.webhook_iso(p_at timestamp with time zone) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=cf107b0b69f25a02f89ee3381aca5f4f
 function private.webhook_subscriptions_reenable_guard() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=794caff34fe6c6e78baa0e03ede2c958
 function private.webhook_subscriptions_secret_last4() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=c30cab1728b8e1b1e6752dda379259fc
+function private.whatsapp_number_key(p_phone text) returns bytea lang=sql security_definer=f volatility=i config=search_path="" body_md5=d75542c6b48556455de0f81c81b243e3
 function public.add_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=f151e145bc270c537753d81936f10ced
 function public.add_to_waitlist(p_tenant_id uuid, p_patient_id uuid, p_target_date date, p_client_request_id uuid, p_doctor_id uuid, p_time_window text, p_priority integer, p_notes text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=3ea4ea3300c82a7594867fbb9f4d6882
 function public.ai_commit(p_reservation uuid) returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=85196dc29136273b2163ed253f8a8ea4
@@ -2714,7 +2716,7 @@ function public.defer_job(p_id uuid, p_lease_token uuid, p_error_code text, p_re
 function public.enabled_specialties() returns text[] lang=sql security_definer=f volatility=s config=search_path="" body_md5=fc2c8bdc2440314cb4b45249d6cdd12e
 function public.enqueue_message(p_tenant_id uuid, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=66bbcc456fd28a9a1908524f486d8ead
 function public.enqueue_message_system(p_system_actor text, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=4770e6d76cbf4b8e43ec30b25c7cd5ad
-function public.enqueue_unmatched_reply_system(p_system_actor text, p_to text, p_template_id text, p_dedupe_key text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=46eb0455926eb4f943e4b9bfb8e2a7d6
+function public.enqueue_unmatched_reply_system(p_system_actor text, p_to text, p_template_id text, p_dedupe_key text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c30c8e9f6fc1000ce060a2e6507080b4
 function public.enqueue_walk_in(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_priority text, p_client_request_id uuid, p_reason text, p_duration_minutes integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6e5069263fcbb67103fbcce9ba81f40e
 function public.enqueue_webhook_event(p_tenant_id uuid, p_event_type text, p_subject_id uuid, p_subscription_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e2e07e8a190c641bad7ff81ee18db4fd
 function public.enqueue_webhook_event_system(p_system_actor text, p_event_type text, p_subject_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=9f64efd50a5521effcf80061d1428ae7
@@ -2889,8 +2891,8 @@ function public.webhook_delivery_claim(p_id uuid) returns TABLE(id uuid, tenant_
 function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_status_code integer, p_error_code text, p_duration_ms integer, p_retryable boolean) returns TABLE(new_status text, next_retry_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=cdd25042f6bc5f0539b0ca8d7d361f3f
 function public.webhook_secret_rotate(p_tenant_id uuid, p_subscription_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=f822841b05ea810664a037e04701cf38
 function public.webhook_subscription_create(p_tenant_id uuid, p_endpoint_url text, p_event_types text[]) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=71dd399330dce84987182a99346263c5
-function public.whatsapp_service_window_open(p_to text) returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=a72143b9756aea27aff0223617ed2017
-function public.whatsapp_service_window_record(p_from text) returns void lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=2b340f6ed82341b2950172300177991a
+function public.whatsapp_service_window_open(p_to text) returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=4c61d50696391f22c1cbf19a3814db55
+function public.whatsapp_service_window_record(p_from text, p_at timestamp with time zone) returns void lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=04b10eddad20ff0e2b27d0a9615f5ae4
 grant column public.api_keys.created_at SELECT to authenticated
 grant column public.api_keys.created_by SELECT to authenticated
 grant column public.api_keys.expires_at SELECT to authenticated
@@ -3498,7 +3500,7 @@ grant function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_st
 grant function public.webhook_secret_rotate(p_tenant_id uuid, p_subscription_id uuid) EXECUTE to authenticated
 grant function public.webhook_subscription_create(p_tenant_id uuid, p_endpoint_url text, p_event_types text[]) EXECUTE to authenticated
 grant function public.whatsapp_service_window_open(p_to text) EXECUTE to service_role
-grant function public.whatsapp_service_window_record(p_from text) EXECUTE to service_role
+grant function public.whatsapp_service_window_record(p_from text, p_at timestamp with time zone) EXECUTE to service_role
 grant schema authz USAGE to authenticated
 grant schema authz USAGE to service_role
 grant schema billing_internal USAGE to service_role

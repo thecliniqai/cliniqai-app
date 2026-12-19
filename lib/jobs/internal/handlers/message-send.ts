@@ -184,7 +184,7 @@ async function send(ctx: JobContext, provider: MessagingProvider, row: QueueRow,
   if (row.channel === "sms") return provider.sendSms(row.recipient_phone, row.template_id, params, { signal });
   // fix/msg91-webhook-loop (000209): free text (a non-catalogue template) only inside the recipient's 24 h customer-service
   // window, opened by a real inbound message from that number. Otherwise the row is dead-lettered unsent (code only).
-  if (isWhatsAppFreeText(row.template_id) && !(await whatsAppServiceWindowOpen(ctx.db, row.recipient_phone))) {
+  if (isWhatsAppFreeText(row.template_id, provider.name) && !(await whatsAppServiceWindowOpen(ctx.db, row.recipient_phone))) {
     log.info({ event: "messaging.free_text.outside_window", code: OUTSIDE_SERVICE_WINDOW, tenantId: row.tenant_id });
     return { success: false, channelUsed: "whatsapp", error: OUTSIDE_SERVICE_WINDOW, code: OUTSIDE_SERVICE_WINDOW, retryable: false };
   }

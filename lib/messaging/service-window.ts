@@ -10,16 +10,27 @@ import { WHATSAPP_TEMPLATES } from "./templates";
 
 const CATALOGUE = new Set(WHATSAPP_TEMPLATES.map((t) => t.template_name));
 
-/** True when the provider would send `templateId` on WhatsApp as session free text (not an approved template). */
-export function isWhatsAppFreeText(templateId: string): boolean {
+/**
+ * True when `provider` would send `templateId` on WhatsApp as session free text (not an approved template). MSG91 sends
+ * only catalogue names as templates; the Twilio provider sends every WhatsApp message as a free-text body.
+ */
+export function isWhatsAppFreeText(templateId: string, provider?: string): boolean {
+  if (provider === "twilio") return true;
   return !CATALOGUE.has(templateId);
 }
 
 type RpcDb = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
 
-/** Opens (or extends) the window of `from` (an Indian mobile in E.164). Throws on a database error. */
-export async function recordWhatsAppInbound(db: unknown, from: string): Promise<void> {
-  const { error } = await (db as RpcDb).rpc("whatsapp_service_window_record", { p_from: from });
+/**
+ * Opens (or extends) the window of `from` (an Indian mobile in E.164) from the earlier of now and `sentAt` (the
+ * provider's own message time, when it is a valid date). Throws on a database error.
+ */
+export async function recordWhatsAppInbound(db: unknown, from: string, sentAt?: string): Promise<void> {
+  const ms = sentAt ? Date.parse(sentAt) : Number.NaN;
+  const { error } = await (db as RpcDb).rpc("whatsapp_service_window_record", {
+    p_from: from,
+    p_at: Number.isFinite(ms) ? new Date(ms).toISOString() : null,
+  });
   if (error) throw error;
 }
 

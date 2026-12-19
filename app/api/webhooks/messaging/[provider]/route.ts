@@ -64,8 +64,16 @@ async function handleMsg91Webhook(req: NextRequest) {
   const event = parseMsg91Payload(rawBody, { integratedNumber: ourIntegratedNumber() });
   if (event.type === "ignored") {
     // Answered 200 so MSG91 neither retries nor pauses the webhook; nothing is read or written. Code only, no payload.
-    log.info({ event: "messaging.inbound.ignored", code: event.reason, requestId: await getRequestId() });
+    // A message to another business number means MSG91_INTEGRATED_NUMBER is misconfigured: every reply would be lost.
+    const entry = { event: "messaging.inbound.ignored" as const, code: event.reason, requestId: await getRequestId() };
+    if (event.reason === "inbound_wrong_number") log.warn(entry);
+    else log.info(entry);
     return OK();
+  }
+  if (event.type === "dlr" && !event.directionKnown) {
+    // MSG91's inbound payload carries eventName "delivered" too: without `direction` an inbound message would read as a
+    // report, so the webhook's parameter list must keep `direction`. Visible in the logs (code only).
+    log.warn({ event: "messaging.dlr.direction_missing", requestId: await getRequestId() });
   }
   const key = inboundDedupeKey(event, rawBody);
   // A delivery report without a request id, or with a status nothing acts on, has no effect to protect.
@@ -98,7 +106,7 @@ async function handleMsg91Webhook(req: NextRequest) {
       // A real customer message opens the 24 h window in which free-text replies may go to this number (000209). A
       // status callback never reaches here. A failure throws: the callback is processed again.
       const sender = toIndianMobileE164FromInternational(event.from);
-      if (sender) await recordWhatsAppInbound(supabase, sender);
+      if (sender) await recordWhatsAppInbound(supabase, sender, event.sentAt);
     }
     const outcome = event.type === "dlr" ? await applyDeliveryReport(supabase, event) : await handleInboundAction(supabase, event, key);
     await finish(supabase, key, outcome);
@@ -115,11 +123,10 @@ async function handleMsg91Webhook(req: NextRequest) {
   }
 }
 
-/** Our WhatsApp sender number (the provider's own fallback order); unset → the parser skips the recipient check. */
+/** Our WhatsApp integrated number; unset → the parser skips the recipient check (the SMS sender id is not it). */
 function ourIntegratedNumber(): string | undefined {
   try {
-    const env = serverEnv();
-    return env.MSG91_INTEGRATED_NUMBER || env.MSG91_SENDER_ID || undefined;
+    return serverEnv().MSG91_INTEGRATED_NUMBER || undefined;
   } catch {
     return undefined;
   }
@@ -239,11 +246,14 @@ async function resolveAppointmentByReply(supabase: any, replyMsgId: string | und
   // nosemgrep: admin-query-without-tenant -- provider correlation id; the tenant is read from the matched row
   const { data: queueItem } = await supabase
     .from("communication_queue")
-    .select("id, tenant_id, appointment_id, recipient_phone")
+    .select("id, tenant_id, appointment_id, recipient_phone, template_id")
     .eq("external_message_id", replyMsgId)
     .maybeSingle();
 
   if (!queueItem?.tenant_id) return null;
+  // fix/msg91-webhook-loop (adversarial review 1): a message answering one of the bot's OWN replies (an auto-responder
+  // quoting it) is never correlated, so a bot cannot drive another bot reply about the visit.
+  if (BOT_REPLY_TEMPLATE_IDS.has(queueItem.template_id)) return BOT_REPLY_TARGET;
 
   // AR-L1: the reply must come from the number the message was sent to; otherwise it is treated as unmatched.
   if (!isSameMobile(from, queueItem.recipient_phone)) return null;
@@ -298,6 +308,17 @@ const PATIENT_ACTIONABLE_STATUSES = ["booked", "confirmed"] as const;
 function isPatientActionable(status: string | null | undefined): boolean {
   return (PATIENT_ACTIONABLE_STATUSES as readonly string[]).includes(status ?? "");
 }
+
+/** The templates of the bot's own replies (never a correlation target for an inbound message). */
+const BOT_REPLY_TEMPLATE_IDS: ReadonlySet<string> = new Set([
+  "appointment_confirmed_ack",
+  "appointment_cancelled_ack",
+  "appointment_reschedule_link",
+  "conversational_triage",
+  "bot_not_found",
+]);
+/** resolveAppointmentByReply's answer for a message that replies to a bot reply: ignored, nothing queued. */
+const BOT_REPLY_TARGET = "bot_reply_target" as const;
 
 type BotReplyTemplate =
   | "appointment_confirmed_ack"
@@ -395,7 +416,9 @@ async function handleInboundAction(
   const sys: AppointmentSystemContext = { db: supabase, reason: "messaging_webhook" };
 
   // 1. Resolve the appointment strictly via replyMsgId message correlation, from the number it was sent to (AR-L1)
-  const matched = await resolveAppointmentByReply(supabase, replyMsgId, from);
+  const correlated = await resolveAppointmentByReply(supabase, replyMsgId, from);
+  if (correlated === BOT_REPLY_TARGET) return "ignored";
+  const matched = correlated;
   // V2-05 05-12 (ACC L-3, SUB-02): a clinic whose access level is not `full` takes no patient action: the reply is
   // answered like an unmatched one (the tenant-less "not found" reply) and no visit, note or audit row changes.
   const resolved = matched && (await clinicIsFull(supabase, matched.visit.tenant_id)) ? matched : null;

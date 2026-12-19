@@ -312,7 +312,7 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
       }
 
       const inboundJson = JSON.stringify({
-        direction: "0", customerNumber: "919876543210",
+        direction: "0", customerNumber: "919000000001",
         interactive: JSON.stringify({
           button_reply: { id: "btn_confirm", title: "Confirm" },
         }),

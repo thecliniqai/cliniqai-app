@@ -12,6 +12,8 @@ export type Msg91WebhookEvent =
       deliveredAt?: string;
       readAt?: string;
       reason?: string;
+      /** False when the payload carried no `direction` (classified by its status word alone). */
+      directionKnown: boolean;
     }
   | {
       type: "inbound";
@@ -21,6 +23,8 @@ export type Msg91WebhookEvent =
       replyMsgId?: string;
       /** The inbound message's own provider id, when the payload carries a usable one (04-03c dedupe key). */
       messageId?: string;
+      /** The provider's time of the message (`ts` / `requestedAt`), unvalidated text; the window uses the earlier of it and now. */
+      sentAt?: string;
       action: "confirm" | "cancel" | "reschedule" | "opt_out" | "unhandled";
       rawPayload: unknown;
     }
@@ -219,6 +223,12 @@ function digits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
+/** The comparable form of a business or customer number: its last ten digits (country code and trunk 0 dropped). */
+function national(value: string): string {
+  const d = digits(value);
+  return d.length > 10 ? d.slice(-10) : d;
+}
+
 export interface ParseMsg91Options {
   /** Our WhatsApp integrated number (`MSG91_INTEGRATED_NUMBER`); an inbound message to another number is ignored. */
   integratedNumber?: string;
@@ -282,6 +292,7 @@ export function parseMsg91Payload(rawBody: string, options: ParseMsg91Options = 
       deliveredAt: str(parsed.delivered_at) || str(parsed.deliveredAt) || undefined,
       readAt: str(parsed.read_at) || str(parsed.readAt) || undefined,
       reason: reason || undefined,
+      directionKnown: direction !== "unknown",
     };
   }
 
@@ -292,10 +303,10 @@ export function parseMsg91Payload(rawBody: string, options: ParseMsg91Options = 
   const from = rawFrom.replace(/[^\d+]/g, "");
   if (!digits(from)) return { type: "ignored", reason: "inbound_no_sender" };
 
-  const ours = digits(options.integratedNumber ?? "");
-  const to = digits(str(parsed.integratedNumber) || str(parsed.integrated_number));
+  const ours = national(options.integratedNumber ?? "");
+  const to = national(str(parsed.integratedNumber) || str(parsed.integrated_number));
   if (ours && to && to !== ours) return { type: "ignored", reason: "inbound_wrong_number" };
-  if ((ours && digits(from) === ours) || (to && digits(from) === to)) {
+  if ((ours && national(from) === ours) || (to && national(from) === to)) {
     return { type: "ignored", reason: "inbound_from_own_number" };
   }
 
@@ -370,6 +381,7 @@ export function parseMsg91Payload(rawBody: string, options: ParseMsg91Options = 
     buttonId,
     replyMsgId: typeof replyMsgId === "string" && replyMsgId ? replyMsgId : undefined,
     messageId,
+    sentAt: str(parsed.ts) || str(parsed.requestedAt) || undefined,
     action,
     rawPayload: parsed,
   };
