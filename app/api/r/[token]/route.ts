@@ -66,7 +66,7 @@ async function handleGet(request: NextRequest, context: { params: Promise<{ toke
       if (signed) {
         return NextResponse.redirect(signed.signedUrl, { status: 302 });
       }
-      // No stored object: an invoice receipt can be rendered on demand for the token's tenant.
+      // An invoice receipt is always rendered on demand for the token's tenant (CLQ-26: never the stored copy, nothing written to Storage).
       if (doc.resource_type === "invoice") {
         const buffer = await renderSharedReceiptPdf(token);
         if (buffer) {

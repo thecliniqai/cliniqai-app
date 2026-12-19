@@ -4,7 +4,7 @@ import { getSystemDb, type SystemDb } from "@/lib/supabase/system";
 import { createHash } from "node:crypto";
 import { downloadFile, getSignedUrl, SupabaseStorageProvider, VIEW_LINK_TTL_SECONDS } from "@/lib/storage";
 import { isTenantScopedStoragePath, isWellFormedStorageKey } from "@/lib/storage/tenant-path";
-import { compileAndGenerateReceiptPdf } from "@/features/billing/pdf/generator";
+import { compileAndRenderSharedReceiptPdf } from "@/features/billing/pdf/generator";
 import { notifyAppointmentRescheduled } from "@/features/appointments/system";
 import type { DocumentShareResourceType } from "@/lib/db/types";
 import { errorTag, log } from "@/lib/log";
@@ -16,11 +16,12 @@ import { getRequestId } from "@/lib/log/request-id";
  * id: every step starts from the token and a token-scoped RPC (000020) that binds the resource to the token's
  * tenant and `resource_type`.
  *
- * - `signSharedObject` / `resolveSharedObject`: a short-lived signed URL for the object behind a valid token. The storage path must sit under
+ * - `signSharedObject` / `resolveSharedObject`: a short-lived signed URL for the object behind a valid token (never for an invoice: CLQ-26, the
+ *   receipt is rendered on demand). The storage path must sit under
  *   the token's tenant prefix (`tenants/<tenantId>/` or `<tenantId>/`) and be a well-formed key (`isTenantStoragePath`). A prescription is signed only
  *   after its bytes match the recorded SHA-256 (V2-09a 09A-06a, review S-5): a mismatch is refused and audited, and a prescription whose signed version
  *   is not archived yet answers "being prepared" (never a stale or unverified object).
- * - `renderSharedReceiptPdf`: on-demand receipt PDF for an invoice token, compiled for the token's tenant.
+ * - `renderSharedReceiptPdf`: on-demand receipt PDF for an invoice token, compiled for the token's tenant (not stored).
  * - `notifySelfServiceReschedule`: patient confirmation + webhook after `consume_reschedule_token` succeeded.
  *
  * `server-only`, never `"use server"`.
@@ -92,7 +93,8 @@ export function isTenantStoragePath(tenantId: string, path: string): boolean {
  *    answer, never the previous version's object;
  *  - `unverified`: a prescription whose stored bytes do not match the recorded hash (refused and audited as an integrity failure), or whose archive
  *    cannot be read (refused, not audited as tampering);
- *  - null: the token does not resolve, the path is outside the token's tenant, or storage cannot sign it.
+ *  - null: the token does not resolve, it is an invoice token (CLQ-26: rendered on demand, never signed), the path is outside the token's tenant, or
+ *    storage cannot sign it.
  */
 export type SharedObjectResult =
   | { status: "ok"; signedUrl: string; resourceType: DocumentShareResourceType }
@@ -122,6 +124,10 @@ export async function resolveSharedObject(token: string, kinds: DocumentShareRes
   const db = getSystemDb("share.sign");
   const target = await shareTokenObject(db, token, kinds);
   if (!target || !BUCKETS.has(target.bucket)) return null;
+  // CLQ-26 (D-12: a receipt is rendered on demand, never stored as the truth): an invoice link never signs the stored receipt copy. That copy can be
+  // stale (a later refund) or drawn by an older renderer (before CLQ-26 every stored receipt had invisible text); the link's download renders it fresh
+  // (`renderSharedReceiptPdf`, nothing is written to Storage).
+  if (target.resource_type === "invoice") return null;
 
   if (target.resource_type === "prescription" && (!target.storage_path || !target.sha256)) {
     // Not archived yet (or a legacy path with no recorded hash, which is never trusted).
@@ -164,7 +170,8 @@ export async function resolveSharedObject(token: string, kinds: DocumentShareRes
 }
 
 /**
- * Signs the object behind a valid token of one of `kinds` (see {@link resolveSharedObject}). Returns null when the token does not resolve, the path is
+ * Signs the object behind a valid token of one of `kinds` (see {@link resolveSharedObject}). Returns null when the token does not resolve or is an
+ * invoice token (rendered on demand), the path is
  * outside the token's tenant, storage cannot sign it (e.g. the object was never uploaded), or a prescription is pending or failed its hash check.
  */
 export async function signSharedObject(
@@ -180,8 +187,7 @@ export async function renderSharedReceiptPdf(token: string): Promise<Buffer | nu
   const db = getSystemDb("share.receipt_pdf");
   const target = await shareTokenObject(db, token, ["invoice"]);
   if (!target || target.resource_type !== "invoice") return null;
-  const res = await compileAndGenerateReceiptPdf(target.resource_id, db, target.tenant_id);
-  return res?.buffer ?? null;
+  return compileAndRenderSharedReceiptPdf(target.resource_id, db, target.tenant_id);
 }
 
 /**

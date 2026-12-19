@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { ReceiptDocument, type ReceiptPdfPayload } from "@/features/billing/pdf/receipt-document";
 import { buildReceiptContent } from "@/features/billing/pdf/receipt-content";
 import { ReceiptView, receiptPageRule } from "@/components/billing/receipt-view";
-import { pdfPageSizes, pdfText, pdfTextPositions, PAGE_A4, PAGE_A5 } from "../helpers/pdf-text";
+import { pdfInvisibleGlyphs, pdfPageSizes, pdfText, pdfTextPositions, PAGE_A4, PAGE_A5 } from "../helpers/pdf-text";
 
 function payload(over: Partial<ReceiptPdfPayload> = {}): ReceiptPdfPayload {
   return {
@@ -57,6 +57,19 @@ function htmlText(p: ReceiptPdfPayload): string {
   const html = renderToStaticMarkup(React.createElement(ReceiptView, { content: buildReceiptContent(p), print: true }));
   return html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 }
+
+describe("receipt PDF is not blank (CLQ-26)", () => {
+  it("draws the clinic name, patient name, amount and receipt number in an embedded font whose every glyph has an outline", async () => {
+    const buffer = await render(payload());
+    const text = pdfText(buffer);
+    expect(text).toContain("Synthetic Receipt Clinic");
+    expect(text).toContain("Synthetic Receipt Patient");
+    expect(text).toContain("₹650");
+    expect(text).toContain("REC-INV/2026-27/00007");
+    // The text layer alone was right while the page was blank: the embedded subset font (from the WOFF2 files) had no outlines.
+    expect(pdfInvisibleGlyphs(buffer)).toEqual([]);
+  });
+});
 
 describe("receipt PDF (golden text)", () => {
   it("prints ₹ and the minus sign, the title, the stamp, both payments, the refund, the balance, the GSTIN, the directory's doctor name; no Tax / GST at 0", async () => {
