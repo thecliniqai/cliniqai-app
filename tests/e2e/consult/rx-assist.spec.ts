@@ -17,6 +17,7 @@ import { awaitHydrated } from "../support/hydrated";
 import { run, seedPatient, seedVisit, signSeededVisit, testTag } from "../support/m0-data";
 import { storageStatePath, type RunUser } from "../support/run-data";
 import { retireOwnDoctor, seedOwnDoctor, signInAsOwnDoctor } from "../support/own-doctor";
+import { tokenColor } from "../design/support/focus";
 import { getAdminClient } from "../../helpers/supabase-admin";
 
 test.use({ storageState: storageStatePath("doctor") });
@@ -167,10 +168,26 @@ test("three favourite tiles add three lines in 3 taps with the stored doses; ano
     await expect(favourites).toContainText("Smart Assist");
     await expect(favourites.getByRole("button", { name: new RegExp(`Alpha Syrup ${tag}`) })).toBeVisible();
     await expect(rx.getByText(`Other Doctor Syrup ${tag}`)).toHaveCount(0);
+    // CLQ-27: a favourite is a suggestion pill (24 px, 28 px on touch) in a transparent hit area (32 px, ≥ 44 px on touch), dashed accent-border edge.
+    const alpha = favourites.getByRole("button", { name: new RegExp(`Alpha Syrup ${tag}`) });
+    const touch = await page.evaluate(() => matchMedia("(pointer: coarse), (max-width: 1023px)").matches);
+    const look = await alpha.evaluate((el) => {
+      const pill = el.querySelector("[data-suggestion-pill]")!;
+      const s = getComputedStyle(pill);
+      return { hit: el.getBoundingClientRect().height, hitBg: getComputedStyle(el).backgroundColor, pill: pill.getBoundingClientRect().height, edge: s.borderTopStyle, edgeColor: s.borderTopColor };
+    });
+    expect(look.pill).toBeCloseTo(touch ? 28 : 24, 0);
+    if (touch) expect(look.hit).toBeGreaterThanOrEqual(44);
+    else expect(look.hit).toBeCloseTo(32, 0);
+    expect(look.hitBg).toBe("rgba(0, 0, 0, 0)");
+    expect(look.edge).toBe("dashed");
+    expect(look.edgeColor).toBe(tokenColor("--color-accent-border"));
     for (const name of ["Alpha Syrup", "Beta Tablet", "Gamma Drops"]) {
       await ux.click(favourites.getByRole("button", { name: new RegExp(`${name} ${tag}`) }), `Favourite tile: ${name}`);
     }
     await expect(rxList(page)).toHaveCount(3, { timeout: 15_000 });
+    // A tapped favourite leaves the row.
+    await expect(alpha).toHaveCount(0);
     ux.done();
     const counts = ux.counts();
     expect(counts?.clicks).toBe(3);
