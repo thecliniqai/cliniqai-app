@@ -4,7 +4,7 @@
  * - Signed out (no cookies), each of `/legal`, `/legal/terms`, `/legal/privacy`, `/legal/refunds`, `/legal/shipping` and
  *   `/legal/contact` answers 200 without a redirect to /login, sets no cookie, carries the page security headers (nonce CSP,
  *   frame-deny, nosniff), shows its one `h1`, the single "Last updated" date and the legal footer.
- * - The contact page names the legal entity, the registered address, the support and grievance aliases and the Grievance Officer.
+ * - The contact page names the legal entity, the registered address, the support and grievance aliases, the support phone and the Grievance Officer.
  * - Sign in, sign up and password reset show the legal footer; sign up links the Terms (in the checkbox label) and the Privacy
  *   Policy (in the DPDP notice), both opening in a new tab so the typed form is kept.
  * - axe (0 serious or critical, M0 tags) and no horizontal scroll at 320, 360, 820 and 1280 px on desktop Chromium, at the device's
@@ -57,7 +57,7 @@ test.describe("signed out", () => {
     });
   }
 
-  test("the contact page names the company, its address, the email aliases and the Grievance Officer", async ({ page }) => {
+  test("the contact page names the company, its address, the email aliases, the support phone and the Grievance Officer", async ({ page }) => {
     await page.goto("/legal/contact");
     const main = page.getByRole("main");
     await expect(main).toContainText("Samar AI Solutions Private Limited");
@@ -65,6 +65,8 @@ test.describe("signed out", () => {
     await expect(main.getByRole("link", { name: "support@thecliniqai.com" })).toHaveAttribute("href", "mailto:support@thecliniqai.com");
     await expect(main.getByRole("link", { name: "grievance@thecliniqai.com" })).toHaveAttribute("href", "mailto:grievance@thecliniqai.com");
     await expect(main).toContainText("Amol Karkhanis");
+    await expect(main.getByRole("link", { name: "+91 79725 79897" })).toHaveAttribute("href", "tel:+917972579897");
+    await expect(main.locator('[data-placeholder="phone"]')).toHaveCount(0);
   });
 
   for (const path of ["/login", "/signup", "/forgot-password"]) {

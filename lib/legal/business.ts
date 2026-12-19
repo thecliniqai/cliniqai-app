@@ -5,7 +5,7 @@
  * Placeholders the PO must settle before Razorpay KYC (listed in the CLQ-24 PR):
  * - `SUPPORT_EMAIL` and `GRIEVANCE_EMAIL`: aliases the PO creates (the grievance alias forwards to the Grievance Officer; his
  *   personal address is never published).
- * - `SUPPORT_PHONE`: null until the PO supplies a number; the pages then show "to be added" (never an invented number).
+ * - `SUPPORT_PHONE`: supplied by the PO on 2026-12-19. If set back to null, the pages show "to be added" (never an invented number).
  *
  * The pages also state values that are platform settings (SUB §4, R2): the ₹1,499 + GST price, the 14-day trial, the 4/7-day
  * grace, the 30-day lock window, the 180-day purge horizon (000084 seeds) and the retention schedule (DATA_HANDLING §5). A change
@@ -34,7 +34,7 @@ export const GRIEVANCE_EMAIL = "grievance@thecliniqai.com";
 export const GRIEVANCE_OFFICER = "Amol Karkhanis";
 
 /** The support phone number, E.164-style display ("+91 …"). Null until the PO supplies it. */
-export const SUPPORT_PHONE: string | null = null;
+export const SUPPORT_PHONE: string | null = "+91 79725 79897";
 
 /** Shown wherever the phone number goes while `SUPPORT_PHONE` is null. */
 export const PHONE_PLACEHOLDER = "To be added";
