@@ -82,6 +82,9 @@ async function saveProfile(page: Page): Promise<void> {
 }
 
 test("steps 1, 2, 3 (start, confirming) and the staff view", async ({ page, browser }, testInfo) => {
+  // 15 whole-page axe passes, two sign-ins and a checkout: ~19 s on a quiet machine, so the default 30 s left too little headroom
+  // under load (CLQ-22: a 0-retry local run timed out in the last check; since D1 the rail also renders at 820 px).
+  test.slow();
   const tag = randomBytes(4).toString("hex");
   const { userId } = await signedInOwner(page, tag);
   await check(page, testInfo, "step1");

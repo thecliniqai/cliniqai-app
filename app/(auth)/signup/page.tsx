@@ -175,12 +175,17 @@ export default function SignupPage() {
           <span className="font-semibold text-fg">{t.rail_next_lead}</span> {t.rail_next}
         </>
       }
+      stepPreviewLabel={t.rail_steps_label}
       aside={{ title: t.rail_aside_title, items: t.rail_aside.map((item) => fill(item, { digits: RECOVERY_CODE_LENGTH })) }}
       railFoot={t.rail_foot}
     >
-      <div className="mt-6 space-y-7 min-[45rem]:mt-8">
-        <FormMessage id="signup-error" tone="error" message={error} />
-        <FormMessage id="signup-notice" tone="info" message={notice} />
+      {/* The form sits 24 px (32 px from 720) under the lead, as in the mock: the two live regions stay in the DOM but take no
+          space while empty. */}
+      <div className="mt-6 min-[45rem]:mt-8">
+        <div className="[&>div:not(:empty)]:mb-4">
+          <FormMessage id="signup-error" tone="error" message={error} />
+          <FormMessage id="signup-notice" tone="info" message={notice} />
+        </div>
 
         {step === "details" && (
           <form method="post" onSubmit={handleDetails} className="space-y-4" noValidate aria-describedby="signup-error">
@@ -335,7 +340,7 @@ export default function SignupPage() {
           </form>
         )}
 
-        <p className="pt-4 border-t border-border-subtle text-center text-sm text-fg-muted">
+        <p className="mt-6 pt-4 border-t border-border-subtle text-center text-sm text-fg-muted">
           {t.have_account}{" "}
           <Link
             href="/login"

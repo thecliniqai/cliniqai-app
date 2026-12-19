@@ -37,6 +37,7 @@ export function OnboardingShell({
   showSignOut = true,
   phoneNote,
   railFoot,
+  stepPreviewLabel,
   children,
 }: {
   step: OnboardingStep | "complete" | StepPreview | null;
@@ -59,6 +60,8 @@ export function OnboardingShell({
   phoneNote?: ReactNode;
   /** Rail only: the foot line (when there is no `signedInAs`). */
   railFoot?: ReactNode;
+  /** `step="preview"` only: the label over the list of steps to come. */
+  stepPreviewLabel?: string;
   children?: ReactNode;
 }) {
   return (
@@ -74,7 +77,7 @@ export function OnboardingShell({
             {phoneNote}
           </p>
         ) : null}
-        {step !== null ? <StepProgress current={step} /> : null}
+        {step !== null ? <StepProgress current={step} previewLabel={stepPreviewLabel} /> : null}
         {aside ? (
           <div className="mt-9 hidden border-t border-border pt-5 text-body-sm text-fg-secondary min-[45rem]:block">
             <p className="mb-1.5 text-body-sm font-semibold text-fg">{aside.title}</p>
@@ -102,7 +105,7 @@ export function OnboardingShell({
             {title}
           </h1>
           {lead ? (
-            <p className="mt-2 max-w-prose text-body-lg text-fg-secondary [overflow-wrap:anywhere]" data-testid={leadTestId}>
+            <p className="mt-2 max-w-prose text-body-lg text-fg-secondary wrap-anywhere" data-testid={leadTestId}>
               {lead}
             </p>
           ) : null}

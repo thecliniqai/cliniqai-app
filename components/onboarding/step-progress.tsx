@@ -13,7 +13,7 @@ export type StepPreview = "preview";
  * State never by colour alone: a completed step has a tick and the "Completed:" text, the current one a number, a bold label and
  * `aria-current`. "preview" (signup, CLQ-22): the same rail list under "After you create your account", hidden on phones.
  */
-export function StepProgress({ current }: { current: OnboardingStep | "complete" | StepPreview }) {
+export function StepProgress({ current, previewLabel }: { current: OnboardingStep | "complete" | StepPreview; previewLabel?: string }) {
   const t = en.onboarding;
   const preview = current === "preview";
   const at = current === "complete" ? 5 : preview ? 0 : current;
@@ -30,7 +30,7 @@ export function StepProgress({ current }: { current: OnboardingStep | "complete"
     >
       <p id={preview ? "signup-steps-preview-label" : undefined} className="mb-2 text-body-sm text-fg-secondary min-[45rem]:mb-4 min-[45rem]:text-label min-[45rem]:font-medium min-[45rem]:text-fg-muted">
         <span className="font-semibold text-fg min-[45rem]:font-medium min-[45rem]:text-fg-muted">
-          {preview ? en.auth.signup.rail_steps_label : current === "complete" ? t.complete : fill(t.step_count, { n: current })}
+          {preview ? previewLabel : current === "complete" ? t.complete : fill(t.step_count, { n: current })}
         </span>
         {preview ? null : (
           <span className="min-[45rem]:hidden">{current === "complete" ? ` · ${t.complete_count}` : ` · ${currentLabel}`}</span>

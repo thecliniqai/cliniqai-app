@@ -73,6 +73,13 @@ async function expectRailBeside(page: Page, rail: ReturnType<Page["locator"]>): 
   expect(railBox!.y).toBeLessThanOrEqual(mainBox!.y + 1);
 }
 
+/** The gap between the lead line and the details form's top edge (mock: 24 px on phones, 32 px from 720 px). */
+async function leadToFormGap(page: Page): Promise<number> {
+  const lead = (await page.getByText("For clinic owners. Staff join through an invitation from their clinic.").boundingBox())!;
+  const form = (await page.locator("form").first().boundingBox())!;
+  return Math.round(form.y - (lead.y + lead.height));
+}
+
 test("signup at 360 px: the top bar, the one-line hint, then the form; no rail content", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/signup");
@@ -91,6 +98,8 @@ test("signup at 360 px: the top bar, the one-line hint, then the form; no rail c
   expect(h1Box.y).toBeGreaterThanOrEqual(hintBox.y + hintBox.height);
   expect(hintBox.y + hintBox.height, "the bar and the hint stay short").toBeLessThan(110);
   expect(nameBox.y + nameBox.height, "the first field is above the fold").toBeLessThan(PHONE.height / 2);
+  // The empty error and notice live regions take no space: the form sits 24 px under the lead.
+  expect(await leadToFormGap(page), "lead to form gap at 360").toBe(24);
   // The form is the first form on the page, and nothing focusable sits before it (the bar and the hint are plain text).
   await expect(page.locator("form").first()).toContainText("Create account");
   await expect(page.getByLabel(/^Full name/)).toBeFocused();
@@ -117,6 +126,18 @@ test("signup at 768 px: the rail with the four steps to come beside the form", a
   await expect(page.getByText("Clinic owners only. Staff join through an invitation.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   await expectRailBeside(page, page.getByRole("banner"));
+  expect(await leadToFormGap(page), "lead to form gap at 768").toBe(32);
+
+  // D1: the rail is 280 px from exactly 720 px and 328 px from 1024 px; at 719 px the phone layout is back.
+  const rail = page.getByRole("banner");
+  await page.setViewportSize({ width: 720, height: 1024 });
+  await expect.poll(async () => (await rail.boundingBox())?.width).toBe(280);
+  await expect(page.getByTestId("shell-phone-note")).toBeHidden();
+  await page.setViewportSize(DESKTOP);
+  await expect.poll(async () => (await rail.boundingBox())?.width).toBe(328);
+  await page.setViewportSize({ width: 719, height: 1024 });
+  await expect(page.getByTestId("shell-phone-note")).toBeVisible();
+  await expect(steps).toBeHidden();
 });
 
 test("signup details and the check-your-email step: axe, no blur or gradient, at 360, 768 and 1280", async ({ page }, testInfo) => {
@@ -166,6 +187,11 @@ test("onboarding at 768 px: the shell's rail is beside the form (same 720 px swi
   await expect(page.getByText(/Signed in as/)).toBeVisible();
   await expectRailBeside(page, page.getByRole("banner"));
   expect(await blurOrGradient(page), "blur or gradient on /clinic/new").toEqual([]);
+  const axe = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  expect(
+    axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id),
+    "axe /clinic/new at 768",
+  ).toEqual([]);
 
   // Below 720 px the phone layout: the rail list is hidden, the "Step 1 of 4 · Clinic" line shows.
   await page.setViewportSize({ width: 719, height: 1024 });
