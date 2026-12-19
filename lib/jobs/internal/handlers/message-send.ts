@@ -27,6 +27,7 @@ import type { InteractiveButton, MessagingProvider, MessagingSendResult } from "
 import { enqueueMessageAsSystem } from "@/lib/jobs/enqueue";
 import { resolveParameterValue, TEMPLATE_POSITIONAL_MAP, UNNAMED_DOCTOR, withDoctorPrefix } from "@/lib/messaging/templates/mapping";
 import { SMS_FLOW_VARIABLES } from "@/lib/messaging/templates/sms";
+import { isWhatsAppFreeText, OUTSIDE_SERVICE_WINDOW, whatsAppServiceWindowOpen } from "@/lib/messaging/service-window";
 import type { HandlerResult, JobContext, JobHandler } from "../types";
 
 export const MESSAGE_SEND_KIND = "message.send";
@@ -181,6 +182,12 @@ async function send(ctx: JobContext, provider: MessagingProvider, row: QueueRow,
   }
   await enrichNames(ctx, row, params);
   if (row.channel === "sms") return provider.sendSms(row.recipient_phone, row.template_id, params, { signal });
+  // fix/msg91-webhook-loop (000209): free text (a non-catalogue template) only inside the recipient's 24 h customer-service
+  // window, opened by a real inbound message from that number. Otherwise the row is dead-lettered unsent (code only).
+  if (isWhatsAppFreeText(row.template_id, provider.name) && !(await whatsAppServiceWindowOpen(ctx.db, row.recipient_phone))) {
+    log.info({ event: "messaging.free_text.outside_window", code: OUTSIDE_SERVICE_WINDOW, tenantId: row.tenant_id });
+    return { success: false, channelUsed: "whatsapp", error: OUTSIDE_SERVICE_WINDOW, code: OUTSIDE_SERVICE_WINDOW, retryable: false };
+  }
   const buttons = (row.metadata?.buttons as InteractiveButton[] | undefined) ?? [];
   return provider.sendWhatsApp(row.recipient_phone, row.template_id, params, buttons, { signal });
 }

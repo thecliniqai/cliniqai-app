@@ -154,7 +154,7 @@ export function button(id: string): string {
 
 /** A patient's button reply to the conversation's message; `uuid` (the inbound message id) is unique unless given. */
 export function buttonReply(c: Conversation, action: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { uuid: randomUUID(), customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, interactive: button(action), ...extra };
+  return { uuid: randomUUID(), direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, interactive: button(action), ...extra };
 }
 
 export async function visitStatus(visitId: string): Promise<string> {
@@ -260,6 +260,15 @@ export function replyJob(dedupeKey: string): ReplyJob | null {
   if (!line) return null;
   const [id, status, attempts, lastError, ...payload] = line.split("|");
   return { id, status, attempts: Number(attempts), lastError: lastError || null, payload: payload.join("|") };
+}
+
+/**
+ * fix/msg91-webhook-loop (000209): clears the one-unmatched-reply-per-number-per-24-h claims, so a spec that expects a
+ * queued "not found" reply is not refused by an earlier spec's reply to the same synthetic number (spec files run one at
+ * a time: fileParallelism is false).
+ */
+export function resetUnmatchedThrottle(): void {
+  psql("delete from ops.unmatched_reply_throttle");
 }
 
 export function deleteReplyJobs(dedupeKeys: string[]): void {
