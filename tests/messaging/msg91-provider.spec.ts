@@ -57,7 +57,7 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
         body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "rx-token-abc-123" },
+        button_1: { subtype: "url", type: "text", value: "rx-token-abc-123" },
       });
     });
 
@@ -73,7 +73,7 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         body_1: { type: "text", value: "Rahul Sharma" },
         body_2: { type: "text", value: "Complete Blood Count" },
         body_3: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "lab-report-456" },
+        button_1: { subtype: "url", type: "text", value: "lab-report-456" },
       });
     });
 
@@ -92,7 +92,7 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Dr. Suresh Patil" },
         body_4: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "ref-letter-789" },
+        button_1: { subtype: "url", type: "text", value: "ref-letter-789" },
       });
     });
 
@@ -110,7 +110,7 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         body_2: { type: "text", value: "INV-2026-0042" },
         body_3: { type: "text", value: "500" },
         body_4: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "inv-token-0042" },
+        button_1: { subtype: "url", type: "text", value: "inv-token-0042" },
       });
     });
 
@@ -169,7 +169,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         value: "Complete Blood Count",
       });
       expect(components.button_1).toEqual({
-        type: "url",
+        subtype: "url",
+        type: "text",
         value: "lab-abc-123",
       });
     });
@@ -192,7 +193,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         value: "Dr. Kulkarni",
       });
       expect(components.button_1).toEqual({
-        type: "url",
+        subtype: "url",
+        type: "text",
         value: "ref-xyz-789",
       });
     });
@@ -235,7 +237,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         value: "INV-2026-0043",
       });
       expect(components.button_1).toEqual({
-        type: "url",
+        subtype: "url",
+        type: "text",
         value: "rx-123",
       });
     });
