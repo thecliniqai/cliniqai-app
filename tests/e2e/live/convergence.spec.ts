@@ -25,6 +25,21 @@ test.use({ storageState: { cookies: [], origins: [] } });
 const HEARTBEAT_MS = 12_000;
 const badge = (page: Page) => page.locator("[data-live-status]");
 
+/** Joins a throwaway channel from the runner and leaves it: a join is what starts a stopped Realtime tenant (and its replication) again. */
+async function joinOnce(client: ReturnType<typeof getAdminClient>): Promise<void> {
+  const channel = client.channel(`e2e-join-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      channel.subscribe((status) => {
+        if (status === "SUBSCRIBED") resolve();
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") reject(new Error(`runner join: ${status}`));
+      });
+    });
+  } finally {
+    await client.removeChannel(channel);
+  }
+}
+
 interface Pair {
   a: Page;
   b: Page;
@@ -123,6 +138,9 @@ test("@golden delivered: B checks in and A shows it within 2 s with one board re
 });
 
 test("@golden dropped: the broadcast never reaches A (the channel stays joined); A converges when its clock passes 12 s, after one state read and one board read, and rejoins the deaf channel (B-12, 10-P5)", async ({ page, browser }) => {
+  // As in "delivered": two UI sign-ins and two joins take most of 30 s on a loaded machine (a local trace at load 18 on 8 cores: the case had
+  // passed every step at 28 s and its context closed at 31.8 s).
+  test.setTimeout(90_000);
   let drops!: Awaited<ReturnType<typeof dropBroadcastFrames>>;
   const p = await pair(page, browser, async (a) => {
     await a.clock.install();
@@ -136,9 +154,38 @@ test("@golden dropped: the broadcast never reaches A (the channel stays joined);
     const boardReads = countBoardRequests(p.a);
     const stateReads = countStateRequests(p.a);
 
+    const droppedBefore = drops.dropped();
     await p.checkInOnB();
-    // The signal was sent and dropped; give it time to prove it did not arrive, with the clock stopped.
-    await expect.poll(() => drops.dropped(), { timeout: 10_000 }).toBeGreaterThan(0);
+    // The signal was sent and dropped; give it time to prove it did not arrive. (A's installed clock still runs at wall speed: this window must
+    // stay well inside A's 12 s beat.)
+    // CI run 50462761943 (pixel-7): no frame at all reached A's socket in 10 s. The local Realtime stops its tenant connection 10 min after it
+    // started and every 10 min after ("Rebalancing Tenant database connection for a closer region": the CLI's node region is `local`, the tenant's
+    // `us-east-1`), and the replication of realtime.messages stops with it. Joined channels stay SUBSCRIBED; only the next join starts it again,
+    // and a change committed before then is never broadcast. In that run the stop fell on this case's joins, 10 min after the shard's first one:
+    // A's channel was deaf, not dropped. A heard nothing either way, which is what this case is about, but the wait needs a frame. So when none
+    // came in 1.5 s, the runner joins a channel once (which starts a stopped tenant again) and a harmless change of the visit (its length) is made,
+    // again every 1.5 s, until one's frame is dropped on A's socket.
+    const admin = getAdminClient();
+    let minutes = 20;
+    let joined = false;
+    let lastProbe = Date.now();
+    await expect
+      .poll(
+        async () => {
+          if (drops.dropped() === droppedBefore && Date.now() - lastProbe > 1_500) {
+            if (!joined) {
+              joined = true;
+              await joinOnce(admin);
+            }
+            minutes = minutes === 20 ? 25 : 20;
+            await admin.from("visits").update({ estimated_duration_minutes: minutes }).eq("id", p.visitId);
+            lastProbe = Date.now();
+          }
+          return drops.dropped();
+        },
+        { timeout: 8_000, intervals: [250], message: "a signal of the clinic reached A's socket (and was dropped)" },
+      )
+      .toBeGreaterThan(droppedBefore);
     await p.a.waitForTimeout(500);
     await showLane(p.a, "Booked");
     await expect(rowInLane(p.a, "booked", p.name)).toBeVisible();

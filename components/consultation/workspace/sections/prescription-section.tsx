@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type RefObject } from "react";
 import { BookOpen, RotateCcw } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { SuggestionPill } from "@/components/ui/chip-group";
 import { notify } from "@/components/ui/toast";
 import { DoseBuilder, RxEntryRow, type DoseDraft, type RxAddResult, type RxEntryHandle } from "@/components/clinical/rx-entry-row";
 import { RxLineItem } from "@/components/clinical/rx-line-item";
@@ -18,7 +19,7 @@ import { rxBundlesFor, rxFavouritesFor, type AssistContext, type RxAssistEntry }
 import type { PrescriptionItem } from "@/lib/db/types";
 import { lineDuration, MAX_DAYS, MIN_DAYS, type Medicine, type RxLine } from "@/lib/clinical/rx";
 import { cn } from "@/lib/utils";
-import { CHIP_DISABLED, CHIP_INTERACTIVE, CHIP_ITEM, FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
+import { CHIP_DISABLED, CHIP_INTERACTIVE, CHIP_ITEM, FOCUS_RING, SUGGESTION_DISABLED, SUGGESTION_HIT, TRANSITION } from "@/lib/ui/variants";
 import { RxTemplatesSheet } from "../rx-templates-sheet";
 import { allergyMatches, matchText, type AllergyEntry, type AllergyState } from "@/features/prescriptions/allergy";
 import type { RepeatPart, UseRxLines } from "../use-rx-lines";
@@ -434,19 +435,19 @@ export function PrescriptionSection({
                 Your favourites
                 {bundles.length === 0 && <SmartAssistLabel />}
               </p>
-              <ul aria-label="Your favourite medicines" className="flex flex-wrap items-center gap-1.5">
+              <ul aria-label="Your favourite medicines" className="flex flex-wrap items-center">
                 {favourites.map((f) => {
                   const meta = f.usual ? [f.usual.dosage, f.usual.duration].filter(Boolean).join(" · ") : "";
                   return (
-                    <li key={f.name}>
+                    <li key={f.name} className="max-w-full">
+                      {/* CLQ-27: a suggestion pill; tapping adds the medicine and the pill leaves the row. */}
                       <button
                         type="button"
                         disabled={rx.busy}
                         onClick={() => void addEntries([f])}
-                        className={cn(TILE_CLASS, rx.busy ? CHIP_DISABLED : CHIP_INTERACTIVE.tile)}
+                        className={cn(SUGGESTION_HIT, rx.busy ? SUGGESTION_DISABLED : CHIP_INTERACTIVE.suggestion)}
                       >
-                        <span>{f.name}</span>
-                        {meta && <small className="text-caption font-normal tabular-nums text-fg-muted">{meta}</small>}
+                        <SuggestionPill label={f.name} meta={meta || undefined} />
                       </button>
                     </li>
                   );

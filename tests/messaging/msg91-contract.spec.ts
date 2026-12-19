@@ -234,7 +234,7 @@ describe("MSG91 request shape", () => {
     expect(url).toBe(BULK);
     expect(authkey).toBe(AUTH);
     const components = buildPositionalComponents("prescription_ready", params);
-    expect(components).toHaveProperty("button_1", expect.objectContaining({ type: "url", value: "synthetic-token-1" }));
+    expect(components).toHaveProperty("button_1", { subtype: "url", type: "text", value: "synthetic-token-1" });
     expect(body).toEqual({
       integrated_number: "synthetic-sender",
       content_type: "template",

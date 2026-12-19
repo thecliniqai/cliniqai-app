@@ -16,7 +16,9 @@ export interface TemplatePositionalConfig {
 }
 
 export interface ComponentItem {
-  type: "text" | "url";
+  type: "text";
+  /** Only on a dynamic URL button (`button_1`): MSG91's `subtype`, always "url". */
+  subtype?: "url";
   value: string;
 }
 
@@ -310,8 +312,11 @@ export function buildPositionalComponents(
   if (config.button_1) {
     const rawButtonVal = resolveParameterValue(config.button_1, params);
     const token = extractUrlToken(rawButtonVal ? String(rawButtonVal) : "");
+    // MSG91 bulk API: a dynamic URL button is `{ subtype: "url", type: "text", value }`. Meta rejects
+    // `type: "url"` (parameter type enum, error 100), so every button template failed on 2026-12-19.
     components.button_1 = {
-      type: "url",
+      subtype: "url",
+      type: "text",
       value: token,
     };
   }

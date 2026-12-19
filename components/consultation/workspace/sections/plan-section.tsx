@@ -110,7 +110,7 @@ export function PlanSection(props: PlanSectionProps) {
         <UsualNote shown={investigationTiles.some((t) => t.usual)} diagnosis={usual?.diagnosis} />
         <ChipGroup
           type="multiple"
-          variant="tile"
+          variant="suggestion"
           aria-label="Investigations advised"
           className="mb-3"
           disabled={readOnly}

@@ -180,7 +180,7 @@ export function ExaminationSection({ specialty, specialtyData, readOnly, complai
         </p>
         <ChipGroup
           type="single"
-          variant="tile"
+          variant="suggestion"
           aria-label="Examination template"
           disabled={readOnly}
           value={selectedId}
@@ -297,7 +297,7 @@ export function ExaminationSection({ specialty, specialtyData, readOnly, complai
           <p className="mb-2 text-label font-semibold text-fg-secondary">General signs · tap any that are present</p>
           <ChipGroup
             type="multiple"
-            variant="tile"
+            variant="suggestion"
             abnormal
             aria-label="General signs"
             disabled={readOnly}
