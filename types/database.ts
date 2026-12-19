@@ -3732,6 +3732,7 @@ export type Database = {
           created_at: string;
           default_consultation_fee: number | null;
           default_followup_fee: number | null;
+          doctor_bill_items_enabled: boolean;
           drug_license_no: string | null;
           email: string | null;
           gstin: string | null;
@@ -3761,6 +3762,7 @@ export type Database = {
           created_at?: string;
           default_consultation_fee?: number | null;
           default_followup_fee?: number | null;
+          doctor_bill_items_enabled?: boolean;
           drug_license_no?: string | null;
           email?: string | null;
           gstin?: string | null;
@@ -3789,6 +3791,7 @@ export type Database = {
           created_at?: string;
           default_consultation_fee?: number | null;
           default_followup_fee?: number | null;
+          doctor_bill_items_enabled?: boolean;
           drug_license_no?: string | null;
           email?: string | null;
           gstin?: string | null;

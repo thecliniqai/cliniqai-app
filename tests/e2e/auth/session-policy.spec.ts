@@ -66,6 +66,9 @@ for (const [label, shift] of [
 test("a session inside both limits (13 days old, refreshed 6 days ago) keeps working after a refresh", async ({ page, context }) => {
   test.setTimeout(90_000);
   const { owner } = await ownClinic(page, "SessionPolicyOk");
+  // Leave the app first, as the two tests above: the sign-in lands on Today in a new document (CLQ-6), whose own work after the cookie rewrite
+  // (its session check and refresh) can abort the navigation under test (CI run 50476767993, pixel-7: page.goto net::ERR_ABORTED, passed on retry).
+  await page.goto("about:blank");
   expect(timeTravelSessions(owner.userId, { createdDaysAgo: 13, refreshedDaysAgo: 6 })).toBeGreaterThanOrEqual(1);
   await expireAccessToken(context);
   await page.goto("/patients");
