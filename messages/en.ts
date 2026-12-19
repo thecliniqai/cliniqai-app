@@ -102,6 +102,18 @@ export const en = {
       // CLQ-14 (AUTH §3.1, PO 2026-12-10): the password sign-in after the code did not go through.
       sign_in_needed: "Your account is ready. Sign in with your new password to continue setting up your clinic.",
       sign_in_continue: "Sign in to continue",
+      // CLQ-22 (PO 2026-12-19, D1-D4): the onboarding shell's rail beside the form (from 720 px); one line on phones. The step names
+      // come from `onboarding.steps`. Only what the next screens do; the trial line is hedged (eligibility).
+      rail_steps_label: "After you create your account",
+      rail_next_lead: "Next:",
+      rail_next: "four short steps to set up your clinic.",
+      rail_aside_title: "Good to know",
+      rail_aside: [
+        "We email an {digits}-digit code to confirm your address.",
+        "You will need a UPI app or a card for AutoPay.",
+        "If you qualify for the 14-day free trial, nothing is charged before it ends.",
+      ],
+      rail_foot: "Clinic owners only. Staff join through an invitation.",
     },
   },
   // V2-05 05-10b (SUB-02, SUB §7.2 item 3): the functional locked and onboarding pages (styled in V2-13b, SUB-08).

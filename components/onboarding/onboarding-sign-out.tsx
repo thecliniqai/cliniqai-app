@@ -29,7 +29,7 @@ export function OnboardingSignOut({ className }: { className?: string }) {
         type="submit"
         aria-disabled={pending || undefined}
         className={cn(
-          "inline-flex min-h-control items-center rounded-sm px-1 text-body-sm font-medium text-fg-secondary hover:text-fg hover:underline focus-visible:focus-ring lg:px-0 lg:text-label",
+          "inline-flex min-h-control items-center rounded-sm px-1 text-body-sm font-medium text-fg-secondary hover:text-fg hover:underline focus-visible:focus-ring min-[45rem]:px-0 min-[45rem]:text-label",
         )}
       >
         {en.subscription.sign_out}
