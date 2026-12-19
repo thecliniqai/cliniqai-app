@@ -315,7 +315,7 @@ export function DiagnosisSection({
           </p>
           <ChipGroup
             type="multiple"
-            variant="tile"
+            variant="suggestion"
             aria-label="Likely diagnoses"
             disabled={disabled}
             value={[]}
@@ -332,7 +332,7 @@ export function DiagnosisSection({
           </p>
           <ChipGroup
             type="multiple"
-            variant="tile"
+            variant="suggestion"
             aria-label="Your recent diagnoses"
             disabled={disabled}
             value={[]}
@@ -346,7 +346,7 @@ export function DiagnosisSection({
           <p className="mb-2 text-label font-semibold text-fg-secondary">Quick OPD diagnoses · {specialty.replace("_", " ")}</p>
           <ChipGroup
             type="multiple"
-            variant="tile"
+            variant="suggestion"
             aria-label="Quick OPD diagnoses"
             disabled={disabled}
             value={diagnoses.map((d) => d.diagnosis_name).filter((n) => quick.some((q) => q.name.toLowerCase() === n.toLowerCase()))}

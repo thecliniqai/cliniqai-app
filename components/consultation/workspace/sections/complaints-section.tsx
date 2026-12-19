@@ -98,7 +98,7 @@ export function ComplaintsSection({
           </p>
           <ChipGroup
             type="multiple"
-            variant="tile"
+            variant="suggestion"
             aria-label="Complaints"
             // Tapping adds the complaint and the tile leaves the group: the group never holds a selection of its own.
             value={[]}
