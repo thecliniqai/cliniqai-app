@@ -1,7 +1,8 @@
 /**
  * Job kind `message.reply_unmatched` (V2-04 04-03c; P0-12, R-25, T-04-10, T-04-16). The bot reply to an inbound
  * WhatsApp sender no patient matches: a tenant-less job `{ to, template_id }` created by
- * `public.enqueue_unmatched_reply_system` (migration 000037), one per inbound event (its dedupe key). There is no
+ * `public.enqueue_unmatched_reply_system` (migration 000037; 000209: at most one per number per 24 h), one per inbound
+ * event (its dedupe key). There is no
  * delivery row; the database erases the phone (`payload := {"redacted": true}`) as soon as the job leaves
  * pending/running, whatever the outcome.
  *
@@ -10,8 +11,10 @@
  * failure → retry with the runner's backoff (3 attempts). Results carry codes only, never the number.
  */
 import { z } from "zod";
-import { errorTag } from "@/lib/log";
+import { errorTag, log } from "@/lib/log";
+import { OUTSIDE_SERVICE_WINDOW, whatsAppServiceWindowOpen } from "@/lib/messaging/service-window";
 import { getMessagingProvider } from "@/lib/messaging";
+import { BOT_REPLY_COPY } from "@/lib/messaging/bot-replies";
 import type { MessagingProvider, MessagingSendResult } from "@/lib/messaging/types";
 import type { HandlerResult, JobHandler } from "../types";
 
@@ -19,10 +22,7 @@ export const MESSAGE_REPLY_UNMATCHED_KIND = "message.reply_unmatched";
 
 /** The copy of each unmatched-sender template (unchanged from the inbound route's former direct send). */
 export const UNMATCHED_REPLY_PARAMS: Record<"bot_not_found", Record<string, string>> = {
-  bot_not_found: {
-    message:
-      "We could not find an upcoming scheduled appointment for this phone number. For assistance, please call the clinic directly.",
-  },
+  bot_not_found: { message: BOT_REPLY_COPY.bot_not_found },
 };
 
 const PAYLOAD = z
@@ -50,6 +50,12 @@ export function createMessageReplyUnmatchedHandler(
     // Provider calls are bounded at 10 s (MESSAGING_PROVIDER_TIMEOUT_MS) and also abort on this signal.
     maxDurationMs: 12_000,
     async run(_job, payload, ctx): Promise<HandlerResult> {
+      // fix/msg91-webhook-loop (000209): this reply is free text, so only inside the recipient's 24 h customer-service
+      // window (checked again at send time: the job may run later than it was queued). Dropped unsent otherwise.
+      if (!(await whatsAppServiceWindowOpen(ctx.db, payload.to))) {
+        log.info({ event: "messaging.free_text.outside_window", code: OUTSIDE_SERVICE_WINDOW });
+        return { outcome: "dead", code: OUTSIDE_SERVICE_WINDOW };
+      }
       let result: MessagingSendResult;
       try {
         result = await providerFor().sendWhatsApp(

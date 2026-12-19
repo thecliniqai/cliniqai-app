@@ -373,6 +373,10 @@ column ops.storage_deletions.path text not_null=t default=- identity=- generated
 column ops.storage_deletions.reason text not_null=t default=- identity=- generated=-
 column ops.storage_deletions.status text not_null=t default='pending'::text identity=- generated=-
 column ops.storage_deletions.tenant_id uuid not_null=f default=- identity=- generated=-
+column ops.unmatched_reply_throttle.last_reply_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column ops.unmatched_reply_throttle.recipient_hash bytea not_null=t default=- identity=- generated=-
+column ops.whatsapp_service_window.last_inbound_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column ops.whatsapp_service_window.recipient_hash bytea not_null=t default=- identity=- generated=-
 column private.command_hash_key.id smallint not_null=t default=- identity=- generated=-
 column private.command_hash_key.key bytea not_null=t default=- identity=- generated=-
 column private.command_results.actor_id uuid not_null=f default=- identity=- generated=-
@@ -1549,6 +1553,10 @@ constraint ops.storage_deletions.storage_deletions_path_check CHECK (((char_leng
 constraint ops.storage_deletions.storage_deletions_pkey PRIMARY KEY (id)
 constraint ops.storage_deletions.storage_deletions_reason_check CHECK ((reason ~ '^[a-z0-9_.:-]{1,64}$'::text))
 constraint ops.storage_deletions.storage_deletions_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'done'::text, 'failed'::text])))
+constraint ops.unmatched_reply_throttle.unmatched_reply_throttle_pkey PRIMARY KEY (recipient_hash)
+constraint ops.unmatched_reply_throttle.unmatched_reply_throttle_recipient_hash_check CHECK ((octet_length(recipient_hash) = 32))
+constraint ops.whatsapp_service_window.whatsapp_service_window_pkey PRIMARY KEY (recipient_hash)
+constraint ops.whatsapp_service_window.whatsapp_service_window_recipient_hash_check CHECK ((octet_length(recipient_hash) = 32))
 constraint private.command_hash_key.command_hash_key_id_check CHECK ((id = 1))
 constraint private.command_hash_key.command_hash_key_key_check CHECK ((octet_length(key) = 32))
 constraint private.command_hash_key.command_hash_key_pkey PRIMARY KEY (id)
@@ -2706,7 +2714,7 @@ function public.defer_job(p_id uuid, p_lease_token uuid, p_error_code text, p_re
 function public.enabled_specialties() returns text[] lang=sql security_definer=f volatility=s config=search_path="" body_md5=fc2c8bdc2440314cb4b45249d6cdd12e
 function public.enqueue_message(p_tenant_id uuid, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=66bbcc456fd28a9a1908524f486d8ead
 function public.enqueue_message_system(p_system_actor text, p_patient_id uuid, p_visit_id uuid, p_channel text, p_message_type text, p_template_id text, p_template_params jsonb, p_recipient_phone text, p_recipient_user_id uuid, p_metadata jsonb, p_run_at timestamp with time zone, p_dedupe_key text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=4770e6d76cbf4b8e43ec30b25c7cd5ad
-function public.enqueue_unmatched_reply_system(p_system_actor text, p_to text, p_template_id text, p_dedupe_key text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=a6fedc4c763a7d5fa2ee031f41948cde
+function public.enqueue_unmatched_reply_system(p_system_actor text, p_to text, p_template_id text, p_dedupe_key text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=46eb0455926eb4f943e4b9bfb8e2a7d6
 function public.enqueue_walk_in(p_tenant_id uuid, p_patient_id uuid, p_new_patient jsonb, p_doctor_id uuid, p_priority text, p_client_request_id uuid, p_reason text, p_duration_minutes integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6e5069263fcbb67103fbcce9ba81f40e
 function public.enqueue_webhook_event(p_tenant_id uuid, p_event_type text, p_subject_id uuid, p_subscription_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e2e07e8a190c641bad7ff81ee18db4fd
 function public.enqueue_webhook_event_system(p_system_actor text, p_event_type text, p_subject_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=9f64efd50a5521effcf80061d1428ae7
@@ -2881,6 +2889,8 @@ function public.webhook_delivery_claim(p_id uuid) returns TABLE(id uuid, tenant_
 function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_status_code integer, p_error_code text, p_duration_ms integer, p_retryable boolean) returns TABLE(new_status text, next_retry_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=cdd25042f6bc5f0539b0ca8d7d361f3f
 function public.webhook_secret_rotate(p_tenant_id uuid, p_subscription_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=f822841b05ea810664a037e04701cf38
 function public.webhook_subscription_create(p_tenant_id uuid, p_endpoint_url text, p_event_types text[]) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=71dd399330dce84987182a99346263c5
+function public.whatsapp_service_window_open(p_to text) returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=a72143b9756aea27aff0223617ed2017
+function public.whatsapp_service_window_record(p_from text) returns void lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=2b340f6ed82341b2950172300177991a
 grant column public.api_keys.created_at SELECT to authenticated
 grant column public.api_keys.created_by SELECT to authenticated
 grant column public.api_keys.expires_at SELECT to authenticated
@@ -3487,6 +3497,8 @@ grant function public.webhook_delivery_claim(p_id uuid) EXECUTE to service_role
 grant function public.webhook_delivery_finish(p_id uuid, p_success boolean, p_status_code integer, p_error_code text, p_duration_ms integer, p_retryable boolean) EXECUTE to service_role
 grant function public.webhook_secret_rotate(p_tenant_id uuid, p_subscription_id uuid) EXECUTE to authenticated
 grant function public.webhook_subscription_create(p_tenant_id uuid, p_endpoint_url text, p_event_types text[]) EXECUTE to authenticated
+grant function public.whatsapp_service_window_open(p_to text) EXECUTE to service_role
+grant function public.whatsapp_service_window_record(p_from text) EXECUTE to service_role
 grant schema authz USAGE to authenticated
 grant schema authz USAGE to service_role
 grant schema billing_internal USAGE to service_role
@@ -4159,6 +4171,10 @@ index ops.settings_pkey CREATE UNIQUE INDEX settings_pkey ON ops.settings USING 
 index ops.storage_deletions_bucket_path_key CREATE UNIQUE INDEX storage_deletions_bucket_path_key ON ops.storage_deletions USING btree (bucket, path)
 index ops.storage_deletions_pending CREATE INDEX storage_deletions_pending ON ops.storage_deletions USING btree (created_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text]))
 index ops.storage_deletions_pkey CREATE UNIQUE INDEX storage_deletions_pkey ON ops.storage_deletions USING btree (id)
+index ops.unmatched_reply_throttle_last_reply_at CREATE INDEX unmatched_reply_throttle_last_reply_at ON ops.unmatched_reply_throttle USING btree (last_reply_at)
+index ops.unmatched_reply_throttle_pkey CREATE UNIQUE INDEX unmatched_reply_throttle_pkey ON ops.unmatched_reply_throttle USING btree (recipient_hash)
+index ops.whatsapp_service_window_last_inbound_at CREATE INDEX whatsapp_service_window_last_inbound_at ON ops.whatsapp_service_window USING btree (last_inbound_at)
+index ops.whatsapp_service_window_pkey CREATE UNIQUE INDEX whatsapp_service_window_pkey ON ops.whatsapp_service_window USING btree (recipient_hash)
 index private.command_hash_key_pkey CREATE UNIQUE INDEX command_hash_key_pkey ON private.command_hash_key USING btree (id)
 index private.command_results_created_at_idx CREATE INDEX command_results_created_at_idx ON private.command_results USING btree (created_at)
 index private.command_results_pkey CREATE UNIQUE INDEX command_results_pkey ON private.command_results USING btree (tenant_id, client_request_id)
@@ -4660,6 +4676,8 @@ relation ops.rum_overflow kind=r rls=t force_rls=f
 relation ops.rum_user_daily kind=r rls=t force_rls=f
 relation ops.settings kind=r rls=t force_rls=f
 relation ops.storage_deletions kind=r rls=f force_rls=f
+relation ops.unmatched_reply_throttle kind=r rls=t force_rls=f
+relation ops.whatsapp_service_window kind=r rls=t force_rls=f
 relation private.command_hash_key kind=r rls=t force_rls=f
 relation private.command_results kind=r rls=t force_rls=f
 relation private.idempotency_keys kind=r rls=t force_rls=f

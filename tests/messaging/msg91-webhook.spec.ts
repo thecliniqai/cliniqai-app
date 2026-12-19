@@ -19,6 +19,7 @@ import {
   deleteReplyJobs,
   keyFor,
   messageJobCount,
+  resetUnmatchedThrottle,
   replyJob,
   postMsg91,
   seedConversation,
@@ -133,6 +134,7 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
       process.env = { ...originalEnv };
       useWebhookSecret();
       providerFactory = vi.spyOn(messagingModule, "getMessagingProvider");
+      resetUnmatchedThrottle();
     });
     afterEach(() => {
       expect(providerFactory).not.toHaveBeenCalled();
@@ -172,6 +174,7 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
         await seedTenantSubscription(c.tenantId, { status: "expired" });
         const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
         for (const action of ["btn_cancel", "btn_confirm"]) {
+          resetUnmatchedThrottle(); // 000209: one unmatched reply per number per 24 h; each action is checked on its own.
           const body = track(buttonReply(c, action));
           expect(await postMsg91(body)).toEqual(OK);
           const replyKey = `bot:${keyFor(body)}:bot_not_found`;
@@ -208,7 +211,7 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
         const c = await seedConversation("unit-gate");
         const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
         expect(
-          await postMsg91(track({ uuid: crypto.randomUUID(), customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text }))
+          await postMsg91(track({ uuid: crypto.randomUUID(), direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text }))
         ).toEqual(OK);
         expect(cancelSpy).not.toHaveBeenCalled();
         expect(await visitStatus(c.visitId)).toBe("booked");
@@ -219,7 +222,7 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
     describe("4. Conversational Auto-Triage & Receptionist Alerting (D-05)", () => {
       it("a conversational reply queues the polite triage reply and creates one system-category alert", async () => {
         const c = await seedConversation("unit-triage");
-        const body = track({ uuid: crypto.randomUUID(), customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Can I come at 4pm?" });
+        const body = track({ uuid: crypto.randomUUID(), direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Can I come at 4pm?" });
         expect(await postMsg91(body)).toEqual(OK);
         expect((await botReplies(c.visitId)).map((r) => [r.templateId, r.recipient])).toEqual([["conversational_triage", c.phone]]);
         const { data } = await getAdminClient()
@@ -309,7 +312,7 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
       }
 
       const inboundJson = JSON.stringify({
-        customerNumber: "919876543210",
+        direction: "0", customerNumber: "919876543210",
         interactive: JSON.stringify({
           button_reply: { id: "btn_confirm", title: "Confirm" },
         }),
@@ -322,15 +325,10 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
       }
     });
 
-    it("reads only the request body (no query-string fallback) and tolerates non-object JSON", () => {
-      const empty = parseMsg91Payload("");
-      expect(empty.type).toBe("inbound");
-      if (empty.type === "inbound") {
-        expect(empty.from).toBe("");
-        expect(empty.replyMsgId).toBeUndefined();
-        expect(empty.action).toBe("unhandled");
-      }
-      expect(() => parseMsg91Payload("null")).not.toThrow();
+    it("reads only the request body and ignores an empty or non-object body (never inbound)", () => {
+      expect(parseMsg91Payload("")).toEqual({ type: "ignored", reason: "unknown_shape" });
+      expect(parseMsg91Payload("null")).toEqual({ type: "ignored", reason: "unknown_shape" });
+      expect(parseMsg91Payload("[1,2]")).toEqual({ type: "ignored", reason: "unknown_shape" });
     });
 
     it("parses interactive button click vs conversational text strictly", () => {

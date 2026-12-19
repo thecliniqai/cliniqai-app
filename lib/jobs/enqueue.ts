@@ -253,7 +253,10 @@ export interface UnmatchedReplyInput {
  * `message.reply_unmatched` job `{ to, template_id }` with no delivery row; the database erases its phone when the job
  * finishes. Returns the job id (the existing one for a repeated key).
  */
-export async function enqueueUnmatchedReplyAsSystem(db: AnyDb, input: UnmatchedReplyInput): Promise<{ jobId: string }> {
+export async function enqueueUnmatchedReplyAsSystem(
+  db: AnyDb,
+  input: UnmatchedReplyInput
+): Promise<{ jobId: string; skipped: false } | { jobId: null; skipped: true }> {
   const { data, error } = await db.rpc("enqueue_unmatched_reply_system", {
     p_system_actor: "system:messaging_webhook",
     p_to: input.to,
@@ -261,6 +264,8 @@ export async function enqueueUnmatchedReplyAsSystem(db: AnyDb, input: UnmatchedR
     p_dedupe_key: input.dedupeKey,
   });
   if (error) throw new EnqueueError(mapDbError(error as DbErrorLike, MESSAGES));
+  // 000209: NULL = nothing queued (the number's 24 h service window is closed, or it had an unmatched reply in the last 24 h).
+  if (data === null) return { jobId: null, skipped: true };
   if (typeof data !== "string") throw new EnqueueError(mapDbError(null, MESSAGES));
-  return { jobId: data };
+  return { jobId: data, skipped: false };
 }

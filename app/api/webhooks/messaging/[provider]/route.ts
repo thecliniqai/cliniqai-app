@@ -15,6 +15,9 @@ import {
   verifyMsg91WebhookSecret,
   type Msg91WebhookEvent,
 } from "@/lib/messaging/webhook-helpers";
+import { BOT_RESCHEDULE_LINK_PREFIX, BOT_REPLY_COPY } from "@/lib/messaging/bot-replies";
+import { recordWhatsAppInbound } from "@/lib/messaging/service-window";
+import { serverEnv } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -36,6 +39,11 @@ import { getRequestId } from "@/lib/log/request-id";
  *   records its callback key (`metadata.cancel_source_key`), replies carry `bot:<key>:<template>` and front-desk notes
  *   carry `metadata.inbound_key`.
  * - Delivery reports go through `communication_queue_apply_dlr` (monotonic status + audit row in one transaction).
+ * - fix/msg91-webhook-loop (2026-12-19): only a positively identified inbound message (MSG91 `direction` "0", a sender,
+ *   content, addressed to our integrated number) reaches the bot. Status callbacks for our own messages (direction "1",
+ *   eventName sent / delivered / read / failed) are delivery reports, and any other shape is ignored (200, a machine code
+ *   in the log). Before, a `failed` callback for the bot's own reply read as a patient message and queued another reply,
+ *   every runner pass. The unmatched reply is also limited to one per number per 24 h in the database.
  * - No bot reply is sent here: replies are queued (`enqueueMessageAsSystem`, visible in the communication log, or
  *   `enqueueUnmatchedReplyAsSystem` for a sender no patient matches) and the job runner sends them.
  */
@@ -53,9 +61,11 @@ async function handleMsg91Webhook(req: NextRequest) {
   }
 
   const rawBody = await req.text();
-  const event = parseMsg91Payload(rawBody);
-  if (event.type === "inbound" && !event.from) {
-    return NextResponse.json({ ok: false }, { status: 400 });
+  const event = parseMsg91Payload(rawBody, { integratedNumber: ourIntegratedNumber() });
+  if (event.type === "ignored") {
+    // Answered 200 so MSG91 neither retries nor pauses the webhook; nothing is read or written. Code only, no payload.
+    log.info({ event: "messaging.inbound.ignored", code: event.reason, requestId: await getRequestId() });
+    return OK();
   }
   const key = inboundDedupeKey(event, rawBody);
   // A delivery report without a request id, or with a status nothing acts on, has no effect to protect.
@@ -84,6 +94,12 @@ async function handleMsg91Webhook(req: NextRequest) {
   }
 
   try {
+    if (event.type === "inbound") {
+      // A real customer message opens the 24 h window in which free-text replies may go to this number (000209). A
+      // status callback never reaches here. A failure throws: the callback is processed again.
+      const sender = toIndianMobileE164FromInternational(event.from);
+      if (sender) await recordWhatsAppInbound(supabase, sender);
+    }
     const outcome = event.type === "dlr" ? await applyDeliveryReport(supabase, event) : await handleInboundAction(supabase, event, key);
     await finish(supabase, key, outcome);
     return OK();
@@ -96,6 +112,16 @@ async function handleMsg91Webhook(req: NextRequest) {
       log.error({ event: "messaging.inbound.finish_failed", code: errorTag(finishErr), requestId });
     }
     return NextResponse.json({ ok: false }, { status: 500 });
+  }
+}
+
+/** Our WhatsApp sender number (the provider's own fallback order); unset → the parser skips the recipient check. */
+function ourIntegratedNumber(): string | undefined {
+  try {
+    const env = serverEnv();
+    return env.MSG91_INTEGRATED_NUMBER || env.MSG91_SENDER_ID || undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -386,11 +412,13 @@ async function handleInboundAction(
     const to = toIndianMobileE164FromInternational(from);
     if (!to) return "ignored";
     try {
-      await enqueueUnmatchedReplyAsSystem(supabase, {
+      const queued = await enqueueUnmatchedReplyAsSystem(supabase, {
         to,
         templateId: "bot_not_found",
         dedupeKey: `bot:${key}:bot_not_found`,
       });
+      // Only inside the number's service window, and one per number per 24 h (in the enqueue's own transaction).
+      if (queued.skipped) log.info({ event: "messaging.inbound_bot_not_found.skipped", requestId: await getRequestId() });
     } catch (err) {
       log.error({ event: "messaging.inbound_bot_not_found.failed", code: errorTag(err), requestId: await getRequestId() });
       if (!isPermanentEnqueueRefusal(err)) throw err;
@@ -446,7 +474,7 @@ async function handleInboundAction(
 
     await queueReply(supabase, key, appointment, replyTo, "appointment_confirmed_ack", {
       patient_name: patientName,
-      message: `Thank you! Your appointment has been confirmed. We look forward to seeing you.`,
+      message: BOT_REPLY_COPY.appointment_confirmed_ack,
     });
     return "processed";
   }
@@ -478,7 +506,7 @@ async function handleInboundAction(
 
     await queueReply(supabase, key, appointment, replyTo, "appointment_cancelled_ack", {
       patient_name: patientName,
-      message: "Your appointment has been cancelled. If you would like to book again in the future, please contact us.",
+      message: BOT_REPLY_COPY.appointment_cancelled_ack,
     });
     return "processed";
   }
@@ -549,7 +577,7 @@ async function handleRescheduleOrTriage(
     if (rescheduleUrl) {
       await queueReply(supabase, key, appointment, replyTo, "appointment_reschedule_link", {
         patient_name: patientName,
-        message: `To pick a new appointment time that works best for you, please tap this link: ${rescheduleUrl}`,
+        message: `${BOT_RESCHEDULE_LINK_PREFIX} ${rescheduleUrl}`,
       });
     }
     return "processed";
@@ -565,8 +593,7 @@ async function handleRescheduleOrTriage(
   });
 
   await queueReply(supabase, key, appointment, replyTo, "conversational_triage", {
-    message:
-      "Thank you for contacting us. We have received your message and our reception desk will assist you shortly. For urgent care, please call the clinic directly.",
+    message: BOT_REPLY_COPY.conversational_triage,
   });
   return "processed";
 }
