@@ -45,7 +45,12 @@ test("@golden 13C-04: owner deletion request; admin dry run, typed approval, pur
     await form.getByLabel("Type the clinic name to confirm").fill(owner.tenantName);
     await form.getByRole("button", { name: "Delete clinic" }).click();
     await completePasswordReauth(device.page, seededUserPassword());
-    await expect.poll(() => psql(`select count(*) from public.tenant_deletion_requests where tenant_id = '${owner.tenantId}'`)[0]).toBe("1");
+    // Access ends at once: the app itself reloads into the locked page (CI 50475218005, iphone-15 "page.goto: WebKit encountered an
+    // internal error": the app's own navigation never ran and the spec's goto, fired on the database poll, raced the app's in-flight
+    // refresh fetch). Wait for the app's navigation to land, then prove a fresh load of /settings/plan is redirected by the server too.
+    await device.page.waitForURL((url) => url.pathname === "/billing/locked");
+    await expect(device.page.locator('[data-delete-clinic="requested"]')).toBeVisible();
+    expect(psql(`select count(*) from public.tenant_deletion_requests where tenant_id = '${owner.tenantId}'`)).toEqual(["1"]);
     expect(psql(`select status || ':' || (purge_at > now() + interval '6 days')::text from public.tenant_subscriptions where tenant_id = '${owner.tenantId}'`)).toEqual([
       "expired:true",
     ]);
