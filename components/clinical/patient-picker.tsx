@@ -19,7 +19,8 @@ import { rum } from "@/lib/observability/rum/collector";
  *
  * The search is the caller's (`search(query)`): the gallery filters a synthetic in-memory list, 06-04b's palette calls
  * the server's projection (id, name, age/sex, last four digits). The list opens only while there is a query (never on
- * page load) and scrolls itself, never the page.
+ * page load) and scrolls itself, never the page. Below 768 px the list is in the flow (CLQ-25: an overlay was clipped at the bottom drawer's edge,
+ * behind the Android keyboard); from 768 px it overlays what follows the field.
  *
  * 06-09c (M-PICKER, IND M-3): results are keyed to the query that produced them and shown only while the field still
  * holds that query, so Enter can never act on an older query's patient (type "98765", see two rows, type "4" and
@@ -151,7 +152,12 @@ export function PatientPicker({
           className={cn(CONTROL_BASE, "h-full min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 outline-none")}
         />
       </div>
-      <div hidden={!listOpen} className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-border bg-surface shadow-popover">
+      {/* CLQ-25: below 768 px (the bottom drawer) the list is in the flow, so the drawer grows to hold it and "Register as new patient" sits directly under
+          the field, above the keyboard. As an overlay it was clipped at the drawer's edge, behind the Android keyboard. From 768 px it overlays as before. */}
+      <div
+        hidden={!listOpen}
+        className="mt-1 overflow-hidden rounded-lg border border-border bg-surface shadow-popover md:absolute md:inset-x-0 md:top-full md:z-20"
+      >
         {loading && <CommandLoading label="Searching patients…" />}
         {failed && (
           <p role="alert" className="px-3 py-2.5 text-body-sm text-danger-fg" data-picker-failed="">

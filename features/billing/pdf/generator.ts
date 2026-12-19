@@ -329,23 +329,17 @@ export async function receiptArchived(ctx: ServiceContext, invoiceId: string): P
  * Public share-link path only (`features/sharing/system.ts` `renderSharedReceiptPdf`: the invoice id and tenant come
  * from a valid invoice token via the `share_token_object` RPC, 000020). There is no acting user,
  * so no audit row is written (the old code attempted one with actor "system", which never satisfied the uuid
- * column).
+ * column). CLQ-26 (D-12): rendered on demand and NOT uploaded; the link never serves the stored copy, and an unauthenticated view must not write
+ * to Storage.
  */
-export async function compileAndGenerateReceiptPdf(
+export async function compileAndRenderSharedReceiptPdf(
   invoiceIdOrVisitId: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
   tenantId: string
-): Promise<{ payload: ReceiptPdfPayload; buffer: Buffer; storagePath: string; signedUrl: string } | null> {
+): Promise<Buffer | null> {
   const payload = await compileReceiptPayload(supabase, tenantId, invoiceIdOrVisitId);
   if (!payload) return null;
-  const res = await renderAndArchiveReceipt(supabase, payload);
-
-  return {
-    payload,
-    buffer: res.buffer,
-    storagePath: res.storagePath,
-    signedUrl: res.signedUrl,
-  };
+  return renderReceiptBuffer(payload);
 }
 
