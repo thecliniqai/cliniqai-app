@@ -266,3 +266,91 @@ export function pdfInfo(pdf: Buffer): { title: string | null; creationDate: stri
   };
   return { title: ref("Title"), creationDate: ref("CreationDate"), modDate: ref("ModificationDate") };
 }
+
+/** One TrueType table directory entry: offset and length in the font program. */
+function sfntTables(font: Buffer): Map<string, { offset: number; length: number }> {
+  const tables = new Map<string, { offset: number; length: number }>();
+  const count = font.readUInt16BE(4);
+  for (let i = 0; i < count; i++) {
+    const at = 12 + 16 * i;
+    tables.set(font.toString("latin1", at, at + 4), { offset: font.readUInt32BE(at + 8), length: font.readUInt32BE(at + 12) });
+  }
+  return tables;
+}
+
+/**
+ * Why glyph `gid` of a TrueType font program draws nothing, or null when it has an outline: an empty or out-of-range `glyf` entry, no contours, an
+ * empty or out-of-font bounding box, or (simple glyphs) contour end points that do not fit the entry. A composite glyph (negative contour count) is
+ * checked by its entry and bounding box only, not by its components.
+ */
+function glyphOutlineProblem(font: Buffer, gid: number): string | null {
+  const t = sfntTables(font);
+  const head = t.get("head");
+  const loca = t.get("loca");
+  const glyf = t.get("glyf");
+  const maxp = t.get("maxp");
+  if (!head || !loca || !glyf || !maxp) return "font program has no head/loca/glyf/maxp table";
+  const numGlyphs = font.readUInt16BE(maxp.offset + 4);
+  if (gid >= numGlyphs) return `glyph ${gid} is beyond numGlyphs ${numGlyphs}`;
+  const longLoca = font.readInt16BE(head.offset + 50) === 1;
+  const locaAt = (i: number) => (longLoca ? font.readUInt32BE(loca.offset + 4 * i) : font.readUInt16BE(loca.offset + 2 * i) * 2);
+  if ((gid + 2) * (longLoca ? 4 : 2) > loca.length) return `glyph ${gid} is beyond the loca table`;
+  const start = locaAt(gid);
+  const end = locaAt(gid + 1);
+  if (end - start < 10) return `glyph ${gid} has an empty glyf entry (${end - start} bytes)`;
+  if (end > glyf.length) return `glyph ${gid} lies outside the glyf table`;
+  const at = glyf.offset + start;
+  const contours = font.readInt16BE(at);
+  const [xMin, yMin, xMax, yMax] = [2, 4, 6, 8].map((o) => font.readInt16BE(at + o));
+  const unitsPerEm = font.readUInt16BE(head.offset + 18);
+  if (contours === 0) return `glyph ${gid} has no contours`;
+  if (!(xMin < xMax && yMin < yMax)) return `glyph ${gid} has an empty bounding box`;
+  if (Math.max(Math.abs(xMin), Math.abs(xMax), Math.abs(yMin), Math.abs(yMax)) > 4 * unitsPerEm) return `glyph ${gid} has an out-of-font bounding box`;
+  if (contours > 0) {
+    let last = -1;
+    for (let c = 0; c < contours; c++) {
+      if (at + 10 + 2 * c + 2 > glyf.offset + end) return `glyph ${gid}: contour table overruns the entry`;
+      const endPt = font.readUInt16BE(at + 10 + 2 * c);
+      if (endPt <= last) return `glyph ${gid}: contour end points are not increasing`;
+      last = endPt;
+    }
+  }
+  return null;
+}
+
+/**
+ * CLQ-26: every character the PDF shows in an EMBEDDED TrueType font (a Type0 / CIDFontType2 font with a `/FontFile2` program), and whether the
+ * embedded program has an outline for it. Text extraction alone cannot see a blank PDF: the receipt's text layer (ToUnicode) was correct while the
+ * subset font pdfkit wrote from a WOFF2 file had no outlines, so every character was invisible. One entry per (font, character) that draws nothing;
+ * an empty list means every non-space character of every embedded font has a real outline. Fonts are subset with identity CID-to-GID (pdfkit's).
+ */
+export function pdfInvisibleGlyphs(pdf: Buffer): string[] {
+  const objects = pdfObjects(pdf);
+  const problems: string[] = [];
+  let embedded = 0;
+  for (const [id, { dict }] of objects) {
+    if (!/\/Subtype\s*\/Type0/.test(dict)) continue;
+    const toUnicode = /\/ToUnicode\s+(\d+)\s+0\s+R/.exec(dict);
+    const descendant = /\/DescendantFonts\s*\[\s*(\d+)\s+0\s+R/.exec(dict);
+    const cid = descendant ? objects.get(Number(descendant[1])) : undefined;
+    const descriptorRef = cid ? /\/FontDescriptor\s+(\d+)\s+0\s+R/.exec(cid.dict) : null;
+    const descriptor = descriptorRef ? objects.get(Number(descriptorRef[1])) : undefined;
+    const fileRef = descriptor ? /\/FontFile2\s+(\d+)\s+0\s+R/.exec(descriptor.dict) : null;
+    const cmapText = toUnicode ? objects.get(Number(toUnicode[1]))?.stream : null;
+    const programText = fileRef ? objects.get(Number(fileRef[1]))?.stream : null;
+    const program = programText ? Buffer.from(programText, "latin1") : null;
+    const name = /\/BaseFont\s*\/([^\s/>]+)/.exec(dict)?.[1] ?? `font ${id}`;
+    if (!cmapText || !program) {
+      problems.push(`${name}: no ToUnicode map or no embedded TrueType program`);
+      continue;
+    }
+    embedded += 1;
+    for (const [code, text] of parseCMap(cmapText)) {
+      if (text.trim() === "") continue;
+      const why = glyphOutlineProblem(program, code);
+      if (why) problems.push(`${name} "${text}": ${why}`);
+    }
+  }
+  if (embedded === 0) problems.push("no embedded TrueType font in the PDF");
+  return problems;
+}
