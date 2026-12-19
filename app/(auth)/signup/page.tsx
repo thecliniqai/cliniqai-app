@@ -166,7 +166,7 @@ export default function SignupPage() {
   return (
     <OnboardingShell
       step="preview"
-      signOut={false}
+      showSignOut={false}
       testId="signup-page"
       title={step === "details" ? t.title : t.code_title}
       lead={step === "details" ? t.intro : email.trim()}

@@ -18,7 +18,7 @@ import type { OnboardingStep } from "./steps";
  * Presentational, no client state: usable from the server pages and from the client billing component. `enter` (PO D3, E1)
  * plays the 200 ms fade + 4 px rise on the content, only under `motion-safe`.
  *
- * CLQ-22 (signup, before any session): `step="preview"` lists the four steps to come with none current, `signOut={false}` drops
+ * CLQ-22 (signup, before any session): `step="preview"` lists the four steps to come with none current, `showSignOut={false}` drops
  * Sign out, `phoneNote` is the one line under the phone top bar, and `railFoot` takes the rail foot slot of `signedInAs`.
  */
 export function OnboardingShell({
@@ -34,7 +34,7 @@ export function OnboardingShell({
   enter = false,
   contentKey,
   rootData,
-  signOut = true,
+  showSignOut = true,
   phoneNote,
   railFoot,
   children,
@@ -54,7 +54,7 @@ export function OnboardingShell({
   /** Extra `data-*` markers on the root (kept test hooks such as `data-clinic-new-refused`). */
   rootData?: Record<`data-${string}`, string>;
   /** Renders the one "Sign out" (false on signup: no session yet). */
-  signOut?: boolean;
+  showSignOut?: boolean;
   /** Phones only: one line under the top bar (hidden from 720 px). */
   phoneNote?: ReactNode;
   /** Rail only: the foot line (when there is no `signedInAs`). */
@@ -68,7 +68,7 @@ export function OnboardingShell({
           <BrandMark size={28} decorative />
           <span className="font-extrabold">{PRODUCT_NAME}</span>
         </p>
-        {signOut ? <OnboardingSignOut className="pr-3 min-[45rem]:order-11 min-[45rem]:pr-0" /> : null}
+        {showSignOut ? <OnboardingSignOut className="pr-3 min-[45rem]:order-11 min-[45rem]:pr-0" /> : null}
         {phoneNote ? (
           <p className="w-full px-4 pb-3 text-body-sm text-fg-secondary min-[45rem]:hidden" data-testid="shell-phone-note">
             {phoneNote}
