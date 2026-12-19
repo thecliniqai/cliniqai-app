@@ -39,6 +39,7 @@ import {
   startJob,
   validRetryAt,
 } from "./claim";
+import { laneOfCost, type RunLane } from "./run-config";
 import type {
   ClaimedJob,
   HandlerMap,
@@ -50,7 +51,7 @@ import type {
 } from "./types";
 
 /** The production pass configuration, re-exported so the route imports the runner module only (P1-34 boundary). */
-export { RUN_PASS_CONFIG } from "./run-config";
+export { RUN_LANES, RUN_PASS_CONFIG, type RunLane } from "./run-config";
 
 /** Budget kept free after a handler's own bound: the RPCs that start and finish the job. */
 export const FINISH_MARGIN_MS = 1000;
@@ -94,6 +95,17 @@ export function jobCostMs(handler: JobHandler<unknown> | undefined): number {
     (handler?.maxDurationMs ?? 0) +
     (handler ? SETTLE_GRACE_MS : 0) +
     FINISH_MARGIN_MS
+  );
+}
+
+/**
+ * The kinds a pass of `lane` claims (migration 000211): standard takes every kind whose start cost fits the standard
+ * budget, long takes the rest. Every kind is in exactly one lane; tests/jobs/run-lanes.spec.ts checks that each one
+ * also fits its lane's budget, so no registered kind is left unclaimable.
+ */
+export function kindsForLane(handlers: HandlerMap, lane: RunLane): string[] {
+  return Object.keys(handlers).filter(
+    (kind) => laneOfCost(jobCostMs(handlerFor(handlers, kind))) === lane
   );
 }
 

@@ -68,20 +68,20 @@ select is(
 );
 
 -- 7-9. The real-restore path re-creates the schedules (04-07c, M-RESTORE; runbook backup-restore.md §8 step 4): on the
--- restored database ops.ensure_schedules() yields exactly the migrations' thirteen pg_cron jobs (reminder-scan since 000162; audit-seal, retention-sweep, storage-delete since V2-13), `jobs-kick` inactive until
+-- restored database ops.ensure_schedules() yields exactly the migrations' pg_cron jobs (reminder-scan since 000162; audit-seal, retention-sweep, storage-delete since V2-13; jobs-kick-long since 000211), both runner kicks inactive until
 -- the pending-jobs review. Rolled back with everything else, so the drill stack still never schedules anything.
 select lives_ok('select ops.ensure_schedules()', 'ops.ensure_schedules() runs on the restored database');
 select is(
   (select array_agg(jobname::text order by jobname) from cron.job),
   array['audit-seal', 'billing-housekeeping', 'billing-notify', 'billing-reconcile', 'billing-tick', 'cron-history-cleanup',
-        'delivery-reap', 'jobs-kick', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts', 'ops-heartbeat', 'ops-quota-snapshot',
+        'delivery-reap', 'jobs-kick', 'jobs-kick-long', 'jobs-reap', 'ops-cleanup', 'ops-evaluate-alerts', 'ops-heartbeat', 'ops-quota-snapshot',
         'ops-quota-weekly-summary', 'reminder-scan', 'retention-sweep', 'storage-delete', 'tenant-lifecycle']::text[],
   'the restore re-creates the expected pg_cron schedule set'
 );
 select is(
   (select array_agg(jobname::text order by jobname) from cron.job where not active),
-  array['jobs-kick']::text[],
-  'jobs-kick is re-created inactive (pending jobs reviewed first); every other schedule is active'
+  array['jobs-kick', 'jobs-kick-long']::text[],
+  'jobs-kick is re-created inactive, as is jobs-kick-long (pending jobs reviewed first); every other schedule is active'
 );
 
 -- 10-13. Tenant isolation probe: a restored member U of clinic A must see none of a second clinic B's rows.

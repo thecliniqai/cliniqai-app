@@ -8,16 +8,19 @@ hosted secrets, never run SQL against a hosted project and never call a hosted r
 ## 1. Architecture
 
 ```
-pg_cron  'jobs-kick'  * * * * *  ──► ops.kick_job_runner()  (SECURITY DEFINER, owner postgres)
+pg_cron  'jobs-kick'       * * * * *  ──► ops.kick_job_runner()        (lane standard; SECURITY DEFINER, owner postgres)
+pg_cron  'jobs-kick-long'  * * * * *  ──► ops.kick_job_runner('long')  (lane long, migration 000211)
                                         │ reads Vault: jobs_runner_url, jobs_runner_secret
                                         │ none set → returns NULL, sends nothing (local stacks, CI)
                                         ▼
                                         │ token = v1.<unix_ts>.<hex hmac_sha256(secret, 'jobs-run|v1|' || unix_ts)>  (R-49)
                                   net.http_post(url, {"source":"pg_cron"}, Authorization: Bearer <token>, 30 s)
+                                  long: net.http_post(url, {"source":"pg_cron","lane":"long"}, …, 120 s)
                                         ▼  (sent by the pg_net worker after the cron transaction commits)
 POST /api/jobs/run  ──► isAuthorisedRunner (|now − ts| ≤ 120 s; HMAC of current or NEXT, timingSafeEqual) ── else 401
-                    ──► runJobs(getSystemDb("jobs.run"), RUN_PASS_CONFIG: budget 25 s, batch 10, ≤ 5 per tenant,
-                                lease 120 s, 4 s per queue RPC)
+                    ──► runJobs(getSystemDb("jobs.run"), the lane's kinds and config:
+                                standard RUN_PASS_CONFIG: budget 25 s, batch 10, ≤ 5 per tenant, lease 120 s, 4 s per RPC;
+                                long LONG_PASS_CONFIG: budget 90 s, batch 5, ≤ 2 per tenant, lease 180 s, 4 s per RPC)
                     ──► public.claim_jobs (FOR UPDATE SKIP LOCKED, round-robin across tenants, lease token)
                         → start_job (counts the attempt) → handler → complete/fail/defer_job
 pg_cron  'jobs-reap'  * * * * *  ──► ops.reap_jobs()   (dead-letters expired leases with no attempts left)
@@ -26,20 +29,33 @@ pg_cron  'cron-history-cleanup'  15 0 * * *  ──► deletes cron.job_run_deta
 
 | Piece | Where |
 |---|---|
-| Schedules, kick, drill enqueue | `supabase/migrations/000033_jobs_scheduler.sql`; the token-sending kick `000034_jobs_runner_token.sql` (R-49) |
+| Schedules, kick, drill enqueue | `supabase/migrations/000033_jobs_scheduler.sql`; the token-sending kick `000034_jobs_runner_token.sql` (R-49); the long lane (`ops.kick_job_runner(lane)`, `jobs-kick-long`) and superseded periodic jobs `000211_jobs_long_lane.sql` |
 | Queue, claim, fencing, reaper | `supabase/migrations/000031_jobs_queue.sql`, revised by `000043_runner_review_fixes.sql` (attempt counted at `start_job`, `defer_job`, round-robin claim); runner `lib/jobs/internal/runner.ts`, pass config `lib/jobs/internal/run-config.ts` (records 04-01, 04-07b) |
-| Route | `app/api/jobs/run/route.ts` (`POST` only; other methods 405 `Allow: POST`; `maxDuration` 60 s) |
+| Route | `app/api/jobs/run/route.ts` (`POST` only; other methods 405 `Allow: POST`; `maxDuration` 120 s; body `lane` selects the lane) |
 | Bearer check | `lib/jobs/auth.ts` (`isAuthorisedRunner`, `mintRunnerToken`) |
-| Handlers | `lib/jobs/internal/registry.ts` (the route claims exactly these kinds); drills in `handlers/drill.ts` |
+| Handlers | `lib/jobs/internal/registry.ts` (the two lanes together claim exactly these kinds: standard every kind whose bound fits 25 s, long the rest, `kindsForLane`); drills in `handlers/drill.ts` |
 | Env | `JOBS_RUNNER_SECRET` (required in staging/production, 32+ printable characters, not the `CRON_SECRET`), `JOBS_RUNNER_SECRET_NEXT` (rotation only), `JOBS_DRILL_ENABLED` (default false, refused in production) |
 
 Timeouts (R-17, pitfall 1/2; 04-07b): pg_net waits 30 s (its default of 2 s would record every call as a timeout); the
 runner stops claiming at 25 s and never starts a job whose bound (plus 0.5 s settle grace and 1 s margin) no longer fits
 the budget, handing claimed-but-unstarted jobs back at no attempt cost; every queue RPC is aborted at 4 s, so a pass
-ends within 45 s even when the database stalls; the function may run 60 s (Vercel Hobby maximum); a lease is 120 s, so a
+ends within 45 s even when the database stalls; the function may run 120 s (`maxDuration`); a lease is 120 s, so a
 live pass never loses its lease; provider calls abort at 10 s (messaging) and 5 s (webhooks). A handler that ignores its
 abort keeps its job `running` until the lease expires (no second runner starts it meanwhile); the log shows
 `jobs.run.late_settle` if it finishes later in the same instance.
+
+**Long lane (migration 000211).** A kind whose bound plus margins does not fit 25 s (billing.tick 30 s;
+billing.housekeeping, billing.reconcile, billing.notify, tenant.lifecycle, tenant.export 50 s) can never start in a
+standard pass. Before 000211 nothing else claimed them, so they stayed `pending` forever (staging, 2026-12-08 to 12-19,
+`queue_oldest_due`). `jobs-kick-long` runs a second pass every minute over exactly those kinds: budget 90 s (a 50 s job
+starts while ≥ 51.5 s are left), worst case 110 s with every RPC stalled, pg_net waits 120 s, the function may run 120 s,
+lease 180 s. The standard pass never claims them, so a long job never delays a message. `tests/jobs/run-lanes.spec.ts`
+fails if a registered kind fits no scheduled lane. The runner run's `worker` is `<region>:<lane>:<hex>`.
+
+**Superseded periodic jobs (000211).** The five tenant-less periodic kinds (billing.tick, billing.housekeeping,
+billing.reconcile, billing.notify, tenant.lifecycle) act on the clock when they run, not on their slot. Each enqueue
+(`ops.enqueue_billing_job`, `ops.enqueue_billing_housekeeping`) cancels the older pending jobs of its kind
+(`status = 'cancelled'`, `last_error = 'superseded'`), so an outage leaves one pending job per kind, not one per slot.
 
 Times: **pg_cron runs in GMT on Supabase.** `* * * * *` is every minute everywhere; `15 0 * * *` is 00:15 GMT =
 **05:45 IST**.
@@ -84,9 +100,11 @@ The env schema cannot compare values across deployments, so this is a setup rule
 every rotation record in `docs/ops/secret-rotation.md` confirm "staging and production runner secrets differ".
 
 **After a restore (FT-02):** Vault and `cron.job` are not in the dumps, and the restored migration history means no
-migration re-creates the schedules. `select ops.ensure_schedules();` (migration 000042, postgres) re-creates the ten
-schedules (`reminder-scan` since 000162) with `jobs-kick` **inactive**; review pending jobs, re-create both Vault secrets as above, then
-`select ops.ensure_schedules(true);` activates `jobs-kick` (docs/runbooks/backup-restore.md §8).
+migration re-creates the schedules. `select ops.ensure_schedules();` (migration 000042, postgres) re-creates the
+schedules (`reminder-scan` since 000162, `jobs-kick-long` since 000211) with both runner kicks (`jobs-kick`,
+`jobs-kick-long`) **inactive**; review pending jobs (`select ops.supersede_periodic_backlog();` supersedes the stale
+periodic slots, §6), re-create both Vault secrets as above, then `select ops.ensure_schedules(true);` activates both kicks
+(docs/runbooks/backup-restore.md §8).
 
 ## 3. Rotating the runner secret
 
@@ -106,11 +124,12 @@ returned). The secret itself is never sent (R-49); only tokens are.
 
 ```sql
 select jobid, jobname, schedule, active from cron.job order by jobname;
-select cron.alter_job((select jobid from cron.job where jobname = 'jobs-kick'), active := false);  -- pause
-select cron.alter_job((select jobid from cron.job where jobname = 'jobs-kick'), active := true);   -- resume
+select cron.alter_job(jobid, active := false) from cron.job where jobname in ('jobs-kick', 'jobs-kick-long');  -- pause
+select cron.alter_job(jobid, active := true) from cron.job where jobname in ('jobs-kick', 'jobs-kick-long');   -- resume
 ```
 
-Pausing `jobs-kick` stops all background sends (jobs stay `pending` and run on resume, in `run_at` order). Pause
+Pausing both kicks stops all background work (`jobs-kick` alone stops the sends; `jobs-kick-long` alone stops billing
+and tenant lifecycle and exports) (jobs stay `pending` and run on resume, in `run_at` order). Pause
 `jobs-reap` too if leases must not be dead-lettered while the runner is stopped. Removing the Vault URL also stops the
 kick (it returns NULL).
 
@@ -124,6 +143,7 @@ ts=$(date +%s)
 sig=$(printf 'jobs-run|v1|%s' "$ts" | openssl dgst -sha256 -hmac "$JOBS_RUNNER_SECRET" | awk '{print $NF}')
 curl -s -X POST https://staging.<domain>/api/jobs/run \
   -H "Authorization: Bearer v1.$ts.$sig" -H "Content-Type: application/json" -d '{"source":"manual"}'
+# the long lane (billing and tenant lifecycle, exports): -d '{"source":"manual","lane":"long"}'
 ```
 
 (In TypeScript: `mintRunnerToken(secret)` from `lib/jobs/auth.ts`.)
@@ -178,10 +198,11 @@ select kind, status, count(*), min(run_at) from ops.jobs group by 1, 2 order by 
 | `jobs-kick` runs `succeeded` but no `_http_response` rows | Vault secrets missing (kick returns NULL by design) |
 | `cron.job_run_details.return_message` = `jobs_runner_url_refused` / `jobs_runner_secret_refused` | the Vault URL is not https (or carries userinfo) / the Vault secret is too short or has spaces |
 | `status_code` 401 | Vault secret and `JOBS_RUNNER_SECRET` (or `_NEXT`) differ; the database and app clocks differ by more than 120 s (token refused as stale/future); or the env schema refused the deployment's secret |
-| `timed_out` true | the function took more than 30 s (should not happen: budget 25 s) or the URL is unreachable |
+| `timed_out` true | the function took more than 30 s for the standard lane or 120 s for the long lane (should not happen: budgets 25 s / 90 s) or the URL is unreachable |
 | `status_code` 405 | the URL points at a GET, or a redirect turned POST into GET (use the final https URL) |
 | runner runs with `ok = false` | a queue RPC failed (`error_code` is the SQLSTATE); unfinished jobs are re-claimed after their lease |
-| jobs `pending` forever | `jobs-kick` paused, Vault URL wrong, or no handler for the kind in this deployment |
+| jobs `pending` forever | `jobs-kick` (or, for billing/tenant lifecycle and exports, `jobs-kick-long`) paused, Vault URL wrong, no handler for the kind in this deployment, or a deployment older than 000211 (it answers the long kick 400) |
+| hundreds of pending `billing.*` / `tenant.lifecycle` jobs after an outage | normal: each enqueue supersedes the older pending slots of its kind (000211); to clear them at once: `select ops.supersede_periodic_backlog();` (keeps the newest per kind, cancels the rest as `superseded`) |
 
 ## 7. Security notes (T-04-01, T-04-02)
 
@@ -448,8 +469,9 @@ gaps and pg_net `timed_out`. Lag acceptance is p95 < 2 min (roadmap V2-04).
 
 ### queue_oldest_due
 
-Due work is not being claimed. Usual causes, in order: `jobs-kick` paused or failing (§6), the deployment has no handler
-for the kind (`job_ids` → `kind`), the runner returns 401 (secret/clock, §6), the app is down. `runner_stale` usually
+Due work is not being claimed. Usual causes, in order: `jobs-kick` or `jobs-kick-long` paused or failing (§6; billing,
+tenant lifecycle and export kinds are claimed only by the long lane), the deployment has no handler for the kind
+(`job_ids` → `kind`), the runner returns 401 (secret/clock, §6), the app is down. `runner_stale` usually
 fires with it when the runner itself is down; an `alert.notify` job cannot be delivered while the runner is down, so read
 open alerts in the SQL editor or the ops report.
 

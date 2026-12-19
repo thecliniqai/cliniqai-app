@@ -7,11 +7,17 @@
  *      the HMAC of `JOBS_RUNNER_SECRET` or `JOBS_RUNNER_SECRET_NEXT`, compared in constant time (`lib/jobs/auth.ts`,
  *      R-49); anything else is 401 `{ ok: false }` with no detail, before any body read or database access. No secret
  *      configured (or an environment the schema refuses) authenticates nothing.
- *   2. Body: at most 1 KB of JSON `{ source?: "pg_cron" | "manual" }` (empty = manual); anything else is 400.
- *   3. `runJobs` on the system client (`getSystemDb("jobs.run")`) with `RUN_PASS_CONFIG` (`lib/jobs/internal/run-config.ts`,
- *      04-07b): a 25 s budget, fair batches of 10 (at most 5 per tenant, round-robin), a 120 s lease and a 4 s hard
- *      bound per queue RPC, so a pass ends within 45 s even when every RPC stalls. Lease 120 s ≫ budget 25 s ≫ provider
- *      timeouts (10 s / 5 s); pg_net waits 30 s and the function may run 60 s (Vercel Hobby maximum).
+ *   2. Body: at most 1 KB of JSON `{ source?: "pg_cron" | "manual", lane?: "standard" | "long" }` (empty = manual,
+ *      standard); anything else is 400.
+ *   3. `runJobs` on the system client (`getSystemDb("jobs.run")`) with the lane's configuration
+ *      (`lib/jobs/internal/run-config.ts`) over the lane's kinds (`kindsForLane`, migration 000211):
+ *      - standard (`jobs-kick`, body without `lane`; 04-07b): a 25 s budget, fair batches of 10 (at most 5 per tenant,
+ *        round-robin), a 120 s lease and a 4 s hard bound per queue RPC, so a pass ends within 45 s even when every RPC
+ *        stalls; pg_net waits 30 s. Every kind whose bound fits 25 s.
+ *      - long (`jobs-kick-long`, `"lane":"long"`): a 90 s budget, batches of 5 (at most 2 per tenant), a 180 s lease,
+ *        so a pass ends within 110 s; pg_net waits 120 s. The kinds whose bound does not fit 25 s (billing and tenant
+ *        lifecycle, tenant export), which no pass could start before 000211.
+ *      The function may run 120 s (`maxDuration`). The lane only selects work: both lanes run due jobs only.
  * The response is counts only: `{ ok, claimed, done, retried, dead, durationMs }`. A thrown error is 500 `{ ok: false }`
  * with one `jobs.run.failed` log line carrying the error tag and the request id. Other methods answer 405 with
  * `Allow: POST` and no side effect (no secret in query strings, no GET side effects). `proxy.ts` skips the session
@@ -23,18 +29,20 @@ import { z } from "zod";
 import { deploymentInfo, serverEnv } from "@/lib/env-server";
 import { isAuthorisedRunner } from "@/lib/jobs/auth";
 import { getJobHandlers } from "@/lib/jobs/internal/registry";
-import { RUN_PASS_CONFIG, runJobs } from "@/lib/jobs/internal/runner";
+import { kindsForLane, RUN_LANES, runJobs, type RunLane } from "@/lib/jobs/internal/runner";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { getSystemDb } from "@/lib/supabase/system";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const MAX_BODY_BYTES = 1024;
 
-const Body = z.object({ source: z.enum(["pg_cron", "manual"]).optional() }).strict();
+const Body = z
+  .object({ source: z.enum(["pg_cron", "manual"]).optional(), lane: z.enum(["standard", "long"]).optional() })
+  .strict();
 
 const DENIED = { ok: false } as const;
 
@@ -79,6 +87,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   const raw = await readBounded(request, MAX_BODY_BYTES);
   if (raw === null) return deny(413);
   let source: "pg_cron" | "manual" = "manual";
+  let lane: RunLane = "standard";
   if (raw.trim() !== "") {
     let json: unknown;
     try {
@@ -89,16 +98,17 @@ export async function POST(request: NextRequest): Promise<Response> {
     const parsed = Body.safeParse(json);
     if (!parsed.success) return deny(400);
     source = parsed.data.source ?? "manual";
+    lane = parsed.data.lane ?? "standard";
   }
 
   try {
     const handlers = getJobHandlers();
     const result = await runJobs({
       db: getSystemDb("jobs.run"),
-      ...RUN_PASS_CONFIG,
-      worker: `${deploymentInfo().region ?? "local"}:${randomBytes(4).toString("hex")}`,
+      ...RUN_LANES[lane],
+      worker: `${deploymentInfo().region ?? "local"}:${lane}:${randomBytes(4).toString("hex")}`,
       source,
-      kinds: Object.keys(handlers),
+      kinds: kindsForLane(handlers, lane),
       handlers,
     });
     return NextResponse.json(

@@ -6,8 +6,9 @@
  *   - It describes the migrated stack exactly: its expected set equals every `cron.job` name, and on the live stack it
  *     creates and updates nothing (same schedule, same command). A later migration that adds a schedule without
  *     replacing this function fails here.
- *   - On a stack with no schedule (a restore) it creates all eleven, `jobs-kick` inactive; a second call changes nothing
- *     (no duplicate row); a drifted schedule or command is put back; `ensure_schedules(true)` activates `jobs-kick`.
+ *   - On a stack with no schedule (a restore) it creates all of them, both runner kicks (`jobs-kick`, and since 000211
+ *     `jobs-kick-long`) inactive; a second call changes nothing (no duplicate row); a drifted schedule or command is put
+ *     back; `ensure_schedules(true)` activates both kicks.
  *   - postgres only: no API role executes it; it is not SECURITY DEFINER.
  *
  * Every case runs in one psql session inside `begin … rollback` (nothing committed; the lanes keep pg_cron paused).
@@ -48,6 +49,8 @@ const TEN = [
   "cron-history-cleanup",
   "delivery-reap",
   "jobs-kick",
+  // 000211: the long runner lane.
+  "jobs-kick-long",
   "jobs-reap",
   "ops-cleanup",
   "ops-evaluate-alerts",
@@ -72,17 +75,17 @@ describe("ops.ensure_schedules() (M-RESTORE)", () => {
     expect(jobs.map((j) => j.name)).toEqual(TEN);
   });
 
-  it("on a restored project (no schedule) creates all eleven, jobs-kick inactive; a second call is a no-op", () => {
+  it("on a restored project (no schedule) creates all of them, both runner kicks inactive; a second call is a no-op", () => {
     const { calls, jobs } = session([UNSCHEDULE_ALL, ENSURE(), ENSURE()]);
     expect([...calls[0].created].sort()).toEqual(TEN);
-    expect(calls[0].inactive).toEqual(["jobs-kick"]);
+    expect(calls[0].inactive).toEqual(["jobs-kick", "jobs-kick-long"]);
     expect(calls[1]).toMatchObject({ created: [], updated: [], inactive: [], activated: [] });
     expect(jobs.map((j) => j.name)).toEqual(TEN); // one row each, no duplicate
-    expect(jobs.filter((j) => !j.active).map((j) => j.name)).toEqual(["jobs-kick"]);
+    expect(jobs.filter((j) => !j.active).map((j) => j.name)).toEqual(["jobs-kick", "jobs-kick-long"]);
     expect(jobs.find((j) => j.name === "ops-evaluate-alerts")?.schedule).toBe("*/5 * * * *");
   });
 
-  it("puts back a drifted schedule or command, and ensure_schedules(true) activates jobs-kick after the review", () => {
+  it("puts back a drifted schedule or command, and ensure_schedules(true) activates both runner kicks after the review", () => {
     const { calls, jobs } = session([
       UNSCHEDULE_ALL,
       ENSURE(),
@@ -91,7 +94,7 @@ describe("ops.ensure_schedules() (M-RESTORE)", () => {
       ENSURE(true),
     ]);
     expect([...calls[1].updated].sort()).toEqual(["jobs-reap", "ops-heartbeat"]);
-    expect(calls[1].activated).toEqual(["jobs-kick"]);
+    expect(calls[1].activated).toEqual(["jobs-kick", "jobs-kick-long"]);
     expect(jobs.every((j) => j.active)).toBe(true);
     expect(jobs.find((j) => j.name === "ops-heartbeat")?.schedule).toBe("0 */6 * * *");
     expect(psqlSession(["begin", UNSCHEDULE_ALL, ENSURE(), "select command from cron.job where jobname = 'jobs-reap'", "rollback"]).at(-1)).toBe(
@@ -99,9 +102,14 @@ describe("ops.ensure_schedules() (M-RESTORE)", () => {
     );
   });
 
-  it("an existing inactive jobs-kick stays inactive without the flag (the lane's paused rows are left as they are)", () => {
-    const { jobs } = session(["select cron.alter_job((select jobid from cron.job where jobname = 'jobs-kick'), active => false)", ENSURE()]);
+  it("an existing inactive runner kick stays inactive without the flag (the lane's paused rows are left as they are)", () => {
+    const { jobs } = session([
+      "select cron.alter_job((select jobid from cron.job where jobname = 'jobs-kick'), active => false)",
+      "select cron.alter_job((select jobid from cron.job where jobname = 'jobs-kick-long'), active => false)",
+      ENSURE(),
+    ]);
     expect(jobs.find((j) => j.name === "jobs-kick")?.active).toBe(false);
+    expect(jobs.find((j) => j.name === "jobs-kick-long")?.active).toBe(false);
   });
 
   it("is postgres only: no API role executes it, and it is not SECURITY DEFINER", () => {

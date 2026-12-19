@@ -16,6 +16,11 @@
  * - `ops.drill_enqueue` accepts `drill.*` kinds only, 1..500 jobs, spreads `run_at` evenly, empty payload, no tenant,
  *   key `drill:<kind>:<uuid>`; no API role may execute it.
  *
+ * - 000211 (runner lanes): `ops.kick_job_runner(p_lane DEFAULT 'standard')` replaced the zero-argument kick. Each entry
+ *   of `SCHEDULED_LANES` (lib/jobs/internal/run-config.ts, the table the route's lane guard in run-lanes.spec.ts uses)
+ *   is checked against the database: its cron row runs every minute, and executing that row's own command queues
+ *   exactly the lane's body with the lane's pg_net timeout. An unknown lane raises 22023.
+ *
  * Synthetic secrets are random per run and compared, never printed. Every write is inside a rolled-back transaction.
  */
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -24,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { SCHEDULED_LANES } from "@/lib/jobs/internal/run-config";
 import { localDbContainer, psql } from "../helpers/sql";
 import { seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
 import { anonClient } from "./helpers";
@@ -32,13 +38,15 @@ const MIGRATIONS = ["000033_jobs_scheduler.sql", "000034_jobs_runner_token.sql"]
   path.resolve(__dirname, "../../supabase/migrations", f),
 );
 const API_ROLES = ["anon", "authenticated", "service_role"] as const;
-const SCHEDULER_FUNCTIONS = ["ops.kick_job_runner()", "ops.drill_enqueue(text, integer, interval, integer)"];
+const SCHEDULER_FUNCTIONS = ["ops.kick_job_runner(text)", "ops.drill_enqueue(text, integer, interval, integer)"];
 /** The local stack's own discard port: nothing listens, and the transaction is rolled back before pg_net sends. */
 const LOOPBACK_URL = "http://127.0.0.1:9/api/jobs/run";
 
 const EXPECTED_JOBS = [
   ["cron-history-cleanup", "15 0 * * *", "delete from cron.job_run_details where end_time < now() - interval '7 days'"],
   ["jobs-kick", "* * * * *", "select ops.kick_job_runner()"],
+  // 000211: the long runner lane.
+  ["jobs-kick-long", "* * * * *", "select ops.kick_job_runner('long')"],
   ["jobs-reap", "* * * * *", "select ops.reap_jobs()"],
 ];
 
@@ -74,7 +82,7 @@ function inRollback(statements: string[]): { status: number; stdout: string; std
 function cronRows(): string[] {
   return psql(
     "select jobname || '|' || schedule || '|' || command || '|' || username || '|' || database from cron.job " +
-      "where jobname in ('jobs-kick', 'jobs-reap', 'cron-history-cleanup') order by jobname",
+      "where jobname in ('jobs-kick', 'jobs-kick-long', 'jobs-reap', 'cron-history-cleanup') order by jobname",
   );
 }
 
@@ -86,16 +94,17 @@ describe("000033: extensions and schedules", () => {
     ]);
   });
 
-  it("cron.job holds the three schedules exactly once, owned by postgres", () => {
+  it("cron.job holds the four schedules exactly once, owned by postgres", () => {
     expect(cronRows()).toEqual(EXPECTED_JOBS.map(([name, schedule, command]) => `${name}|${schedule}|${command}|postgres|postgres`));
     const [dupes] = psql("select count(*) from (select jobname from cron.job group by jobname having count(*) > 1) d");
     expect(dupes).toBe("0");
   });
 
   it("the test lane paused every schedule for this run (global setup; the teardown resumes them)", () => {
-    expect(psql("select jobname || '=' || active from cron.job where jobname in ('jobs-kick', 'jobs-reap', 'cron-history-cleanup') order by jobname")).toEqual([
+    expect(psql("select jobname || '=' || active from cron.job where jobname in ('jobs-kick', 'jobs-kick-long', 'jobs-reap', 'cron-history-cleanup') order by jobname")).toEqual([
       "cron-history-cleanup=false",
       "jobs-kick=false",
+      "jobs-kick-long=false",
       "jobs-reap=false",
     ]);
   });
@@ -210,6 +219,65 @@ describe("000033: ops.kick_job_runner()", () => {
   });
 });
 
+describe("000211: runner lanes (ops.kick_job_runner(lane), jobs-kick-long)", () => {
+  it.each(SCHEDULED_LANES.map((l) => [l.schedule, l] as const))(
+    "%s: runs every minute; its own cron command queues the lane's body and pg_net timeout (rolled back, never sent)",
+    (schedule, lane) => {
+      const [row] = psql(`select schedule || '|' || command from cron.job where jobname = '${schedule}' and username = 'postgres'`);
+      expect(row, schedule).toBeDefined();
+      const [cron, command] = row.split("|");
+      expect(cron).toBe("* * * * *");
+      const secret = syntheticSecret();
+      const r = inRollback([
+        ...withSecrets(LOOPBACK_URL, secret),
+        "select set_config('spec.before', coalesce(max(id), 0)::text, true) is not null from net.http_request_queue",
+        // The schedule's own command text, exactly as pg_cron runs it.
+        command,
+        "select 'row:' || q.timeout_milliseconds || '|' || convert_from(q.body, 'UTF8') || '|' || " +
+          "((q.headers->>'Authorization') ~ '^Bearer v1\\.[1-9][0-9]*\\.[0-9a-f]{64}$') " +
+          "from net.http_request_queue q where q.id > current_setting('spec.before')::bigint order by q.id",
+      ]);
+      expect(r.status, r.stderr).toBe(0);
+      const rows = r.stdout.split("\n").filter((l) => l.startsWith("row:"));
+      expect(rows, schedule).toHaveLength(1);
+      const [timeout, body, tokenShape] = rows[0].slice(4).split("|");
+      expect(Number(timeout)).toBe(lane.kickTimeoutMs);
+      expect(JSON.parse(body)).toEqual(lane.body);
+      expect(tokenShape).toBe("true");
+      expect(r.stdout).not.toContain(secret);
+    },
+  );
+
+  it("the standard lane is the default: ops.kick_job_runner() and ('standard') queue the same body and timeout", () => {
+    const r = inRollback([
+      ...withSecrets(LOOPBACK_URL, syntheticSecret()),
+      "select set_config('spec.a', ops.kick_job_runner()::text, true) is not null",
+      "select set_config('spec.b', ops.kick_job_runner('standard')::text, true) is not null",
+      "select 'a:' || q.timeout_milliseconds || '|' || convert_from(q.body, 'UTF8') from net.http_request_queue q where q.id = current_setting('spec.a')::bigint",
+      "select 'b:' || q.timeout_milliseconds || '|' || convert_from(q.body, 'UTF8') from net.http_request_queue q where q.id = current_setting('spec.b')::bigint",
+    ]);
+    expect(r.status, r.stderr).toBe(0);
+    const a = /^a:(.*)$/m.exec(r.stdout)?.[1];
+    const b = /^b:(.*)$/m.exec(r.stdout)?.[1];
+    expect(a).toBe('30000|{"source": "pg_cron"}');
+    expect(b).toBe(a);
+  });
+
+  it.each([["'bulk'"], ["''"], ["NULL"], ["'LONG'"]])("refuses lane %s (22023, before Vault is read)", (lane) => {
+    for (const secrets of [withSecrets(null, null), withSecrets(LOOPBACK_URL, syntheticSecret())]) {
+      const r = inRollback([...secrets, `select ops.kick_job_runner(${lane})`]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("ERROR:  jobs_runner_lane_refused");
+    }
+  });
+
+  it("the zero-argument kick of 000034 is gone (one kick function, one signature)", () => {
+    expect(psql("select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'ops' and p.proname = 'kick_job_runner'")).toEqual([
+      "ops.kick_job_runner(text)",
+    ]);
+  });
+});
+
 describe("000033: exposure of net, Vault and the scheduler functions (R-16 as built, T-04-02)", () => {
   let owner: SeededTenant;
   beforeAll(async () => {
@@ -226,7 +294,7 @@ describe("000033: exposure of net, Vault and the scheduler functions (R-16 as bu
     }
   });
 
-  it("no function in an API schema references net.; only ops.kick_job_runner() calls pg_net or reads the runner secret", () => {
+  it("no function in an API schema references net.; only ops.kick_job_runner(text) calls pg_net or reads the runner secret", () => {
     expect(
       psql(
         "select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace " +
@@ -235,10 +303,10 @@ describe("000033: exposure of net, Vault and the scheduler functions (R-16 as bu
     ).toEqual([]);
     const userSchemas = "n.nspname in ('public', 'private', 'ops', 'storage', 'graphql_public')";
     expect(psql(`select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace where ${userSchemas} and p.prosrc ~ 'net\\.http_'`)).toEqual([
-      "ops.kick_job_runner()",
+      "ops.kick_job_runner(text)",
     ]);
     expect(psql(`select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace where ${userSchemas} and p.prosrc like '%jobs_runner_secret%'`)).toEqual([
-      "ops.kick_job_runner()",
+      "ops.kick_job_runner(text)",
     ]);
   });
 
@@ -260,10 +328,10 @@ describe("000033: exposure of net, Vault and the scheduler functions (R-16 as bu
       psql(
         "select p.oid::regprocedure || '|' || p.prosecdef || '|' || array_to_string(p.proconfig, ',') || '|' || " +
           "pg_get_userbyid(p.proowner) from pg_proc p where p.oid in " +
-          "('ops.kick_job_runner()'::regprocedure, 'ops.drill_enqueue(text, integer, interval, integer)'::regprocedure) order by 1",
+          "('ops.kick_job_runner(text)'::regprocedure, 'ops.drill_enqueue(text, integer, interval, integer)'::regprocedure) order by 1",
       ),
     ).toEqual([
-      'ops.kick_job_runner()|true|search_path=""|postgres',
+      'ops.kick_job_runner(text)|true|search_path=""|postgres',
       'ops.drill_enqueue(text,integer,interval,integer)|true|search_path="",lock_timeout=2s|postgres',
     ].sort());
   });
