@@ -170,6 +170,8 @@ export const RPC_REASON_CODES: Readonly<Record<string, AppErrorCode>> = {
   // CLQ-18 (migration 000197): the tenants gate trigger refuses a practice speciality that is not released platform-wide.
   SPECIALTY_NOT_AVAILABLE: "VALIDATION_FAILED",
   ALREADY_BILLED: "CONFLICT",
+  // CLQ-28 (migration 000210): a caller without billing:collect sent bill items while the clinic's doctor_bill_items_enabled is off.
+  DOCTOR_BILL_ITEMS_OFF: "FORBIDDEN",
   // V2-10 10-01 (migration 000140, D-8): private.step_create_invoice refuses a new bill for a cancelled or no-show visit.
   VISIT_NOT_BILLABLE: "CONFLICT",
   // V2-07 07-04a (migration 000099): a visit that is not waiting or in consultation cannot be signed (F-6); one reason per

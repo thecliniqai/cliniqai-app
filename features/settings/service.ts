@@ -129,6 +129,7 @@ export async function updateClinicSettings(
         default_consultation_fee: data.default_consultation_fee,
         default_followup_fee: data.default_followup_fee,
         accepted_payment_methods: data.accepted_payment_methods,
+        ...(data.doctor_bill_items_enabled === undefined ? {} : { doctor_bill_items_enabled: data.doctor_bill_items_enabled }),
         clinical_establishment_reg_no: data.clinical_establishment_reg_no?.trim() || null,
         state_medical_council_reg_no: data.state_medical_council_reg_no?.trim() || null,
         gstin: data.gstin?.trim() || null,
@@ -187,6 +188,7 @@ export async function updateClinicSettings(
           "default_consultation_fee",
           "default_followup_fee",
           "accepted_payment_methods",
+          ...(data.doctor_bill_items_enabled === undefined ? [] : ["doctor_bill_items_enabled"]),
           ...(data.clinical_establishment_reg_no || data.state_medical_council_reg_no || data.gstin || data.drug_license_no
             ? ["statutory_registrations"]
             : []),

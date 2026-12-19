@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Field } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Building2,
   Stethoscope,
@@ -76,6 +77,8 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
   const [paymentMethods, setPaymentMethods] = useState<string[]>(
     initialTenant.accepted_payment_methods ?? ["cash", "upi", "card"]
   );
+  // CLQ-28: doctors may add bill items (procedures, medicines, other) when they finish a visit. On by default.
+  const [doctorBillItems, setDoctorBillItems] = useState<boolean>(initialTenant.doctor_bill_items_enabled ?? true);
 
   // CLQ-15: the save result next to the Save button (toast + inline "Saved · time"; errors inline, role=alert).
   const save = useSaveConfirmation();
@@ -83,7 +86,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
   // which set state without a native change event) hides it, as the availability card does.
   const formValues = JSON.stringify([
     name, address, timezone, specialties, ownerIsPracticing, doctorName, doctorPhone, medicalCouncilRegNo, qualifications,
-    defaultSpecialty, consultationFee, followupFee, paymentMethods,
+    defaultSpecialty, consultationFee, followupFee, paymentMethods, doctorBillItems,
   ]);
   const [savedValues, setSavedValues] = useState<string | null>(null);
   const savedShown = savedValues !== null && savedValues === formValues;
@@ -126,6 +129,7 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
         default_consultation_fee: Number(consultationFee),
         default_followup_fee: Number(followupFee),
         accepted_payment_methods: paymentMethods as ("cash" | "upi" | "card")[],
+        doctor_bill_items_enabled: doctorBillItems,
         doctor_name: ownerIsPracticing ? doctorName : undefined,
         doctor_phone: ownerIsPracticing ? doctorPhone : undefined,
         medical_council_reg_no: ownerIsPracticing ? medicalCouncilRegNo : undefined,
@@ -510,6 +514,20 @@ export function ClinicProfileForm({ initialTenant, initialOwnerMembership, enabl
                 </div>
               </label>
             </div>
+          </div>
+
+          {/* CLQ-28: bill items at sign-off (procedures, medicines, other). Off: reception adds them on the invoice. */}
+          <div data-doctor-bill-items-setting="">
+            <Checkbox
+              id="doctor_bill_items_enabled"
+              label="Doctors can add bill items when they finish a visit"
+              checked={doctorBillItems}
+              onCheckedChange={(next) => setDoctorBillItems(next === true)}
+              aria-describedby="doctor_bill_items_help"
+            />
+            <p id="doctor_bill_items_help" className="text-xs text-fg-muted mt-1 ms-7">
+              Procedures, medicines and other charges, added on the Sign &amp; Bill screen. When off, reception adds them on the invoice.
+            </p>
           </div>
         </CardContent>
       </Card>

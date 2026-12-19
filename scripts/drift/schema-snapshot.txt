@@ -1200,6 +1200,7 @@ column public.tenants.clinical_establishment_reg_no text not_null=f default=- id
 column public.tenants.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column public.tenants.default_consultation_fee numeric(10,2) not_null=f default=500.00 identity=- generated=-
 column public.tenants.default_followup_fee numeric(10,2) not_null=f default=300.00 identity=- generated=-
+column public.tenants.doctor_bill_items_enabled boolean not_null=t default=true identity=- generated=-
 column public.tenants.drug_license_no text not_null=f default=- identity=- generated=-
 column public.tenants.email text not_null=f default=- identity=- generated=-
 column public.tenants.gstin text not_null=f default=- identity=- generated=-
@@ -2450,6 +2451,7 @@ function private.cv_visits_insert() returns trigger lang=plpgsql security_define
 function private.cv_visits_update() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=994894291720e5dbe618c3960c1865ca
 function private.cv_waitlist_entries() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=bb2d6958bfb1bfdcc9e024d11bd61d2e
 function private.default_weekly_schedule() returns jsonb lang=sql security_definer=f volatility=i config=search_path="" body_md5=1e1240645f56cb3091aeafdd680c52c3
+function private.doctor_bill_items_check(p_tenant_id uuid, p_items jsonb) returns void lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=9e0c4f4573c1e1c760c0917d91ca5e39
 function private.doctor_day_off(p_tenant_id uuid, p_doctor_id uuid, p_local_date date) returns boolean lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=9150f29e62cbe4847a929c8501753d1f
 function private.doctor_day_shifts(p_tenant_id uuid, p_doctor_id uuid, p_local_date date) returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=dee5bcce74dcf8d9bac1cb313ebe3cba
 function private.doctor_display_name(p_tenant_id uuid, p_doctor_id uuid) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=cb933c897f6a7f3a6e6258f40392cf04
@@ -2697,7 +2699,7 @@ function public.communication_queue_claim(p_id uuid) returns SETOF communication
 function public.communication_queue_dead_letter(p_id uuid, p_error_code text) returns void lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=4ab6583a2339ddebe26d9de673ed4287
 function public.communication_queue_finish(p_id uuid, p_success boolean, p_external_message_id text, p_error text) returns TABLE(new_status text, new_retry_count integer) lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=52497391e4e0451f612c75e144c4c8df
 function public.communication_queue_scrub_payload() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=fb0edb07f8fe206c580ea92f55c0dda2
-function public.complete_and_bill(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_discount numeric, p_tax numeric, p_payment jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=260b4cfa1bfee35d13b6beb1f0c1b385
+function public.complete_and_bill(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_discount numeric, p_tax numeric, p_payment jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5a6b02b7a2b403799fd9eb1214d6cc5d
 function public.complete_job(p_id uuid, p_lease_token uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5b1d8a829ebe6feb6dfdba9f9add9361
 function public.complete_visit(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=7bf19e0469533440aaa17e3b7c8691f7
 function public.confirm_appointment(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=44aee3bd38ba938e8a3ee6cfacb57783
@@ -2708,7 +2710,7 @@ function public.consume_invitation(p_token_hash text) returns uuid lang=plpgsql 
 function public.consume_invitation_for(p_user_id uuid, p_token_hash text) returns uuid lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=63bf8dac3bbc99f14db4278598f9a98e
 function public.consume_reschedule_token(p_token text, p_new_at timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=d964f83c0dd94fe31021225f3406ce98
 function public.create_clinic_with_owner(p_name text) returns uuid lang=plpgsql security_definer=t volatility=v config=search_path=public, pg_temp body_md5=a59b06b5255cffbe3a82b69d29920f78
-function public.create_invoice(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_client_request_id uuid, p_discount numeric, p_tax numeric) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=6359cf2591a0b99c58150e0c1ef704cf
+function public.create_invoice(p_tenant_id uuid, p_visit_id uuid, p_items jsonb, p_client_request_id uuid, p_discount numeric, p_tax numeric) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=25bf9743d411ff790aba1ef5403d190c
 function public.create_reschedule_token(p_visit_id uuid) returns text lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=e1b7a0d65ed910109d7ac2f27d5ed901
 function public.create_share_token(p_resource_type text, p_resource_id uuid) returns TABLE(token text, expires_at timestamp with time zone) lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=a7506dd785d1e132c861eec8abd354f4
 function public.current_user_tenant_ids() returns SETOF uuid lang=sql security_definer=t volatility=s config=search_path="" body_md5=28e76ed00248e93c3f6838260fc44d28
@@ -2864,7 +2866,7 @@ function public.share_token_hash(p_token text) returns text lang=sql security_de
 function public.share_token_object(p_token text, p_kinds text[]) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=68f72ec2192951050739baf2afd79933
 function public.share_token_resource(p_tenant_id uuid, p_type text, p_resource_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=49ba9f24043600e599c87b27216a5e2b
 function public.share_type_roles(p_type text) returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=fbfbeb6ae6fd3fb8ce2ee9d41c23b5b5
-function public.sign_and_bill_context(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=0844b09a2cb805e0233fa0d11eb0567f
+function public.sign_and_bill_context(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=931d819b61a6a0c1f13e359d70987b5f
 function public.sign_consultation(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=36dd0dd595ba73ddddeb5a78b1e1c06f
 function public.slot_board(p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=6e40e0d7377784eb7e512eb1ad69306e
 function public.slot_check(p_doctor_id uuid, p_start timestamp with time zone, p_duration_minutes integer, p_exclude_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=19258a7ed0b82cc67e881be595d1a1fb
@@ -3006,6 +3008,7 @@ grant column public.tenants.address UPDATE to authenticated
 grant column public.tenants.clinical_establishment_reg_no UPDATE to authenticated
 grant column public.tenants.default_consultation_fee UPDATE to authenticated
 grant column public.tenants.default_followup_fee UPDATE to authenticated
+grant column public.tenants.doctor_bill_items_enabled UPDATE to authenticated
 grant column public.tenants.drug_license_no UPDATE to authenticated
 grant column public.tenants.gstin UPDATE to authenticated
 grant column public.tenants.letterhead_bottom_margin UPDATE to authenticated

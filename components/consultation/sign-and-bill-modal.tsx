@@ -19,6 +19,7 @@ import { ChipGroup } from "@/components/ui/chip-group";
 import { SaveStatus } from "@/components/clinical/save-status";
 import { SharePdfButton } from "@/components/clinical/share-pdf-button";
 import { FinishReview, type UnresolvedAllergy } from "./workspace/finish-review";
+import { SignAndBillItems, signBillItemErrors, signBillItemTotalPaise, type SignBillItemDraft } from "./sign-and-bill-items";
 import type { SummaryContent } from "./workspace/summary-pane";
 import { Field } from "@/components/ui/field";
 import { ResponsiveSheet, ResponsiveSheetContent } from "@/components/ui/responsive-sheet";
@@ -129,6 +130,11 @@ export function SignAndBillModal({
     setConsultationFee(context.fee.consultation);
   }
   const [discount, setDiscount] = useState<number | null>(0);
+  // CLQ-28: the bill items the doctor adds (only when the clinic allows it: `context.billItems`); money in paise.
+  const [billItems, setBillItems] = useState<SignBillItemDraft[]>([]);
+  const [showItemErrors, setShowItemErrors] = useState(false);
+  // A visit billed at the desk keeps that invoice (the sign-off does not bill it again), so items added here would be dropped: none are offered then.
+  const billItemsAllowed = context?.billItems === true && !context.invoice;
   const [paymentCollected, setPaymentCollected] = useState<boolean>(canCollect);
   const collecting = canCollect && paymentCollected;
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
@@ -168,6 +174,8 @@ export function SignAndBillModal({
       setFeeSeeded(false);
       setConsultationFee(null);
       setDiscount(0);
+      setBillItems([]);
+      setShowItemErrors(false);
       setFeeError(null);
       setPaymentCollected(canCollect);
       setSendWhatsapp(false);
@@ -193,7 +201,7 @@ export function SignAndBillModal({
   // A changed fee or payment after an error is a new request, not a retry of the failed one.
   useEffect(() => {
     resetCommand();
-  }, [resetCommand, consultationFee, discount, paymentCollected, paymentMethod, referenceNumber]);
+  }, [resetCommand, consultationFee, discount, billItems, paymentCollected, paymentMethod, referenceNumber]);
 
   // PWA-06b: the save's state (Saving…, Couldn't save · Retry, Offline). A stale-visit refusal offers no Retry of the same thing: the doctor reviews the latest first.
   const saveStatus = {
@@ -243,8 +251,12 @@ export function SignAndBillModal({
 
   const feePaise = consultationFee ?? 0;
   const discountPaise = discount ?? 0;
-  const discountTooLarge = discountPaise > feePaise;
-  const totalPayable = Math.max(0, feePaise - discountPaise);
+  // Items are sent only while the clinic allows them (a setting turned off after the sheet opened is refused by the server anyway).
+  const sentItems = billItemsAllowed ? billItems : [];
+  const itemsPaise = sentItems.reduce((sum, it) => sum + signBillItemTotalPaise(it), 0);
+  const subtotalPaise = feePaise + itemsPaise;
+  const discountTooLarge = discountPaise > subtotalPaise;
+  const totalPayable = Math.max(0, subtotalPaise - discountPaise);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,6 +266,11 @@ export function SignAndBillModal({
     if (!context) return;
     if (consultationFee === null) {
       setFeeError("Enter the consultation fee.");
+      return;
+    }
+    // CLQ-28: every item needs a description, a price and a whole quantity (the bounds the database enforces).
+    if (sentItems.some((it) => Object.keys(signBillItemErrors(it)).length > 0)) {
+      setShowItemErrors(true);
       return;
     }
     if (discountTooLarge) return;
@@ -278,7 +295,12 @@ export function SignAndBillModal({
             visit_id: visitId,
             patient_id: patientId,
             consultation_fee: fromPaise(consultationFee),
-            additional_items: [],
+            additional_items: sentItems.map((it) => ({
+              item_type: it.item_type,
+              description: it.description.trim(),
+              unit_price: fromPaise(it.unitPaise ?? 0),
+              quantity: Number(it.quantity),
+            })),
             discount: fromPaise(discountPaise),
             payment_collected: collecting,
             payment_method: method,
@@ -632,7 +654,11 @@ export function SignAndBillModal({
                     />
                   </Field>
 
-                  <Field label="Discount" htmlFor="discount" error={discountTooLarge ? "The discount cannot be more than the fee." : undefined}>
+                  <Field
+                    label="Discount"
+                    htmlFor="discount"
+                    error={discountTooLarge ? (sentItems.length > 0 ? "The discount cannot be more than the bill." : "The discount cannot be more than the fee.") : undefined}
+                  >
                     <MoneyInput
                       id="discount"
                       value={discount}
@@ -657,6 +683,14 @@ export function SignAndBillModal({
                       setFeeError(null);
                     }}
                   />
+                ) : null}
+
+                {/* CLQ-28: bill items (procedure, medicine, other) when the clinic allows the doctor to add them. */}
+                {billItemsAllowed ? (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-semibold text-fg-secondary">Bill items</h4>
+                    <SignAndBillItems items={billItems} onChange={setBillItems} showErrors={showItemErrors} disabled={isPending} />
+                  </div>
                 ) : null}
 
                 {/* Total Payable Banner */}
