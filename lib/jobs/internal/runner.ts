@@ -21,7 +21,7 @@
  *   that does not is abandoned WITH its lease: the job stays `running` until the lease expires, so no other runner can
  *   start it while the abandoned run may still act, and if it settles later in this process it is finished under its
  *   token (fenced: refused if the job was re-claimed meanwhile).
- * - Every queue RPC has a hard timeout (`rpcTimeoutMs`, review A L-3); see `run-config.ts` for the 60 s bound.
+ * - Every queue RPC has a hard timeout (`rpcTimeoutMs`, review A L-3); see `run-config.ts` for the per-lane bounds.
  * - Fencing is the database's: a runner whose lease was taken over gets `false` / `stale` / `null` and changes nothing.
  * - No env reads (the caller passes config), no `getSystemDb` (the route passes the client), no payload or job kind in
  *   logs: one `jobs.run.completed` line with counts.
@@ -39,6 +39,7 @@ import {
   startJob,
   validRetryAt,
 } from "./claim";
+import { laneOfCost, type RunLane } from "./run-config";
 import type {
   ClaimedJob,
   HandlerMap,
@@ -50,7 +51,7 @@ import type {
 } from "./types";
 
 /** The production pass configuration, re-exported so the route imports the runner module only (P1-34 boundary). */
-export { RUN_PASS_CONFIG } from "./run-config";
+export { RUN_LANES, RUN_PASS_CONFIG, type RunLane } from "./run-config";
 
 /** Budget kept free after a handler's own bound: the RPCs that start and finish the job. */
 export const FINISH_MARGIN_MS = 1000;
@@ -94,6 +95,17 @@ export function jobCostMs(handler: JobHandler<unknown> | undefined): number {
     (handler?.maxDurationMs ?? 0) +
     (handler ? SETTLE_GRACE_MS : 0) +
     FINISH_MARGIN_MS
+  );
+}
+
+/**
+ * The kinds a pass of `lane` claims (migration 000211): standard takes every kind whose start cost fits the standard
+ * budget, long takes the rest. Every kind is in exactly one lane; tests/jobs/run-lanes.spec.ts checks that each one
+ * also fits its lane's budget, so no registered kind is left unclaimable.
+ */
+export function kindsForLane(handlers: HandlerMap, lane: RunLane): string[] {
+  return Object.keys(handlers).filter(
+    (kind) => laneOfCost(jobCostMs(handlerFor(handlers, kind))) === lane
   );
 }
 

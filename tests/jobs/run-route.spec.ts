@@ -294,3 +294,60 @@ describe("POST /api/jobs/run: body and failure handling", () => {
     expect(output.join("")).not.toContain("SUPABASE_SECRET_KEY is required");
   });
 });
+
+/**
+ * 000211 (staging finding 2026-12-19): a long kind (bound > the 25 s standard budget) is claimed by the long lane's pass
+ * and never by the standard pass. The probe is a tenant-less `tenant.export` job with an empty payload: the long pass
+ * claims it and the runner dead-letters it as `invalid_payload` before any handler runs (nothing else happens).
+ */
+describe("POST /api/jobs/run: runner lanes (000211)", () => {
+  const KEY_PREFIX = "spec-run-route-long-lane";
+
+  function seedLongProbe(): string {
+    const key = `${KEY_PREFIX}:${randomBytes(6).toString("hex")}`;
+    const [id] = psql(`select ops.enqueue_job('tenant.export', NULL, '{}'::jsonb, '${key}', now() - interval '1 minute', 3)`);
+    return id;
+  }
+
+  afterEach(() => {
+    psql(`delete from ops.jobs where dedupe_key like '${KEY_PREFIX}:%'`);
+  });
+
+  it("the standard pass (jobs-kick's body) leaves a due long job pending; the long pass claims it", async () => {
+    const id = seedLongProbe();
+    const standard = await post(bearer(secret), JSON.stringify({ source: "pg_cron" }));
+    expect(standard.res.status).toBe(200);
+    expect(standard.json).toMatchObject({ ok: true, claimed: 0 });
+    expect(statusOf([id])).toEqual(["pending"]);
+
+    const [marker] = psql("select clock_timestamp()");
+    const long = await post(bearer(secret), JSON.stringify({ source: "pg_cron", lane: "long" }));
+    expect(long.res.status).toBe(200);
+    expect(Object.keys(long.json!).sort()).toEqual(SIX_KEYS);
+    expect(long.json).toMatchObject({ ok: true, claimed: 1, dead: 1 });
+    expect(psql(`select status || '|' || last_error from ops.jobs where id = '${id}'`)).toEqual(["dead|invalid_payload"]);
+    expect(runnerRunsSince(marker)).toEqual(["pg_cron|true"]);
+    // The pass names its lane in the runner run's worker (no schema change; ops.job_runner_runs has no lane column).
+    expect(psql(`select worker from ops.job_runner_runs where started_at >= '${marker}'::timestamptz`)[0]).toMatch(/^[^:]+:long:[0-9a-f]{8}$/);
+    expect(long.text).not.toMatch(UUID);
+  });
+
+  it("the long pass claims no standard kind (a due drill job stays pending for the standard pass)", async () => {
+    const ids = seedDrill(1);
+    const long = await post(bearer(secret), JSON.stringify({ source: "pg_cron", lane: "long" }));
+    expect(long.res.status).toBe(200);
+    expect(long.json).toMatchObject({ ok: true, claimed: 0 });
+    expect(statusOf(ids)).toEqual(["pending"]);
+    const standard = await post(bearer(secret), JSON.stringify({ source: "pg_cron" }));
+    expect(standard.json).toMatchObject({ ok: true, claimed: 1, done: 1 });
+    expect(statusOf(ids)).toEqual(["done"]);
+  });
+
+  it("refuses an unknown lane (400, nothing runs)", async () => {
+    const id = seedLongProbe();
+    const { res, text } = await post(bearer(secret), JSON.stringify({ source: "pg_cron", lane: "bulk" }));
+    expect(res.status).toBe(400);
+    expect(text).toBe('{"ok":false}');
+    expect(statusOf([id])).toEqual(["pending"]);
+  });
+});
