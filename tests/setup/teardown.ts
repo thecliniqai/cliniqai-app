@@ -389,6 +389,9 @@ export async function teardownRun(
   // running any more, so nothing races this. Keys only (provider, id, timestamps): no personal data either way.
   if (!/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(marker.startedAt)) throw new Error("teardown: unexpected run marker");
   psql(`delete from ops.inbound_webhook_events where received_at >= '${marker.startedAt}'::timestamptz`);
+  // 000209: the run's WhatsApp service-window and unmatched-reply claims (hashes and timestamps only, no tenant).
+  psql(`delete from ops.whatsapp_service_window where last_inbound_at >= '${marker.startedAt}'::timestamptz`);
+  psql(`delete from ops.unmatched_reply_throttle where last_reply_at >= '${marker.startedAt}'::timestamptz`);
   // V2-05 05-09b: the platform audit trail has no tenant either (it outlives clinics by design); on the local test
   // stack the run's rows (platform_admins grants/removals, platform.* calls) are removed like the dedupe keys.
   // V2-13 (000176): platform audit rows are immutable outside private.retention_execute; this local-stack teardown takes the same

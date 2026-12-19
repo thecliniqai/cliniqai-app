@@ -112,10 +112,10 @@ describe("message governance at enqueue and at send (12A-03)", () => {
         .select("id")
         .single();
       // A STOP from another number changes nothing (AR-L1).
-      expect((await postMsg91({ uuid: randomUUID(), customerNumber: "919812399999", replyMsgId: c.replyMsgId, text: "STOP" })).status).toBe(200);
+      expect((await postMsg91({ uuid: randomUUID(), direction: "0", customerNumber: "919812399999", replyMsgId: c.replyMsgId, text: "STOP" })).status).toBe(200);
       expect(psql(`select whatsapp_opt_out from public.patients where id = '${c.patientId}'`)).toEqual(["f"]);
 
-      expect((await postMsg91({ uuid: randomUUID(), customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Stop reminders" })).status).toBe(200);
+      expect((await postMsg91({ uuid: randomUUID(), direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Stop reminders" })).status).toBe(200);
       expect(psql(`select whatsapp_opt_out from public.patients where id = '${c.patientId}'`)).toEqual(["t"]);
       expect(
         psql(
@@ -138,10 +138,10 @@ describe("message governance at enqueue and at send (12A-03)", () => {
     try {
       const c = await seedConversation("plainstop", owner);
       // A STOP without the country code is refused (never read as another number); nothing changes.
-      expect((await postMsg91({ uuid: randomUUID(), customerNumber: c.phone.slice(-10), text: "STOP" })).status).toBe(200);
+      expect((await postMsg91({ uuid: randomUUID(), direction: "0", customerNumber: c.phone.slice(-10), text: "STOP" })).status).toBe(200);
       expect(psql(`select whatsapp_opt_out from public.patients where id = '${c.patientId}'`)).toEqual(["f"]);
 
-      expect((await postMsg91({ uuid: randomUUID(), customerNumber: senderOf(c.phone), text: "STOP" })).status).toBe(200);
+      expect((await postMsg91({ uuid: randomUUID(), direction: "0", customerNumber: senderOf(c.phone), text: "STOP" })).status).toBe(200);
       expect(psql(`select whatsapp_opt_out from public.patients where id = '${c.patientId}'`)).toEqual(["t"]);
       expect(
         psql(

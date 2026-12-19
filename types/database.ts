@@ -5814,6 +5814,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      whatsapp_service_window_open: {
+        Args: { p_to: string };
+        Returns: boolean;
+      };
+      whatsapp_service_window_record: {
+        Args: { p_at?: string; p_from: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;

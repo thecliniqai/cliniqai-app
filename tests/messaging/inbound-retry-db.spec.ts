@@ -31,6 +31,7 @@ import {
   useWebhookSecret,
   visitStatus,
   type Conversation,
+  resetUnmatchedThrottle,
 } from "./inbound-helpers";
 
 const OK = { status: 200, text: JSON.stringify({ ok: true }) };
@@ -45,6 +46,7 @@ function track<T>(body: T): T {
 
 beforeEach(() => {
   useWebhookSecret();
+  resetUnmatchedThrottle();
 });
 
 afterEach(() => {
@@ -189,7 +191,7 @@ describe("M-INBOUND: a transient failure answers 500 and the provider's retry co
 
   it("triage: the reply enqueue fails after the front-desk note → 500; the retry writes no second note (review IND L4)", async () => {
     const c = await seedConversation("retry-triage");
-    const body = track({ uuid: randomUUID(), customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Is parking available?" });
+    const body = track({ uuid: randomUUID(), direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Is parking available?" });
     faultOnce({ rpcOnce: "enqueue_message_system" });
     expect(await postMsg91(body)).toEqual(FAILED);
     expect(noteCount(c, "inbound_whatsapp_reply")).toBe(1);
@@ -237,7 +239,7 @@ describe("M-INBOUND: a transient failure answers 500 and the provider's retry co
 
   it("unmatched sender: the reply enqueue fails → 500; the retry queues one reply job", async () => {
     const phone = `+9190000000${String(Math.floor(Math.random() * 100)).padStart(2, "0")}`;
-    const body = track({ uuid: randomUUID(), customerNumber: senderOf(phone), text: "hello" });
+    const body = track({ uuid: randomUUID(), direction: "0", customerNumber: senderOf(phone), text: "hello" });
     const replyKey = `bot:${keyFor(body)}:bot_not_found`;
     replyKeys.push(replyKey);
     faultOnce({ rpcOnce: "enqueue_unmatched_reply_system" });
