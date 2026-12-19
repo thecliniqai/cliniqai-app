@@ -56,7 +56,7 @@ export function NewClinicForm({ fullName, email }: { fullName: string | null; em
       aside={{ title: t.aside_title, items: t.aside }}
       signedInAs={email}
     >
-      <form onSubmit={handleSubmit} className="mt-6 grid gap-4 lg:mt-8" noValidate>
+      <form onSubmit={handleSubmit} className="mt-6 grid gap-4 min-[45rem]:mt-8" noValidate>
         <Field label={t.label} htmlFor="clinic-name" error={error || undefined} hint={t.hint}>
           <Input
             id="clinic-name"

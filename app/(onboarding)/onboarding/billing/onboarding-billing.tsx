@@ -227,7 +227,7 @@ export function OnboardingBilling(props: {
           lead={props.tenantName ? fill(o.member.body, { clinic: props.tenantName }) : o.member.body_no_name}
           signedInAs={props.signedInAs}
         >
-          <div className="mt-6 grid gap-4 lg:mt-8" data-testid="onboarding-billing-steps">
+          <div className="mt-6 grid gap-4 min-[45rem]:mt-8" data-testid="onboarding-billing-steps">
             {editing || !profile ? profileForm : billedTo}
             {profile && !editing ? (
               <section aria-label={t.trial_title} className="grid gap-3" data-testid="trial-step" data-phase={phase}>
@@ -304,7 +304,7 @@ export function OnboardingBilling(props: {
         enter={moved}
         contentKey={step}
       >
-        <div className="mt-6 grid gap-4 lg:mt-8" data-testid="onboarding-billing-steps">
+        <div className="mt-6 grid gap-4 min-[45rem]:mt-8" data-testid="onboarding-billing-steps">
           {step === 2 ? profileForm : null}
 
           {step === 4 ? (
