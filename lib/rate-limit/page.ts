@@ -10,7 +10,7 @@ import { NextResponse } from "next/server";
 import { normaliseRequestPath } from "@/lib/api/enabled";
 import { clientIp, enforce, RATE_LIMITED_HEADERS } from "./limit";
 
-const PUBLIC_TOKEN_PAGE_PREFIXES = ["/r/", "/reschedule/", "/reports/"] as const;
+const PUBLIC_TOKEN_PAGE_PREFIXES = ["/r/", "/reschedule/", "/reports/", "/s/"] as const;
 
 function underTokenPrefix(path: string): boolean {
   return PUBLIC_TOKEN_PAGE_PREFIXES.some((prefix) => path.startsWith(prefix));

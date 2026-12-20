@@ -219,6 +219,7 @@ export const D14_RATE_LIMITED_ROUTES: Readonly<Record<string, AppRateLimitPolicy
   "app/api/reports/view/route.ts#GET": "public.token_ip",
   "app/api/reschedule/[token]/route.ts#GET": "public.token_ip",
   "app/api/reschedule/[token]/route.ts#POST": "public.token_ip",
+  "app/api/s/[token]/route.ts#POST": "public.token_ip",
   "app/api/session-status/route.ts#GET": "session.status",
   // V2-14 F-1: per address, in its own key space (`csp-report:<address>`, lib/security/csp-report.ts).
   "app/api/csp-report/route.ts#POST": "public.token_ip",
@@ -369,6 +370,15 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/billing/subscription.ts#getSubscriptionOverview": "clinic:manage",
   // V2-13b 13B-02 (SUB §5.1, §5.4; D-4): billing profile and the owner's trial checkout, while the clinic is incomplete (billing access).
   "features/subscriptions/commands.ts#saveBillingProfileAction": "clinic:manage",
+  // CLQ-32 (000212): the doctor's own signature. Membership guard, then doctor only (D6); nothing names another user or clinic.
+  "features/signatures/actions.ts#activateSignatureAction":
+    { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input. Sensitive (signature.activate), then requireRecentAuth (level sensitive, D3) before the write; activate_doctor_signature checks the live session and recent auth again." },
+  "features/signatures/actions.ts#discardPendingSignatureAction": { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input. DELETE of the caller's own pending row under RLS (self, active full clinic)." },
+  "features/signatures/actions.ts#removeSignatureAction": { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input." },
+  "features/signatures/actions.ts#setPrintSignatureAction": { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input." },
+  "features/signatures/actions.ts#signatureCaptureStatusAction": { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input. Reads only the caller's own pending row under RLS." },
+  "features/signatures/actions.ts#stageSignatureAction": { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input." },
+  "features/signatures/actions.ts#startSignatureCaptureAction": { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input. 5 tokens per doctor per hour in the database." },
   // V2-13c 13C-03: the owner's export request (the RPC requires the OWNER) and the download's recent-auth pre-check.
   "features/subscriptions/export-actions.ts#requestTenantExportAction": "clinic:manage",
   "features/subscriptions/export-actions.ts#exportDownloadCheckAction": "clinic:manage",
@@ -544,6 +554,14 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
  * The spec fails on an entry for an action that is not in ACTION_GUARDS or has no reference to forge.
  */
 export const LEG3_CONTROL_EXEMPT: Record<string, string> = {
+  "features/signatures/actions.ts#activateSignatureAction":
+    "CLQ-32 (D6): doctor only, and the leg's least-privileged member is not a doctor (refused before any data access); the only id-shaped fields are the forged acting fields, which the strict schema rejects (the doctor and clinic are the session's). Successful paths: tests/e2e/settings/signature.spec.ts and clq32_doctor_signatures.test.sql. The forged variants still run.",
+  "features/signatures/actions.ts#setPrintSignatureAction":
+    "CLQ-32 (D6): doctor only, and the leg's least-privileged member is not a doctor (refused before any data access); the only id-shaped fields are the forged acting fields, which the strict schema rejects (the doctor and clinic are the session's). Successful paths: tests/e2e/settings/signature.spec.ts and clq32_doctor_signatures.test.sql. The forged variants still run.",
+  "features/signatures/actions.ts#signatureCaptureStatusAction":
+    "CLQ-32 (D6): doctor only, and the leg's least-privileged member is not a doctor (refused before any data access); the only id-shaped fields are the forged acting fields, which the strict schema rejects (the doctor and clinic are the session's). Successful paths: tests/e2e/settings/signature.spec.ts and clq32_doctor_signatures.test.sql. The forged variants still run.",
+  "features/signatures/actions.ts#stageSignatureAction":
+    "CLQ-32 (D6): doctor only, and the leg's least-privileged member is not a doctor (refused before any data access); the only id-shaped fields are the forged acting fields, which the strict schema rejects (the doctor and clinic are the session's). Successful paths: tests/e2e/settings/signature.spec.ts and clq32_doctor_signatures.test.sql. The forged variants still run.",
   "features/subscriptions/export-actions.ts#requestClinicDeletionAction":
     "V2-13c 13C-04: a successful control needs the clinic OWNER with most-sensitive recent authentication and the exact clinic name, and would lock the shared world's clinic; covered by tests/e2e/platform/lifecycle.spec.ts (T12) and tenant_archive_purge.test.sql. The forged-id variants still run.",
   "features/subscriptions/commands.ts#cancelSubscriptionAction":
@@ -760,6 +778,8 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
   "app/api/reports/view/route.ts#GET": { kind: "public-token", token: "query", wrongType: "appointment", rateLimit: "public.token_ip" },
   "app/api/reschedule/[token]/route.ts#GET": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/reschedule/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
+  // CLQ-32 "Sign on my phone": the phone's upload; the one-time capture token (64 hex, SHA-256 stored) is the only authorisation (submit_signature_capture, anon).
+  "app/api/s/[token]/route.ts#POST": { kind: "public-token", token: "path", wrongType: "patient_document", rateLimit: "public.token_ip" },
   "app/api/webhooks/messaging/[provider]/route.ts#POST": { kind: "webhook-secret", acceptsPost: true },
   // V2-13b 13B-01 (SUB §10.1): HMAC of the raw body with RAZORPAY_WEBHOOK_SECRET; only POST is exported (Next answers 405 otherwise).
   "app/api/webhooks/razorpay/route.ts#POST": { kind: "razorpay-webhook" },

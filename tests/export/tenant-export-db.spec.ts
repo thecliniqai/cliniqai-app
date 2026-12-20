@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runJobs } from "@/lib/jobs/internal/runner";
 import { createTenantExportHandler, EXPORT_BUCKET, TENANT_EXPORT_KIND } from "@/lib/jobs/internal/handlers/tenant-export";
@@ -25,6 +26,24 @@ const WORKER = `export-spec-${process.pid}`;
 let a: SeededTenant;
 let b: SeededTenant;
 let exportId: string;
+// A small, well-formed PNG (8 x 4, transparent) for the signature bucket.
+const SIGNATURE_BYTES = (() => {
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([head, body, crc]);
+  };
+  const ihdr = Buffer.from([0, 0, 0, 8, 0, 0, 0, 4, 8, 6, 0, 0, 0]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.alloc(4 * (1 + 8 * 4)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+})();
 const FILE_BYTES = Buffer.from(`%PDF-1.4\n% synthetic lab report ${Date.now()}\n`.repeat(50));
 
 async function runExportJobs(): Promise<void> {
@@ -67,11 +86,17 @@ beforeAll(async () => {
   // 13C-06a (adv H1): lab reports are stored under `tenants/<tenant>/patients/...`.
   const lab = await getAdminClient().storage.from("clinic-records").upload(`tenants/${a.tenantId}/patients/p1/labs/lab.pdf`, FILE_BYTES, { contentType: "application/pdf" });
   if (lab.error) throw new Error(lab.error.message);
+  // CLQ-32 (000212): a doctor's signature image and pending image never leave in the owner's export (D6).
+  const sig = await getAdminClient().storage.from("doctor-signatures").upload(`${a.tenantId}/${a.userId}/sig_v1.png`, SIGNATURE_BYTES, { contentType: "image/png" });
+  if (sig.error) throw new Error(sig.error.message);
+  psql(`insert into public.doctor_signature_pending (tenant_id, user_id, png, sha256, width, height, source, version)
+        values ('${a.tenantId}', '${a.userId}', '\\x${Buffer.from(SIGNATURE_BYTES).toString("hex")}', repeat('a', 64), 1, 1, 'upload', 2)`);
 }, 120_000);
 
 afterAll(async () => {
   psql(`delete from ops.jobs where kind = 'tenant.export' and payload ->> 'export_id' in (select id::text from public.tenant_exports where tenant_id in ('${a.tenantId}', '${b.tenantId}'))`);
   psql(`delete from ops.job_runner_runs where worker = '${WORKER}'`);
+  psql(`delete from public.doctor_signature_pending where tenant_id = '${a.tenantId}'`);
   const files = psql(`select bucket_id || '|' || name from storage.objects where name like '${a.tenantId}/%' or name like 'tenants/${a.tenantId}/%'`);
   for (const f of files) {
     const [bucket, name] = f.split("|");
@@ -112,11 +137,13 @@ describe("tenant export (13C-03)", () => {
     }
     expect(manifest.files.find((f) => f.file === "patients.csv")?.rows).toBe(3);
     expect(execFileSync("unzip", ["-l", data], { encoding: "utf8" })).not.toMatch(/tenant_subscriptions|subscription_events|tenant_exports/);
+    expect(execFileSync("unzip", ["-l", data], { encoding: "utf8" })).not.toMatch(/doctor_signature_pending|doctor_signature_captures/);
 
     const files = await downloadPart("files-01.zip");
     expect(execFileSync("unzip", ["-t", files], { encoding: "utf8" })).toContain("No errors detected");
     expect(execFileSync("unzip", ["-p", files, "files/clinic-records/labs/synthetic-report.pdf"]).equals(FILE_BYTES)).toBe(true);
     expect(execFileSync("unzip", ["-p", files, "files/clinic-records/patients/p1/labs/lab.pdf"]).equals(FILE_BYTES)).toBe(true);
+    expect(execFileSync("unzip", ["-l", files], { encoding: "utf8" })).not.toContain("doctor-signatures");
     // The clinic profile (13C-06a, iso M-2), without the tombstone marker.
     const clinic = execFileSync("unzip", ["-p", data, "tenants.csv"], { encoding: "utf8" }).split("\r\n");
     expect(clinic[0]).toContain("name");

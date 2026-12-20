@@ -78,6 +78,7 @@ import { inviteStaff, reactivateStaffAction, removeStaff, resendInvite, suspendS
 import { createApiKey, revokeApiKey, setApiEnabled } from "@/features/api-keys/actions";
 import { createWebhookSubscription, deleteWebhookSubscription, rotateWebhookSecret } from "@/features/webhooks/actions";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
+import { activateSignatureAction } from "@/features/signatures/actions";
 import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction } from "@/features/subscriptions/commands";
 import {
   reauthenticateAction,
@@ -107,6 +108,8 @@ const CASES: Record<string, Call> = {
   "features/webhooks/actions.ts#rotateWebhookSecret": () => rotateWebhookSecret(randomUUID()),
   // V2-11 merge (12B FF-1): the owner's AI opt-out (a passing control turns AI off for the synthetic clinic: no other case reads it).
   "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
+  // CLQ-32 (D3): activating a new signature (the owner here is not a doctor: past the gate the action answers doctor-only, nothing written).
+  "features/signatures/actions.ts#activateSignatureAction": () => activateSignatureAction({ sha256: "0".repeat(64) }),
   // V2-13b 13B-05: the owner's cancel and mandate changes (a passing control cancels the synthetic clinic's trial, or opens a Fake
   // replacement checkout; verify refuses the forged signature after the gate).
   "features/subscriptions/commands.ts#cancelSubscriptionAction": () => cancelSubscriptionAction({}),

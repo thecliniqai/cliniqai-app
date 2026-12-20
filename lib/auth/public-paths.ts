@@ -20,6 +20,8 @@ export const PUBLIC_PAGE_PREFIXES = [
   "/r",
   "/reports/view",
   "/reschedule",
+  // CLQ-32: "Sign on my phone" (`/s/<token>`): the one-time capture token is the authentication.
+  "/s",
   // CLQ-24 (PO decision D2, roadmap SUB-10): the legal pages (Terms, Privacy, Refunds, Shipping, Contact). Static, PHI-free, read no
   // request data; Razorpay KYC checks they are reachable without signing in.
   "/legal",

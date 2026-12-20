@@ -246,6 +246,12 @@ const FINAL_DELETE: Record<string, string> = {
   "ops.backup_requests": "rpc_only",
   // CLQ-16 (000198): the owner reminder-limit warning claims; written only by public.reminder_limit_warnings_system.
   "ops.reminder_limit_warnings": "rpc_only",
+  // CLQ-32 (000212): signatures, tokens and the print setting are written by the doctor-only commands; the doctor may discard their
+  // own pending image.
+  "public.doctor_signatures": "rpc_only",
+  "public.doctor_signature_pending": "self(user_id) AND full",
+  "public.doctor_signature_captures": "rpc_only",
+  "public.doctor_signature_settings": "rpc_only",
 };
 
 describe("the DELETE column (final since 05-04)", () => {
@@ -446,6 +452,8 @@ const TARGET_SIU_05_02C: Record<string, [string, string, string, string]> = {
   "storage:clinic-records/malformed": ["none", "none", "none", "none"],
   // V2-13c 13C-03 (D-7): the export bucket has no client policy at all.
   "storage:tenant-exports/export_part": ["none", "none", "none", "none"],
+  // CLQ-32 (000212): the doctor's own folder; write-once (no UPDATE, no DELETE); INSERT also needs a pending image (pgTAP).
+  "storage:doctor-signatures/signature": ["self(user_id) AND full", "self(user_id) AND full", "none", "none"],
 };
 
 describe("the admin/system tables and the storage classes (target since 05-02c)", () => {
