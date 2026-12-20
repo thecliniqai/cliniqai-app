@@ -16,7 +16,8 @@ export const MAX_LOGO_BYTES = 256 * 1024;
 
 function base64Bytes(b64: string, max: number): Uint8Array | null {
   try {
-    const bin = typeof atob === "function" ? atob(b64) : Buffer.from(b64, "base64").toString("latin1");
+    // atob only (global in browsers and Node 16+): a Buffer reference would pull the Buffer polyfill into the consult bundle.
+    const bin = atob(b64);
     if (bin.length === 0 || bin.length > max) return null;
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
