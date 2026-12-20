@@ -454,6 +454,8 @@ const TARGET_SIU_05_02C: Record<string, [string, string, string, string]> = {
   "storage:tenant-exports/export_part": ["none", "none", "none", "none"],
   // CLQ-32 (000212): the doctor's own folder; write-once (no UPDATE, no DELETE); INSERT also needs a pending image (pgTAP).
   "storage:doctor-signatures/signature": ["self(user_id) AND full", "self(user_id) AND full", "none", "none"],
+  // CLQ-33 (000213): every member of the clinic reads its logo; owner and admin add one; write-once (the command checks are pgTAP).
+  "storage:clinic-logos/logo": ["full", "perm(clinic:manage) AND full", "none", "none"],
 };
 
 describe("the admin/system tables and the storage classes (target since 05-02c)", () => {

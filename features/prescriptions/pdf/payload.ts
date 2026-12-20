@@ -4,6 +4,8 @@ import type { ServiceContext } from "@/lib/auth/context";
 import { clinicalNotesEmbed, withClinicalNotes } from "@/lib/db/clinical-notes";
 import { resolveTimeZone, ymdOf } from "@/lib/datetime";
 import { examPrintLines } from "@/features/consultation/exam-text";
+import { loadClinicLogoDataUri } from "@/features/clinics/logo-server";
+import { loadSignatureDataUri } from "./signature-image";
 import type { PrescriptionPdfPayload, RxPaperSize } from "./types";
 
 /**
@@ -49,6 +51,11 @@ export interface PrescriptionPdfSourceOptions {
   paper?: RxPaperSize;
   /** When given, the result is null unless the header is at this version (a replayed command whose version has been superseded). */
   version?: number;
+  /**
+   * CLQ-33: what the payload is for. `pdf` (default): the archived, shared and previewed PDF, which carries the doctor's signature image when the
+   * version was signed with it. `print`: the browser's print view, which carries the image only when the doctor turned on "Print my signature too".
+   */
+  output?: "pdf" | "print";
 }
 
 /**
@@ -76,7 +83,7 @@ export async function loadPrescriptionPdfSource(
 
   let headerQuery = db
     .from("prescriptions")
-    .select("id, version, status, letterhead_mode, paper_size, amendment_reason, signed_at, pdf_storage_path, pdf_sha256")
+    .select("id, version, status, letterhead_mode, paper_size, amendment_reason, signed_at, pdf_storage_path, pdf_sha256, signature_id, signature_mode")
     .eq("visit_id", visitId)
     .eq("tenant_id", tenantId);
   if (options.prescriptionId) headerQuery = headerQuery.eq("id", options.prescriptionId);
@@ -88,7 +95,7 @@ export async function loadPrescriptionPdfSource(
     db
       .from("tenants")
       .select(
-        "name, address, phone, registration_number, logo_url, timezone, letterhead_top_margin, letterhead_bottom_margin, clinical_establishment_reg_no, state_medical_council_reg_no, gstin, drug_license_no"
+        "name, address, phone, registration_number, logo_url, logo_path, logo_sha256, timezone, letterhead_top_margin, letterhead_bottom_margin, clinical_establishment_reg_no, state_medical_council_reg_no, gstin, drug_license_no"
       )
       .eq("id", tenantId)
       .maybeSingle(),
@@ -130,6 +137,16 @@ export async function loadPrescriptionPdfSource(
   const headerPaper: RxPaperSize = rx?.paper_size === "A5" ? "A5" : "A4";
   const zone = resolveTimeZone(tenant?.timezone);
 
+  // CLQ-33: the images, each read from its private bucket with the caller's session and checked (bytes and SHA-256); never a URL.
+  const output = options.output ?? "pdf";
+  const signatureMode: "image" | "stamp" = rx?.signature_mode === "image" && typeof rx?.signature_id === "string" ? "image" : "stamp";
+  const [logoDataUri, printSignature] = await Promise.all([
+    tenant?.logo_path ? loadClinicLogoDataUri(db, tenantId, tenant.logo_path, tenant.logo_sha256) : Promise.resolve(null),
+    output === "print" && signatureMode === "image" ? readPrintSignature(db, tenantId, visit.doctor_id) : Promise.resolve(false),
+  ]);
+  const wantsImage = signatureMode === "image" && Boolean(rx?.signed_at) && (output === "pdf" || printSignature);
+  const signatureImage = wantsImage ? await loadSignatureDataUri(db, tenantId, visit.doctor_id, rx.signature_id) : null;
+
   const payload: PrescriptionPdfPayload = {
     tenant_id: tenantId,
     visit_id: visit.id,
@@ -144,12 +161,15 @@ export async function loadPrescriptionPdfSource(
     timezone: zone,
     amendment_reason: rx?.amendment_reason || null,
     signed_at: rx?.signed_at || visit.signed_at || null,
+    signature_mode: signatureMode,
+    print_signature: printSignature,
     clinic: {
       name: tenant?.name || "Clinic",
       address: tenant?.address || null,
       phone: tenant?.phone || null,
       registration_number: tenant?.registration_number || null,
       logo_url: tenant?.logo_url || null,
+      logo_data_uri: logoDataUri,
       clinical_establishment_reg_no: tenant?.clinical_establishment_reg_no ?? null,
       state_medical_council_reg_no: tenant?.state_medical_council_reg_no ?? null,
       gstin: tenant?.gstin ?? null,
@@ -159,6 +179,7 @@ export async function loadPrescriptionPdfSource(
       name: doctorMember?.full_name || "Doctor",
       qualifications: doctorMember?.qualifications || null,
       medical_council_reg_no: doctorMember?.medical_council_reg_no || null,
+      signature_image: signatureImage,
     },
     patient: {
       full_name: patient?.full_name || "Patient",
@@ -216,6 +237,13 @@ export async function loadPrescriptionPdfSource(
       : null,
     visit: { status: visit.status, signed_at: visit.signed_at ?? null, signed_by: visit.signed_by ?? null },
   };
+}
+
+/** D2: the prescribing doctor's "Print my signature too" (their own row only: RLS shows it to the doctor alone, so anyone else prints the blank space). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function readPrintSignature(db: any, tenantId: string, doctorId: string): Promise<boolean> {
+  const { data } = await db.from("doctor_signature_settings").select("print_signature").eq("tenant_id", tenantId).eq("user_id", doctorId).maybeSingle();
+  return data?.print_signature === true;
 }
 
 /** The payload only (see {@link loadPrescriptionPdfSource}); null when the visit is not visible or `version` does not match. */

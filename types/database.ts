@@ -3929,6 +3929,8 @@ export type Database = {
           id: string;
           letterhead_bottom_margin: number | null;
           letterhead_top_margin: number | null;
+          logo_path: string | null;
+          logo_sha256: string | null;
           logo_url: string | null;
           name: string;
           owner_is_practicing_doctor: boolean | null;
@@ -3959,6 +3961,8 @@ export type Database = {
           id?: string;
           letterhead_bottom_margin?: number | null;
           letterhead_top_margin?: number | null;
+          logo_path?: string | null;
+          logo_sha256?: string | null;
           logo_url?: string | null;
           name: string;
           owner_is_practicing_doctor?: boolean | null;
@@ -3988,6 +3992,8 @@ export type Database = {
           id?: string;
           letterhead_bottom_margin?: number | null;
           letterhead_top_margin?: number | null;
+          logo_path?: string | null;
+          logo_sha256?: string | null;
           logo_url?: string | null;
           name?: string;
           owner_is_practicing_doctor?: boolean | null;
@@ -4716,6 +4722,7 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      clear_clinic_logo: { Args: Record<PropertyKey, never>; Returns: Json };
       clinic_live_state: { Args: { p_tenant_id: string }; Returns: Json };
       collect_payment: {
         Args: {
@@ -5771,6 +5778,10 @@ export type Database = {
           isOneToOne: true;
           isSetofReturn: false;
         };
+      };
+      set_clinic_logo: {
+        Args: { p_md5: string; p_path: string; p_sha256: string };
+        Returns: Json;
       };
       set_doctor_signature_print: {
         Args: { p_enabled: boolean };

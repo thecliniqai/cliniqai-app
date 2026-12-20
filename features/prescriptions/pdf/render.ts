@@ -14,10 +14,10 @@ import type { PrescriptionPdfPayload } from "./types";
  */
 
 async function toBuffer(payload: PrescriptionPdfPayload, options: PrescriptionDocumentOptions): Promise<Buffer> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const doc = React.createElement(PrescriptionDocument, {
     payload,
     options,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- react-pdf's pdf() types want a Document element
   }) as any;
   const out = await pdf(doc).toBuffer();
   if (Buffer.isBuffer(out)) return out;
@@ -26,7 +26,7 @@ async function toBuffer(payload: PrescriptionPdfPayload, options: PrescriptionDo
   return Buffer.concat(chunks);
 }
 
-/** The page break of a Design C prescription: `columns` when everything ends on page 1, else the split at page 1 (see the file header). */
+/** The page break of a Design C prescription: `columns` when everything (the follow-up and the signature included) ends on page 1, else the split at page 1. */
 export async function compactBreakOf(payload: PrescriptionPdfPayload): Promise<CompactBreak> {
   const pages = new Map<string, number>();
   await toBuffer(payload, {

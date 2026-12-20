@@ -6,7 +6,7 @@ the matrix and run `npm run authz:gen`. Every cell below is one pgTAP assertion 
 (principals in a locked, onboarding or none clinic A), run against a synthetic tenant-A row. The platform surface
 and `billing_internal` (V2-14, D-3) are at the end, from `authz_surfaces.test.sql`.
 
-Cells: 17424 table/storage cells (99 targets x 4 operations x 44 principals: 9900 at full access, 7524 at locked/onboarding/none), 560 platform cells (80 functions x 8 callers), and the billing_internal sweep (2 principals x functions and tables, from the live catalogue).
+Cells: 17600 table/storage cells (100 targets x 4 operations x 44 principals: 10000 at full access, 7600 at locked/onboarding/none), 560 platform cells (80 functions x 8 callers), and the billing_internal sweep (2 principals x functions and tables, from the live catalogue).
 
 Legend: `Y` admitted (row visible / inserted / affected) · `-` filtered by RLS (0 rows) · `X` refused with 42501
 (no privilege, RLS WITH CHECK or a guard trigger).
@@ -447,6 +447,10 @@ Principals:
 | `storage:doctor-signatures/signature` | I | self(user_id) AND full | X | X | Y | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `storage:doctor-signatures/signature` | U | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `storage:doctor-signatures/signature` | D | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `storage:clinic-logos/logo` | S | full | Y | Y | Y | Y | Y | Y | Y | Y | - | - | - | - | Y | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | Y | Y | Y | Y | Y | Y | Y | Y | Y | - | - | - | - |
+| `storage:clinic-logos/logo` | I | perm(clinic:manage) AND full | Y | Y | X | X | X | X | Y | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | Y | Y | X | X | Y | Y | Y | X | Y | X | X | X | X |
+| `storage:clinic-logos/logo` | U | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
+| `storage:clinic-logos/logo` | D | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `storage:tenant-exports/export_part` | S | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
 | `storage:tenant-exports/export_part` | I | none | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X | X |
 | `storage:tenant-exports/export_part` | U | none | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
@@ -559,6 +563,7 @@ Notes:
 - `storage:prescriptions/receipt`: `<tenant>/receipts/inv_<invoice>.pdf` (features/billing/pdf/generator.ts); a doctor archives the receipt of their own visit's invoice (Sign & Bill, R-7); the INSERT cell names an invoice that does not exist
 - `storage:prescriptions/malformed`: no class matches: denied without an error (before 05-02c: 22P02 from the key cast, BACKEND C9)
 - `storage:doctor-signatures/signature`: `<tenant>/<doctor>/sig_v<n>.png` (features/signatures/actions.ts); the doctor's own objects only; write-once
+- `storage:clinic-logos/logo`: `<tenant>/logo-<uuid>.png|jpg` (features/clinics/logo-actions.ts); members of the clinic read it, owner and admin add one; write-once
 - `storage:tenant-exports/export_part`: `<tenant>/<export>/<part>.zip` (lib/jobs/internal/handlers/tenant-export.ts): no client policy at all; 15-minute signed URLs only after the owner's re-auth
 - `storage:clinic-records/lab`: `tenants/<tenant>/patients/<patient>/labs/<document id>.<ext>` (features/labs/service.ts, R-45; the fixture is a legacy synthetic name, the INSERT cell the id-only shape); append-only since V2-09a 000110: no UPDATE, no DELETE
 - `storage:clinic-records/referral_letter`: lib/storage/tenant-path.ts referralLetterPath; UPDATE kept: the archive upserts (R-23)

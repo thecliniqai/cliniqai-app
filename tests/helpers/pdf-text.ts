@@ -106,7 +106,8 @@ function parseCMap(text: string): CMap {
       const hi = parseInt(e[2], 16);
       if (e[3].startsWith("[")) {
         // An empty entry (`<>`) is a glyph the writer gave no text (pdfkit does so for a few substituted glyphs): it reads as nothing, not as unknown.
-        const items = [...e[3].matchAll(/<([0-9A-Fa-f]*)>/g)].map((x) => utf16(x[1]));
+        // A ligature maps to several code units written with a space inside one entry (`<0066 006c>` = "fl"): whitespace is part of the entry.
+        const items = [...e[3].matchAll(/<([0-9A-Fa-f\s]*)>/g)].map((x) => utf16(x[1]));
         for (let c = lo; c <= hi && c - lo < items.length; c++) map.set(c, items[c - lo]);
       } else {
         const base = parseInt(e[3].slice(1, -1), 16);
@@ -249,6 +250,65 @@ export function pdfTextPositions(pdf: Buffer): PdfTextPosition[] {
         inText = false;
         const device = multiply(tm, ctm);
         if (blockText.trim() !== "") out.push({ page, text: blockText, x: Math.round(device[4] * 100) / 100, yFromTop: Math.round((height - device[5]) * 100) / 100 });
+      }
+    }
+  }
+  return out;
+}
+
+export interface PdfImagePlacement {
+  /** 1-based page number (the order of the page content streams). */
+  page: number;
+  /** The XObject resource name (`I1`). */
+  name: string;
+  /** The drawn size in points (the image's unit square through the current matrix). */
+  width: number;
+  height: number;
+  x: number;
+  /** Distance of the image's top edge from the top of the page, in points. */
+  yFromTop: number;
+}
+
+/**
+ * Where every image XObject is drawn (`/In Do`) and at what size, following `q`/`Q` and `cm` as {@link pdfTextPositions} does. Pages are the content
+ * streams that draw text, in order (as in {@link pdfTextPositions}). CLQ-33: the logo box and the signature image.
+ */
+export function pdfImagePlacements(pdf: Buffer): PdfImagePlacement[] {
+  const sizes = pdfPageSizes(pdf);
+  const raw = pdf.toString("latin1");
+  const out: PdfImagePlacement[] = [];
+  let page = 0;
+  for (const m of raw.matchAll(/stream\r?\n/g)) {
+    const start = (m.index ?? 0) + m[0].length;
+    const end = raw.indexOf("endstream", start);
+    if (end < 0) continue;
+    let content: string;
+    try {
+      content = inflateSync(pdf.subarray(start, end)).toString("latin1");
+    } catch {
+      continue;
+    }
+    // A page stream always draws text (the footer); an image's own stream (binary) must not count as a page.
+    if (!/\bBT\b/.test(content) || /begincmap/.test(content)) continue;
+    page += 1;
+    const height = sizes[page - 1]?.height ?? sizes[0]?.height ?? 0;
+    const stack: Matrix[] = [];
+    let ctm: Matrix = IDENTITY;
+    for (const line of content.split("\n")) {
+      const t = line.trim();
+      if (t === "q") stack.push(ctm);
+      else if (t === "Q") ctm = stack.pop() ?? ctm;
+      else if (t.endsWith(" cm")) {
+        const n = t.slice(0, -3).trim().split(/\s+/).map(Number);
+        if (n.length === 6) ctm = multiply(n as Matrix, ctm);
+      } else {
+        const d = /^\/([A-Za-z0-9_.+-]+)\s+Do$/.exec(t);
+        if (d) {
+          const w = Math.abs(ctm[0]);
+          const h = Math.abs(ctm[3]);
+          const top = ctm[3] < 0 ? ctm[5] : ctm[5] + h;
+          out.push({ page, name: d[1], width: Math.round(w * 100) / 100, height: Math.round(h * 100) / 100, x: Math.round(ctm[4] * 100) / 100, yFromTop: Math.round((height - top) * 100) / 100 });
+        }
       }
     }
   }

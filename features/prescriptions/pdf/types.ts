@@ -38,11 +38,16 @@ export interface PrescriptionPdfPayload {
    */
   signature_state?: "signed" | "draft";
   /**
-   * CLQ-32 hook: how a signed digital copy is signed. `stamp` (today, and the fallback): the bordered "Electronically signed by" stamp. `image`: the
-   * doctor's saved signature above the same line; wired when `prescriptions.signature_mode` / `signature_id` land (v2/clq-32-signature-capture). An
-   * image mode with no usable `doctor.signature_image` prints the stamp.
+   * CLQ-32/33: how a signed digital copy is signed, frozen on the header when the version was signed (`prescriptions.signature_mode`, migration 000213).
+   * `stamp` (and absent, for versions signed before CLQ-33): the bordered "Electronically signed by" stamp. `image`: the doctor's saved signature above
+   * the same line. An image mode with no usable `doctor.signature_image` (not loaded, or its bytes failed the SHA-256 / PNG check) prints the stamp.
    */
   signature_mode?: "stamp" | "image";
+  /**
+   * CLQ-32 D2: the doctor's "Print my signature too" (`doctor_signature_settings.print_signature`), read for the browser's print only. When true and the
+   * version was signed with the image, the print view puts the image in the pen-signature space; otherwise the space stays blank.
+   */
+  print_signature?: boolean;
 
   clinic: {
     name: string;
@@ -51,8 +56,10 @@ export interface PrescriptionPdfPayload {
     registration_number?: string | null;
     logo_url?: string | null;
     /**
-     * CLQ-33: the clinic logo, resolved server-side from `logo_url` and checked (PNG or JPEG magic bytes, size cap) as a `data:` URI, so the render never
-     * fetches anything and is deterministic. Null or absent: no logo (a broken or missing logo never fails a render). Blank paper only.
+     * CLQ-33: the clinic logo, read server-side from the private `clinic-logos` bucket (`tenants.logo_path`, migration 000213), its SHA-256 compared
+     * with `tenants.logo_sha256` and its bytes checked (PNG or JPEG magic bytes, <= 256 KB), as a `data:` URI. The render never fetches anything (no
+     * URL is ever read: `logo_url` is not used), so it is deterministic. Null or absent: no logo (a broken or missing logo never fails a render).
+     * Blank paper only.
      */
     logo_data_uri?: string | null;
     clinical_establishment_reg_no?: string | null;
@@ -66,7 +73,11 @@ export interface PrescriptionPdfPayload {
     qualifications?: string | null;
     medical_council_reg_no?: string | null;
     signature_url?: string | null;
-    /** CLQ-32 hook: the doctor's saved signature as a checked PNG `data:` URI (image mode only). Not loaded yet. */
+    /**
+     * CLQ-32/33: the doctor's signature frozen on the version (`prescriptions.signature_id`) as a PNG `data:` URI, image mode only. Loaded server-side
+     * by the doctor's own session from the private `doctor-signatures` bucket; used only when its SHA-256 equals `doctor_signatures.sha256` and
+     * `verifySignaturePng` passes (else null: the stamp).
+     */
     signature_image?: string | null;
   };
 

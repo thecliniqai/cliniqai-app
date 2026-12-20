@@ -370,6 +370,9 @@ export const ACTION_GUARDS: Record<string, ActionGuard> = {
   "features/billing/subscription.ts#getSubscriptionOverview": "clinic:manage",
   // V2-13b 13B-02 (SUB §5.1, §5.4; D-4): billing profile and the owner's trial checkout, while the clinic is incomplete (billing access).
   "features/subscriptions/commands.ts#saveBillingProfileAction": "clinic:manage",
+  // CLQ-33 (000213): the clinic logo; the clinic is the session's (set_clinic_logo / clear_clinic_logo derive it and check clinic:manage again).
+  "features/clinics/logo-actions.ts#removeClinicLogoAction": "clinic:manage",
+  "features/clinics/logo-actions.ts#uploadClinicLogoAction": "clinic:manage",
   // CLQ-32 (000212): the doctor's own signature. Membership guard, then doctor only (D6); nothing names another user or clinic.
   "features/signatures/actions.ts#activateSignatureAction":
     { member: "Doctor only: membership guard, then the body refuses anyone without the doctor role before any data access; the CLQ-32 command (000212) acts only for auth.uid() in the active, full clinic and refuses non-doctors again (SIGNATURE_DOCTOR_ONLY). No user or clinic input. Sensitive (signature.activate), then requireRecentAuth (level sensitive, D3) before the write; activate_doctor_signature checks the live session and recent auth again." },

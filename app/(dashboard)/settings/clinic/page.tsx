@@ -5,13 +5,17 @@ import { withPageAuth } from "@/lib/auth/page";
 import { ChangedElsewhere } from "@/components/shell/changed-elsewhere";
 import { ReminderSettingsCard } from "@/components/settings/reminder-settings-card";
 import { getReminderSettings } from "@/features/settings/actions";
+import { ClinicLogoCard } from "@/components/settings/clinic-logo-card";
+import { getClinicLogoState } from "@/features/clinics/logo-queries";
 
 async function ClinicSettingsPage() {
   // The versions this form is read at (R-9, R-18) ride on the clinic row's statement: no call of their own.
   // V2-12A 12A-04: the reminder settings (owner/admin only; null otherwise) are independent of the clinic row: same round trip.
-  const [{ tenant: profile, membership, versions: basis, enabledSpecialties }, reminders] = await Promise.all([
+  // CLQ-33: the logo card (owner/admin only; null otherwise) is independent too.
+  const [{ tenant: profile, membership, versions: basis, enabledSpecialties }, reminders, logo] = await Promise.all([
     getClinicProfileWithMembership(),
     getReminderSettings(),
+    getClinicLogoState(),
   ]);
 
   if (!profile) {
@@ -39,6 +43,8 @@ async function ClinicSettingsPage() {
           Manage practice configuration, doctor credentials, and default OPD consultation fees.
         </p>
       </div>
+
+      {logo && <ClinicLogoCard initial={logo} />}
 
       <ClinicProfileForm initialTenant={profile} initialOwnerMembership={membership} enabledSpecialties={enabledSpecialties} />
 

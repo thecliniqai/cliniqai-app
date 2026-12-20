@@ -1,0 +1,352 @@
+Generated with The CliniQ AI
+Rx v1 · Page 1 of 2
+Synthetic Care Multispeciality Clinic
+Shop 4, Example Plaza, 12 Sample Road, Example Nagar, Pune 411038
+Phone +91 90000 00000 · Reg No SYN-1234
+CEA: CEA-SYN-001 · SMC: SMC-CL-0042
+Dr. Asha Example
+MBBS, MD (General Medicine), DNB, Fellowship in 
+Infectious Diseases
+Reg. No. SMC 2014/05/1234
+Ravi Synthetic
+41
+y / M · UHID AB12CD34 · Phone +91 90000 11111
+20 
+Nov 2026
+Visit ID 11111111
+VITALS
+BP
+124/82 
+mmHg
+Pulse
+76 
+bpm
+Temp
+99.1°
+F
+SpO2
+98%
+Weight
+72 
+kg
+BMI
+24.3
+COMPLAINTS
+•
+Fever with chills and rigors, 
+worse in the evenings (4 days)
+•
+Sore throat and pain while 
+swallowing (3 days)
+•
+Dry cough, worse at night (1 
+week)
+•
+Body ache (4 days)
+•
+Headache (2 days)
+•
+Running nose and sneezing (5 
+days)
+•
+Loss of appetite (3 days)
+•
+Mild breathlessness on climbing 
+stairs (2 days)
+•
+Ear pain on the right side (1 day)
+EXAMINATION
+•
+General signs: Febrile, Pallor, 
+Lymphadenopathy
+•
+Throat: congested pharynx, 
+enlarged tonsils (grade II) with 
+exudate · Right more than left
+•
+Neck: tender submandibular 
+lymph nodes (Bilateral)
+•
+RS: Crepts, Wheeze (Right) · 
+Basal, clears partly on coughing
+•
+ENT: Right tympanic membrane 
+congested, no discharge
+•
+Normal: CVS, CNS, Abdomen
+℞
+MEDICINES
+1.
+Augmentin 625 Duo (Tablet)
+Amoxicillin 500 mg + Clavulanic acid 125 mg
+Complete the full course even if the fever 
+settles earlier
+1
+Morn
+·
+0
+Aft
+·
+1
+Night
+5 
+days
+After food
+2.
+Dolo 650 (Tablet)
+Paracetamol 650 mg
+Only if temperature is above 100°F; keep 6 
+hours apart
+1
+Morn
+·
+1
+Aft
+·
+1
+Night
+3 
+days
+After food
+3.
+Betadine Gargle 2% (Gargle)
+Povidone-iodine 2% w/v
+Gargle 3 times a 
+day
+5 
+days
+4.
+Pan 40 (Tablet)
+Pantoprazole 40 mg
+1
+Morn
+·
+0
+Aft
+·
+0
+Night
+5 
+days
+Before food
+5.
+Levocet M (Tablet)
+Levocetirizine 5 mg + Montelukast 10 mg
+May cause drowsiness; avoid driving
+0
+Morn
+·
+0
+Aft
+·
+1
+Night
+5 
+days
+After food
+6.
+Benadryl DR Cough Formula 
+Sugar-Free Paediatric and Adult 
+Syrup (Syrup)
+Dextromethorphan hydrobromide 10 mg + 
+Chlorpheniramine maleate 2 mg per 5 ml
+0
+Morn
+·
+0
+Aft
+·
+10
+Night
+ml
+5 
+days
+After food
+7.
+Becosules (Capsule)
+Vitamin B-complex with Vitamin C
+1
+Morn
+·
+0
+Aft
+·
+0
+Night
+15 
+days
+After food
+8.
+Otrivin 0.1% (Nasal spray)
+Xylometazoline 0.1%
+2 
+sprays in each nostril; not more than 5 
+days
+1
+Morn
+·
+0
+Aft
+·
+1
+Night
+5 
+days
+9.
+Electral (Sachet)
+Oral rehydration salts (WHO formula)
+1 
+sachet in 1 litre 
+water, sip through 
+the day
+3 
+days
+10.
+Montair LC Kid (Tablet)
+Montelukast 4 mg + Levocetirizine 2.5 mg
+0
+Morn
+·
+0
+Aft
+·
+½
+Night
+7 
+days
+After food
+11.
+Azithral 500 (Tablet)
+Azithromycin 500 mg
+Take one hour before breakfast
+1
+Morn
+·
+0
+Aft
+·
+0
+Eve
+·
+0
+Night
+3 
+days
+Before food
+12.
+Ascoril LS (Syrup)
+Ambroxol 30 mg + Levosalbutamol 1 mg + 
+Guaiphenesin 50 mg per 5 ml
+5
+Morn
+·
+5
+Aft
+·
+5
+Night
+ml
+5 
+days
+After food
+Synthetic Care Multispeciality Clinic · Rx continued · Ravi Synthetic (41y / M) · 20 Nov 2026
+Page 2 of 2
+Generated with The CliniQ AI
+Rx v1 · Page 2 of 2
+13.
+Shelcal 500 (Tablet)
+Calcium carbonate 1250 mg + Vitamin D3 250 IU
+0
+Morn
+·
+1
+Aft
+·
+0
+Night
+30 
+days
+After food
+14.
+Combiflam (Tablet)
+Ibuprofen 400 mg + Paracetamol 325 mg
+For body ache only; not more than 3 tablets in a day; avoid on an empty stomach
+SOS
+As needed
+After food
+15.
+Nasivion Saline Nasal Drops (Drops)
+Sodium chloride 0.65% w/v
+2 
+drops each 
+nostril 4 times a 
+day
+7 
+days
+DIAGNOSIS
+Acute tonsillitis
+ICD-11 CA03
+Fever of other or unknown origin
+ICD-11 MG26
+Acute bronchitis due to unspecified infectious agent
+ICD-11 CA42
+Acute otitis media, right ear
+ICD-11 AB00
+Allergic rhinitis, seasonal, with nasal congestion and 
+sneezing
+Mild dehydration
+ICD-11 5C70.0
+INVESTIGATIONS
+•
+CBC with ESR
+•
+CRP (C-reactive protein)
+•
+Throat swab culture and sensitivity
+•
+Chest X-ray PA view
+•
+Dengue NS1 antigen and IgM
+•
+Malaria parasite (smear and rapid antigen)
+•
+Widal test
+•
+Urine routine and microscopy
+•
+Serum electrolytes (Na, K, Cl)
+•
+Liver function tests
+•
+Blood sugar (random)
+ADVICE
+•
+Warm saline gargles 3–4 times a day
+•
+Drink 2–3 litres of fluids daily, including ORS, coconut water and soups
+•
+Soft, non-spicy food; avoid cold drinks and ice cream until the throat settles
+•
+Steam inhalation twice a day for 10 minutes
+•
+Rest at home for at least 3 days; avoid crowded places and wear a mask
+•
+Check temperature every 6 hours and write it down with the time
+•
+Do not take any antibiotic other than the one prescribed
+•
+Keep the right ear dry; no ear buds or oil in the ear
+•
+Come back earlier if the fever lasts beyond 3 days, breathing becomes difficult, or there is a rash, bleeding or severe 
+vomiting
+•
+Bring all the test reports at the follow-up visit
+•
+Sleep with the head slightly raised if the cough is worse at night
+FOLLOW-UP
+Fri, 27 Nov 2026
+ELECTRONICALLY SIGNED BY
+Dr. Asha Example
+Reg. No. SMC 2014/05/1234
+20 
+Nov 2026, 4:00 pm IST

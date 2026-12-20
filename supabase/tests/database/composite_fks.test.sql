@@ -19,6 +19,10 @@ begin;
 grant update on table public.clinical_notes to authenticated;
 grant insert, update, delete on table public.follow_ups to authenticated;
 select plan(123);
+-- CLQ-33 (000213): the signature freeze trigger sets signature_id / signature_mode on every write (from the doctor's own active
+-- signature), so no write can name another clinic's signature; this file proves the FK itself, so the trigger is off for this
+-- transaction only (the trigger is proven by clq33_clinic_logo.test.sql).
+alter table public.prescriptions disable trigger prescriptions_signature_freeze;
 
 -- Fixtures (synthetic) -------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values ('cf000000-0000-4000-8000-000000000101', 'cfk-doctor-a@example.test'), ('cf000000-0000-4000-8000-000000000201', 'cfk-owner-b@example.test');

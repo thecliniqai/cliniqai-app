@@ -1,7 +1,7 @@
 /**
  * The clinic logo on a printed prescription (CLQ-33, PO 2026-12-20: "yes, but strictly adhere to size"). Pure and isomorphic: it reads the pixel size of an
  * already-checked PNG or JPEG `data:` URI and fits it into a fixed box, keeping its aspect ratio, never stretched and never larger than the box, so the logo
- * can neither push the header taller nor run into the clinic's name. The loader (`payload.ts`) is what turns `tenants.logo_url` into a checked URI.
+ * can neither push the header taller nor run into the clinic's name. The loader (`payload.ts`, `features/clinics/logo-server.ts`) turns `tenants.logo_path` (the clinic-logos bucket, SHA-256 checked) into a checked URI; `logo_url` is never read.
  */
 
 export interface RxLogo {

@@ -52,7 +52,11 @@ export interface RxDiagnosis {
  *  - `draft`: a draft or an open amendment: "DRAFT, not signed", never a signature.
  */
 export interface RxSignature {
-  kind: "stamp" | "image" | "blank" | "draft";
+  /**
+   * `pen-image`: the browser's print when the doctor turned on "Print my signature too" (CLQ-32 D2) and the version was signed with their image: the
+   * image stands in the pen-signature space, over "Doctor's signature", the name and Reg. No. (no "Electronically signed" line: it is paper).
+   */
+  kind: "stamp" | "image" | "blank" | "pen-image" | "draft";
   /** "Electronically signed by" (stamp and image), "Doctor's signature" (blank), "DRAFT, not signed" (draft). */
   label: string;
   doctor: string;
@@ -62,8 +66,8 @@ export interface RxSignature {
   signedAt: string | null;
   /** One line for the image mode: "Electronically signed by Dr. … · Reg. No. … · 20 Nov 2026, 4:00 pm IST". */
   line: string | null;
-  /** The signature image (`data:` URI), image mode only. */
-  image: string | null;
+  /** The signature image (a checked PNG `data:` URI with its pixel size), image and pen-image only. */
+  image: RxLogo | null;
 }
 
 export interface RxContent {
@@ -208,6 +212,14 @@ function isSignedPayload(payload: PrescriptionPdfPayload): boolean {
   return Boolean(payload.signed_at);
 }
 
+/** The doctor's signature image when the payload carries a usable one: a PNG `data:` URI whose bytes really are a PNG (the loader checked its hash). */
+function signatureImageOf(payload: PrescriptionPdfPayload): RxLogo | null {
+  if (payload.signature_mode !== "image") return null;
+  const uri = payload.doctor.signature_image;
+  if (typeof uri !== "string" || !uri.startsWith("data:image/png;base64,")) return null;
+  return readRxLogo(uri);
+}
+
 function signatureOf(payload: PrescriptionPdfPayload, output: RxOutput, tz: string): RxSignature {
   const doctor = `Dr. ${payload.doctor.name}`;
   const reg = payload.doctor.medical_council_reg_no ? `Reg. No. ${payload.doctor.medical_council_reg_no}` : null;
@@ -223,22 +235,23 @@ function signatureOf(payload: PrescriptionPdfPayload, output: RxOutput, tz: stri
       image: null,
     };
   }
+  const image = signatureImageOf(payload);
   if (output === "print") {
-    // D2: the printed Rx keeps a space for the pen signature (the "Print my signature too" setting arrives with CLQ-32).
+    // D2: the printed Rx keeps a space for the pen signature, unless the doctor turned on "Print my signature too" and this version was signed with
+    // their image (an Rx signed in stamp mode, or one whose image could not be checked, keeps the blank space).
+    const penImage = payload.print_signature === true && image !== null;
     return {
-      kind: "blank",
+      kind: penImage ? "pen-image" : "blank",
       label: RX_PEN_LABEL,
       doctor,
       reg,
       signedAt: null,
       line: null,
-      image: null,
+      image: penImage ? image : null,
     };
   }
   const signedAt = rxSignedAtText(signedAtIso, tz);
   const line = [`${RX_ESIGN_LABEL} ${doctor}`, reg, signedAt].filter(Boolean).join(" · ");
-  const image =
-    payload.signature_mode === "image" && payload.doctor.signature_image?.startsWith("data:image/png;base64,") ? payload.doctor.signature_image : null;
   return {
     kind: image ? "image" : "stamp",
     label: RX_ESIGN_LABEL,

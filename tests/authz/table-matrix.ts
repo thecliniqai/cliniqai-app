@@ -1942,6 +1942,18 @@ export const TARGETS: readonly Target[] = [
     rules: { select: all(self("user_id"), full), insert: all(self("user_id"), full), update: none, delete: none },
     note: "`<tenant>/<doctor>/sig_v<n>.png` (features/signatures/actions.ts); the doctor's own objects only; write-once",
   },
+  // CLQ-33 (000213): the clinic logo. INSERT only by clinic:manage (owner, admin) of the active, full clinic with a live session, at
+  // `<clinic>/logo-<uuid>.png|jpg`; no UPDATE, no DELETE (a new logo is a new object; old ones go through the storage-delete queue).
+  // SELECT: every member of the active, full clinic (every role renders prescriptions). The command checks are in clq33_clinic_logo.test.sql.
+  {
+    kind: "storage",
+    bucket: "clinic-logos",
+    pathClass: "logo",
+    object: `${FX.tenantA}/logo-${FX.row(411)}.png`,
+    insertObject: `${FX.tenantA}/logo-${FX.row(412)}.png`,
+    rules: { select: full, insert: all(perm("clinic:manage"), full), update: none, delete: none },
+    note: "`<tenant>/logo-<uuid>.png|jpg` (features/clinics/logo-actions.ts); members of the clinic read it, owner and admin add one; write-once",
+  },
   // V2-13c 13C-03 (D-7): the private export bucket: no policy for anyone (the job writes and the download route signs with the service role).
   {
     kind: "storage",
