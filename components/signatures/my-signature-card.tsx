@@ -251,7 +251,7 @@ export function MySignatureCard({ initial }: { initial: MySignatureState }) {
             Current signature
           </h3>
           {active ? (
-            <div className="flex min-h-24 items-center justify-center rounded-lg border border-border bg-white p-3" data-signature-current="">
+            <div className="flex min-h-24 items-center justify-center rounded-lg border border-border bg-surface p-3" data-signature-current="">
               {active.dataUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a data URL of the doctor's own image; next/image adds nothing here
                 <img src={active.dataUrl} alt="Your current signature" className="max-h-24 max-w-full object-contain" />
@@ -271,7 +271,7 @@ export function MySignatureCard({ initial }: { initial: MySignatureState }) {
             <h3 id="my-signature-new" className="text-label text-fg">
               New signature ({SOURCE_LABEL[pending.source] ?? "Uploaded"})
             </h3>
-            <div className="flex min-h-24 items-center justify-center rounded-md border border-border bg-white p-3">
+            <div className="flex min-h-24 items-center justify-center rounded-md border border-border bg-surface p-3">
               {/* eslint-disable-next-line @next/next/no-img-element -- a data URL preview of the pending image */}
               <img src={pending.dataUrl} alt="Your new signature" className="max-h-24 max-w-full object-contain" data-signature-preview="" />
             </div>
@@ -299,7 +299,7 @@ export function MySignatureCard({ initial }: { initial: MySignatureState }) {
             ) : (
               <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
                 {/* eslint-disable-next-line @next/next/no-img-element -- an SVG data URL generated on the server */}
-                <img src={capture.qrDataUrl} alt="QR code that opens the signature page on your phone" className="size-44 shrink-0 rounded-md border border-border bg-white" />
+                <img src={capture.qrDataUrl} alt="QR code that opens the signature page on your phone" className="size-44 shrink-0 rounded-md border border-border bg-surface" />
                 <ol className="list-decimal space-y-1 ps-5 text-body-sm text-fg-secondary">
                   <li>Scan the code with your phone&apos;s camera.</li>
                   <li>Sign with your finger and tap Upload.</li>
