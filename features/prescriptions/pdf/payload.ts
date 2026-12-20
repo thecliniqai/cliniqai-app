@@ -4,6 +4,7 @@ import type { ServiceContext } from "@/lib/auth/context";
 import { clinicalNotesEmbed, withClinicalNotes } from "@/lib/db/clinical-notes";
 import { resolveTimeZone, ymdOf } from "@/lib/datetime";
 import { examPrintLines } from "@/features/consultation/exam-text";
+import { recordState } from "@/features/consultation/record-state";
 import { loadClinicLogoDataUri } from "@/features/clinics/logo-server";
 import { loadSignatureDataUri } from "./signature-image";
 import type { PrescriptionPdfPayload, RxPaperSize } from "./types";
@@ -144,7 +145,11 @@ export async function loadPrescriptionPdfSource(
     tenant?.logo_path ? loadClinicLogoDataUri(db, tenantId, tenant.logo_path, tenant.logo_sha256) : Promise.resolve(null),
     output === "print" && signatureMode === "image" ? readPrintSignature(db, tenantId, visit.doctor_id) : Promise.resolve(false),
   ]);
-  const wantsImage = signatureMode === "image" && Boolean(rx?.signed_at) && (output === "pdf" || printSignature);
+  // Review HIGH-1 / MEDIUM-1: only a sealed record is signed (an open amendment renders as DRAFT, never with a signature), and the image is
+  // used only when the prescribing doctor signed the visit themself (anyone else signing gets the stamp; the trigger freezes the same).
+  const sealed = recordState({ status: visit.status as string | null, signed_at: visit.signed_at as string | null }) === "sealed";
+  const signedByDoctor = Boolean(visit.signed_by) && visit.signed_by === visit.doctor_id;
+  const wantsImage = sealed && signedByDoctor && signatureMode === "image" && Boolean(rx?.signed_at) && (output === "pdf" || printSignature);
   const signatureImage = wantsImage ? await loadSignatureDataUri(db, tenantId, visit.doctor_id, rx.signature_id) : null;
 
   const payload: PrescriptionPdfPayload = {
@@ -161,6 +166,7 @@ export async function loadPrescriptionPdfSource(
     timezone: zone,
     amendment_reason: rx?.amendment_reason || null,
     signed_at: rx?.signed_at || visit.signed_at || null,
+    signature_state: sealed ? "signed" : "draft",
     signature_mode: signatureMode,
     print_signature: printSignature,
     clinic: {

@@ -2613,7 +2613,7 @@ function private.platform_reason(p_reason text) returns text lang=plpgsql securi
 function private.prescription_items_integrity_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=b41a04eba8111f5bca56c2e4799a7610
 function private.prescriptions_actor_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=5de3efbd0ebc582e2bbddc558aa2eb52
 function private.prescriptions_seal_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=c5648d0bd3368f0fc776d507dc9c3d0a
-function private.prescriptions_signature_freeze() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=14a5fd65682f7bc3211c08a0570f6ef1
+function private.prescriptions_signature_freeze() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=48fe4ac84ced6aa590a9ff5830119ead
 function private.primary_role(p_roles text[]) returns text lang=sql security_definer=f volatility=i config=search_path="" body_md5=227702fca016c53c215794901c751b0e
 function private.privacy_active() returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=3d71dac61dccb921265073da4d1b4d09
 function private.privacy_actor_role(p_tenant uuid, p_user uuid) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=cb4adc9ebec707df44ff3dae609c6db6
@@ -2953,7 +2953,7 @@ function public.session_bootstrap(p_tenant_id uuid) returns jsonb lang=plpgsql s
 function public.session_is_live() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=093c2711c41fa48f9b09290978b4f826
 function public.session_status_check(p_tenant uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c943a402320f208046a780fb1275c2d0
 function public.set_ai_opt_in(p_tenant uuid, p_enabled boolean, p_terms_version text) returns tenant_ai_settings lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=2acd460ef1d6fd9bf6fe77e2e8363b98
-function public.set_clinic_logo(p_path text, p_sha256 text, p_md5 text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=5f1f061f8c832eeff40980ab48ac50d8
+function public.set_clinic_logo(p_path text, p_sha256 text, p_md5 text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=be2e09c3993e7396f9cb47f92bb2c0bd
 function public.set_doctor_signature_print(p_enabled boolean) returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=b7d1cbcc2caa563d045e2fbd0c0e2e1e
 function public.set_invoice_discount(p_tenant_id uuid, p_invoice_id uuid, p_discount numeric, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e73910e3aaa99121e0f619b2ab787148
 function public.set_member_roles(p_tenant_id uuid, p_membership_id uuid, p_roles text[], p_expected_roles text[], p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=2e1591d4fb69fcc8e266a3b28bca2763

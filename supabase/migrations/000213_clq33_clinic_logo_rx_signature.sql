@@ -130,6 +130,8 @@ BEGIN
        OR p_path !~ ('^' || v_ctx.o_tenant::text || '/logo-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$') THEN
         RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
     END IF;
+    -- The clinic row first: concurrent sets queue each other's objects only after this check (no set of an object queued meanwhile).
+    SELECT t.logo_path INTO v_prev FROM public.tenants t WHERE t.id = v_ctx.o_tenant FOR UPDATE;
     IF NOT EXISTS (SELECT 1 FROM storage.objects o
                     WHERE o.bucket_id = 'clinic-logos' AND o.name = p_path
                       AND o.owner_id = v_uid::text
@@ -140,7 +142,6 @@ BEGIN
         RAISE EXCEPTION 'LOGO_OBJECT_INVALID' USING ERRCODE = 'P0001';
     END IF;
 
-    SELECT t.logo_path INTO v_prev FROM public.tenants t WHERE t.id = v_ctx.o_tenant FOR UPDATE;
     UPDATE public.tenants t SET logo_path = p_path, logo_sha256 = p_sha256, updated_at = now() WHERE t.id = v_ctx.o_tenant;
     v_queued := private.clinic_logo_queue_others(v_ctx.o_tenant, p_path, 'clinic_logo_replaced');
 
@@ -285,9 +286,13 @@ BEGIN
         NEW.signature_mode := OLD.signature_mode;
         RETURN NEW;
     END IF;
-    SELECT s.id INTO v_sig
-      FROM public.doctor_signatures s
-     WHERE s.tenant_id = NEW.tenant_id AND s.user_id = NEW.doctor_id AND s.retired_at IS NULL;
+    -- Only the prescribing doctor signing themself signs with their image; anyone else (the owner signing for them, a system path with
+    -- no session) signs with the stamp.
+    IF auth.uid() IS NOT DISTINCT FROM NEW.doctor_id THEN
+        SELECT s.id INTO v_sig
+          FROM public.doctor_signatures s
+         WHERE s.tenant_id = NEW.tenant_id AND s.user_id = NEW.doctor_id AND s.retired_at IS NULL;
+    END IF;
     NEW.signature_id := v_sig;
     NEW.signature_mode := CASE WHEN v_sig IS NULL THEN 'stamp' ELSE 'image' END;
     RETURN NEW;

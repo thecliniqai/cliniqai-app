@@ -11,7 +11,7 @@
 --    the stamp; later updates and a later signature change leave a signed header's choice as it was.
 -- Synthetic data only; the file rolls back.
 begin;
-select plan(44);
+select plan(46);
 
 -- Fixtures ---------------------------------------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -211,7 +211,12 @@ insert into public.prescriptions (id, tenant_id, visit_id, patient_id, doctor_id
 select ok((select signature_id is null and signature_mode is null from public.prescriptions where id = 'c3300000-0000-4000-8000-000000001004'),
   'an unsigned prescription carries no signature, whatever the writer sent');
 
-update public.prescriptions set signed_at = now() where id in ('c3300000-0000-4000-8000-000000001004', 'c3300000-0000-4000-8000-000000001005');
+-- Each doctor signs their own prescription (the trigger reads auth.uid() from the request claims).
+select set_config('request.jwt.claims', json_build_object('sub', 'c3300000-0000-4000-8000-000000000103', 'role', 'authenticated')::text, true);
+update public.prescriptions set signed_at = now() where id = 'c3300000-0000-4000-8000-000000001004';
+select set_config('request.jwt.claims', json_build_object('sub', 'c3300000-0000-4000-8000-000000000106', 'role', 'authenticated')::text, true);
+update public.prescriptions set signed_at = now() where id = 'c3300000-0000-4000-8000-000000001005';
+select set_config('request.jwt.claims', '', true);
 select is((select signature_mode || ':' || signature_id from public.prescriptions where id = 'c3300000-0000-4000-8000-000000001004'),
   'image:c3300000-0000-4000-8000-000000003001', 'signing freezes the doctor''s active signature image');
 select ok((select signature_mode = 'stamp' and signature_id is null from public.prescriptions where id = 'c3300000-0000-4000-8000-000000001005'),
@@ -225,6 +230,24 @@ insert into public.doctor_signatures (id, tenant_id, user_id, version, storage_p
 update public.prescriptions set updated_at = now(), signature_id = null, signature_mode = 'stamp' where id = 'c3300000-0000-4000-8000-000000001004';
 select is((select signature_mode || ':' || signature_id from public.prescriptions where id = 'c3300000-0000-4000-8000-000000001004'),
   'image:c3300000-0000-4000-8000-000000003001', 'a signed prescription keeps the signature it was signed with (later writes and a new signature change nothing)');
+
+-- Review MEDIUM-1: the owner signing a doctor's prescription signs with the stamp, never the doctor's image; a system path (no session) too.
+insert into public.visits (id, tenant_id, patient_id, doctor_id, origin_type, created_by) values
+  ('c3300000-0000-4000-8000-000000001006', 'c3300000-0000-4000-8000-00000000000a', 'c3300000-0000-4000-8000-000000001001', 'c3300000-0000-4000-8000-000000000103', 'walk_in', 'c3300000-0000-4000-8000-000000000101'),
+  ('c3300000-0000-4000-8000-000000001007', 'c3300000-0000-4000-8000-00000000000a', 'c3300000-0000-4000-8000-000000001001', 'c3300000-0000-4000-8000-000000000103', 'walk_in', 'c3300000-0000-4000-8000-000000000101');
+insert into public.prescriptions (id, tenant_id, visit_id, patient_id, doctor_id) values
+  ('c3300000-0000-4000-8000-000000001008', 'c3300000-0000-4000-8000-00000000000a', 'c3300000-0000-4000-8000-000000001006',
+   'c3300000-0000-4000-8000-000000001001', 'c3300000-0000-4000-8000-000000000103'),
+  ('c3300000-0000-4000-8000-000000001009', 'c3300000-0000-4000-8000-00000000000a', 'c3300000-0000-4000-8000-000000001007',
+   'c3300000-0000-4000-8000-000000001001', 'c3300000-0000-4000-8000-000000000103');
+select set_config('request.jwt.claims', json_build_object('sub', 'c3300000-0000-4000-8000-000000000101', 'role', 'authenticated')::text, true);
+update public.prescriptions set signed_at = now() where id = 'c3300000-0000-4000-8000-000000001008';
+select set_config('request.jwt.claims', '', true);
+update public.prescriptions set signed_at = now() where id = 'c3300000-0000-4000-8000-000000001009';
+select ok((select signature_mode = 'stamp' and signature_id is null from public.prescriptions where id = 'c3300000-0000-4000-8000-000000001008'),
+  'the owner signing the doctor''s prescription signs with the stamp, not the doctor''s image');
+select ok((select signature_mode = 'stamp' and signature_id is null from public.prescriptions where id = 'c3300000-0000-4000-8000-000000001009'),
+  'a signing with no session (system path) signs with the stamp');
 
 select * from finish();
 rollback;

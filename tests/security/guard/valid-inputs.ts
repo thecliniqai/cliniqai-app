@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import type { UserRole } from "@/lib/db/types";
 import type { TenantRowIds } from "./world";
 import { psql } from "../../helpers/sql";
+import { syntheticPng } from "../../helpers/rx-pdf-fixtures";
 
 export interface InputHelpers {
   caller: { userId: string; role: UserRole };
@@ -102,6 +103,8 @@ function formData(entries: Record<string, string | File>): FormData {
 }
 
 export const VALID_INPUTS: Record<string, ValidInput> = {
+  // CLQ-33: a real (synthetic) PNG, so the control reaches the upload and set_clinic_logo; no id-shaped input (the clinic is the session's).
+  "features/clinics/logo-actions.ts#uploadClinicLogoAction": { args: () => [{ data: syntheticPng(120, 40).toString("base64") }] },
   "app/(dashboard)/settings/clinic/actions.ts#updateClinicProfileAction": {
     args: (a) => [
       formData({ name: "Synthetic Guard Clinic A", timezone: "Asia/Kolkata", specialties: "general_physician", tenant_id: a.tenant }),
