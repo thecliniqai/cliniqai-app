@@ -106,3 +106,11 @@ export function recentAuthRefusal(result: unknown): RecentAuthMethod | null {
   if (message === RECENT_AUTH_MESSAGES.password_totp) return "password_totp";
   return null;
 }
+
+/** CLQ-31: what a screen shows when the user closed the re-auth dialog without proving it (the step's own text names a field that is gone). */
+export const REAUTH_DISMISSED_MESSAGE = "Confirm it's you to continue.";
+
+/** The message for a `guarded` call's final answer: the dismissed-dialog text for a recent-auth refusal, else `fallback`. */
+export function reauthOutcomeMessage(result: unknown, fallback: string): string {
+  return recentAuthRefusal(result) ? REAUTH_DISMISSED_MESSAGE : fallback;
+}

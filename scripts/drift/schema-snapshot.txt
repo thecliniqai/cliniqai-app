@@ -669,6 +669,41 @@ column public.doctor_prescription_templates.specialty text not_null=f default=- 
 column public.doctor_prescription_templates.template_name text not_null=t default=- identity=- generated=-
 column public.doctor_prescription_templates.tenant_id uuid not_null=t default=- identity=- generated=-
 column public.doctor_prescription_templates.updated_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column public.doctor_signature_captures.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column public.doctor_signature_captures.expires_at timestamp with time zone not_null=t default=- identity=- generated=-
+column public.doctor_signature_captures.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column public.doctor_signature_captures.revoked_at timestamp with time zone not_null=f default=- identity=- generated=-
+column public.doctor_signature_captures.tenant_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signature_captures.token_hash text not_null=t default=- identity=- generated=-
+column public.doctor_signature_captures.upload_attempts integer not_null=t default=0 identity=- generated=-
+column public.doctor_signature_captures.used_at timestamp with time zone not_null=f default=- identity=- generated=-
+column public.doctor_signature_captures.user_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.capture_id uuid not_null=f default=- identity=- generated=-
+column public.doctor_signature_pending.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column public.doctor_signature_pending.height integer not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.png bytea not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.sha256 text not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.source text not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.tenant_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.user_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.version integer not_null=t default=- identity=- generated=-
+column public.doctor_signature_pending.width integer not_null=t default=- identity=- generated=-
+column public.doctor_signature_settings.print_signature boolean not_null=t default=false identity=- generated=-
+column public.doctor_signature_settings.tenant_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signature_settings.updated_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column public.doctor_signature_settings.user_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signatures.byte_size integer not_null=t default=- identity=- generated=-
+column public.doctor_signatures.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
+column public.doctor_signatures.height integer not_null=t default=- identity=- generated=-
+column public.doctor_signatures.id uuid not_null=t default=gen_random_uuid() identity=- generated=-
+column public.doctor_signatures.retired_at timestamp with time zone not_null=f default=- identity=- generated=-
+column public.doctor_signatures.sha256 text not_null=t default=- identity=- generated=-
+column public.doctor_signatures.source text not_null=t default=- identity=- generated=-
+column public.doctor_signatures.storage_path text not_null=t default=- identity=- generated=-
+column public.doctor_signatures.tenant_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signatures.user_id uuid not_null=t default=- identity=- generated=-
+column public.doctor_signatures.version integer not_null=t default=- identity=- generated=-
+column public.doctor_signatures.width integer not_null=t default=- identity=- generated=-
 column public.doctor_text_macros.created_at timestamp with time zone not_null=t default=now() identity=- generated=-
 column public.doctor_text_macros.doctor_id uuid not_null=t default=- identity=- generated=-
 column public.doctor_text_macros.expansion text not_null=t default=- identity=- generated=-
@@ -946,6 +981,8 @@ column public.prescriptions.paper_size text not_null=t default='A4'::text identi
 column public.prescriptions.patient_id uuid not_null=t default=- identity=- generated=-
 column public.prescriptions.pdf_sha256 text not_null=f default=- identity=- generated=-
 column public.prescriptions.pdf_storage_path text not_null=f default=- identity=- generated=-
+column public.prescriptions.signature_id uuid not_null=f default=- identity=- generated=-
+column public.prescriptions.signature_mode text not_null=f default=- identity=- generated=-
 column public.prescriptions.signed_at timestamp with time zone not_null=f default=- identity=- generated=-
 column public.prescriptions.status text not_null=t default='active'::text identity=- generated=-
 column public.prescriptions.tenant_id uuid not_null=t default=- identity=- generated=-
@@ -1547,7 +1584,7 @@ constraint ops.rum_user_daily.rum_user_daily_samples_check CHECK ((samples >= 1)
 constraint ops.settings.settings_key_check CHECK ((key ~ '^[a-z][a-z0-9_]{0,62}$'::text))
 constraint ops.settings.settings_pkey PRIMARY KEY (key)
 constraint ops.settings.settings_value_check CHECK (((char_length(value) >= 1) AND (char_length(value) <= 200)))
-constraint ops.storage_deletions.storage_deletions_bucket_check CHECK ((bucket = ANY (ARRAY['prescriptions'::text, 'clinic-records'::text, 'tenant-exports'::text])))
+constraint ops.storage_deletions.storage_deletions_bucket_check CHECK ((bucket = ANY (ARRAY['prescriptions'::text, 'clinic-records'::text, 'tenant-exports'::text, 'doctor-signatures'::text])))
 constraint ops.storage_deletions.storage_deletions_bucket_path_key UNIQUE (bucket, path)
 constraint ops.storage_deletions.storage_deletions_last_error_check CHECK ((char_length(last_error) <= 64))
 constraint ops.storage_deletions.storage_deletions_path_check CHECK (((char_length(path) >= 1) AND (char_length(path) <= 1024)))
@@ -1730,6 +1767,39 @@ constraint public.doctor_prescription_templates.doctor_prescription_templates_do
 constraint public.doctor_prescription_templates.doctor_prescription_templates_pkey PRIMARY KEY (id)
 constraint public.doctor_prescription_templates.doctor_prescription_templates_tenant_doctor_fkey FOREIGN KEY (doctor_id, tenant_id) REFERENCES memberships(user_id, tenant_id) ON DELETE RESTRICT
 constraint public.doctor_prescription_templates.doctor_prescription_templates_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint public.doctor_signature_captures.doctor_signature_captures_pkey PRIMARY KEY (id)
+constraint public.doctor_signature_captures.doctor_signature_captures_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint public.doctor_signature_captures.doctor_signature_captures_token_hash_check CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))
+constraint public.doctor_signature_captures.doctor_signature_captures_token_hash_key UNIQUE (token_hash)
+constraint public.doctor_signature_captures.doctor_signature_captures_ttl CHECK (((expires_at > created_at) AND (expires_at <= (created_at + '00:10:00'::interval))))
+constraint public.doctor_signature_captures.doctor_signature_captures_upload_attempts_check CHECK (((upload_attempts >= 0) AND (upload_attempts <= 3)))
+constraint public.doctor_signature_captures.doctor_signature_captures_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+constraint public.doctor_signature_pending.doctor_signature_pending_capture_source CHECK (((source = 'phone'::text) = (capture_id IS NOT NULL)))
+constraint public.doctor_signature_pending.doctor_signature_pending_height_check CHECK (((height >= 1) AND (height <= 200)))
+constraint public.doctor_signature_pending.doctor_signature_pending_pkey PRIMARY KEY (tenant_id, user_id)
+constraint public.doctor_signature_pending.doctor_signature_pending_png_check CHECK (((octet_length(png) >= 67) AND (octet_length(png) <= 153600)))
+constraint public.doctor_signature_pending.doctor_signature_pending_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
+constraint public.doctor_signature_pending.doctor_signature_pending_source_check CHECK ((source = ANY (ARRAY['upload'::text, 'draw'::text, 'phone'::text])))
+constraint public.doctor_signature_pending.doctor_signature_pending_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint public.doctor_signature_pending.doctor_signature_pending_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+constraint public.doctor_signature_pending.doctor_signature_pending_version_check CHECK (((version >= 1) AND (version <= 999999999)))
+constraint public.doctor_signature_pending.doctor_signature_pending_width_check CHECK (((width >= 1) AND (width <= 600)))
+constraint public.doctor_signature_settings.doctor_signature_settings_pkey PRIMARY KEY (tenant_id, user_id)
+constraint public.doctor_signature_settings.doctor_signature_settings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint public.doctor_signature_settings.doctor_signature_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+constraint public.doctor_signatures.doctor_signatures_byte_size_check CHECK (((byte_size >= 67) AND (byte_size <= 153600)))
+constraint public.doctor_signatures.doctor_signatures_height_check CHECK (((height >= 1) AND (height <= 200)))
+constraint public.doctor_signatures.doctor_signatures_owner_key UNIQUE (tenant_id, user_id, id)
+constraint public.doctor_signatures.doctor_signatures_path_shape CHECK ((storage_path = ((((((tenant_id)::text || '/'::text) || (user_id)::text) || '/sig_v'::text) || (version)::text) || '.png'::text)))
+constraint public.doctor_signatures.doctor_signatures_pkey PRIMARY KEY (id)
+constraint public.doctor_signatures.doctor_signatures_retired_after_created CHECK (((retired_at IS NULL) OR (retired_at >= created_at)))
+constraint public.doctor_signatures.doctor_signatures_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
+constraint public.doctor_signatures.doctor_signatures_source_check CHECK ((source = ANY (ARRAY['upload'::text, 'draw'::text, 'phone'::text])))
+constraint public.doctor_signatures.doctor_signatures_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+constraint public.doctor_signatures.doctor_signatures_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+constraint public.doctor_signatures.doctor_signatures_version_check CHECK (((version >= 1) AND (version <= 999999999)))
+constraint public.doctor_signatures.doctor_signatures_version_key UNIQUE (tenant_id, user_id, version)
+constraint public.doctor_signatures.doctor_signatures_width_check CHECK (((width >= 1) AND (width <= 600)))
 constraint public.doctor_text_macros.doctor_text_macros_expansion_check CHECK (((char_length(expansion) <= 2000) AND (char_length(btrim(expansion)) >= 1)))
 constraint public.doctor_text_macros.doctor_text_macros_pkey PRIMARY KEY (id)
 constraint public.doctor_text_macros.doctor_text_macros_shortcut_check CHECK ((shortcut ~ '^\.[a-z0-9_-]{1,24}$'::text))
@@ -1920,6 +1990,9 @@ constraint public.prescriptions.prescriptions_pdf_hash_needs_path CHECK (((pdf_s
 constraint public.prescriptions.prescriptions_pdf_sha256_shape CHECK (((pdf_sha256 IS NULL) OR (pdf_sha256 ~ '^[0-9a-f]{64}$'::text)))
 constraint public.prescriptions.prescriptions_pdf_storage_path_shape CHECK (((pdf_storage_path IS NULL) OR (share_object_path('prescription'::text, tenant_id, visit_id, pdf_storage_path) IS NOT NULL)))
 constraint public.prescriptions.prescriptions_pkey PRIMARY KEY (id)
+constraint public.prescriptions.prescriptions_signature_fkey FOREIGN KEY (tenant_id, doctor_id, signature_id) REFERENCES doctor_signatures(tenant_id, user_id, id)
+constraint public.prescriptions.prescriptions_signature_image_needs_id CHECK (((signature_mode IS DISTINCT FROM 'image'::text) OR (signature_id IS NOT NULL)))
+constraint public.prescriptions.prescriptions_signature_mode_check CHECK (((signature_mode IS NULL) OR (signature_mode = ANY (ARRAY['image'::text, 'stamp'::text]))))
 constraint public.prescriptions.prescriptions_status_check CHECK ((status = ANY (ARRAY['active'::text, 'amended'::text, 'cancelled'::text])))
 constraint public.prescriptions.prescriptions_tenant_doctor_fkey FOREIGN KEY (doctor_id, tenant_id) REFERENCES memberships(user_id, tenant_id) ON DELETE RESTRICT
 constraint public.prescriptions.prescriptions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -2219,10 +2292,10 @@ function billing_internal.credit_note_split(p_inv_taxable bigint, p_inv_cgst big
 function billing_internal.effective_state(p_state jsonb, p_cfg jsonb, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=e830e59b6a34cf91fcb0623fedcc9c56
 function billing_internal.entitlement_limit(p_tenant uuid, p_key text, p_now timestamp with time zone) returns bigint lang=sql security_definer=f volatility=s config=search_path="" body_md5=4d7e98bc38ee2e0935456a7d71fce744
 function billing_internal.export_columns(p_table text) returns text[] lang=sql security_definer=f volatility=s config=search_path="" body_md5=184e71eae87ac78c2f6c472373cf4a30
-function billing_internal.export_excluded_tables() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=65cda39e4cf48f5970ee54d23cd8e56d
+function billing_internal.export_excluded_tables() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=d5023779899ad64d3ac9036194c6bad8
 function billing_internal.export_expire(p_now timestamp with time zone) returns SETOF text lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=4073bdacb3b201c6a721028cdbc2ae19
 function billing_internal.export_reviewed_columns() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=1a3bf5ba3a03629e3f88914b6a421cf2
-function billing_internal.export_secret_columns() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=697339f9d58a05f2e496914b33efe80a
+function billing_internal.export_secret_columns() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=95ad10f3307f784175a2cf2f9daadc4b
 function billing_internal.export_tables() returns SETOF text lang=sql security_definer=f volatility=s config=search_path="" body_md5=603c57ed6bd09ef0e56b2142a133914e
 function billing_internal.gst_state_code_valid(p_code text) returns boolean lang=sql security_definer=f volatility=i config=search_path="" body_md5=9416a90802d7fa7b1dd2f0d008edcccc
 function billing_internal.gstin_valid(p_gstin text) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=6d0269efdf7eee46498ee276d073ad6a
@@ -2458,6 +2531,7 @@ function private.doctor_day_off(p_tenant_id uuid, p_doctor_id uuid, p_local_date
 function private.doctor_day_shifts(p_tenant_id uuid, p_doctor_id uuid, p_local_date date) returns jsonb lang=sql security_definer=f volatility=s config=search_path="" body_md5=dee5bcce74dcf8d9bac1cb313ebe3cba
 function private.doctor_display_name(p_tenant_id uuid, p_doctor_id uuid) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=cb933c897f6a7f3a6e6258f40392cf04
 function private.doctor_open_visits(p_tenant uuid, p_doctor uuid) returns integer lang=sql security_definer=f volatility=s config=search_path="" body_md5=a3ec90a5bdd8eced9ccbd845c69618b6
+function private.doctor_signatures_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=14c40d174d7d4386cdfff45df9ec2b11
 function private.doctor_text_macros_before_insert() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=1eaf878d4a4f6f54bcaa15375a04fc41
 function private.doctor_text_macros_before_update() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=dd3aaf7aee9ddb468f5b16487f4ed9db
 function private.effective_schedule(p_schedule jsonb) returns jsonb lang=sql security_definer=f volatility=i config=search_path="" body_md5=b61b2a8b9d004b729c25fe86ee05c197
@@ -2542,7 +2616,7 @@ function private.purge_backup_ok(p_batch purge_batches) returns boolean lang=sql
 function private.purge_counts(p_tenant uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=9537b96d2c856d7607909d3d567c9a11
 function private.purge_eligible(p_now timestamp with time zone) returns TABLE(tenant_id uuid, source text) lang=sql security_definer=f volatility=s config=search_path="" body_md5=21ceecd21806243b084c010458a042dd
 function private.purge_export_ok(p_tenant uuid) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=a0972498ac2a923b20795f678b20e234
-function private.purge_finish_tenant(p_batch purge_batches, p_tenant uuid, p_now timestamp with time zone) returns void lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=7a9947b47048f6f8794d9db931422924
+function private.purge_finish_tenant(p_batch purge_batches, p_tenant uuid, p_now timestamp with time zone) returns void lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=282228caf3f041f0487d19a082ab63d9
 function private.purge_notices_ok(p_tenant uuid) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=becc53f0af8a328648fb7eafae66d496
 function private.purge_survivor_tables() returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=b98bb0efa20b67f41e8c6949aa4f5e0f
 function private.purge_tables() returns TABLE(schema_name text, table_name text) lang=sql security_definer=f volatility=s config=search_path="" body_md5=1b795195378aad2b11c18503912e6d36
@@ -2578,6 +2652,7 @@ function private.ret_command_results_30d(p_mode text, p_now timestamp with time 
 function private.ret_communications_12m(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=dcc44463d06e9c095c7d7632421a6ff7
 function private.ret_communications_phi_30d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=22ed818557623acdcfbd2e251e95696c
 function private.ret_consent_records_1y(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=4c406ca7c84fd1998d9f226b658e3c8c
+function private.ret_doctor_signature_captures_1d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=0c0e549a8d6862ade7d449a99ddec864
 function private.ret_error_events_30d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=437d8496bc429d2d9df16f36158279f3
 function private.ret_idempotency_keys_24h(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=030f6f1c76fbacaf5d1dc0f89ee75fb3
 function private.ret_incomplete_clinics_7d(p_mode text, p_now timestamp with time zone, p_batch integer) returns jsonb lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=84df72ca648c579794062a41d8dbfc54
@@ -2614,6 +2689,14 @@ function private.session_policy_max_age_seconds() returns integer lang=sql secur
 function private.share_invoice_allowed(p_tenant uuid, p_invoice uuid) returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=0d7decea17a88bcad93da79e0b7cea6b
 function private.share_resource_patient(p_tenant uuid, p_type text, p_id uuid) returns uuid lang=sql security_definer=f volatility=s config=search_path="" body_md5=5ee99b0052edfe865e55b70e9bba0fc0
 function private.share_token_document_live() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=17383f97a691211c7cbde16711af928a
+function private.signature_capture_by_token(p_token text) returns doctor_signature_captures lang=sql security_definer=f volatility=s config=search_path="" body_md5=782f9c67bd12c54fc65f137b355300bf
+function private.signature_capture_state(p_row doctor_signature_captures) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=740b8de54f9cdcf531e46ed93fac465e
+function private.signature_decode(p_text text) returns bytea lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=c27c92dba87c3a0c5bcc322aa6aca467
+function private.signature_doctor_context(OUT o_tenant uuid, OUT o_role text) returns record lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=a49bb980ae98540edea1ee2625f1329d
+function private.signature_orphans(p_tenant uuid, p_user uuid) returns integer lang=sql security_definer=f volatility=s config=search_path="" body_md5=8e3a0fa736a9bcfec229a65e3c94ad49
+function private.signature_png_info(p_png bytea, OUT o_width integer, OUT o_height integer) returns record lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=dd09f9425e20f683b71f6c19125abff2
+function private.signature_reserve_version(p_tenant uuid, p_user uuid) returns integer lang=sql security_definer=f volatility=s config=search_path="" body_md5=b8911ef686b3ec91921c383547fe6b69
+function private.signature_revoke_captures(p_tenant uuid, p_user uuid) returns void lang=sql security_definer=f volatility=v config=search_path="" body_md5=e76fa6b1dcf95958985d8ea9a9f18776
 function private.slot_board_core(p_tenant_id uuid, p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) returns TABLE(slot_start timestamp with time zone, slot_end timestamp with time zone, booked integer, held boolean) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=4424484490554bbf3c27099e11f76649
 function private.slot_conflicts(p_tenant_id uuid, p_doctor_id uuid, p_start timestamp with time zone, p_duration_minutes integer, p_timezone text, p_exclude_visit_id uuid) returns text[] lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=bcdd5cf9bab84fe583cc03717426a88f
 function private.specialty_data_ok(p jsonb) returns boolean lang=plpgsql security_definer=f volatility=i config=search_path="" body_md5=afb583f6f5bb973e8d993fb2119e0efb
@@ -2629,7 +2712,7 @@ function private.step_record_refund(p_tenant_id uuid, p_invoice_id uuid, p_amoun
 function private.step_sign_consultation(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=253fee604f47dc339007cbc1a5cc3096
 function private.step_start_consultation(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=2e34f968d4a7a3f8e2f3200fa5bb314f
 function private.team_member_auth(p_tenant_id uuid) returns TABLE(user_id uuid, email text, last_sign_in_at timestamp with time zone) lang=sql security_definer=t volatility=s config=search_path="" body_md5=34a94530d55a09182c1181c9a0e8d278
-function private.tenant_storage(p_tenant uuid) returns TABLE(objects integer, bytes bigint) lang=sql security_definer=f volatility=s config=search_path="" body_md5=266feb185846e2e5f64beb2c64d9ef38
+function private.tenant_storage(p_tenant uuid) returns TABLE(objects integer, bytes bigint) lang=sql security_definer=f volatility=s config=search_path="" body_md5=3db7fa413d3915698aea487e1f47d8b1
 function private.tenants_create_default_location() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=76c204abc91170246f73551f6a08b87b
 function private.tenants_create_subscription() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=da1abe8986b6288346d47a4405504d48
 function private.tenants_lifecycle_guard() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=21e05dd6b5b49bd6b698e49cafc9e304
@@ -2652,6 +2735,7 @@ function private.webhook_iso(p_at timestamp with time zone) returns text lang=sq
 function private.webhook_subscriptions_reenable_guard() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=794caff34fe6c6e78baa0e03ede2c958
 function private.webhook_subscriptions_secret_last4() returns trigger lang=plpgsql security_definer=f volatility=v config=search_path="" body_md5=c30cab1728b8e1b1e6752dda379259fc
 function private.whatsapp_number_key(p_phone text) returns bytea lang=sql security_definer=f volatility=i config=search_path="" body_md5=d75542c6b48556455de0f81c81b243e3
+function public.activate_doctor_signature(p_storage_path text, p_sha256 text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=1581899665c507a303824c94cf3aff60
 function public.add_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item jsonb, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=f151e145bc270c537753d81936f10ced
 function public.add_to_waitlist(p_tenant_id uuid, p_patient_id uuid, p_target_date date, p_client_request_id uuid, p_doctor_id uuid, p_time_window text, p_priority integer, p_notes text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=3ea4ea3300c82a7594867fbb9f4d6882
 function public.ai_commit(p_reservation uuid) returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=85196dc29136273b2163ed253f8a8ea4
@@ -2834,6 +2918,7 @@ function public.register_patient(p_tenant_id uuid, p_patient jsonb, p_client_req
 function public.release_job(p_id uuid, p_lease_token uuid) returns boolean lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=830646140fd502bc31c9c625ec1568eb
 function public.reminder_limit_warnings_system(p_action text, p_tenant uuid, p_month date, p_threshold integer, p_now timestamp with time zone) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=ac0f639f29a25fa6fa3185031ed7160d
 function public.reminder_scan_system(p_now timestamp with time zone, p_limit integer) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=65371a9fd0c33b909ff33afc50d96669
+function public.remove_doctor_signature() returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=1a68a48c6e7238cbf56f09ca9fc43550
 function public.remove_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=65c73b8e60674fd45b49f4f557f7947c
 function public.remove_member(p_membership_id uuid, p_reason text) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=02f3e5de8844f1e217d5c32947d97a6a
 function public.reopen_visit_for_amendment(p_tenant_id uuid, p_visit_id uuid, p_reason text, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=3c9d1ef558c363c0142424ebd3280931
@@ -2860,6 +2945,7 @@ function public.session_bootstrap(p_tenant_id uuid) returns jsonb lang=plpgsql s
 function public.session_is_live() returns boolean lang=sql security_definer=t volatility=s config=search_path="" body_md5=093c2711c41fa48f9b09290978b4f826
 function public.session_status_check(p_tenant uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=c943a402320f208046a780fb1275c2d0
 function public.set_ai_opt_in(p_tenant uuid, p_enabled boolean, p_terms_version text) returns tenant_ai_settings lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=2acd460ef1d6fd9bf6fe77e2e8363b98
+function public.set_doctor_signature_print(p_enabled boolean) returns boolean lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=b7d1cbcc2caa563d045e2fbd0c0e2e1e
 function public.set_invoice_discount(p_tenant_id uuid, p_invoice_id uuid, p_discount numeric, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=e73910e3aaa99121e0f619b2ab787148
 function public.set_member_roles(p_tenant_id uuid, p_membership_id uuid, p_roles text[], p_expected_roles text[], p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=2e1591d4fb69fcc8e266a3b28bca2763
 function public.share_object_path(p_type text, p_tenant_id uuid, p_owner_id uuid, p_path text) returns text lang=sql security_definer=f volatility=i config=search_path="" body_md5=87eb41555cfe9a23c14a3355ab1eea35
@@ -2870,18 +2956,22 @@ function public.share_token_resource(p_tenant_id uuid, p_type text, p_resource_i
 function public.share_type_roles(p_type text) returns text[] lang=sql security_definer=f volatility=i config=search_path="" body_md5=fbfbeb6ae6fd3fb8ce2ee9d41c23b5b5
 function public.sign_and_bill_context(p_tenant_id uuid, p_visit_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=931d819b61a6a0c1f13e359d70987b5f
 function public.sign_consultation(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=36dd0dd595ba73ddddeb5a78b1e1c06f
+function public.signature_capture_info(p_token text) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=d703aaa8519ec90befdb1594cee758b2
 function public.slot_board(p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=6e40e0d7377784eb7e512eb1ad69306e
 function public.slot_check(p_doctor_id uuid, p_start timestamp with time zone, p_duration_minutes integer, p_exclude_visit_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=s config=search_path="" body_md5=19258a7ed0b82cc67e881be595d1a1fb
 function public.slot_suggestion_context(p_doctor_id uuid, p_patient_id uuid) returns TABLE(avg_consult_minutes integer, consult_samples integer, preferred_band text) lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=bf958ef39132b22474750d87dbce88a2
+function public.stage_doctor_signature(p_png text, p_source text) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=a36fe98c09964fc67861d2e103bfb274
 function public.start_consultation(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=fe5086dea21ab9184bc88c2a8bb4979c
 function public.start_job(p_id uuid, p_lease_token uuid) returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=643c9082f0a2c4993b6a14af853fcffe
+function public.start_signature_capture() returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=63a9ce08a36ecfccef1fa23488ac7f79
 function public.storage_deletion_claim_system(p_limit integer) returns TABLE(id uuid, bucket text, path text) lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=de0b7e1229d89430d17e735f342aedd3
 function public.storage_deletion_finish_system(p_done uuid[], p_failed uuid[]) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=a17a036bf40cd75828971168cf192420
+function public.submit_signature_capture(p_token text, p_png text) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=ef93cce8e8903fdab709635998fdcbfc
 function public.suspend_member(p_tenant_id uuid, p_membership_id uuid, p_client_request_id uuid) returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=cdb70a86bd546f721e0dc2435440ef0c
 function public.team_page(p_tenant_id uuid) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=fd6599924aae12631e749f8b990f97bf
 function public.tenant_access_for_system(p_tenant uuid) returns text lang=sql security_definer=f volatility=s config=search_path="" body_md5=21b8e3014c3091e4804cf3c71e11f875
 function public.tenant_export_download(p_export uuid, p_part text) returns text lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=3ac66242189fa0b9b4444d0b3f6a7bf6
-function public.tenant_export_system(p_action text, p_export uuid, p_args jsonb) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=19c3f58c7d60185ef6354c9da6d7e737
+function public.tenant_export_system(p_action text, p_export uuid, p_args jsonb) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=4ee56f62885c34bb5ecea7a3065cfb90
 function public.tenant_lifecycle_system(p_action text, p_now timestamp with time zone, p_limit integer, p_ids uuid[]) returns jsonb lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2ff10cc437a406bf77f74f81ab66d1d7
 function public.tenant_local_date(p_tenant uuid, p_at timestamp with time zone) returns date lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=37da67f026e0f7eb758481de0c10f21a
 function public.today_board(p_tenant_id uuid, p_mode text, p_doctor_id uuid, p_date date) returns jsonb lang=plpgsql security_definer=f volatility=s config=search_path="" body_md5=d750a996efffd6623df976445d955b62
@@ -3232,6 +3322,7 @@ grant function private.roles_valid(p_roles text[]) EXECUTE to service_role
 grant function private.rx_allergy_matches(p_allergies text[], p_substance_ids text[], p_names text[]) EXECUTE to authenticated
 grant function private.rx_line_substance_ids(p_cdci_brand_id text, p_generic_name text) EXECUTE to authenticated
 grant function private.team_member_auth(p_tenant_id uuid) EXECUTE to authenticated
+grant function public.activate_doctor_signature(p_storage_path text, p_sha256 text) EXECUTE to authenticated
 grant function public.add_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item jsonb, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.add_to_waitlist(p_tenant_id uuid, p_patient_id uuid, p_target_date date, p_client_request_id uuid, p_doctor_id uuid, p_time_window text, p_priority integer, p_notes text) EXECUTE to authenticated
 grant function public.ai_commit(p_reservation uuid) EXECUTE to authenticated
@@ -3437,6 +3528,7 @@ grant function public.register_patient(p_tenant_id uuid, p_patient jsonb, p_clie
 grant function public.release_job(p_id uuid, p_lease_token uuid) EXECUTE to service_role
 grant function public.reminder_limit_warnings_system(p_action text, p_tenant uuid, p_month date, p_threshold integer, p_now timestamp with time zone) EXECUTE to service_role
 grant function public.reminder_scan_system(p_now timestamp with time zone, p_limit integer) EXECUTE to service_role
+grant function public.remove_doctor_signature() EXECUTE to authenticated
 grant function public.remove_invoice_item(p_tenant_id uuid, p_invoice_id uuid, p_item_id uuid, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.remove_member(p_membership_id uuid, p_reason text) EXECUTE to authenticated
 grant function public.reopen_visit_for_amendment(p_tenant_id uuid, p_visit_id uuid, p_reason text, p_client_request_id uuid) EXECUTE to authenticated
@@ -3466,6 +3558,7 @@ grant function public.session_bootstrap(p_tenant_id uuid) EXECUTE to authenticat
 grant function public.session_is_live() EXECUTE to authenticated
 grant function public.session_status_check(p_tenant uuid) EXECUTE to authenticated
 grant function public.set_ai_opt_in(p_tenant uuid, p_enabled boolean, p_terms_version text) EXECUTE to authenticated
+grant function public.set_doctor_signature_print(p_enabled boolean) EXECUTE to authenticated
 grant function public.set_invoice_discount(p_tenant_id uuid, p_invoice_id uuid, p_discount numeric, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.set_member_roles(p_tenant_id uuid, p_membership_id uuid, p_roles text[], p_expected_roles text[], p_client_request_id uuid) EXECUTE to authenticated
 grant function public.share_object_path(p_type text, p_tenant_id uuid, p_owner_id uuid, p_path text) EXECUTE to authenticated
@@ -3477,13 +3570,21 @@ grant function public.share_token_resource(p_tenant_id uuid, p_type text, p_reso
 grant function public.share_type_roles(p_type text) EXECUTE to service_role
 grant function public.sign_and_bill_context(p_tenant_id uuid, p_visit_id uuid) EXECUTE to authenticated
 grant function public.sign_consultation(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid) EXECUTE to authenticated
+grant function public.signature_capture_info(p_token text) EXECUTE to anon
+grant function public.signature_capture_info(p_token text) EXECUTE to authenticated
+grant function public.signature_capture_info(p_token text) EXECUTE to service_role
 grant function public.slot_board(p_doctor_id uuid, p_date date, p_exclude_visit_id uuid) EXECUTE to authenticated
 grant function public.slot_check(p_doctor_id uuid, p_start timestamp with time zone, p_duration_minutes integer, p_exclude_visit_id uuid) EXECUTE to authenticated
 grant function public.slot_suggestion_context(p_doctor_id uuid, p_patient_id uuid) EXECUTE to authenticated
+grant function public.stage_doctor_signature(p_png text, p_source text) EXECUTE to authenticated
 grant function public.start_consultation(p_tenant_id uuid, p_visit_id uuid, p_client_request_id uuid, p_expected_version bigint) EXECUTE to authenticated
 grant function public.start_job(p_id uuid, p_lease_token uuid) EXECUTE to service_role
+grant function public.start_signature_capture() EXECUTE to authenticated
 grant function public.storage_deletion_claim_system(p_limit integer) EXECUTE to service_role
 grant function public.storage_deletion_finish_system(p_done uuid[], p_failed uuid[]) EXECUTE to service_role
+grant function public.submit_signature_capture(p_token text, p_png text) EXECUTE to anon
+grant function public.submit_signature_capture(p_token text, p_png text) EXECUTE to authenticated
+grant function public.submit_signature_capture(p_token text, p_png text) EXECUTE to service_role
 grant function public.suspend_member(p_tenant_id uuid, p_membership_id uuid, p_client_request_id uuid) EXECUTE to authenticated
 grant function public.team_page(p_tenant_id uuid) EXECUTE to authenticated
 grant function public.tenant_access_for_system(p_tenant uuid) EXECUTE to service_role
@@ -3746,6 +3847,13 @@ grant table public.doctor_prescription_templates TRIGGER to service_role
 grant table public.doctor_prescription_templates TRUNCATE to service_role
 grant table public.doctor_prescription_templates UPDATE to authenticated
 grant table public.doctor_prescription_templates UPDATE to service_role
+grant table public.doctor_signature_pending DELETE to authenticated
+grant table public.doctor_signature_pending SELECT to authenticated
+grant table public.doctor_signature_pending SELECT to service_role
+grant table public.doctor_signature_settings SELECT to authenticated
+grant table public.doctor_signature_settings SELECT to service_role
+grant table public.doctor_signatures SELECT to authenticated
+grant table public.doctor_signatures SELECT to service_role
 grant table public.doctor_text_macros DELETE to authenticated
 grant table public.doctor_text_macros DELETE to service_role
 grant table public.doctor_text_macros INSERT to authenticated
@@ -4233,6 +4341,19 @@ index public.deletion_certificates_tenant_id_key CREATE UNIQUE INDEX deletion_ce
 index public.doctor_custom_diagnoses_pkey CREATE UNIQUE INDEX doctor_custom_diagnoses_pkey ON public.doctor_custom_diagnoses USING btree (id)
 index public.doctor_custom_medicines_pkey CREATE UNIQUE INDEX doctor_custom_medicines_pkey ON public.doctor_custom_medicines USING btree (id)
 index public.doctor_prescription_templates_pkey CREATE UNIQUE INDEX doctor_prescription_templates_pkey ON public.doctor_prescription_templates USING btree (id)
+index public.doctor_signature_captures_pkey CREATE UNIQUE INDEX doctor_signature_captures_pkey ON public.doctor_signature_captures USING btree (id)
+index public.doctor_signature_captures_tenant_user CREATE INDEX doctor_signature_captures_tenant_user ON public.doctor_signature_captures USING btree (tenant_id, user_id)
+index public.doctor_signature_captures_token_hash_key CREATE UNIQUE INDEX doctor_signature_captures_token_hash_key ON public.doctor_signature_captures USING btree (token_hash)
+index public.doctor_signature_captures_user_created CREATE INDEX doctor_signature_captures_user_created ON public.doctor_signature_captures USING btree (user_id, created_at)
+index public.doctor_signature_pending_pkey CREATE UNIQUE INDEX doctor_signature_pending_pkey ON public.doctor_signature_pending USING btree (tenant_id, user_id)
+index public.doctor_signature_pending_user_id CREATE INDEX doctor_signature_pending_user_id ON public.doctor_signature_pending USING btree (user_id)
+index public.doctor_signature_settings_pkey CREATE UNIQUE INDEX doctor_signature_settings_pkey ON public.doctor_signature_settings USING btree (tenant_id, user_id)
+index public.doctor_signature_settings_user_id CREATE INDEX doctor_signature_settings_user_id ON public.doctor_signature_settings USING btree (user_id)
+index public.doctor_signatures_one_active CREATE UNIQUE INDEX doctor_signatures_one_active ON public.doctor_signatures USING btree (tenant_id, user_id) WHERE (retired_at IS NULL)
+index public.doctor_signatures_owner_key CREATE UNIQUE INDEX doctor_signatures_owner_key ON public.doctor_signatures USING btree (tenant_id, user_id, id)
+index public.doctor_signatures_pkey CREATE UNIQUE INDEX doctor_signatures_pkey ON public.doctor_signatures USING btree (id)
+index public.doctor_signatures_user_id CREATE INDEX doctor_signatures_user_id ON public.doctor_signatures USING btree (user_id)
+index public.doctor_signatures_version_key CREATE UNIQUE INDEX doctor_signatures_version_key ON public.doctor_signatures USING btree (tenant_id, user_id, version)
 index public.doctor_text_macros_pkey CREATE UNIQUE INDEX doctor_text_macros_pkey ON public.doctor_text_macros USING btree (id)
 index public.doctor_text_macros_tenant_doctor_shortcut_key CREATE UNIQUE INDEX doctor_text_macros_tenant_doctor_shortcut_key ON public.doctor_text_macros USING btree (tenant_id, doctor_id, shortcut)
 index public.document_share_tokens_pkey CREATE UNIQUE INDEX document_share_tokens_pkey ON public.document_share_tokens USING btree (id)
@@ -4446,6 +4567,7 @@ index public.platform_audit_log_pkey CREATE UNIQUE INDEX platform_audit_log_pkey
 index public.platform_settings_pkey CREATE UNIQUE INDEX platform_settings_pkey ON public.platform_settings USING btree (id)
 index public.prescription_items_pkey CREATE UNIQUE INDEX prescription_items_pkey ON public.prescription_items USING btree (id)
 index public.prescriptions_pkey CREATE UNIQUE INDEX prescriptions_pkey ON public.prescriptions USING btree (id)
+index public.prescriptions_signature CREATE INDEX prescriptions_signature ON public.prescriptions USING btree (tenant_id, doctor_id, signature_id)
 index public.prescriptions_tenant_id_id_key CREATE UNIQUE INDEX prescriptions_tenant_id_id_key ON public.prescriptions USING btree (tenant_id, id)
 index public.privacy_requests_decided_by CREATE INDEX privacy_requests_decided_by ON public.privacy_requests USING btree (decided_by)
 index public.privacy_requests_pkey CREATE UNIQUE INDEX privacy_requests_pkey ON public.privacy_requests USING btree (id)
@@ -4544,6 +4666,10 @@ policy public.doctor_prescription_templates.doctor_prescription_templates_delete
 policy public.doctor_prescription_templates.doctor_prescription_templates_insert cmd=a permissive=t roles=authenticated using=- check=((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (doctor_id = ( SELECT auth.uid() AS uid)))
 policy public.doctor_prescription_templates.doctor_prescription_templates_select cmd=r permissive=t roles=authenticated using=(tenant_id IN ( SELECT authz.tenant_ids_with('consultations:view'::text) AS tenant_ids_with)) check=-
 policy public.doctor_prescription_templates.doctor_prescription_templates_update cmd=w permissive=t roles=authenticated using=((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (doctor_id = ( SELECT auth.uid() AS uid))) check=((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (doctor_id = ( SELECT auth.uid() AS uid)))
+policy public.doctor_signature_pending.doctor_signature_pending_delete_own cmd=d permissive=t roles=authenticated using=((user_id = ( SELECT auth.uid() AS uid)) AND (tenant_id IN ( SELECT authz.full_tenant_ids() AS full_tenant_ids))) check=-
+policy public.doctor_signature_pending.doctor_signature_pending_select_own cmd=r permissive=t roles=authenticated using=((user_id = ( SELECT auth.uid() AS uid)) AND (tenant_id IN ( SELECT authz.full_tenant_ids() AS full_tenant_ids))) check=-
+policy public.doctor_signature_settings.doctor_signature_settings_select_own cmd=r permissive=t roles=authenticated using=((user_id = ( SELECT auth.uid() AS uid)) AND (tenant_id IN ( SELECT authz.full_tenant_ids() AS full_tenant_ids))) check=-
+policy public.doctor_signatures.doctor_signatures_select_own cmd=r permissive=t roles=authenticated using=((user_id = ( SELECT auth.uid() AS uid)) AND (tenant_id IN ( SELECT authz.full_tenant_ids() AS full_tenant_ids))) check=-
 policy public.doctor_text_macros.doctor_text_macros_delete cmd=d permissive=t roles=authenticated using=((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (doctor_id = ( SELECT auth.uid() AS uid))) check=-
 policy public.doctor_text_macros.doctor_text_macros_insert cmd=a permissive=t roles=authenticated using=- check=((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (doctor_id = ( SELECT auth.uid() AS uid)))
 policy public.doctor_text_macros.doctor_text_macros_select cmd=r permissive=t roles=authenticated using=((tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND (doctor_id = ( SELECT auth.uid() AS uid))) check=-
@@ -4624,6 +4750,8 @@ policy storage.objects.clinic_records_lab_select cmd=r permissive=t roles=authen
 policy storage.objects.clinic_records_referral_letter_insert cmd=a permissive=t roles=authenticated using=- check=((bucket_id = 'clinic-records'::text) AND (name ~ '^tenants/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referrals/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referral_letter\.pdf$'::text) AND (split_part(name, '/'::text, 2) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('consultations:edit'::text) t(t))))
 policy storage.objects.clinic_records_referral_letter_select cmd=r permissive=t roles=authenticated using=((bucket_id = 'clinic-records'::text) AND (name ~ '^tenants/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referrals/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referral_letter\.pdf$'::text) AND (split_part(name, '/'::text, 2) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('consultations:view'::text) t(t))) AND (split_part(name, '/'::text, 4) <> ALL (ARRAY( SELECT (h.h)::text AS h    FROM authz.hidden_referral_ids() h(h))))) check=-
 policy storage.objects.clinic_records_referral_letter_update cmd=w permissive=t roles=authenticated using=((bucket_id = 'clinic-records'::text) AND (name ~ '^tenants/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referrals/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referral_letter\.pdf$'::text) AND (split_part(name, '/'::text, 2) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('consultations:edit'::text) t(t)))) check=((bucket_id = 'clinic-records'::text) AND (name ~ '^tenants/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referrals/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/referral_letter\.pdf$'::text) AND (split_part(name, '/'::text, 2) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('consultations:edit'::text) t(t))))
+policy storage.objects.doctor_signatures_insert_own cmd=a permissive=t roles=authenticated using=- check=((bucket_id = 'doctor-signatures'::text) AND ( SELECT session_is_live() AS session_is_live) AND (EXISTS ( SELECT 1    FROM (doctor_signature_pending p      JOIN memberships m ON (((m.tenant_id = p.tenant_id) AND (m.user_id = p.user_id) AND (m.status = 'active'::text) AND ('doctor'::text = ANY (m.roles)))))   WHERE ((p.user_id = ( SELECT auth.uid() AS uid)) AND (p.tenant_id IN ( SELECT authz.full_tenant_ids() AS full_tenant_ids)) AND (objects.name = ((((((p.tenant_id)::text || '/'::text) || (p.user_id)::text) || '/sig_v'::text) || (p.version)::text) || '.png'::text))))))
+policy storage.objects.doctor_signatures_select_own cmd=r permissive=t roles=authenticated using=((bucket_id = 'doctor-signatures'::text) AND (split_part(name, '/'::text, 2) = (( SELECT auth.uid() AS uid))::text) AND (split_part(name, '/'::text, 1) IN ( SELECT (t.t)::text AS t    FROM authz.full_tenant_ids() t(t)))) check=-
 policy storage.objects.prescriptions_receipt_insert cmd=a permissive=t roles=authenticated using=- check=((bucket_id = 'prescriptions'::text) AND (name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/receipts/inv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'::text) AND ((split_part(name, '/'::text, 1) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('billing:collect'::text) t(t))) OR (EXISTS ( SELECT 1    FROM (invoices i      JOIN visits v ON (((v.tenant_id = i.tenant_id) AND (v.id = i.visit_id))))   WHERE ((i.tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND ((i.tenant_id)::text = split_part(objects.name, '/'::text, 1)) AND ((('inv_'::text || (i.id)::text) || '.pdf'::text) = split_part(objects.name, '/'::text, 3)) AND (v.doctor_id = ( SELECT auth.uid() AS uid)))))))
 policy storage.objects.prescriptions_receipt_select cmd=r permissive=t roles=authenticated using=((bucket_id = 'prescriptions'::text) AND (name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/receipts/inv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'::text) AND ((split_part(name, '/'::text, 1) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('billing:view'::text) t(t))) OR (EXISTS ( SELECT 1    FROM (invoices i      JOIN visits v ON (((v.tenant_id = i.tenant_id) AND (v.id = i.visit_id))))   WHERE ((i.tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND ((i.tenant_id)::text = split_part(objects.name, '/'::text, 1)) AND ((('inv_'::text || (i.id)::text) || '.pdf'::text) = split_part(objects.name, '/'::text, 3)) AND (v.doctor_id = ( SELECT auth.uid() AS uid)))))) AND (split_part(name, '/'::text, 3) <> ALL (ARRAY( SELECT (('inv_'::text || (h.h)::text) || '.pdf'::text)    FROM authz.hidden_invoice_ids() h(h))))) check=-
 policy storage.objects.prescriptions_receipt_update cmd=w permissive=t roles=authenticated using=((bucket_id = 'prescriptions'::text) AND (name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/receipts/inv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'::text) AND ((split_part(name, '/'::text, 1) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('billing:collect'::text) t(t))) OR (EXISTS ( SELECT 1    FROM (invoices i      JOIN visits v ON (((v.tenant_id = i.tenant_id) AND (v.id = i.visit_id))))   WHERE ((i.tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND ((i.tenant_id)::text = split_part(objects.name, '/'::text, 1)) AND ((('inv_'::text || (i.id)::text) || '.pdf'::text) = split_part(objects.name, '/'::text, 3)) AND (v.doctor_id = ( SELECT auth.uid() AS uid))))))) check=((bucket_id = 'prescriptions'::text) AND (name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/receipts/inv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$'::text) AND ((split_part(name, '/'::text, 1) IN ( SELECT (t.t)::text AS t    FROM authz.tenant_ids_with('billing:collect'::text) t(t))) OR (EXISTS ( SELECT 1    FROM (invoices i      JOIN visits v ON (((v.tenant_id = i.tenant_id) AND (v.id = i.visit_id))))   WHERE ((i.tenant_id IN ( SELECT authz.tenant_ids_with('consultations:edit'::text) AS tenant_ids_with)) AND ((i.tenant_id)::text = split_part(objects.name, '/'::text, 1)) AND ((('inv_'::text || (i.id)::text) || '.pdf'::text) = split_part(objects.name, '/'::text, 3)) AND (v.doctor_id = ( SELECT auth.uid() AS uid)))))))
@@ -4723,6 +4851,10 @@ relation public.deletion_certificates kind=r rls=t force_rls=f
 relation public.doctor_custom_diagnoses kind=r rls=t force_rls=f
 relation public.doctor_custom_medicines kind=r rls=t force_rls=f
 relation public.doctor_prescription_templates kind=r rls=t force_rls=f
+relation public.doctor_signature_captures kind=r rls=t force_rls=f
+relation public.doctor_signature_pending kind=r rls=t force_rls=f
+relation public.doctor_signature_settings kind=r rls=t force_rls=f
+relation public.doctor_signatures kind=r rls=t force_rls=f
 relation public.doctor_text_macros kind=r rls=t force_rls=f
 relation public.document_share_tokens kind=r rls=t force_rls=f
 relation public.entitlement_keys kind=r rls=t force_rls=f
@@ -4813,6 +4945,7 @@ trigger public.consent_records.consent_records_actor_guard CREATE TRIGGER consen
 trigger public.consultation_diagnoses.consultation_diagnoses_integrity_guard CREATE TRIGGER consultation_diagnoses_integrity_guard BEFORE INSERT OR DELETE OR UPDATE ON public.consultation_diagnoses FOR EACH ROW EXECUTE FUNCTION private.consultation_diagnoses_integrity_guard()
 trigger public.consultation_diagnoses.consultation_diagnoses_restricted_write CREATE TRIGGER consultation_diagnoses_restricted_write BEFORE INSERT OR UPDATE ON public.consultation_diagnoses FOR EACH ROW EXECUTE FUNCTION private.refuse_restricted_write('patient')
 trigger public.consultations.consultations_restricted_write CREATE TRIGGER consultations_restricted_write BEFORE INSERT OR UPDATE ON public.consultations FOR EACH ROW EXECUTE FUNCTION private.refuse_restricted_write('patient')
+trigger public.doctor_signatures.doctor_signatures_guard CREATE TRIGGER doctor_signatures_guard BEFORE UPDATE ON public.doctor_signatures FOR EACH ROW EXECUTE FUNCTION private.doctor_signatures_guard()
 trigger public.doctor_text_macros.doctor_text_macros_before_insert CREATE TRIGGER doctor_text_macros_before_insert BEFORE INSERT ON public.doctor_text_macros FOR EACH ROW EXECUTE FUNCTION private.doctor_text_macros_before_insert()
 trigger public.doctor_text_macros.doctor_text_macros_before_update CREATE TRIGGER doctor_text_macros_before_update BEFORE UPDATE ON public.doctor_text_macros FOR EACH ROW EXECUTE FUNCTION private.doctor_text_macros_before_update()
 trigger public.document_share_tokens.document_share_tokens_document_live CREATE TRIGGER document_share_tokens_document_live BEFORE INSERT ON public.document_share_tokens FOR EACH ROW EXECUTE FUNCTION private.share_token_document_live()

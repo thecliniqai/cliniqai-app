@@ -40,6 +40,7 @@ export const REPORTING_ENDPOINTS_HEADER = "reporting-endpoints";
 const NO_REFERRER_PREFIXES = [
   "/r/",
   "/reschedule/",
+  "/s/",
   "/join",
   "/reports/view",
   "/patients",
@@ -50,7 +51,7 @@ const NO_REFERRER_PREFIXES = [
   "/forgot-password",
   "/auth/",
 ] as const;
-const TOKEN_PAGE_PREFIXES = ["/r/", "/reschedule/", "/join", "/reports/view"] as const;
+const TOKEN_PAGE_PREFIXES = ["/r/", "/reschedule/", "/s/", "/join", "/reports/view"] as const;
 /** The report upload's `<input capture>` pages (09B-06a): the only pages that may use the camera. */
 const CAMERA_PAGE_PREFIXES = ["/consultation/", "/patients/"] as const;
 

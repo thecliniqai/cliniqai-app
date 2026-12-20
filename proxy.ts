@@ -223,7 +223,7 @@ function loadBillingDocument(requestId: string): NextResponse {
       [REQUEST_ID_HEADER]: requestId,
       "content-type": "text/plain; charset=utf-8",
       ...NO_STORE_HEADERS,
-      vary: `sec-fetch-dest, ${NEXT_URL_HEADER}`,
+      vary: `sec-fetch-dest, ${NEXT_URL_HEADER}, referer`,
     },
   });
 }
