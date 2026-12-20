@@ -32,6 +32,17 @@ export interface PrescriptionPdfPayload {
    * is never mistaken for the archived signed original. Never set on an archived rendering.
    */
   regenerated_notice?: string | null;
+  /**
+   * CLQ-33 (CLQ-32 render): whether this rendering is of a signed version. `signed`: the header is signed and the visit is sealed (signed, not reopened);
+   * `draft`: a draft or an open amendment, which prints "DRAFT, not signed" and never a signature. Absent: signed when `signed_at` is set.
+   */
+  signature_state?: "signed" | "draft";
+  /**
+   * CLQ-32 hook: how a signed digital copy is signed. `stamp` (today, and the fallback): the bordered "Electronically signed by" stamp. `image`: the
+   * doctor's saved signature above the same line; wired when `prescriptions.signature_mode` / `signature_id` land (v2/clq-32-signature-capture). An
+   * image mode with no usable `doctor.signature_image` prints the stamp.
+   */
+  signature_mode?: "stamp" | "image";
 
   clinic: {
     name: string;
@@ -39,6 +50,11 @@ export interface PrescriptionPdfPayload {
     phone?: string | null;
     registration_number?: string | null;
     logo_url?: string | null;
+    /**
+     * CLQ-33: the clinic logo, resolved server-side from `logo_url` and checked (PNG or JPEG magic bytes, size cap) as a `data:` URI, so the render never
+     * fetches anything and is deterministic. Null or absent: no logo (a broken or missing logo never fails a render). Blank paper only.
+     */
+    logo_data_uri?: string | null;
     clinical_establishment_reg_no?: string | null;
     state_medical_council_reg_no?: string | null;
     gstin?: string | null;
@@ -50,6 +66,8 @@ export interface PrescriptionPdfPayload {
     qualifications?: string | null;
     medical_council_reg_no?: string | null;
     signature_url?: string | null;
+    /** CLQ-32 hook: the doctor's saved signature as a checked PNG `data:` URI (image mode only). Not loaded yet. */
+    signature_image?: string | null;
   };
 
   patient: {

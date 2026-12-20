@@ -29,3 +29,25 @@ export function registerPdfFonts(): void {
   });
   registered = true;
 }
+
+/**
+ * The prescription's font (CLQ-33, PO decision D8): Noto Sans Regular and Bold, unmodified TrueType files under `lib/pdf/fonts/` (SIL Open Font License
+ * 1.1, `NotoSans-OFL.txt`; provenance in `lib/pdf/fonts/PROVENANCE.md`). It has ℞ (U+211E), ₹ and the dose pattern's characters, and a Devanagari partner
+ * for later Hindi printing. TrueType, never WOFF2 (CLQ-26 above). Registered once per process; the renderer embeds only the glyphs a document uses.
+ */
+export const PDF_RX_SANS = "NotoSans";
+
+let rxRegistered = false;
+
+export function registerRxPdfFonts(): void {
+  if (rxRegistered) return;
+  const dir = path.join(process.cwd(), "lib", "pdf", "fonts");
+  Font.register({
+    family: PDF_RX_SANS,
+    fonts: [
+      { src: path.join(dir, "NotoSans-Regular.ttf"), fontWeight: 400 },
+      { src: path.join(dir, "NotoSans-Bold.ttf"), fontWeight: 700 },
+    ],
+  });
+  rxRegistered = true;
+}
