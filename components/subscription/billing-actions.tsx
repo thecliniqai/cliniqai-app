@@ -6,13 +6,15 @@ import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { FormMessage } from "@/components/auth/auth-form-parts";
 import { useReplacementCheckout } from "@/components/subscription/pay-now";
+import { reauthOutcomeMessage } from "@/lib/auth/recent-auth-rules";
 import { cancelSubscriptionAction } from "@/features/subscriptions/commands";
 import { en } from "@/messages/en";
 
 /**
  * V2-13b 13B-05: the owner's subscription controls (SUB §5.3, §8.2): cancel (with the trial/paid wording), resume after a cancel,
  * change the payment method, and re-purchase from the locked page. Every change opens the same checkout modal as onboarding; the
- * server verifies the result and completes the change from provider truth. A refusal (recent authentication, stale state) is shown.
+ * server verifies the result and completes the change from provider truth. A recent-authentication refusal opens the re-auth dialog
+ * (CLQ-31) and the action continues after the proof; any other refusal (stale state) is shown.
  */
 export function BillingActions(props: {
   provider: "razorpay" | "fake";
@@ -43,7 +45,7 @@ export function BillingActions(props: {
   }, [repurchaseOnly, router]);
   // CLQ-23: one request id per mode (a double click creates one provider subscription); see components/subscription/pay-now.tsx.
   const replacement = useReplacementCheckout(props.provider, afterPaid);
-  const { start, modal, setError, setNotice } = replacement;
+  const { start, modal, guarded, setError, setNotice } = replacement;
   const [cancelBusy, setCancelBusy] = useState(false);
   const busy = replacement.busy || cancelBusy;
   const { error, notice } = replacement;
@@ -51,9 +53,10 @@ export function BillingActions(props: {
   const cancel = async () => {
     setCancelBusy(true);
     setError(null);
-    const result = await cancelSubscriptionAction({ expectedVersion: props.version });
+    // CLQ-31: D-11 recent authentication; a refusal opens the re-auth dialog and the cancel runs once more after the proof.
+    const result = await guarded(() => cancelSubscriptionAction({ expectedVersion: props.version }));
     setCancelBusy(false);
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return setError(reauthOutcomeMessage(result, result.message));
     setNotice(result.message);
     router.refresh();
   };

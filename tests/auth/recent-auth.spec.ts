@@ -8,6 +8,8 @@ import {
   RECENT_AUTH_MESSAGES,
   RECENT_AUTH_REQUIRED,
   RECENT_AUTH_SECONDS,
+  REAUTH_DISMISSED_MESSAGE,
+  reauthOutcomeMessage,
   recentAuthRefusal,
   recentAuthVerdict,
   type RecentAuthFacts,
@@ -117,6 +119,20 @@ describe("recentAuthRefusal: what the re-auth dialog reads from each result shap
     expect(recentAuthRefusal({ ok: false, code: "recent_auth_required", message: RECENT_AUTH_MESSAGES.password_totp })).toBe("password_totp");
     expect(recentAuthRefusal({ ok: true, value: 1 })).toBeNull();
     expect(recentAuthRefusal(null)).toBeNull();
+  });
+});
+
+describe("CLQ-31 reauthOutcomeMessage: a dismissed re-auth dialog never leaves a step text that names a missing field", () => {
+  it("the billing results' refusal shape (`code: recent_auth_required`) reads as the dismissed text; other refusals keep their own", () => {
+    for (const method of ["password", "totp", "password_totp"] as const) {
+      const refused = { ok: false, code: "recent_auth_required", message: RECENT_AUTH_MESSAGES[method] };
+      expect(reauthOutcomeMessage(refused, refused.message)).toBe(REAUTH_DISMISSED_MESSAGE);
+    }
+    expect(reauthOutcomeMessage({ ok: false, message: "The subscription changed. Reload." }, "The subscription changed. Reload.")).toBe(
+      "The subscription changed. Reload.",
+    );
+    expect(reauthOutcomeMessage({ ok: false, code: "not_available", message: "x" }, "fallback")).toBe("fallback");
+    expect(REAUTH_DISMISSED_MESSAGE).not.toMatch(/password|code/i);
   });
 });
 

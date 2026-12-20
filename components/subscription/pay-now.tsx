@@ -4,6 +4,8 @@ import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FormMessage } from "@/components/auth/auth-form-parts";
+import { useRecentAuth } from "@/components/auth/reauth-dialog";
+import { reauthOutcomeMessage } from "@/lib/auth/recent-auth-rules";
 import { CheckoutModal, type CheckoutResult } from "@/components/subscription/checkout-modal";
 import {
   checkPaymentStatusAction,
@@ -20,6 +22,11 @@ import { en } from "@/messages/en";
  * Idempotency (a double click gives one provider subscription): one `clientRequestId` per mode for the life of the screen, sent with
  * every Start; the server claims it before it creates anything, and the same id again reopens the same subscription. A ref also
  * drops a second click while the first is in flight (React state is not updated between two clicks of one double click).
+ *
+ * CLQ-31: Start and Verify need recent authentication (`billing.mandate.change`, D-11). Both run through `useRecentAuth().guarded`:
+ * a refusal opens the re-auth dialog (password, or a code for TOTP users) and the call runs once more after the proof, with the
+ * same request id (the refused call claimed nothing). The dialog renders with `modal`; `guarded` is returned so the screen's other
+ * D-11 controls (the subscription cancel) share the one dialog.
  */
 function newRequestId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -37,6 +44,7 @@ export function useReplacementCheckout(provider: "razorpay" | "fake", onPaid: ()
   const [checkout, setCheckout] = useState<{ subscriptionId: string; keyId: string | null } | null>(null);
   const inFlight = useRef(false);
   const requestIds = useRef(new Map<ReplacementMode, string>());
+  const { guarded, dialog } = useRecentAuth();
 
   const start = useCallback(async (mode: ReplacementMode) => {
     if (inFlight.current) return;
@@ -50,9 +58,10 @@ export function useReplacementCheckout(provider: "razorpay" | "fake", onPaid: ()
       requestIds.current.set(mode, requestId);
     }
     try {
-      const result = await startReplacementAction(mode, requestId);
+      const id = requestId;
+      const result = await guarded(() => startReplacementAction(mode, id));
       if (!result.ok) {
-        setError(result.message);
+        setError(reauthOutcomeMessage(result, result.message));
         return;
       }
       if (result.state === "started") {
@@ -70,7 +79,7 @@ export function useReplacementCheckout(provider: "razorpay" | "fake", onPaid: ()
       inFlight.current = false;
       setBusy(false);
     }
-  }, [onPaid]);
+  }, [guarded, onPaid]);
 
   const done = useCallback(async (outcome: CheckoutResult) => {
     setCheckout(null);
@@ -78,9 +87,9 @@ export function useReplacementCheckout(provider: "razorpay" | "fake", onPaid: ()
     inFlight.current = true;
     setBusy(true);
     try {
-      const verified = await verifyReplacementAction(outcome.result);
+      const verified = await guarded(() => verifyReplacementAction(outcome.result));
       if (!verified.ok) {
-        setError(verified.message);
+        setError(reauthOutcomeMessage(verified, verified.message));
         return;
       }
       requestIds.current.clear();
@@ -89,10 +98,15 @@ export function useReplacementCheckout(provider: "razorpay" | "fake", onPaid: ()
       inFlight.current = false;
       setBusy(false);
     }
-  }, [onPaid]);
+  }, [guarded, onPaid]);
 
-  const modal = checkout ? <CheckoutModal provider={provider} keyId={checkout.keyId} subscriptionId={checkout.subscriptionId} onDone={done} /> : null;
-  return { busy: busy || checkout !== null, error, notice, start, modal, setError, setNotice };
+  const modal = (
+    <>
+      {checkout ? <CheckoutModal provider={provider} keyId={checkout.keyId} subscriptionId={checkout.subscriptionId} onDone={done} /> : null}
+      {dialog}
+    </>
+  );
+  return { busy: busy || checkout !== null, error, notice, start, modal, guarded, setError, setNotice };
 }
 
 /** After a payment: a locked page leaves for Today (a hard navigation: the layout reads the new access level); elsewhere a refresh. */

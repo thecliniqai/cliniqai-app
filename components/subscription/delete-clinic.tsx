@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useRecentAuth } from "@/components/auth/reauth-dialog";
 import { cancelClinicDeletionAction, requestClinicDeletionAction } from "@/features/subscriptions/export-actions";
+import { reauthOutcomeMessage } from "@/lib/auth/recent-auth-rules";
 
 /**
  * V2-13c 13C-04 (SUB §6.3 T12, D-11): the owner's "Delete this clinic" on /settings/plan. Typed confirmation of the clinic name,
@@ -44,7 +45,7 @@ export function DeleteClinic({ clinicName, requestedPurgeAfter }: { clinicName: 
     event.preventDefault();
     start(async () => {
       const res = await guarded(() => requestClinicDeletionAction({ confirm }));
-      if (!res.ok) return setError(res.message ?? "Something went wrong. Try again.");
+      if (!res.ok) return setError(reauthOutcomeMessage(res, res.message ?? "Something went wrong. Try again."));
       // Access has just ended: a hard reload, so the server's layout reads the new access level and sends the owner to the locked
       // page (as `pay-now.tsx` does after a payment). A router.refresh() never completed here: on a billing page the proxy answers
       // the refresh fetch (no Next-Url header) with its "load a billing document" response, the fallback navigation never ran,
