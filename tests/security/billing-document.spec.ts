@@ -118,6 +118,16 @@ describe("CLQ-30: a billing page's own router.refresh() (no Next-Url; Referer na
     expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: refreshFetch("/settings/plan", "evil.example.test") })).toBe(true);
     expect(refererIsSameHostBillingPage(refreshFetch("/settings/plan"))).toBe(true);
   });
+
+  it("behind a front proxy the first X-Forwarded-Host counts too; hosts compare case-insensitively", () => {
+    const behindProxy = refreshFetch("/settings/plan", "internal-upstream:8080");
+    behindProxy.set("referer", "https://App.Example.test/settings/plan");
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: behindProxy })).toBe(true);
+    behindProxy.set("x-forwarded-host", "app.example.TEST, internal-upstream:8080");
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: behindProxy })).toBe(false);
+    behindProxy.set("x-forwarded-host", "other.example.test");
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: behindProxy })).toBe(true);
+  });
 });
 
 describe("documentNeedsBillingReload (the client backstop)", () => {

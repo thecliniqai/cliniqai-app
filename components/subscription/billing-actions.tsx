@@ -54,8 +54,12 @@ export function BillingActions(props: {
     setCancelBusy(true);
     setError(null);
     // CLQ-31: D-11 recent authentication; a refusal opens the re-auth dialog and the cancel runs once more after the proof.
-    const result = await guarded(() => cancelSubscriptionAction({ expectedVersion: props.version }));
-    setCancelBusy(false);
+    let result: Awaited<ReturnType<typeof cancelSubscriptionAction>>;
+    try {
+      result = await guarded(() => cancelSubscriptionAction({ expectedVersion: props.version }));
+    } finally {
+      setCancelBusy(false);
+    }
     if (!result.ok) return setError(reauthOutcomeMessage(result, result.message));
     setNotice(result.message);
     router.refresh();

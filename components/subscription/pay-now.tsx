@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FormMessage } from "@/components/auth/auth-form-parts";
 import { useRecentAuth } from "@/components/auth/reauth-dialog";
-import { reauthOutcomeMessage } from "@/lib/auth/recent-auth-rules";
+import { reauthOutcomeMessage, recentAuthRefusal } from "@/lib/auth/recent-auth-rules";
 import { CheckoutModal, type CheckoutResult } from "@/components/subscription/checkout-modal";
 import {
   checkPaymentStatusAction,
@@ -89,7 +89,10 @@ export function useReplacementCheckout(provider: "razorpay" | "fake", onPaid: ()
     try {
       const verified = await guarded(() => verifyReplacementAction(outcome.result));
       if (!verified.ok) {
-        setError(reauthOutcomeMessage(verified, verified.message));
+        // CLQ-31 review: the payment went through but the confirmation was not proved (dialog closed): the webhook or "Check
+        // payment status" completes it from provider truth, so say that rather than an error.
+        if (recentAuthRefusal(verified)) setNotice(en.subscription.payment_due.pending);
+        else setError(verified.message);
         return;
       }
       requestIds.current.clear();

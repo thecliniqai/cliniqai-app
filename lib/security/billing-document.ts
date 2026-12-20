@@ -63,8 +63,10 @@ export function mustLoadBillingDocument({ method, pathname, headers }: BillingDo
  * CLQ-30: `router.refresh()` sends no `Next-Url` (Next 16 sends it on a refresh only when the tree holds an interception route),
  * so without this a billing page's own refresh was answered with the empty "load a billing document" response and the router's
  * hard-navigation fallback left the screen pending (withdraw deletion, cancel, the export poll, a payment's refresh). A `fetch()`
- * carries the document's current URL as `Referer` (billing pages send `strict-origin-when-cross-origin`, so a same-origin fetch
- * sends the full URL; a soft navigation's fetch is made before the URL changes, so it names the page being left). A same-host
+ * carries the document's current URL as `Referer` (`/settings/plan`, `/settings/billing` and `/billing/locked*` send
+ * `strict-origin-when-cross-origin`, so a same-origin fetch sends the full URL; a soft navigation's fetch is made before the URL
+ * changes, so it names the page being left). Limitation: `/onboarding/billing` is `no-referrer` (lib/security/headers.ts), so a
+ * refresh there still gets the document-load answer; that page never calls `router.refresh()` (keep it so). A same-host
  * `Referer` naming a billing page means the fetch was made on a billing page, which is the case `Next-Url` already lets through.
  * Only consulted when `Next-Url` is absent. This is a policy-routing hint, not an access control: a wrong answer either way only
  * decides whether the billing page renders in place or loads as a document (and `BillingDocumentGuard` reloads a billing page
@@ -72,11 +74,15 @@ export function mustLoadBillingDocument({ method, pathname, headers }: BillingDo
  */
 export function refererIsSameHostBillingPage(headers: Headers): boolean {
   const referer = headers.get("referer");
-  const host = headers.get("host");
-  if (!referer || !host) return false;
+  // The request's host as the browser addressed it: the Host header, or the first X-Forwarded-Host a front proxy set (compared
+  // case-insensitively). Not `request.nextUrl.host`: NextURL rewrites 127.0.0.1 to localhost, which a browser never sends.
+  const hosts = [headers.get("host"), headers.get("x-forwarded-host")?.split(",")[0]]
+    .map((h) => h?.trim().toLowerCase())
+    .filter((h): h is string => Boolean(h));
+  if (!referer || hosts.length === 0) return false;
   try {
     const url = new URL(referer);
-    return url.host === host && isBillingPage(url.pathname);
+    return hosts.includes(url.host.toLowerCase()) && isBillingPage(url.pathname);
   } catch {
     return false;
   }
