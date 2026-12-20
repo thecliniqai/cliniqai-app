@@ -48,7 +48,7 @@ function useCoarsePointer(): boolean {
 }
 
 type Pending = { sha256: string; dataUrl: string; source: string };
-type Capture = { captureId: string; url: string; qrDataUrl: string; expiresAt: string };
+type Capture = { captureId: string; url: string; qrDataUrl: string; expiresAt: string; issuedAt: string };
 
 const SOURCE_LABEL: Record<string, string> = { upload: "Uploaded", draw: "Drawn", phone: "Signed on your phone" };
 
@@ -72,7 +72,8 @@ export function MySignatureCard({ initial }: { initial: MySignatureState }) {
     if (!capture) return;
     let stopped = false;
     let timer = 0;
-    const expiresAt = Date.parse(capture.expiresAt);
+    // The code's 10 minutes counted on this device's clock from when it was shown (a skewed clock does not end it early).
+    const expiresAt = Date.now() + Math.max(0, Math.min(10 * 60_000, Date.parse(capture.expiresAt) - Date.parse(capture.issuedAt)));
     const tick = async () => {
       if (stopped) return;
       if (Date.now() >= expiresAt) {
@@ -155,7 +156,7 @@ export function MySignatureCard({ initial }: { initial: MySignatureState }) {
         return;
       }
       setCaptureExpired(false);
-      setCapture({ captureId: result.captureId, url: result.url, qrDataUrl: result.qrDataUrl, expiresAt: result.expiresAt });
+      setCapture({ captureId: result.captureId, url: result.url, qrDataUrl: result.qrDataUrl, expiresAt: result.expiresAt, issuedAt: result.issuedAt });
     } catch {
       setError("Could not make a QR code. Try again.");
     } finally {
@@ -208,6 +209,9 @@ export function MySignatureCard({ initial }: { initial: MySignatureState }) {
       const result = await removeSignatureAction();
       if (!result.ok) setError(result.message);
       else {
+        // remove_doctor_signature also clears the pending slot.
+        setPending(null);
+        setCapture(null);
         setNotice("Signature removed. WhatsApp prescriptions show the electronic-signature stamp instead.");
         router.refresh();
       }
@@ -322,11 +326,10 @@ export function MySignatureCard({ initial }: { initial: MySignatureState }) {
             {error}
           </p>
         )}
-        {notice && (
-          <p role="status" className="text-body-sm text-success-fg" data-signature-notice="">
-            {notice}
-          </p>
-        )}
+        {/* Always present, so screen readers announce the text when it appears. */}
+        <p role="status" className="text-body-sm text-success-fg empty:hidden" data-signature-notice="">
+          {notice}
+        </p>
 
         <div className="flex flex-wrap gap-2">
           {coarse ? (

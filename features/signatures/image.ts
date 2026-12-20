@@ -8,7 +8,7 @@
  * The pixel steps are pure functions over RGBA arrays (unit-tested in tests/signatures/image.spec.ts); `processSignatureImage` is
  * the canvas glue. The server re-checks the PNG it receives (features/signatures/png.ts) and trusts nothing else.
  */
-import { SIGNATURE_MAX_HEIGHT, SIGNATURE_MAX_WIDTH } from "./png";
+import { bytesToBase64, keepSignatureChunks, SIGNATURE_MAX_HEIGHT, SIGNATURE_MAX_WIDTH } from "./png";
 
 export interface Bounds {
   x: number;
@@ -108,7 +108,8 @@ function canvasOf(width: number, height: number): HTMLCanvasElement {
 
 async function canvasPng(canvas: HTMLCanvasElement): Promise<Uint8Array | null> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+  // Only the image chunks the server accepts (a browser's metadata chunks are dropped; the pixels are unchanged).
+  return blob ? keepSignatureChunks(new Uint8Array(await blob.arrayBuffer())) : null;
 }
 
 /** Runs steps 1-4 on an image (a decoded photo or the signature pad's canvas) and returns the PNG bytes and a preview URL. */
@@ -135,7 +136,7 @@ export async function processSignatureImage(source: CanvasImageSource, sourceWid
   outCtx.drawImage(work, bounds.x, bounds.y, bounds.width, bounds.height, 0, 0, size.width, size.height);
   const bytes = await canvasPng(out);
   if (!bytes) return { ok: false, reason: "unsupported" };
-  return { ok: true, bytes, width: size.width, height: size.height, dataUrl: out.toDataURL("image/png") };
+  return { ok: true, bytes, width: size.width, height: size.height, dataUrl: `data:image/png;base64,${bytesToBase64(bytes)}` };
 }
 
 /** Decodes a chosen file (photo or scan) and processes it. A file the browser cannot decode is `unsupported`. */

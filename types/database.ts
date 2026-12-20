@@ -1315,6 +1315,7 @@ export type Database = {
           source: string;
           tenant_id: string;
           user_id: string;
+          version: number;
           width: number;
         };
         ComputedFields: never;
@@ -1327,6 +1328,7 @@ export type Database = {
           source: string;
           tenant_id: string;
           user_id: string;
+          version: number;
           width: number;
         };
         Update: {
@@ -1338,6 +1340,7 @@ export type Database = {
           source?: string;
           tenant_id?: string;
           user_id?: string;
+          version?: number;
           width?: number;
         };
         Relationships: [

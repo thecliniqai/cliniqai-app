@@ -189,6 +189,7 @@ export function SignaturePad({ onDone, onCancel, open, title = "Draw your signat
             onPointerMove={onPointerMove}
             onPointerUp={onPointerEnd}
             onPointerCancel={onPointerEnd}
+            onLostPointerCapture={onPointerEnd}
           />
           <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 bottom-8 border-b border-dashed border-border" />
         </div>

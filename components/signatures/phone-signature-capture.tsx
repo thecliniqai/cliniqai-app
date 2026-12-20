@@ -18,9 +18,9 @@ import {
 /**
  * CLQ-32: the phone side of "Sign on my phone" (`/s/<token>`). "Signature for Dr. <first name>", then Sign (the full-screen pad) or
  * Upload a photo; the processed PNG is posted to `/api/s/<token>` (the token is the only authorisation). States: ready, sent, used,
- * expired, invalid. The image only becomes the doctor's signature after they confirm it on the computer.
+ * exhausted, expired, invalid. The image only becomes the doctor's signature after they confirm it on the computer.
  */
-type State = "ready" | "sent" | "used" | "expired" | "invalid";
+type State = "ready" | "sent" | "used" | "exhausted" | "expired" | "invalid";
 
 export function PhoneSignatureCapture({
   token,
@@ -58,7 +58,13 @@ export function PhoneSignatureCapture({
         state?: string;
       };
       if (response.status === 410) {
-        setState(body.state === "used" ? "used" : "expired");
+        setState(
+          body.state === "used"
+            ? "used"
+            : body.state === "exhausted"
+              ? "exhausted"
+              : "expired"
+        );
         setPadOpen(false);
       } else if (response.status === 404) {
         setState("invalid");
@@ -100,7 +106,12 @@ export function PhoneSignatureCapture({
       </PublicPage>
     );
   }
-  if (state === "used" || state === "expired" || state === "invalid") {
+  if (
+    state === "used" ||
+    state === "exhausted" ||
+    state === "expired" ||
+    state === "invalid"
+  ) {
     return (
       <PublicPage>
         <PublicStateCard
@@ -109,9 +120,11 @@ export function PhoneSignatureCapture({
           title={
             state === "used"
               ? "This link was already used"
-              : state === "expired"
-                ? "This link has expired"
-                : "This link is not valid"
+              : state === "exhausted"
+                ? "Too many tries with this link"
+                : state === "expired"
+                  ? "This link has expired"
+                  : "This link is not valid"
           }
         >
           Choose &ldquo;Sign on my phone&rdquo; again on the computer for a new

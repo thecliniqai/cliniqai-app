@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { limitPublicTokenRequest } from "@/lib/rate-limit/public";
 import { isCaptureToken, submitSignatureCapture } from "@/features/signatures/public";
-import { inspectSignaturePng, signaturePngMessage, SIGNATURE_MAX_BYTES } from "@/features/signatures/png";
+import { signaturePngMessage, SIGNATURE_MAX_BYTES } from "@/features/signatures/png";
+import { verifySignaturePng } from "@/features/signatures/png-server";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 
@@ -18,6 +19,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" } as const;
 const NOT_FOUND = "This signature link is not valid. Ask for a new QR code on the computer.";
 const USED = "This signature link was already used. Ask for a new QR code on the computer.";
 const EXPIRED = "This signature link has expired. Ask for a new QR code on the computer.";
+const EXHAUSTED = "Too many tries with this signature link. Ask for a new QR code on the computer.";
+const BUSY = "Too many unconfirmed signatures. Confirm or discard one on the computer, or try again tomorrow.";
 
 /** The request body, or null once it passes `limit` bytes (the rest is not read). */
 async function readCapped(request: NextRequest, limit: number): Promise<Uint8Array | null> {
@@ -58,7 +61,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
     const bytes = await readCapped(request, SIGNATURE_MAX_BYTES);
     if (!bytes) return NextResponse.json({ error: signaturePngMessage("size") }, { status: 413, headers: NO_STORE });
 
-    const check = inspectSignaturePng(bytes);
+    const check = verifySignaturePng(bytes);
     const status = await submitSignatureCapture(token, check.ok ? bytes : null);
     switch (status) {
       case "ok":
@@ -69,6 +72,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
         return NextResponse.json({ error: USED, state: "used" }, { status: 410, headers: NO_STORE });
       case "expired":
         return NextResponse.json({ error: EXPIRED, state: "expired" }, { status: 410, headers: NO_STORE });
+      case "exhausted":
+        return NextResponse.json({ error: EXHAUSTED, state: "exhausted" }, { status: 410, headers: NO_STORE });
+      case "busy":
+        return NextResponse.json({ error: BUSY }, { status: 429, headers: NO_STORE });
       default:
         return NextResponse.json({ error: NOT_FOUND }, { status: 404, headers: NO_STORE });
     }

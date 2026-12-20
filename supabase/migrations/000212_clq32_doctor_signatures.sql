@@ -17,8 +17,9 @@
 --    open ones. No API role reads or writes the table.
 -- 4. public.doctor_signature_settings: the per-doctor "Print my signature too" (D2, default off).
 -- 5. Private bucket `doctor-signatures`: PNG only, <= 150 KB, `<tenant>/<doctor>/sig_v<n>.png`. Write-once: INSERT only by the doctor
---    themself, only while they have a pending image, only at a version above their last activated one; no UPDATE, no DELETE policy.
---    SELECT: the doctor's own objects only.
+--    themself (live session, doctor role), only at the version the database reserved for their pending image; no UPDATE, no DELETE
+--    policy. SELECT: the doctor's own objects only. Activation checks the object's size and MD5 against the pending bytes. The
+--    clinic export leaves the bucket, the pending images and the tokens out.
 -- 6. public.prescriptions gains signature_id and signature_mode (nullable; frozen at signing by PR 2). The FK names the prescribing
 --    doctor's own signature (tenant, doctor, id).
 -- 7. Commands (SECURITY DEFINER, search_path ''): stage_doctor_signature, start_signature_capture, signature_capture_info (anon),
@@ -95,6 +96,8 @@ CREATE TABLE public.doctor_signature_pending (
     height integer NOT NULL CHECK (height BETWEEN 1 AND 200),
     source text NOT NULL CHECK (source IN ('upload', 'draw', 'phone')),
     capture_id uuid,
+    -- The object version this image may be uploaded at (private.signature_reserve_version); the storage INSERT policy admits only it.
+    version integer NOT NULL CHECK (version BETWEEN 1 AND 999999999),
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, user_id),
     CONSTRAINT doctor_signature_pending_capture_source CHECK ((source = 'phone') = (capture_id IS NOT NULL))
@@ -162,21 +165,23 @@ INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 VALUES ('doctor-signatures', 'doctor-signatures', false, 153600, ARRAY['image/png'])
 ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 153600, allowed_mime_types = ARRAY['image/png'];
 
--- Write-once: INSERT only (uploads use `upsert: false`), no UPDATE and no DELETE policy.
+-- Write-once: INSERT only (uploads use `upsert: false`), no UPDATE and no DELETE policy. The only name a doctor may write is the version
+-- the database reserved for their pending image (doctor_signature_pending.version): one object per staged image, never an activated
+-- version again, never another folder. A live session and the doctor role in the active, full clinic are required. Activation then
+-- checks the object's size and MD5 (the storage ETag) against the pending bytes.
 CREATE POLICY doctor_signatures_insert_own ON storage.objects
   FOR INSERT TO authenticated
   WITH CHECK (
     bucket_id = 'doctor-signatures'
-    AND name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/sig_v[1-9][0-9]{0,8}\.png$'
-    AND split_part(name, '/', 2) = (SELECT auth.uid())::text
-    AND split_part(name, '/', 1) IN (SELECT t::text FROM authz.full_tenant_ids() t)
-    -- Only while the doctor has a pending image (staged by a doctor-only command) in that clinic.
-    AND EXISTS (SELECT 1 FROM public.doctor_signature_pending p
-                 WHERE p.tenant_id::text = split_part(name, '/', 1) AND p.user_id = (SELECT auth.uid()))
-    -- Only above the doctor's last activated version (an activated version's object is never re-written).
-    AND substring(split_part(name, '/', 3) FROM '^sig_v([0-9]+)\.png$')::integer > coalesce(
-          (SELECT max(s.version) FROM public.doctor_signatures s
-            WHERE s.tenant_id::text = split_part(name, '/', 1) AND s.user_id = (SELECT auth.uid())), 0)
+    AND (SELECT public.session_is_live())
+    AND EXISTS (
+        SELECT 1
+          FROM public.doctor_signature_pending p
+          JOIN public.memberships m
+            ON m.tenant_id = p.tenant_id AND m.user_id = p.user_id AND m.status = 'active' AND 'doctor' = ANY (m.roles)
+         WHERE p.user_id = (SELECT auth.uid())
+           AND p.tenant_id IN (SELECT authz.full_tenant_ids())
+           AND name = p.tenant_id::text || '/' || p.user_id::text || '/sig_v' || p.version::text || '.png')
   );
 
 CREATE POLICY doctor_signatures_select_own ON storage.objects
@@ -230,7 +235,11 @@ END;
 $$;
 REVOKE ALL ON FUNCTION private.signature_doctor_context() FROM PUBLIC, anon, authenticated, service_role;
 
--- The PNG facts the server trusts: signature, IHDR first (13 bytes), 1..600 x 1..200, IEND last, 67..153600 bytes. NULL when invalid.
+-- The PNG facts the server trusts, from a walk over every chunk (no CRC here; the app checks CRCs and the inflated size too):
+-- the PNG signature, IHDR first (13 bytes, 1..600 x 1..200, a valid bit depth and colour type, compression and filter 0, not
+-- interlaced), then only PLTE / tRNS (before the image data), one contiguous run of IDAT, and IEND last, ending exactly at the end of
+-- the bytes; 67..153600 bytes. Any other chunk (animation frames, colour profiles, text, private chunks) is refused, so what a browser
+-- previews is what a PDF renderer prints. NULL when invalid.
 CREATE FUNCTION private.signature_png_info(p_png bytea, OUT o_width integer, OUT o_height integer)
 LANGUAGE plpgsql
 IMMUTABLE
@@ -238,22 +247,79 @@ SET search_path = ''
 AS $$
 DECLARE
     v_len integer := octet_length(p_png);
+    v_pos integer := 8;
+    v_clen bigint;
+    v_type bytea;
+    v_w integer;
+    v_h integer;
+    v_depth integer;
+    v_ctype integer;
+    v_idat boolean := false;
+    v_idat_done boolean := false;
+    v_plte boolean := false;
+    v_trns boolean := false;
 BEGIN
-    IF p_png IS NULL OR v_len < 67 OR v_len > 153600
-       OR substring(p_png FROM 1 FOR 16) <> '\x89504e470d0a1a0a0000000d49484452'::bytea
-       OR substring(p_png FROM v_len - 11 FOR 12) <> '\x0000000049454e44ae426082'::bytea THEN
+    IF p_png IS NULL OR v_len < 67 OR v_len > 153600 OR substring(p_png FROM 1 FOR 8) <> '\x89504e470d0a1a0a'::bytea THEN
         RETURN;
     END IF;
-    -- Big-endian 32-bit width and height (bytes 16..23); a value above 600 / 200 is refused before it reaches an integer.
-    IF get_byte(p_png, 16) <> 0 OR get_byte(p_png, 17) <> 0 OR get_byte(p_png, 20) <> 0 OR get_byte(p_png, 21) <> 0 THEN
-        RETURN;
-    END IF;
-    o_width := get_byte(p_png, 18) * 256 + get_byte(p_png, 19);
-    o_height := get_byte(p_png, 22) * 256 + get_byte(p_png, 23);
-    IF o_width NOT BETWEEN 1 AND 600 OR o_height NOT BETWEEN 1 AND 200 THEN
-        o_width := NULL;
-        o_height := NULL;
-    END IF;
+    LOOP
+        IF v_pos + 12 > v_len THEN
+            RETURN;
+        END IF;
+        v_clen := get_byte(p_png, v_pos)::bigint * 16777216 + get_byte(p_png, v_pos + 1) * 65536
+                  + get_byte(p_png, v_pos + 2) * 256 + get_byte(p_png, v_pos + 3);
+        IF v_pos + 12 + v_clen > v_len THEN
+            RETURN;
+        END IF;
+        v_type := substring(p_png FROM v_pos + 5 FOR 4);
+        IF v_pos = 8 THEN
+            -- IHDR, first and only once.
+            IF v_type <> '\x49484452'::bytea OR v_clen <> 13
+               OR get_byte(p_png, 16) <> 0 OR get_byte(p_png, 17) <> 0 OR get_byte(p_png, 20) <> 0 OR get_byte(p_png, 21) <> 0 THEN
+                RETURN;
+            END IF;
+            v_w := get_byte(p_png, 18) * 256 + get_byte(p_png, 19);
+            v_h := get_byte(p_png, 22) * 256 + get_byte(p_png, 23);
+            v_depth := get_byte(p_png, 24);
+            v_ctype := get_byte(p_png, 25);
+            IF v_w NOT BETWEEN 1 AND 600 OR v_h NOT BETWEEN 1 AND 200
+               OR get_byte(p_png, 26) <> 0 OR get_byte(p_png, 27) <> 0 OR get_byte(p_png, 28) <> 0
+               OR NOT ((v_ctype = 0 AND v_depth IN (1, 2, 4, 8, 16)) OR (v_ctype = 3 AND v_depth IN (1, 2, 4, 8))
+                       OR (v_ctype IN (2, 4, 6) AND v_depth IN (8, 16))) THEN
+                RETURN;
+            END IF;
+        ELSIF v_type = '\x49444154'::bytea THEN
+            IF v_idat_done OR (v_ctype = 3 AND NOT v_plte) THEN
+                RETURN;
+            END IF;
+            v_idat := true;
+        ELSE
+            IF v_idat THEN
+                v_idat_done := true;
+            END IF;
+            IF v_type = '\x504c5445'::bytea THEN
+                IF v_plte OR v_idat OR v_trns OR v_ctype IN (0, 4) OR v_clen NOT BETWEEN 3 AND 768 OR v_clen % 3 <> 0 THEN
+                    RETURN;
+                END IF;
+                v_plte := true;
+            ELSIF v_type = '\x74524e53'::bytea THEN
+                IF v_trns OR v_idat OR v_ctype IN (4, 6) THEN
+                    RETURN;
+                END IF;
+                v_trns := true;
+            ELSIF v_type = '\x49454e44'::bytea THEN
+                IF v_clen <> 0 OR NOT v_idat OR v_pos + 12 <> v_len THEN
+                    RETURN;
+                END IF;
+                o_width := v_w;
+                o_height := v_h;
+                RETURN;
+            ELSE
+                RETURN;
+            END IF;
+        END IF;
+        v_pos := v_pos + 12 + v_clen::integer;
+    END LOOP;
 END;
 $$;
 REVOKE ALL ON FUNCTION private.signature_png_info(bytea) FROM PUBLIC, anon, authenticated, service_role;
@@ -276,6 +342,47 @@ END;
 $$;
 REVOKE ALL ON FUNCTION private.signature_decode(text) FROM PUBLIC, anon, authenticated, service_role;
 
+-- The object version a new pending image may be uploaded at: one above both the doctor's last activated version and every object
+-- already in their folder (an upload whose activation failed is skipped, never re-written). Internal.
+CREATE FUNCTION private.signature_reserve_version(p_tenant uuid, p_user uuid)
+RETURNS integer
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+    SELECT (1 + greatest(
+        coalesce((SELECT max(s.version) FROM public.doctor_signatures s WHERE s.tenant_id = p_tenant AND s.user_id = p_user), 0),
+        coalesce((SELECT max(substring(o.name FROM '/sig_v([0-9]{1,9})\.png$')::bigint) FROM storage.objects o
+                   WHERE o.bucket_id = 'doctor-signatures' AND o.name LIKE p_tenant::text || '/' || p_user::text || '/%'), 0)))::integer;
+$$;
+REVOKE ALL ON FUNCTION private.signature_reserve_version(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Objects in the doctor's folder that never became a signature (an upload whose activation failed). At most 5 at a time: a new image
+-- is refused until the retention sweep removes them (a day later). Internal.
+CREATE FUNCTION private.signature_orphans(p_tenant uuid, p_user uuid)
+RETURNS integer
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+    SELECT count(*)::integer FROM storage.objects o
+     WHERE o.bucket_id = 'doctor-signatures' AND o.name LIKE p_tenant::text || '/' || p_user::text || '/%'
+       AND NOT EXISTS (SELECT 1 FROM public.doctor_signatures s WHERE s.storage_path = o.name);
+$$;
+REVOKE ALL ON FUNCTION private.signature_orphans(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Ends the doctor's open "Sign on my phone" codes (a new image from the computer, an activation or a removal makes them stale). Internal.
+CREATE FUNCTION private.signature_revoke_captures(p_tenant uuid, p_user uuid)
+RETURNS void
+LANGUAGE sql
+VOLATILE
+SET search_path = ''
+AS $$
+    UPDATE public.doctor_signature_captures c SET revoked_at = now()
+     WHERE c.tenant_id = p_tenant AND c.user_id = p_user AND c.used_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > now();
+$$;
+REVOKE ALL ON FUNCTION private.signature_revoke_captures(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
 -- 7a. The doctor's upload or drawing goes into the pending slot (replacing any earlier pending image).
 CREATE FUNCTION public.stage_doctor_signature(p_png text, p_source text)
 RETURNS jsonb
@@ -290,7 +397,9 @@ DECLARE
     v_png bytea;
     v_info record;
     v_sha text;
+    v_version integer;
 BEGIN
+    PERFORM private.assert_session_live();
     SELECT * INTO v_ctx FROM private.signature_doctor_context();
     IF p_source IS NULL OR p_source NOT IN ('upload', 'draw') THEN
         RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
@@ -300,20 +409,32 @@ BEGIN
     IF v_info.o_width IS NULL THEN
         RAISE EXCEPTION 'SIGNATURE_PNG_INVALID' USING ERRCODE = 'P0001';
     END IF;
+    -- One doctor at a time (the reserved version and the orphan count are one decision).
+    PERFORM pg_advisory_xact_lock(hashtextextended('doctor_signature:' || v_ctx.o_tenant::text || ':' || v_uid::text, 0));
+    IF private.signature_orphans(v_ctx.o_tenant, v_uid) >= 5 THEN
+        RAISE EXCEPTION 'SIGNATURE_TOO_MANY_UPLOADS' USING ERRCODE = 'P0001';
+    END IF;
+    PERFORM private.signature_revoke_captures(v_ctx.o_tenant, v_uid);
     v_sha := encode(pg_catalog.sha256(v_png), 'hex');
-    INSERT INTO public.doctor_signature_pending AS p (tenant_id, user_id, png, sha256, width, height, source, capture_id, created_at)
-    VALUES (v_ctx.o_tenant, v_uid, v_png, v_sha, v_info.o_width, v_info.o_height, p_source, NULL, now())
+    v_version := private.signature_reserve_version(v_ctx.o_tenant, v_uid);
+    INSERT INTO public.doctor_signature_pending AS p (tenant_id, user_id, png, sha256, width, height, source, capture_id, version, created_at)
+    VALUES (v_ctx.o_tenant, v_uid, v_png, v_sha, v_info.o_width, v_info.o_height, p_source, NULL, v_version, now())
     ON CONFLICT (tenant_id, user_id) DO UPDATE
        SET png = EXCLUDED.png, sha256 = EXCLUDED.sha256, width = EXCLUDED.width, height = EXCLUDED.height,
-           source = EXCLUDED.source, capture_id = NULL, created_at = EXCLUDED.created_at;
-    RETURN jsonb_build_object('sha256', v_sha, 'width', v_info.o_width, 'height', v_info.o_height);
+           source = EXCLUDED.source, capture_id = NULL, version = EXCLUDED.version, created_at = EXCLUDED.created_at;
+    INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
+    VALUES (v_ctx.o_tenant, v_uid, v_ctx.o_role, 'doctor_signature.pending_staged', 'doctor_signature', NULL,
+            jsonb_build_object('source', p_source, 'sha256', v_sha, 'version', v_version));
+    RETURN jsonb_build_object('sha256', v_sha, 'width', v_info.o_width, 'height', v_info.o_height, 'version', v_version);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.stage_doctor_signature(text, text) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.stage_doctor_signature(text, text) TO authenticated;
 COMMENT ON FUNCTION public.stage_doctor_signature(text, text) IS
-    'CLQ-32: the doctor''s own upload or drawing (base64 PNG, re-validated: signature, IHDR <= 600x200, IEND, <= 150 KB) into their pending '
-    'slot in the active, full clinic. Doctor role only (SIGNATURE_DOCTOR_ONLY). Never activates. Result: sha256, width, height.';
+    'CLQ-32: the doctor''s own upload or drawing (base64 PNG, re-validated chunk by chunk: IHDR <= 600x200, PLTE/tRNS/IDAT/IEND only, '
+    '<= 150 KB) into their pending slot in the active, full clinic, with the object version it may be uploaded at. Live session, doctor '
+    'role only (SIGNATURE_DOCTOR_ONLY); at most 5 unconfirmed uploads (SIGNATURE_TOO_MANY_UPLOADS); ends open phone codes; audited '
+    '(doctor_signature.pending_staged). Never activates. Result: sha256, width, height, version.';
 
 -- 7b. "Sign on my phone": a one-time token (raw token returned once, only its hash stored).
 CREATE FUNCTION public.start_signature_capture()
@@ -329,6 +450,7 @@ DECLARE
     v_token text := encode(extensions.gen_random_bytes(32), 'hex');
     v_row public.doctor_signature_captures;
 BEGIN
+    PERFORM private.assert_session_live();
     SELECT * INTO v_ctx FROM private.signature_doctor_context();
     -- One doctor at a time: the hourly count and the insert are one decision.
     PERFORM pg_advisory_xact_lock(hashtextextended('doctor_signature_capture:' || v_uid::text, 0));
@@ -337,11 +459,12 @@ BEGIN
         RAISE EXCEPTION 'SIGNATURE_RATE_LIMITED' USING ERRCODE = 'P0001';
     END IF;
     -- A new code replaces the doctor's earlier open ones.
-    UPDATE public.doctor_signature_captures c SET revoked_at = now()
-     WHERE c.user_id = v_uid AND c.used_at IS NULL AND c.revoked_at IS NULL AND c.expires_at > now();
+    PERFORM private.signature_revoke_captures(v_ctx.o_tenant, v_uid);
     INSERT INTO public.doctor_signature_captures (tenant_id, user_id, token_hash, created_at, expires_at)
     VALUES (v_ctx.o_tenant, v_uid, public.share_token_hash(v_token), now(), now() + INTERVAL '10 minutes')
     RETURNING * INTO v_row;
+    INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
+    VALUES (v_ctx.o_tenant, v_uid, v_ctx.o_role, 'doctor_signature.capture_started', 'doctor_signature_capture', v_row.id, '{}'::jsonb);
     RETURN jsonb_build_object('capture_id', v_row.id, 'token', v_token, 'expires_at', v_row.expires_at);
 END;
 $$;
@@ -349,9 +472,10 @@ REVOKE ALL ON FUNCTION public.start_signature_capture() FROM PUBLIC, anon, servi
 GRANT EXECUTE ON FUNCTION public.start_signature_capture() TO authenticated;
 COMMENT ON FUNCTION public.start_signature_capture() IS
     'CLQ-32: a "Sign on my phone" token for the calling doctor in the active, full clinic: 256 random bits returned once, SHA-256 stored, '
-    '10 minutes, single use; at most 5 per doctor per hour (SIGNATURE_RATE_LIMITED); revokes the doctor''s earlier open tokens. Doctor role only.';
+    '10 minutes, single use; at most 5 per doctor per hour (SIGNATURE_RATE_LIMITED); revokes the doctor''s earlier open tokens. Live '
+    'session, doctor role only; audited (doctor_signature.capture_started).';
 
--- The token's row (locked when p_lock), or NULL. Internal.
+-- The token's row, or NULL. Internal.
 CREATE FUNCTION private.signature_capture_by_token(p_token text)
 RETURNS public.doctor_signature_captures
 LANGUAGE sql
@@ -363,8 +487,8 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION private.signature_capture_by_token(text) FROM PUBLIC, anon, authenticated, service_role;
 
--- A capture's state for the phone page: ok | used | expired | not_found. A doctor who no longer holds the doctor role in an active
--- membership, or a clinic that is not `full`, answers not_found (nothing to offer).
+-- A capture's state for the phone page: ok | used | exhausted | expired | not_found. A doctor who no longer holds the doctor role in an
+-- active membership, or a clinic that is not `full`, answers not_found (nothing to offer).
 CREATE FUNCTION private.signature_capture_state(p_row public.doctor_signature_captures)
 RETURNS text
 LANGUAGE sql
@@ -379,7 +503,7 @@ AS $$
              OR billing_internal.tenant_access_level(p_row.tenant_id, now()) IS DISTINCT FROM 'full' THEN 'not_found'
         WHEN p_row.used_at IS NOT NULL THEN 'used'
         WHEN p_row.revoked_at IS NOT NULL OR p_row.expires_at <= now() THEN 'expired'
-        WHEN p_row.upload_attempts >= 3 THEN 'used'
+        WHEN p_row.upload_attempts >= 3 THEN 'exhausted'
         ELSE 'ok'
     END;
 $$;
@@ -412,11 +536,11 @@ $$;
 REVOKE ALL ON FUNCTION public.signature_capture_info(text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.signature_capture_info(text) TO anon, authenticated, service_role;
 COMMENT ON FUNCTION public.signature_capture_info(text) IS
-    'CLQ-32: the phone page''s view of a capture token: {status: ok|used|expired|not_found}, and for ok the doctor''s first name and the '
-    'expiry. No ids. Token-scoped (anon).';
+    'CLQ-32: the phone page''s view of a capture token: {status: ok|used|exhausted|expired|not_found}, and for ok the doctor''s first '
+    'name and the expiry. No ids. Token-scoped (anon).';
 
 -- 7d. The phone page's upload (no login): into the doctor's pending slot, never active. p_png NULL = the route already found the
--- bytes invalid (the attempt still counts). Answers {status: ok|invalid|used|expired|not_found}.
+-- bytes invalid (the attempt still counts). Answers {status: ok|invalid|busy|used|exhausted|expired|not_found}.
 CREATE FUNCTION public.submit_signature_capture(p_token text, p_png text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -429,6 +553,9 @@ DECLARE
     v_state text;
     v_png bytea;
     v_info record;
+    v_sha text;
+    v_version integer;
+    v_role text;
 BEGIN
     IF p_token IS NULL OR p_token !~ '^[0-9a-f]{64}$' THEN
         RETURN jsonb_build_object('status', 'not_found');
@@ -447,26 +574,37 @@ BEGIN
     IF v_info.o_width IS NULL THEN
         RETURN jsonb_build_object('status', 'invalid', 'attempts_left', 3 - (v_row.upload_attempts + 1));
     END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('doctor_signature:' || v_row.tenant_id::text || ':' || v_row.user_id::text, 0));
+    IF private.signature_orphans(v_row.tenant_id, v_row.user_id) >= 5 THEN
+        RETURN jsonb_build_object('status', 'busy');
+    END IF;
 
-    INSERT INTO public.doctor_signature_pending AS p (tenant_id, user_id, png, sha256, width, height, source, capture_id, created_at)
-    VALUES (v_row.tenant_id, v_row.user_id, v_png, encode(pg_catalog.sha256(v_png), 'hex'), v_info.o_width, v_info.o_height,
-            'phone', v_row.id, now())
+    v_sha := encode(pg_catalog.sha256(v_png), 'hex');
+    v_version := private.signature_reserve_version(v_row.tenant_id, v_row.user_id);
+    INSERT INTO public.doctor_signature_pending AS p (tenant_id, user_id, png, sha256, width, height, source, capture_id, version, created_at)
+    VALUES (v_row.tenant_id, v_row.user_id, v_png, v_sha, v_info.o_width, v_info.o_height, 'phone', v_row.id, v_version, now())
     ON CONFLICT (tenant_id, user_id) DO UPDATE
        SET png = EXCLUDED.png, sha256 = EXCLUDED.sha256, width = EXCLUDED.width, height = EXCLUDED.height,
-           source = EXCLUDED.source, capture_id = EXCLUDED.capture_id, created_at = EXCLUDED.created_at;
+           source = EXCLUDED.source, capture_id = EXCLUDED.capture_id, version = EXCLUDED.version, created_at = EXCLUDED.created_at;
     UPDATE public.doctor_signature_captures c SET used_at = now() WHERE c.id = v_row.id;
+    SELECT m.role INTO v_role FROM public.memberships m WHERE m.tenant_id = v_row.tenant_id AND m.user_id = v_row.user_id;
+    INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
+    VALUES (v_row.tenant_id, v_row.user_id, coalesce(v_role, 'doctor'), 'doctor_signature.pending_staged', 'doctor_signature_capture', v_row.id,
+            jsonb_build_object('source', 'phone', 'sha256', v_sha, 'version', v_version));
     RETURN jsonb_build_object('status', 'ok');
 END;
 $$;
 REVOKE ALL ON FUNCTION public.submit_signature_capture(text, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.submit_signature_capture(text, text) TO anon, authenticated, service_role;
 COMMENT ON FUNCTION public.submit_signature_capture(text, text) IS
-    'CLQ-32: the phone page''s upload for a capture token (anon, token-scoped): at most 3 attempts per token; a valid PNG (signature, IHDR '
-    '<= 600x200, IEND, <= 150 KB) goes into the token doctor''s pending slot (source phone) and consumes the token. Never activates: the '
-    'doctor confirms on the desktop with a recent password (D3, D4). {status: ok|invalid|used|expired|not_found}, no ids.';
+    'CLQ-32: the phone page''s upload for a capture token (anon, token-scoped): at most 3 attempts per token; a valid PNG (chunk walk: IHDR '
+    '<= 600x200, PLTE/tRNS/IDAT/IEND only, <= 150 KB) goes into the token doctor''s pending slot (source phone), consumes the token and is '
+    'audited (doctor_signature.pending_staged, via the capture). Never activates: the doctor confirms on the desktop with a recent password '
+    '(D3, D4). {status: ok|invalid|busy|used|exhausted|expired|not_found}, no ids.';
 
 -- 7e. Activation: the pending image (exactly the one the doctor previewed, by SHA-256) becomes the active signature. The object was
--- uploaded by the doctor's own session at p_storage_path (write-once policy above); it must exist with the pending image's size.
+-- uploaded by the doctor's own session at the pending image's reserved path (write-once policy above); it must exist, be the caller's,
+-- and have the pending image's size and MD5 (the storage ETag), so the stored object is the validated image.
 CREATE FUNCTION public.activate_doctor_signature(p_storage_path text, p_sha256 text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -479,7 +617,7 @@ DECLARE
     v_uid uuid := auth.uid();
     v_ctx record;
     v_pending public.doctor_signature_pending;
-    v_version integer;
+    v_path text;
     v_last integer;
     v_prev uuid;
     v_id uuid;
@@ -499,18 +637,15 @@ BEGIN
         RAISE EXCEPTION 'SIGNATURE_PENDING_CHANGED' USING ERRCODE = 'P0001';
     END IF;
 
-    IF p_storage_path IS NULL
-       OR p_storage_path !~ ('^' || v_ctx.o_tenant::text || '/' || v_uid::text || '/sig_v[1-9][0-9]{0,8}\.png$') THEN
-        RAISE EXCEPTION 'SIGNATURE_OBJECT_INVALID' USING ERRCODE = 'P0001';
-    END IF;
-    v_version := substring(p_storage_path FROM 'sig_v([0-9]+)\.png$')::integer;
+    v_path := v_ctx.o_tenant::text || '/' || v_uid::text || '/sig_v' || v_pending.version::text || '.png';
     SELECT max(s.version) INTO v_last FROM public.doctor_signatures s WHERE s.tenant_id = v_ctx.o_tenant AND s.user_id = v_uid;
-    IF v_version <= coalesce(v_last, 0)
+    IF p_storage_path IS DISTINCT FROM v_path OR v_pending.version <= coalesce(v_last, 0)
        OR NOT EXISTS (SELECT 1 FROM storage.objects o
-                       WHERE o.bucket_id = 'doctor-signatures' AND o.name = p_storage_path
+                       WHERE o.bucket_id = 'doctor-signatures' AND o.name = v_path
                          AND o.owner_id = v_uid::text
                          AND (o.metadata ->> 'size') ~ '^[0-9]{1,9}$'
-                         AND (o.metadata ->> 'size')::integer = octet_length(v_pending.png)) THEN
+                         AND (o.metadata ->> 'size')::integer = octet_length(v_pending.png)
+                         AND lower(btrim(o.metadata ->> 'eTag', '"')) = md5(v_pending.png)) THEN
         RAISE EXCEPTION 'SIGNATURE_OBJECT_INVALID' USING ERRCODE = 'P0001';
     END IF;
 
@@ -518,16 +653,17 @@ BEGIN
      WHERE s.tenant_id = v_ctx.o_tenant AND s.user_id = v_uid AND s.retired_at IS NULL
     RETURNING s.id INTO v_prev;
     INSERT INTO public.doctor_signatures (tenant_id, user_id, version, storage_path, sha256, width, height, byte_size, source)
-    VALUES (v_ctx.o_tenant, v_uid, v_version, p_storage_path, v_pending.sha256, v_pending.width, v_pending.height,
+    VALUES (v_ctx.o_tenant, v_uid, v_pending.version, v_path, v_pending.sha256, v_pending.width, v_pending.height,
             octet_length(v_pending.png), v_pending.source)
     RETURNING id INTO v_id;
     DELETE FROM public.doctor_signature_pending p WHERE p.tenant_id = v_ctx.o_tenant AND p.user_id = v_uid;
+    PERFORM private.signature_revoke_captures(v_ctx.o_tenant, v_uid);
 
     INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
     VALUES (v_ctx.o_tenant, v_uid, v_ctx.o_role, 'doctor_signature.activated', 'doctor_signature', v_id,
-            jsonb_build_object('version', v_version, 'source', v_pending.source, 'sha256', v_pending.sha256,
+            jsonb_build_object('version', v_pending.version, 'source', v_pending.source, 'sha256', v_pending.sha256,
                                'replaced', v_prev IS NOT NULL));
-    RETURN jsonb_build_object('id', v_id, 'version', v_version);
+    RETURN jsonb_build_object('id', v_id, 'version', v_pending.version);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.activate_doctor_signature(text, text) FROM PUBLIC, anon, service_role;
@@ -535,8 +671,9 @@ GRANT EXECUTE ON FUNCTION public.activate_doctor_signature(text, text) TO authen
 COMMENT ON FUNCTION public.activate_doctor_signature(text, text) IS
     'CLQ-32 (D3, D4, D6): the calling doctor''s pending image becomes their active signature: live session, doctor role in the active, '
     'full clinic, recent authentication (RECENT_AUTH_REQUIRED), the previewed SHA-256 (SIGNATURE_PENDING_CHANGED), and the write-once '
-    'object at <tenant>/<doctor>/sig_v<n>.png above the last version, owned by the caller, with the pending size (SIGNATURE_OBJECT_INVALID). '
-    'Retires the previous version (kept for the prescriptions signed with it), clears the pending slot, audits doctor_signature.activated.';
+    'object at the pending image''s reserved path, owned by the caller, with its size and MD5 (SIGNATURE_OBJECT_INVALID). Retires the '
+    'previous version (kept for the prescriptions signed with it), clears the pending slot, ends open phone codes, audits '
+    'doctor_signature.activated.';
 
 -- 7f. Remove: no active signature from now on (prescriptions already signed keep theirs); the pending slot is cleared too.
 CREATE FUNCTION public.remove_doctor_signature()
@@ -554,6 +691,7 @@ BEGIN
     PERFORM private.assert_session_live();
     SELECT * INTO v_ctx FROM private.signature_doctor_context();
     DELETE FROM public.doctor_signature_pending p WHERE p.tenant_id = v_ctx.o_tenant AND p.user_id = v_uid;
+    PERFORM private.signature_revoke_captures(v_ctx.o_tenant, v_uid);
     UPDATE public.doctor_signatures s SET retired_at = now()
      WHERE s.tenant_id = v_ctx.o_tenant AND s.user_id = v_uid AND s.retired_at IS NULL
     RETURNING s.id, s.version INTO v_row;
@@ -569,8 +707,8 @@ $$;
 REVOKE ALL ON FUNCTION public.remove_doctor_signature() FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.remove_doctor_signature() TO authenticated;
 COMMENT ON FUNCTION public.remove_doctor_signature() IS
-    'CLQ-32: retires the calling doctor''s active signature in the active, full clinic (doctor role only) and clears their pending slot; '
-    'audits doctor_signature.removed. Signed prescriptions keep the version they were signed with.';
+    'CLQ-32: retires the calling doctor''s active signature in the active, full clinic (doctor role only), clears their pending slot and '
+    'ends open phone codes; audits doctor_signature.removed. Signed prescriptions keep the version they were signed with.';
 
 -- 7g. "Print my signature too" (D2).
 CREATE FUNCTION public.set_doctor_signature_print(p_enabled boolean)
@@ -584,6 +722,7 @@ DECLARE
     v_uid uuid := auth.uid();
     v_ctx record;
 BEGIN
+    PERFORM private.assert_session_live();
     SELECT * INTO v_ctx FROM private.signature_doctor_context();
     IF p_enabled IS NULL THEN
         RAISE EXCEPTION 'INPUT_INVALID' USING ERRCODE = 'P0001';
@@ -591,15 +730,21 @@ BEGIN
     INSERT INTO public.doctor_signature_settings (tenant_id, user_id, print_signature, updated_at)
     VALUES (v_ctx.o_tenant, v_uid, p_enabled, now())
     ON CONFLICT (tenant_id, user_id) DO UPDATE SET print_signature = EXCLUDED.print_signature, updated_at = EXCLUDED.updated_at;
+    INSERT INTO public.audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, metadata)
+    VALUES (v_ctx.o_tenant, v_uid, v_ctx.o_role, 'doctor_signature.print_set', 'doctor_signature_settings', NULL,
+            jsonb_build_object('print_signature', p_enabled));
     RETURN p_enabled;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.set_doctor_signature_print(boolean) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.set_doctor_signature_print(boolean) TO authenticated;
 COMMENT ON FUNCTION public.set_doctor_signature_print(boolean) IS
-    'CLQ-32 (D2): the calling doctor''s "Print my signature too" in the active, full clinic (doctor role only).';
+    'CLQ-32 (D2): the calling doctor''s "Print my signature too" in the active, full clinic (live session, doctor role only); audited '
+    '(doctor_signature.print_set).';
 
 -- 8. Retention, purge, export ---------------------------------------------------------------------------------------------------------
+-- Finished capture tokens a day after they ended; unconfirmed pending images a day after upload; uploaded objects that never became a
+-- signature (their activation failed) a day after upload, through the storage-delete queue.
 CREATE FUNCTION private.ret_doctor_signature_captures_1d(p_mode text, p_now timestamptz, p_batch integer)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -609,6 +754,7 @@ AS $$
 DECLARE
     v_tokens bigint;
     v_pending bigint;
+    v_objects bigint;
     v_tenants bigint;
 BEGIN
     PERFORM private.retention_check(p_mode, p_now, p_batch);
@@ -618,7 +764,11 @@ BEGIN
                        < p_now - INTERVAL '1 day')
              + (SELECT count(*) FROM public.doctor_signature_pending p WHERE p.created_at < p_now - INTERVAL '1 day')
           INTO v_tokens;
-        RETURN private.retention_result(v_tokens, 0, 0, false);
+        SELECT count(*) INTO v_objects FROM storage.objects o
+         WHERE o.bucket_id = 'doctor-signatures' AND o.created_at < p_now - INTERVAL '1 day'
+           AND NOT EXISTS (SELECT 1 FROM public.doctor_signatures s WHERE s.storage_path = o.name)
+           AND NOT EXISTS (SELECT 1 FROM ops.storage_deletions d WHERE d.bucket = 'doctor-signatures' AND d.path = o.name);
+        RETURN private.retention_result(v_tokens, 0, v_objects, false);
     END IF;
     WITH c AS (
         SELECT c.id FROM public.doctor_signature_captures c
@@ -637,14 +787,29 @@ BEGIN
         DELETE FROM public.doctor_signature_pending x USING c WHERE x.tenant_id = c.tenant_id AND x.user_id = c.user_id RETURNING 1
     )
     SELECT count(*) INTO v_pending FROM d;
-    RETURN private.retention_result(v_tokens + v_pending, v_tenants, 0, v_tokens = p_batch OR v_pending = p_batch);
+    WITH o AS (
+        SELECT o.name, split_part(o.name, '/', 1) AS tenant FROM storage.objects o
+         WHERE o.bucket_id = 'doctor-signatures' AND o.created_at < p_now - INTERVAL '1 day'
+           AND split_part(o.name, '/', 1) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+           AND NOT EXISTS (SELECT 1 FROM public.doctor_signatures s WHERE s.storage_path = o.name)
+           AND NOT EXISTS (SELECT 1 FROM ops.storage_deletions d WHERE d.bucket = 'doctor-signatures' AND d.path = o.name)
+         ORDER BY o.name LIMIT p_batch
+    ), q AS (
+        INSERT INTO ops.storage_deletions (bucket, path, tenant_id, reason)
+        SELECT 'doctor-signatures', o.name, o.tenant::uuid, 'retention:signature_orphan' FROM o
+        ON CONFLICT (bucket, path) DO NOTHING
+        RETURNING 1
+    )
+    SELECT count(*) INTO v_objects FROM q;
+    RETURN private.retention_result(v_tokens + v_pending, v_tenants, v_objects,
+                                    v_tokens = p_batch OR v_pending = p_batch OR v_objects = p_batch);
 END;
 $$;
 REVOKE ALL ON FUNCTION private.ret_doctor_signature_captures_1d(text, timestamptz, integer) FROM PUBLIC, anon, authenticated, service_role;
 
 INSERT INTO private.retention_rules (key, sort, category, description, horizon, horizon_note, basis, action, executor, proposed_by, housekeeping) VALUES
     ('doctor_signature_captures_1d', 311, 'share_tokens',
-     'Signature capture tokens (hashes) are deleted a day after they expired, were used or replaced; unconfirmed pending signature images a day after upload.',
+     'Signature capture tokens (hashes) are deleted a day after they expired, were used or replaced; unconfirmed pending signature images, and uploaded signature objects that were never activated, a day after upload.',
      INTERVAL '1 day', '1 day after expiry, use or replacement; pending images 1 day after upload', 'DPDP Act s.8(7); operational', 'delete',
      'private.ret_doctor_signature_captures_1d(text, timestamptz, integer)', 'migration:000212_clq32_doctor_signatures', true);
 
@@ -730,3 +895,120 @@ AS $$
                'webhook_subscriptions.previous_signing_secret', 'audit_logs.row_hash', 'tenants.purged_at',
                'doctor_signature_captures.token_hash']::text[]
 $$;
+
+-- The clinic export (owner) never carries a doctor's signature images (D6: no other member reads them; an activated signature is
+-- already on the prescriptions the export holds as PDFs): the doctor-signatures bucket leaves the file list (000191 text otherwise
+-- unchanged), and the pending images and capture tokens leave the table list. doctor_signatures rows (version, hash, dates; no image)
+-- and the print setting stay, as clinic records.
+CREATE OR REPLACE FUNCTION billing_internal.export_excluded_tables()
+RETURNS text[]
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  select array['tenant_exports', 'tenant_subscriptions', 'tenant_entitlement_overrides', 'subscription_events',
+               'clinic_versions', 'queue_token_counters', 'api_key_usage_daily', 'ai_usage_monthly', 'ai_quota_reservations',
+               'tenant_messaging_config', 'tenant_api_settings', 'webhook_delivery_queue',
+               'doctor_signature_pending', 'doctor_signature_captures']::text[]
+$$;
+
+CREATE OR REPLACE FUNCTION public.tenant_export_system(p_action text, p_export uuid, p_args jsonb DEFAULT '{}'::jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_caller text := coalesce(nullif(current_setting('role', true), 'none'), session_user);
+    v_row public.tenant_exports;
+    v_table text;
+    v_cols text[];
+    v_pk text;
+    v_offset integer;
+    v_limit integer;
+    v_rows jsonb;
+    v_step integer;
+BEGIN
+    IF v_caller NOT IN ('service_role', 'postgres') THEN
+        RAISE 'SYSTEM_ONLY' USING ERRCODE = '42501';
+    END IF;
+    SELECT * INTO v_row FROM public.tenant_exports e WHERE e.id = p_export FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE 'EXPORT_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+
+    IF p_action = 'start' THEN
+        IF v_row.status NOT IN ('queued', 'running') THEN
+            RETURN jsonb_build_object('proceed', false, 'status', v_row.status);
+        END IF;
+        UPDATE public.tenant_exports e SET status = 'running', started_at = coalesce(e.started_at, now()) WHERE e.id = p_export;
+        RETURN jsonb_build_object('proceed', true, 'tenant_id', v_row.tenant_id, 'progress', v_row.progress, 'parts', v_row.parts,
+                                  'tables', (SELECT jsonb_build_array('tenants') || coalesce(jsonb_agg(t), '[]'::jsonb) FROM billing_internal.export_tables() t));
+
+    ELSIF p_action = 'page' THEN
+        v_table := p_args ->> 'table';
+        v_offset := coalesce((p_args ->> 'offset')::int, 0);
+        v_limit := least(greatest(coalesce((p_args ->> 'limit')::int, 1000), 1), 5000);
+        IF v_row.status <> 'running' OR v_table IS NULL
+           OR (v_table <> 'tenants' AND NOT EXISTS (SELECT 1 FROM billing_internal.export_tables() t WHERE t = v_table)) THEN
+            RAISE 'INPUT_INVALID' USING ERRCODE = 'P0001';
+        END IF;
+        v_cols := billing_internal.export_columns(v_table);
+        -- A stable order: the primary key columns (every export table has one), else every exported column.
+        SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY array_position(i.indkey::int2[], a.attnum)) INTO v_pk
+          FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+         WHERE i.indrelid = ('public.' || quote_ident(v_table))::regclass AND i.indisprimary;
+        EXECUTE format('select coalesce(jsonb_agg(r), ''[]''::jsonb) from (select %s from public.%I t where t.%s = $1 order by %s offset $2 limit $3) r',
+                       (SELECT string_agg('t.' || quote_ident(c), ', ') FROM unnest(v_cols) c), v_table,
+                       CASE WHEN v_table = 'tenants' THEN 'id' ELSE 'tenant_id' END,
+                       coalesce(v_pk, (SELECT string_agg(quote_ident(c), ', ') FROM unnest(v_cols) c)))
+           INTO v_rows USING v_row.tenant_id, v_offset, v_limit;
+        RETURN jsonb_build_object('columns', to_jsonb(v_cols), 'rows', v_rows);
+
+    ELSIF p_action = 'files' THEN
+        v_offset := coalesce((p_args ->> 'offset')::int, 0);
+        v_limit := least(greatest(coalesce((p_args ->> 'limit')::int, 200), 1), 1000);
+        IF v_row.status <> 'running' THEN
+            RAISE 'INPUT_INVALID' USING ERRCODE = 'P0001';
+        END IF;
+        RETURN (SELECT jsonb_build_object('files', coalesce(jsonb_agg(jsonb_build_object('bucket', f.bucket_id, 'name', f.name, 'size', f.size)
+                                                                     ORDER BY f.bucket_id, f.name), '[]'::jsonb))
+                  FROM (SELECT o.bucket_id, o.name, (o.metadata ->> 'size')::bigint AS size FROM storage.objects o
+                         WHERE o.bucket_id NOT IN ('tenant-exports', 'doctor-signatures')
+                           AND (o.name LIKE v_row.tenant_id::text || '/%' OR o.name LIKE 'tenants/' || v_row.tenant_id::text || '/%')
+                         ORDER BY o.bucket_id, o.name OFFSET v_offset LIMIT v_limit) f);
+
+    ELSIF p_action = 'step' THEN
+        IF v_row.status <> 'running' THEN
+            RAISE 'INPUT_INVALID' USING ERRCODE = 'P0001';
+        END IF;
+        v_step := coalesce((v_row.progress ->> 'step')::int, 0) + 1;
+        UPDATE public.tenant_exports e
+           SET progress = coalesce(p_args -> 'progress', '{}'::jsonb) || jsonb_build_object('step', v_step),
+               parts = coalesce(p_args -> 'parts', e.parts),
+               bytes = coalesce((p_args ->> 'bytes')::bigint, e.bytes)
+         WHERE e.id = p_export;
+        PERFORM ops.enqueue_job('tenant.export', NULL, jsonb_build_object('export_id', p_export),
+                                'tenant.export:' || p_export || ':' || v_step, now(), 5);
+        RETURN jsonb_build_object('step', v_step);
+
+    ELSIF p_action = 'complete' THEN
+        IF v_row.status <> 'running' THEN
+            RETURN jsonb_build_object('status', v_row.status);
+        END IF;
+        UPDATE public.tenant_exports e
+           SET status = 'ready', completed_at = now(), expires_at = now() + interval '30 days',
+               parts = coalesce(p_args -> 'parts', e.parts), bytes = coalesce((p_args ->> 'bytes')::bigint, e.bytes),
+               progress = e.progress || jsonb_build_object('done', true)
+         WHERE e.id = p_export;
+        RETURN jsonb_build_object('status', 'ready');
+
+    ELSIF p_action = 'fail' THEN
+        UPDATE public.tenant_exports e
+           SET status = 'failed', completed_at = now(), error_code = left(coalesce(p_args ->> 'code', 'failed'), 64)
+         WHERE e.id = p_export AND e.status IN ('queued', 'running');
+        RETURN jsonb_build_object('status', 'failed');
+    END IF;
+    RAISE 'INPUT_INVALID' USING ERRCODE = 'P0001';
+END;
+$function$;

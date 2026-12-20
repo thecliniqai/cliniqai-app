@@ -10,7 +10,8 @@ import { serverEnv } from "@/lib/env-server";
 import { hasRole } from "@/lib/permissions";
 import { errorTag, log } from "@/lib/log";
 import { markAction } from "@/lib/observability/db-timing";
-import { base64ToBytes, bytesToBase64, inspectSignaturePng, signaturePngMessage } from "./png";
+import { base64ToBytes, bytesToBase64, signaturePngMessage } from "./png";
+import { verifySignaturePng } from "./png-server";
 import { byteaToBytes, SIGNATURE_BUCKET } from "./shared";
 
 /**
@@ -54,6 +55,8 @@ function dbRefusal(error: { message?: string } | null): string {
       return "There is no new signature to use. Upload or draw it again.";
     case "SIGNATURE_PENDING_CHANGED":
       return "The signature changed since you saw it. Check the new one and try again.";
+    case "SIGNATURE_TOO_MANY_UPLOADS":
+      return "Too many unconfirmed signatures today. Try again tomorrow.";
     default:
       return FAILED;
   }
@@ -74,13 +77,13 @@ export async function stageSignatureAction(input: unknown): Promise<StageSignatu
   const parsed = stageSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: signaturePngMessage("not_png") };
   const bytes = base64ToBytes(parsed.data.png);
-  const check = bytes ? inspectSignaturePng(bytes) : ({ ok: false, reason: "not_png" } as const);
+  const check = bytes ? verifySignaturePng(bytes) : ({ ok: false, reason: "not_png" } as const);
   if (!check.ok) return { ok: false, message: signaturePngMessage(check.reason) };
 
   const { data, error } = await guard.ctx.db.rpc("stage_doctor_signature", { p_png: parsed.data.png, p_source: parsed.data.source });
   const row = (data ?? null) as { sha256?: unknown; width?: unknown; height?: unknown } | null;
   if (error || typeof row?.sha256 !== "string") {
-    if (error && error.message !== "SIGNATURE_DOCTOR_ONLY" && error.message !== "SIGNATURE_PNG_INVALID") {
+    if (error && !["SIGNATURE_DOCTOR_ONLY", "SIGNATURE_PNG_INVALID", "SIGNATURE_TOO_MANY_UPLOADS"].includes(error.message)) {
       log.error({ event: "signature.stage_failed", code: errorTag(error) });
     }
     return { ok: false, message: dbRefusal(error) };
@@ -92,7 +95,7 @@ export async function stageSignatureAction(input: unknown): Promise<StageSignatu
 // "Sign on my phone"
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-export type StartCaptureResult = { ok: true; captureId: string; url: string; qrDataUrl: string; expiresAt: string } | SignatureFailure;
+export type StartCaptureResult = { ok: true; captureId: string; url: string; qrDataUrl: string; expiresAt: string; issuedAt: string } | SignatureFailure;
 
 export async function startSignatureCaptureAction(): Promise<StartCaptureResult> {
   await markAction("signature.start_capture");
@@ -114,6 +117,8 @@ export async function startSignatureCaptureAction(): Promise<StartCaptureResult>
     url,
     qrDataUrl: `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`,
     expiresAt: row.expires_at,
+    // The server's clock now: the card counts the code's remaining time from this, not from its own clock.
+    issuedAt: new Date().toISOString(),
   };
 }
 
@@ -163,21 +168,6 @@ const activateSchema = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).
 
 export type ActivateSignatureResult = { ok: true; version: number } | SignatureFailure;
 
-/** The next free version: above the last activated one and above any object already in the doctor's folder. */
-async function nextVersion(ctx: ServiceContext): Promise<number | null> {
-  const [rows, objects] = await Promise.all([
-    ctx.db.from("doctor_signatures").select("version").eq("tenant_id", ctx.tenantId).eq("user_id", ctx.userId).order("version", { ascending: false }).limit(1),
-    ctx.db.storage.from(SIGNATURE_BUCKET).list(`${ctx.tenantId}/${ctx.userId}`, { limit: 1000 }),
-  ]);
-  if (rows.error || objects.error) return null;
-  let max = rows.data?.[0]?.version ?? 0;
-  for (const o of objects.data ?? []) {
-    const m = /^sig_v([1-9][0-9]{0,8})\.png$/.exec(o.name);
-    if (m) max = Math.max(max, Number(m[1]));
-  }
-  return max + 1;
-}
-
 export async function activateSignatureAction(input: unknown): Promise<ActivateSignatureResult> {
   await markAction("signature.activate");
   const resolved = await resolveServiceContext(undefined, undefined, { sensitive: "signature.activate" });
@@ -194,7 +184,7 @@ export async function activateSignatureAction(input: unknown): Promise<ActivateS
 
   const { data: pending, error: readError } = await ctx.db
     .from("doctor_signature_pending")
-    .select("png, sha256")
+    .select("png, sha256, version")
     .eq("tenant_id", ctx.tenantId)
     .eq("user_id", ctx.userId)
     .maybeSingle();
@@ -205,29 +195,23 @@ export async function activateSignatureAction(input: unknown): Promise<ActivateS
   if (!pending) return { ok: false, message: dbRefusal({ message: "SIGNATURE_NOT_PENDING" }) };
   const bytes = byteaToBytes(pending.png);
   if (pending.sha256 !== parsed.data.sha256) return { ok: false, message: dbRefusal({ message: "SIGNATURE_PENDING_CHANGED" }) };
-  if (!bytes || createHash("sha256").update(bytes).digest("hex") !== pending.sha256 || !inspectSignaturePng(bytes).ok) {
+  if (!bytes || createHash("sha256").update(bytes).digest("hex") !== pending.sha256 || !verifySignaturePng(bytes).ok) {
     log.error({ event: "signature.activate_pending_invalid" });
     return { ok: false, message: FAILED };
   }
 
-  // Write-once upload by the doctor's own session; a version taken by a parallel attempt moves on to the next one (twice at most).
-  let path: string | null = null;
-  for (let attempt = 0; attempt < 2 && !path; attempt++) {
-    const version = await nextVersion(ctx);
-    if (!version) break;
-    const candidate = `${ctx.tenantId}/${ctx.userId}/sig_v${version}.png`;
-    const { error } = await ctx.db.storage.from(SIGNATURE_BUCKET).upload(candidate, bytes, { contentType: "image/png", upsert: false });
-    if (!error) path = candidate;
-    else log.warn({ event: "signature.activate_upload_failed", code: errorTag(error) });
-  }
-  if (!path) return { ok: false, message: FAILED };
+  // Write-once upload by the doctor's own session at the version the database reserved for this pending image (the storage
+  // policy admits no other name). An object already there from an earlier attempt is fine: activation checks its size and MD5.
+  const path = `${ctx.tenantId}/${ctx.userId}/sig_v${pending.version}.png`;
+  const upload = await ctx.db.storage.from(SIGNATURE_BUCKET).upload(path, bytes, { contentType: "image/png", upsert: false });
+  if (upload.error) log.warn({ event: "signature.activate_upload_failed", code: errorTag(upload.error) });
 
   const { data, error } = await ctx.db.rpc("activate_doctor_signature", { p_storage_path: path, p_sha256: pending.sha256 });
   if (error) {
     if (error.message === "RECENT_AUTH_REQUIRED") {
       return { ok: false, message: await recentAuthRefusalAfterDb("signature.activate"), code: "recent_auth_required" };
     }
-    if (!["SIGNATURE_NOT_PENDING", "SIGNATURE_PENDING_CHANGED", "SIGNATURE_DOCTOR_ONLY"].includes(error.message)) {
+    if (!["SIGNATURE_NOT_PENDING", "SIGNATURE_PENDING_CHANGED", "SIGNATURE_DOCTOR_ONLY", "SIGNATURE_TOO_MANY_UPLOADS"].includes(error.message)) {
       log.error({ event: "signature.activate_failed", code: errorTag(error) });
     }
     return { ok: false, message: dbRefusal(error) };

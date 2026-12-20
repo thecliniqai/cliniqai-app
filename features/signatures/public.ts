@@ -18,7 +18,7 @@ export function isCaptureToken(token: unknown): token is string {
 
 export type CaptureInfo =
   | { status: "ok"; firstName: string | null; expiresAt: string }
-  | { status: "used" | "expired" | "not_found" };
+  | { status: "used" | "exhausted" | "expired" | "not_found" };
 
 export async function signatureCaptureInfo(token: string): Promise<CaptureInfo> {
   if (!isCaptureToken(token)) return { status: "not_found" };
@@ -31,11 +31,11 @@ export async function signatureCaptureInfo(token: string): Promise<CaptureInfo> 
   if (res.status === "ok" && typeof res.expires_at === "string") {
     return { status: "ok", firstName: typeof res.first_name === "string" ? res.first_name : null, expiresAt: res.expires_at };
   }
-  if (res.status === "used" || res.status === "expired") return { status: res.status };
+  if (res.status === "used" || res.status === "exhausted" || res.status === "expired") return { status: res.status };
   return { status: "not_found" };
 }
 
-export type CaptureSubmit = "ok" | "invalid" | "used" | "expired" | "not_found";
+export type CaptureSubmit = "ok" | "invalid" | "busy" | "used" | "exhausted" | "expired" | "not_found";
 
 /** Sends the phone's PNG (already checked by the route; `null` = it failed the check, which still counts as an attempt). */
 export async function submitSignatureCapture(token: string, png: Uint8Array | null): Promise<CaptureSubmit> {
@@ -46,5 +46,7 @@ export async function submitSignatureCapture(token: string, png: Uint8Array | nu
     return "not_found";
   }
   const status = (data as { status?: unknown }).status;
-  return status === "ok" || status === "invalid" || status === "used" || status === "expired" ? status : "not_found";
+  return status === "ok" || status === "invalid" || status === "busy" || status === "used" || status === "exhausted" || status === "expired"
+    ? status
+    : "not_found";
 }

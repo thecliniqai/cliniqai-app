@@ -128,7 +128,7 @@ test("CLQ-32 desktop: upload a photo, preview, confirm with the password; the ca
   await page.locator("[data-signature-file]").setInputFiles({ name: "signature.jpg", mimeType: "image/jpeg", buffer: await signaturePhoto(page) });
   await expect(page.locator("[data-signature-preview]"), "the cleaned-up preview").toBeVisible({ timeout: 20_000 });
   const pending = psql(`select source || '|' || (width <= 600 and height <= 200) from public.doctor_signature_pending where user_id = '${doctor.userId}'`);
-  expect(pending, "staged as pending, fitted within 600 x 200").toEqual(["upload|t"]);
+  expect(pending, "staged as pending, fitted within 600 x 200").toEqual(["upload|true"]);
   expect(activeSignature(doctor.tenantId, doctor.userId), "a pending image is not active").toEqual([]);
 
   await confirmWithPassword(page);

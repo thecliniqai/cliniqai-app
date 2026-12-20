@@ -1854,10 +1854,10 @@ export const TARGETS: readonly Target[] = [
     table: "doctor_signature_pending",
     key: ["tenant_id", "user_id"],
     fixture: {
-      tenant_id: A, user_id: U.doctorA, png: "decode(repeat('00', 70), 'hex')", sha256: "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", width: "300", height: "100", source: "'upload'",
+      tenant_id: A, user_id: U.doctorA, png: "decode(repeat('00', 70), 'hex')", sha256: "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", width: "300", height: "100", source: "'upload'", version: "2",
     },
     insert: {
-      tenant_id: A, user_id: U.doctor2A, png: "decode(repeat('00', 70), 'hex')", sha256: "'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'", width: "300", height: "100", source: "'draw'",
+      tenant_id: A, user_id: U.doctor2A, png: "decode(repeat('00', 70), 'hex')", sha256: "'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'", width: "300", height: "100", source: "'draw'", version: "1",
     },
     update: "source",
     rules: { select: all(self("user_id"), full), insert: rpcOnly, update: rpcOnly, delete: all(self("user_id"), full) },
@@ -1927,10 +1927,10 @@ export const TARGETS: readonly Target[] = [
     rules: denied,
     note: "no class matches: denied without an error (before 05-02c: 22P02 from the key cast, BACKEND C9)",
   },
-  // CLQ-32 (000212): write-once signature images. INSERT only by the doctor themself while they have a pending image (the
-  // doctor_signature_pending fixture above is doctor A's), above their last activated version (the fixture row is v1, the cell uploads v2);
-  // no UPDATE, no DELETE. SELECT: the doctor's own folder only. The refusals without a pending image or at a used version are in
-  // doctor_signatures.test.sql.
+  // CLQ-32 (000212): write-once signature images. INSERT only by the doctor themself (live session, doctor role) at the version the
+  // database reserved for their pending image (the doctor_signature_pending fixture above is doctor A's, reserved v2; the cell uploads
+  // v2); no UPDATE, no DELETE. SELECT: the doctor's own folder only. The refusals at any other version, without a pending image, or
+  // with an ended session are in clq32_doctor_signatures.test.sql.
   {
     kind: "storage",
     bucket: "doctor-signatures",

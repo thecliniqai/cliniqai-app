@@ -25,6 +25,10 @@ export default async function SignatureCapturePage({ params }: { params: Promise
         <PublicStateCard state="used" tone="warning" title="This link was already used">
           Your signature was already sent from this link. To send a new one, choose &ldquo;Sign on my phone&rdquo; again on the computer.
         </PublicStateCard>
+      ) : info.status === "exhausted" ? (
+        <PublicStateCard state="exhausted" tone="warning" title="Too many tries with this link">
+          This link allows 3 tries. Choose &ldquo;Sign on my phone&rdquo; again on the computer for a new QR code.
+        </PublicStateCard>
       ) : info.status === "expired" ? (
         <PublicStateCard state="expired" tone="warning" title="This link has expired">
           Signature links work for 10 minutes. Choose &ldquo;Sign on my phone&rdquo; again on the computer for a new QR code.

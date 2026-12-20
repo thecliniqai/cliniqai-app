@@ -18,7 +18,7 @@ begin;
 -- grants are widened for this transaction only; the narrowing is proven in consult_draft_save.test.sql.
 grant update on table public.clinical_notes to authenticated;
 grant insert, update, delete on table public.follow_ups to authenticated;
-select plan(121);
+select plan(123);
 
 -- Fixtures (synthetic) -------------------------------------------------------------------------------------------
 insert into auth.users (id, email) values ('cf000000-0000-4000-8000-000000000101', 'cfk-doctor-a@example.test'), ('cf000000-0000-4000-8000-000000000201', 'cfk-owner-b@example.test');
@@ -36,6 +36,12 @@ insert into public.invoices (id, tenant_id, visit_id, patient_id, invoice_number
   ('cf000000-0000-4000-8000-000000001006', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 'cf000000-0000-4000-8000-000000001001', 'CFK-0001'), ('cf000000-0000-4000-8000-000000001007', 'cf000000-0000-4000-8000-00000000000b', 'cf000000-0000-4000-8000-000000001005', 'cf000000-0000-4000-8000-000000001002', 'CFK-0001');
 insert into public.prescriptions (id, tenant_id, visit_id, patient_id, doctor_id) values
   ('cf000000-0000-4000-8000-000000001008', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001003', 'cf000000-0000-4000-8000-000000001001', 'cf000000-0000-4000-8000-000000000101'), ('cf000000-0000-4000-8000-000000001009', 'cf000000-0000-4000-8000-00000000000b', 'cf000000-0000-4000-8000-000000001005', 'cf000000-0000-4000-8000-000000001002', 'cf000000-0000-4000-8000-000000000201');
+-- CLQ-32 (000212): a signature of clinic A's doctor and one of clinic B's owner.
+insert into public.doctor_signatures (id, tenant_id, user_id, version, storage_path, sha256, width, height, byte_size, source) values
+  ('cf000000-0000-4000-8000-000000002050', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000000101', 1,
+   'cf000000-0000-4000-8000-00000000000a/cf000000-0000-4000-8000-000000000101/sig_v1.png', repeat('a', 64), 300, 100, 1000, 'upload'),
+  ('cf000000-0000-4000-8000-000000002051', 'cf000000-0000-4000-8000-00000000000b', 'cf000000-0000-4000-8000-000000000201', 1,
+   'cf000000-0000-4000-8000-00000000000b/cf000000-0000-4000-8000-000000000201/sig_v1.png', repeat('b', 64), 300, 100, 1000, 'upload');
 insert into public.patient_documents (id, tenant_id, patient_id, visit_id, title, original_filename, storage_path, file_size_bytes, mime_type, uploaded_by) values
   ('cf000000-0000-4000-8000-00000000100a', 'cf000000-0000-4000-8000-00000000000a', 'cf000000-0000-4000-8000-000000001001', 'cf000000-0000-4000-8000-000000001003', 'Synthetic report', 'cfk.pdf', 'tenants/cf000000-0000-4000-8000-00000000000a/patients/cf000000-0000-4000-8000-000000001001/labs/cfk.pdf', 10, 'application/pdf', 'cf000000-0000-4000-8000-000000000101'),
   ('cf000000-0000-4000-8000-00000000100b', 'cf000000-0000-4000-8000-00000000000b', 'cf000000-0000-4000-8000-000000001002', null, 'Synthetic report', 'cfk.pdf', 'tenants/cf000000-0000-4000-8000-00000000000b/patients/cf000000-0000-4000-8000-000000001002/labs/cfk.pdf', 10, 'application/pdf', 'cf000000-0000-4000-8000-000000000201');
@@ -124,6 +130,8 @@ insert into cfk_case values
   ('invoice_refunds_tenant_payment_fkey', 'invoice_refunds', $w$id = 'cf000000-0000-4000-8000-000000002016'$w$, jsonb_build_object('id', gen_random_uuid(), 'command_id', gen_random_uuid()), jsonb_build_object('payment_id', 'cf000000-0000-4000-8000-000000002015'), 'FOREIGN KEY (tenant_id, payment_id) REFERENCES payments(tenant_id, id) ON DELETE RESTRICT', true),
   ('prescriptions_tenant_patient_fkey', 'prescriptions', $w$id = 'cf000000-0000-4000-8000-000000001008'$w$, jsonb_build_object('id', gen_random_uuid(), 'version', 2), jsonb_build_object('patient_id', 'cf000000-0000-4000-8000-000000001002'), 'FOREIGN KEY (tenant_id, patient_id) REFERENCES patients(tenant_id, id) ON DELETE RESTRICT', true),
   ('prescriptions_tenant_visit_fkey', 'prescriptions', $w$id = 'cf000000-0000-4000-8000-000000001008'$w$, jsonb_build_object('id', gen_random_uuid(), 'version', 2), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
+  -- CLQ-32 (000212): a prescription's signature is a version of its own doctor's signature in its own clinic.
+  ('prescriptions_signature_fkey', 'prescriptions', $w$id = 'cf000000-0000-4000-8000-000000001008'$w$, jsonb_build_object('id', gen_random_uuid(), 'version', 2, 'signature_id', 'cf000000-0000-4000-8000-000000002050', 'signature_mode', 'image'), jsonb_build_object('signature_id', 'cf000000-0000-4000-8000-000000002051'), 'FOREIGN KEY (tenant_id, doctor_id, signature_id) REFERENCES doctor_signatures(tenant_id, user_id, id)', true),
   ('prescriptions_tenant_doctor_fkey', 'prescriptions', $w$id = 'cf000000-0000-4000-8000-000000001008'$w$, jsonb_build_object('id', gen_random_uuid(), 'version', 2), jsonb_build_object('doctor_id', 'cf000000-0000-4000-8000-000000000201'), 'FOREIGN KEY (doctor_id, tenant_id) REFERENCES memberships(user_id, tenant_id) ON DELETE RESTRICT', true),
   ('consultation_diagnoses_tenant_patient_fkey', 'consultation_diagnoses', $w$id = 'cf000000-0000-4000-8000-000000002004'$w$, jsonb_build_object('id', gen_random_uuid()), jsonb_build_object('patient_id', 'cf000000-0000-4000-8000-000000001002'), 'FOREIGN KEY (tenant_id, patient_id) REFERENCES patients(tenant_id, id) ON DELETE RESTRICT', true),
   ('consultation_diagnoses_tenant_visit_fkey', 'consultation_diagnoses', $w$id = 'cf000000-0000-4000-8000-000000002004'$w$, jsonb_build_object('id', gen_random_uuid()), jsonb_build_object('visit_id', 'cf000000-0000-4000-8000-000000001005'), 'FOREIGN KEY (tenant_id, visit_id) REFERENCES visits(tenant_id, id) ON DELETE RESTRICT', true),
@@ -168,7 +176,7 @@ select set_eq(
       from pg_constraint c
      where c.contype = 'f' and c.connamespace = 'public'::regnamespace and cardinality(c.conkey) > 1$$,
   $$select tbl || ' ' || fk || ' ' || defn from cfk_case$$,
-  'the composite tenant FKs are exactly the 38 of 05-03 plus clinical_notes (05-02a), the visit signer (05-11a) the three location FKs (07-00) doctor_text_macros (000115) and the two invoice_refunds FKs (000143) and appointment_reminders (000162) (columns, parent, delete action)');
+  'the composite tenant FKs are exactly the 38 of 05-03 plus clinical_notes (05-02a), the visit signer (05-11a) the three location FKs (07-00) doctor_text_macros (000115) and the two invoice_refunds FKs (000143) and appointment_reminders (000162) and the prescription signature (000212) (columns, parent, delete action)');
 select is((select count(*)::int from pg_constraint c join pg_namespace n on n.oid = c.connamespace
             where c.contype = 'f' and not c.convalidated and n.nspname in ('public', 'ops', 'private')), 0,
   'no foreign key in public/ops/private is left NOT VALID');
