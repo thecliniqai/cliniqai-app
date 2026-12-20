@@ -16,7 +16,7 @@
  * Set TEST_KEEP_DATA=1 to keep the run's data for debugging.
  */
 import fs from "node:fs";
-import { randomInt, randomUUID } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { E2E_PWNED_RANGE_PORT, E2E_TURNSTILE_VERIFY_PORT, E2E_VERTEX_STUB_PORT, assertLocalTestEnv } from "../setup/test-env";
 import { ensureLocalErrorIngestKey } from "../setup/error-sink-key";
 import { pauseCronJobs, resumeCronJobs } from "../setup/cron-pause";
@@ -181,7 +181,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     siteverify = await startTurnstileVerifyServer({ port: E2E_TURNSTILE_VERIFY_PORT, hostname: "127.0.0.1" });
     // V2-12B 12B-03 (D-5): the e2e server's Vertex AI stub (AI_VERTEX_BASE_URL); loopback only, synthetic answers.
     vertex = await startVertexStubServer({ port: E2E_VERTEX_STUB_PORT });
-    const run = await seed(randomUUID().slice(0, 8));
+    // Digits only (CI 50632451470): the run tag is part of the clinic's name, which the AI gateway pseudonymises as name tokens; a hex tag
+    // such as "…abd…" gave a token whose transliteration pattern matches the "BD" of the scribe spec's shorthand, so the stub never saw
+    // "BD" (the same class as the patient-name fix in scribe.spec.ts). A letter-free tag yields no name token.
+    const run = await seed(String(randomInt(10_000_000, 100_000_000)));
     fs.mkdirSync(AUTH_DIR, { recursive: true });
     // V2-09e 09E-01: a latency rule file left by a run that did not finish would delay this run's server calls.
     fs.rmSync(LATENCY_RULE_FILE, { force: true });
