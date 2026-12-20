@@ -17,6 +17,7 @@ import {
   documentNeedsBillingReload,
   isRouterFetch,
   mustLoadBillingDocument,
+  refererIsSameHostBillingPage,
   type ReloadMarkStore,
 } from "@/lib/security/billing-document";
 
@@ -78,6 +79,57 @@ describe("mustLoadBillingDocument", () => {
   });
 });
 
+/** CLQ-30: what the browser sends for `router.refresh()` made on `page`: a fetch() with no Next-Url and the page as Referer. */
+function refreshFetch(page: string, host = "127.0.0.1:3000"): Headers {
+  return new Headers({ "sec-fetch-dest": "empty", "sec-fetch-mode": "cors", accept: "*/*", host, referer: `${ORIGIN}${page}` });
+}
+
+describe("CLQ-30: a billing page's own router.refresh() (no Next-Url; Referer names the page)", () => {
+  it("passes on every billing page, and from one billing page to another", () => {
+    for (const pathname of BILLING) {
+      for (const from of BILLING) {
+        expect(mustLoadBillingDocument({ method: "GET", pathname, headers: refreshFetch(from) }), `${from} → ${pathname}`).toBe(false);
+      }
+      expect(mustLoadBillingDocument({ method: "GET", pathname, headers: refreshFetch(`${pathname}?tab=x#y`) })).toBe(false);
+    }
+  });
+
+  it("a fetch made on a non-billing page (a soft navigation or prefetch into billing) still loads the document", () => {
+    for (const pathname of BILLING) {
+      for (const from of ["/today", "/clinic/new", "/login", "/settings/clinic", "/settings/planner", "/"]) {
+        expect(mustLoadBillingDocument({ method: "GET", pathname, headers: refreshFetch(from) }), `${from} → ${pathname}`).toBe(true);
+      }
+    }
+  });
+
+  it("Next-Url wins over Referer: a router fetch whose Next-Url names a non-billing page loads the document", () => {
+    const headers = refreshFetch("/settings/plan");
+    headers.set("next-url", "/today");
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers })).toBe(true);
+  });
+
+  it("a Referer from another host, without a host header, or unparsable never passes", () => {
+    expect(refererIsSameHostBillingPage(refreshFetch("/settings/plan", "app.example.test"))).toBe(false);
+    const noHost = refreshFetch("/settings/plan");
+    noHost.delete("host");
+    expect(refererIsSameHostBillingPage(noHost)).toBe(false);
+    expect(refererIsSameHostBillingPage(new Headers({ host: "127.0.0.1:3000", referer: "not a url" }))).toBe(false);
+    expect(refererIsSameHostBillingPage(new Headers({ host: "127.0.0.1:3000" }))).toBe(false);
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: refreshFetch("/settings/plan", "evil.example.test") })).toBe(true);
+    expect(refererIsSameHostBillingPage(refreshFetch("/settings/plan"))).toBe(true);
+  });
+
+  it("behind a front proxy the first X-Forwarded-Host counts too; hosts compare case-insensitively", () => {
+    const behindProxy = refreshFetch("/settings/plan", "internal-upstream:8080");
+    behindProxy.set("referer", "https://App.Example.test/settings/plan");
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: behindProxy })).toBe(true);
+    behindProxy.set("x-forwarded-host", "app.example.TEST, internal-upstream:8080");
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: behindProxy })).toBe(false);
+    behindProxy.set("x-forwarded-host", "other.example.test");
+    expect(mustLoadBillingDocument({ method: "GET", pathname: "/settings/plan", headers: behindProxy })).toBe(true);
+  });
+});
+
 describe("documentNeedsBillingReload (the client backstop)", () => {
   it("reloads only a billing page shown in a document loaded on a non-billing page", () => {
     expect(documentNeedsBillingReload("/onboarding/billing", `${ORIGIN}/clinic/new`)).toBe(true);
@@ -129,6 +181,18 @@ describe("proxy.ts", () => {
     );
     expect(action.headers.get("content-type") ?? "").not.toBe("text/plain; charset=utf-8");
     expect(action.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("CLQ-30: a billing page's router.refresh() (no Next-Url, same-host Referer) reaches the page, not the empty answer", async () => {
+    for (const pathname of BILLING) {
+      const response = await proxy(new NextRequest(`${ORIGIN}${pathname}`, { headers: refreshFetch(pathname) }));
+      // Signed out: the default-deny sign-in redirect, i.e. the request went on to the session work and the page.
+      expect(response.status, pathname).toBe(307);
+      expect(response.headers.get("content-type") ?? "", pathname).not.toBe("text/plain; charset=utf-8");
+    }
+    const intoBilling = await proxy(new NextRequest(`${ORIGIN}/settings/plan`, { headers: refreshFetch("/today") }));
+    expect(intoBilling.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(intoBilling.headers.get("vary")).toContain("referer");
   });
 
   it("a soft navigation to a non-billing page is not touched", async () => {
