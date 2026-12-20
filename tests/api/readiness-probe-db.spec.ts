@@ -42,6 +42,8 @@ const ANON_DEFINER_ALLOWLIST = [
   "rate_limit_hit", // V2-12A 12A-02 (000160): one hit of a closed-list policy (the public token routes are anonymous); ip keys hashed
   "readiness_probe", // V2-03 03-01, 03-13c: booleans only
   "resolve_share_token", // V2-01 (000020/000022): token-scoped share links
+  "signature_capture_info", // CLQ-32 (000212): token-scoped phone signature page (status and first name only)
+  "submit_signature_capture", // CLQ-32 (000212): token-scoped phone signature upload into the doctor's pending slot, never active
 ];
 
 function psql(sql: string): string[] {

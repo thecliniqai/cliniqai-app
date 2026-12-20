@@ -129,6 +129,7 @@ export type CaptureStatusResult = { ok: true; pending: PendingPreview | null } |
 
 /** The pending image that the given capture delivered (the phone uploaded), or null while it has not. */
 export async function signatureCaptureStatusAction(input: unknown): Promise<CaptureStatusResult> {
+  await markAction("signature.capture_status");
   const guard = await doctorContext();
   if (!guard.ok) return guard;
   const parsed = captureSchema.safeParse(input);
@@ -242,6 +243,7 @@ export async function removeSignatureAction(): Promise<RemoveSignatureResult> {
 export type DiscardPendingResult = { ok: true } | SignatureFailure;
 
 export async function discardPendingSignatureAction(): Promise<DiscardPendingResult> {
+  await markAction("signature.discard");
   const guard = await doctorContext();
   if (!guard.ok) return guard;
   const { ctx } = guard;

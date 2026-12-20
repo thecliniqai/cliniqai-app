@@ -69,6 +69,8 @@ export const NO_ACTION_USER_REFS: ReadonlyArray<readonly [table: string, column:
   ["referrals", "referring_doctor_id"],
   ["referrals", "closed_by"],
   ["schedule_blocks", "created_by"],
+  // CLQ-32 (000212): the doctor an activated signature belongs to (kept for the prescriptions signed with it).
+  ["doctor_signatures", "user_id"],
 ];
 
 /** Storage prefixes a tenant's objects live under (000008, 000013; pdf/labs/referral generators). */
