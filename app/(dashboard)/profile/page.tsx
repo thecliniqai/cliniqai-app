@@ -3,6 +3,8 @@ import { UserProfileForm } from "@/components/profile/user-profile-form";
 import { ChangePasswordForm } from "@/components/profile/change-password-form";
 import { AppEntries } from "@/components/profile/app-entries";
 import { withPageAuth } from "@/lib/auth/page";
+import { getMySignatureState } from "@/features/signatures/queries";
+import { MySignatureCard } from "@/components/signatures/my-signature-card";
 import Link from "next/link";
 
 export const metadata = {
@@ -11,7 +13,7 @@ export const metadata = {
 };
 
 async function ProfilePage() {
-  const { user, membership, tenant, enabledSpecialties } = await getMyProfile();
+  const [{ user, membership, tenant, enabledSpecialties }, signature] = await Promise.all([getMyProfile(), getMySignatureState()]);
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -36,6 +38,9 @@ async function ProfilePage() {
         clinicName={tenant.name}
         enabledSpecialties={enabledSpecialties}
       />
+
+      {/* CLQ-32: the doctor's own signature (doctors only: no state for anyone else). */}
+      {signature && <MySignatureCard initial={signature} />}
 
       {/* 03-12a (AUTH-04b): change password; FT-05 and other-device sign-out run in the server action. */}
       <ChangePasswordForm email={user.email} />

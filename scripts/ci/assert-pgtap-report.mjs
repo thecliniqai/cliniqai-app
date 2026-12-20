@@ -511,6 +511,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/security_fixes_b_14.test.sql",
   // PR-2 fix round (000204): the adversarial review fixes (ADV-01..04) and the DST slot overlap.
   "supabase/tests/database/review_fixes_14.test.sql",
+  // CLQ-32 (000212): doctor signatures (doctor only, RLS, pending vs active, write-once storage, capture tokens).
+  "supabase/tests/database/clq32_doctor_signatures.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

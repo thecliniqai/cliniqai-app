@@ -93,6 +93,8 @@ export const SENSITIVE_ACTIONS = {
   "privacy.decide": ["features/privacy/actions.ts#decidePrivacyRequest"],
   "privacy.restriction_lift": ["features/privacy/actions.ts#liftPatientRestriction"],
   "privacy.retention": ["features/privacy/actions.ts#setClinicRetention"],
+  // CLQ-32 (PO D3): a new signature image becomes the doctor's active signature (printed on medical documents).
+  "signature.activate": ["features/signatures/actions.ts#activateSignatureAction"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type SensitiveAction = keyof typeof SENSITIVE_ACTIONS;
@@ -155,6 +157,8 @@ export const RECENT_AUTH_ACTIONS = {
   },
   // V2-11 merge (12B FF-1): the owner's AI opt-in and opt-out (consent to the AI terms for the clinic).
   "ai.opt_in": { level: "sensitive", entries: ["features/ai/opt-in-action.ts#setAiOptIn"] },
+  // CLQ-32 (PO D3): the password re-check before a new signature goes live (activate_doctor_signature repeats it).
+  "signature.activate": { level: "sensitive", entries: ["features/signatures/actions.ts#activateSignatureAction"] },
 } as const satisfies Partial<Record<SensitiveAction, { level: "sensitive" | "most-sensitive"; entries: readonly string[]; when?: string }>>;
 
 export type RecentAuthAction = keyof typeof RECENT_AUTH_ACTIONS;

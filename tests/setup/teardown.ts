@@ -77,6 +77,8 @@ export function tenantStoragePrefixes(tenantId: string): Array<{ bucket: string;
     { bucket: "prescriptions", prefix: tenantId },
     { bucket: "clinic-records", prefix: `tenants/${tenantId}` },
     { bucket: "clinic-records", prefix: tenantId },
+    // CLQ-32 (000212): `<tenant>/<doctor>/sig_v<n>.png`.
+    { bucket: "doctor-signatures", prefix: tenantId },
   ];
 }
 

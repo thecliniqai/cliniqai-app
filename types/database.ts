@@ -1260,6 +1260,180 @@ export type Database = {
           },
         ];
       };
+      doctor_signature_captures: {
+        Row: {
+          created_at: string;
+          expires_at: string;
+          id: string;
+          revoked_at: string | null;
+          tenant_id: string;
+          token_hash: string;
+          upload_attempts: number;
+          used_at: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          expires_at: string;
+          id?: string;
+          revoked_at?: string | null;
+          tenant_id: string;
+          token_hash: string;
+          upload_attempts?: number;
+          used_at?: string | null;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          revoked_at?: string | null;
+          tenant_id?: string;
+          token_hash?: string;
+          upload_attempts?: number;
+          used_at?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "doctor_signature_captures_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      doctor_signature_pending: {
+        Row: {
+          capture_id: string | null;
+          created_at: string;
+          height: number;
+          png: string;
+          sha256: string;
+          source: string;
+          tenant_id: string;
+          user_id: string;
+          width: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          capture_id?: string | null;
+          created_at?: string;
+          height: number;
+          png: string;
+          sha256: string;
+          source: string;
+          tenant_id: string;
+          user_id: string;
+          width: number;
+        };
+        Update: {
+          capture_id?: string | null;
+          created_at?: string;
+          height?: number;
+          png?: string;
+          sha256?: string;
+          source?: string;
+          tenant_id?: string;
+          user_id?: string;
+          width?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "doctor_signature_pending_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      doctor_signature_settings: {
+        Row: {
+          print_signature: boolean;
+          tenant_id: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          print_signature?: boolean;
+          tenant_id: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          print_signature?: boolean;
+          tenant_id?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "doctor_signature_settings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      doctor_signatures: {
+        Row: {
+          byte_size: number;
+          created_at: string;
+          height: number;
+          id: string;
+          retired_at: string | null;
+          sha256: string;
+          source: string;
+          storage_path: string;
+          tenant_id: string;
+          user_id: string;
+          version: number;
+          width: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          byte_size: number;
+          created_at?: string;
+          height: number;
+          id?: string;
+          retired_at?: string | null;
+          sha256: string;
+          source: string;
+          storage_path: string;
+          tenant_id: string;
+          user_id: string;
+          version: number;
+          width: number;
+        };
+        Update: {
+          byte_size?: number;
+          created_at?: string;
+          height?: number;
+          id?: string;
+          retired_at?: string | null;
+          sha256?: string;
+          source?: string;
+          storage_path?: string;
+          tenant_id?: string;
+          user_id?: string;
+          version?: number;
+          width?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "doctor_signatures_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       doctor_text_macros: {
         Row: {
           created_at: string;
@@ -2533,6 +2707,8 @@ export type Database = {
           patient_id: string;
           pdf_sha256: string | null;
           pdf_storage_path: string | null;
+          signature_id: string | null;
+          signature_mode: string | null;
           signed_at: string | null;
           status: string;
           tenant_id: string;
@@ -2551,6 +2727,8 @@ export type Database = {
           patient_id: string;
           pdf_sha256?: string | null;
           pdf_storage_path?: string | null;
+          signature_id?: string | null;
+          signature_mode?: string | null;
           signed_at?: string | null;
           status?: string;
           tenant_id: string;
@@ -2568,6 +2746,8 @@ export type Database = {
           patient_id?: string;
           pdf_sha256?: string | null;
           pdf_storage_path?: string | null;
+          signature_id?: string | null;
+          signature_mode?: string | null;
           signed_at?: string | null;
           status?: string;
           tenant_id?: string;
@@ -2576,6 +2756,13 @@ export type Database = {
           visit_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "prescriptions_signature_fkey";
+            columns: ["tenant_id", "doctor_id", "signature_id"];
+            isOneToOne: false;
+            referencedRelation: "doctor_signatures";
+            referencedColumns: ["tenant_id", "user_id", "id"];
+          },
           {
             foreignKeyName: "prescriptions_tenant_doctor_fkey";
             columns: ["doctor_id", "tenant_id"];
@@ -4180,6 +4367,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      activate_doctor_signature: {
+        Args: { p_sha256: string; p_storage_path: string };
+        Returns: Json;
+      };
       add_invoice_item: {
         Args: {
           p_client_request_id: string;
@@ -5392,6 +5583,10 @@ export type Database = {
         Args: { p_limit: number; p_now: string };
         Returns: Json;
       };
+      remove_doctor_signature: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       remove_invoice_item: {
         Args: {
           p_client_request_id: string;
@@ -5574,6 +5769,10 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      set_doctor_signature_print: {
+        Args: { p_enabled: boolean };
+        Returns: boolean;
+      };
       set_invoice_discount: {
         Args: {
           p_client_request_id: string;
@@ -5631,6 +5830,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      signature_capture_info: { Args: { p_token: string }; Returns: Json };
       slot_board: {
         Args: {
           p_date: string;
@@ -5656,6 +5856,10 @@ export type Database = {
           preferred_band: string;
         }[];
       };
+      stage_doctor_signature: {
+        Args: { p_png: string; p_source: string };
+        Returns: Json;
+      };
       start_consultation: {
         Args: {
           p_client_request_id: string;
@@ -5669,6 +5873,10 @@ export type Database = {
         Args: { p_id: string; p_lease_token: string };
         Returns: number;
       };
+      start_signature_capture: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       storage_deletion_claim_system: {
         Args: { p_limit: number };
         Returns: {
@@ -5679,6 +5887,10 @@ export type Database = {
       };
       storage_deletion_finish_system: {
         Args: { p_done: string[]; p_failed: string[] };
+        Returns: Json;
+      };
+      submit_signature_capture: {
+        Args: { p_png: string; p_token: string };
         Returns: Json;
       };
       suspend_member: {

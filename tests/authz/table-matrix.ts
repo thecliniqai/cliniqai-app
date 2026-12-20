@@ -1829,6 +1829,63 @@ export const TARGETS: readonly Target[] = [
     note: "V2-11 11-04 (D-10): written only by public.log_auth_event (definer, actor auth.uid()); no API role holds USAGE on schema ops",
   },
 
+  // CLQ-32 (000212): the doctor's own signature. Each table is read only by the doctor it belongs to (self, active full clinic); every write
+  // goes through the doctor-only definer commands, except that the doctor may discard (DELETE) their own pending image.
+  {
+    kind: "table",
+    schema: "public",
+    table: "doctor_signatures",
+    key: ["id"],
+    fixture: {
+      id: q(FX.row(401)), tenant_id: A, user_id: U.doctorA, version: "1", storage_path: `'${FX.tenantA}/${FX.users.doctorA}/sig_v1.png'`,
+      sha256: "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", width: "300", height: "100", byte_size: "1000", source: "'upload'",
+    },
+    insert: {
+      id: q(FX.row(402)), tenant_id: A, user_id: U.doctorA, version: "2", storage_path: `'${FX.tenantA}/${FX.users.doctorA}/sig_v2.png'`,
+      sha256: "'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'", width: "300", height: "100", byte_size: "1000", source: "'draw'",
+    },
+    update: "source",
+    rules: selectOnly(all(self("user_id"), full)),
+    note: "SELECT: the doctor's own rows in the active, full clinic (no other member reads them); written only by activate_doctor_signature / remove_doctor_signature",
+  },
+  {
+    kind: "table",
+    schema: "public",
+    table: "doctor_signature_pending",
+    key: ["tenant_id", "user_id"],
+    fixture: {
+      tenant_id: A, user_id: U.doctorA, png: "decode(repeat('00', 70), 'hex')", sha256: "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", width: "300", height: "100", source: "'upload'",
+    },
+    insert: {
+      tenant_id: A, user_id: U.doctor2A, png: "decode(repeat('00', 70), 'hex')", sha256: "'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'", width: "300", height: "100", source: "'draw'",
+    },
+    update: "source",
+    rules: { select: all(self("user_id"), full), insert: rpcOnly, update: rpcOnly, delete: all(self("user_id"), full) },
+    note: "the pending image: the doctor reads and discards their own; staged only by stage_doctor_signature / submit_signature_capture (token)",
+  },
+  {
+    kind: "table",
+    schema: "public",
+    table: "doctor_signature_captures",
+    key: ["id"],
+    fixture: { id: q(FX.row(403)), tenant_id: A, user_id: U.doctorA, token_hash: "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", expires_at: "now() + interval '5 minutes'" },
+    insert: { id: q(FX.row(404)), tenant_id: A, user_id: U.doctorA, token_hash: "'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'", expires_at: "now() + interval '5 minutes'" },
+    update: "upload_attempts",
+    rules: { select: rpcOnly, insert: rpcOnly, update: rpcOnly, delete: rpcOnly },
+    note: "capture token hashes: no API role holds a privilege; start_signature_capture / signature_capture_info / submit_signature_capture only",
+  },
+  {
+    kind: "table",
+    schema: "public",
+    table: "doctor_signature_settings",
+    key: ["tenant_id", "user_id"],
+    fixture: { tenant_id: A, user_id: U.doctorA, print_signature: "true" },
+    insert: { tenant_id: A, user_id: U.doctor2A, print_signature: "true" },
+    update: "print_signature",
+    rules: selectOnly(all(self("user_id"), full)),
+    note: "\"Print my signature too\" (D2): the doctor reads their own; written only by set_doctor_signature_print",
+  },
+
   {
     kind: "storage",
     bucket: "prescriptions",
@@ -1869,6 +1926,21 @@ export const TARGETS: readonly Target[] = [
     insertObject: "not-a-uuid/y.pdf",
     rules: denied,
     note: "no class matches: denied without an error (before 05-02c: 22P02 from the key cast, BACKEND C9)",
+  },
+  // CLQ-32 (000212): write-once signature images. INSERT only by the doctor themself while they have a pending image (the
+  // doctor_signature_pending fixture above is doctor A's), above their last activated version (the fixture row is v1, the cell uploads v2);
+  // no UPDATE, no DELETE. SELECT: the doctor's own folder only. The refusals without a pending image or at a used version are in
+  // doctor_signatures.test.sql.
+  {
+    kind: "storage",
+    bucket: "doctor-signatures",
+    pathClass: "signature",
+    object: `${FX.tenantA}/${FX.users.doctorA}/sig_v1.png`,
+    insertObject: `${FX.tenantA}/${FX.users.doctorA}/sig_v2.png`,
+    row: { user_id: U.doctorA },
+    insertRow: { user_id: U.doctorA },
+    rules: { select: all(self("user_id"), full), insert: all(self("user_id"), full), update: none, delete: none },
+    note: "`<tenant>/<doctor>/sig_v<n>.png` (features/signatures/actions.ts); the doctor's own objects only; write-once",
   },
   // V2-13c 13C-03 (D-7): the private export bucket: no policy for anyone (the job writes and the download route signs with the service role).
   {

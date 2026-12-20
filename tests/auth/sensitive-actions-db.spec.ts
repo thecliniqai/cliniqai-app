@@ -119,6 +119,7 @@ import {
 import { changePasswordAction, setNewPasswordAction } from "@/features/auth/actions";
 import { generateScribeDraft } from "@/features/ai/scribe-action";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
+import { activateSignatureAction } from "@/features/signatures/actions";
 import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction } from "@/features/subscriptions/commands";
 import { requestEmailChangeAction, startTotpEnrolmentAction, unenrolTotpAction, verifyTotpEnrolmentAction } from "@/features/auth/security-actions";
 import { decidePrivacyRequest, liftPatientRestriction, setClinicRetention } from "@/features/privacy/actions";
@@ -200,6 +201,8 @@ const CASES: Record<string, Call> = {
   "features/ai/scribe-action.ts#generateScribeDraft": () =>
     generateScribeDraft({ visitId: "00000000-0000-4000-8000-0000000000b1", shorthand: "Synthetic shorthand" }),
   "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
+  // CLQ-32 (D3): activating a new signature (the owner here is not a doctor: past the gate the action answers doctor-only, nothing written).
+  "features/signatures/actions.ts#activateSignatureAction": () => activateSignatureAction({ sha256: "0".repeat(64) }),
   // V2-13b 13B-05: the owner's cancel and mandate changes (a passing control cancels the synthetic clinic's trial, or opens a Fake
   // replacement checkout; verify refuses the forged signature after the gate).
   "features/subscriptions/commands.ts#cancelSubscriptionAction": () => cancelSubscriptionAction({}),
