@@ -158,12 +158,12 @@ describe("auth policy check (config.toml vs supabase/auth-policy.json, local col
 
   it("03-13a: an OTP expiry above 600 s breaks the expiry floor; the committed policy meets both floors", () => {
     const r = checkPolicy((p) => {
-      for (const e of ["local", "staging", "production"]) p.settings.find((s) => s.id === "email_otp_expiry")![e] = 3600;
+      for (const e of ["local", "staging", "production", "demo"]) p.settings.find((s) => s.id === "email_otp_expiry")![e] = 3600;
     });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("FLOOR email_otp_expiry (production): 3600 breaks the floor <= 600 s (AR-L6)");
     const row = POLICY.settings.find((s) => s.id === "email_otp_length")!;
-    expect([row.local, row.staging, row.production]).toEqual([8, 8, 8]);
+    expect([row.local, row.staging, row.production, row.demo]).toEqual([8, 8, 8, 8]);
     expect(CONFIG).toMatch(/^otp_length = 8$/m);
   });
 
@@ -209,5 +209,44 @@ describe("auth policy check (config.toml vs supabase/auth-policy.json, local col
     expect(r.stdout).toContain("mailer_otp_length = 8");
     expect(r.stdout).toContain('hook_send_email_uri = "{{STAGING_ORIGIN}}/api/auth/send-email"');
     expect(r.stdout).toContain("mailer_templates_recovery_content = contents of ./supabase/templates/recovery.html");
+  });
+
+  // Environments plan C6 (PO decision 2026-12-21): the demo project's column.
+  it("--print demo: signups off, the demo origin, and every security floor as production", () => {
+    const r = runNodeChecker("check-auth-config.mjs", ["--print", "demo"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Supabase Auth settings for demo");
+    expect(r.stdout).toContain("disable_signup = true");
+    expect(r.stdout).toContain('site_url = "{{DEMO_ORIGIN}}"');
+    expect(r.stdout).toContain('hook_send_email_uri = "{{DEMO_ORIGIN}}/api/auth/send-email"');
+    expect(r.stdout).toContain("mailer_otp_length = 8");
+    expect(r.stdout).not.toContain("{{PRODUCTION_ORIGIN}}");
+    expect(r.stdout).not.toContain("{{STAGING_ORIGIN}}");
+    // Apart from the origin and signups, demo carries production's values.
+    for (const row of POLICY.settings) {
+      if (["site_url", "hook_send_email_uri", "signup"].includes(row.id as string)) continue;
+      expect(row.demo, row.id as string).toEqual(row.production);
+    }
+  });
+
+  it("a row without a demo value, a hosted row with demo = null, or a demo deviation without a reason is refused (exit 2)", () => {
+    expect(checkPolicy((p) => delete p.settings[1].demo).stderr).toContain("missing the demo value");
+    expect(checkPolicy((p) => (p.settings.find((r) => r.id === "jwt_expiry")!.demo = null)).stderr).toContain("a hosted field needs a demo value");
+    const r = checkPolicy((p) => {
+      const row = p.settings.find((x) => x.id === "jwt_expiry")!;
+      row.demo = 3600;
+    });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("environments differ, so deviation_reason is required");
+  });
+
+  it("a demo OTP below the floor fails even though production is fine (exit 1)", () => {
+    const r = checkPolicy((p) => {
+      const row = p.settings.find((x) => x.id === "email_otp_length")!;
+      row.demo = 6;
+      row.deviation_reason = "a reason, so only the floor can refuse it";
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("email_otp_length (demo): 6 breaks the floor");
   });
 });

@@ -8,12 +8,12 @@
  *   - a policy row whose local value is null (hosted-only or "off locally") while config.toml sets the key,
  *   - a template or notification body that is not code-only (a link marker, a missing `{{ .Token }}`, or a code in a
  *     notification);
- *   - 03-13a: a security floor broken in ANY environment column (local, staging, production), see {@link FLOORS}.
+ *   - 03-13a: a security floor broken in ANY environment column (local, staging, production, demo), see {@link FLOORS}.
  *     The floors also apply to `--print`, so the PO checklist can never carry a value below them.
  *
  * Usage:
  *   node scripts/ci/check-auth-config.mjs [--policy <file>] [--config <file>] [--root <dir>]
- *   node scripts/ci/check-auth-config.mjs --print <staging|production|local>   PO checklist (dashboard label + value)
+ *   node scripts/ci/check-auth-config.mjs --print <staging|production|demo|local>   PO checklist (dashboard label + value)
  * Exit codes: 0 match, 1 mismatch, 2 usage error or invalid policy. Reads files only; no network.
  */
 import fs from "node:fs";

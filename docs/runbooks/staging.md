@@ -8,7 +8,7 @@ and never change hosted settings (R-9).
 
 | Piece | Where | How it changes |
 |---|---|---|
-| App | Vercel project `clinicos-staging`, production branch `feature/v2`, functions in `bom1` (`vercel.json`) | Vercel Git integration on every push to `feature/v2` (R-26) |
+| App | Vercel project `clinicos-staging` in the team "The CliniQ AI" (moved from the personal account, environments plan Phase A), production branch `feature/v2`, functions in `bom1` (`vercel.json`), Skew Protection on | Vercel Git integration on every push to `feature/v2` (R-26) |
 | Database + Auth | Supabase project `clinicos-staging` (organisation `clinicos-staging`, Free plan, `ap-south-1`) | Migrations: `.github/workflows/staging.yml` job `migrate`, run in Environment `staging` after PO approval. Auth settings: applied by the PO from the checklist (R-20) |
 | Demo data | The synthetic demo clinic (`scripts/seed/demo-clinic.ts`) | `staging.yml`, dispatched with task `seed` / `seed-reset` |
 | Nightly checks | `.github/workflows/drift.yml` in Environment `staging-readonly` | Read-only: auth config, `public`/`ops`/`private` schema and privileges (03-13b), function region |
@@ -71,7 +71,8 @@ grant?") and `migrate` does not start.
 Follow E4 in `.planning/phases/03-platform-hygiene/03-PLAN.md`. In short: a new project from the repository, named
 `clinicos-staging`, with production branch `feature/v2`, the custom domain `staging.<domain>` and the functions
 region `bom1` (`vercel.json` pins it too). Turn Deployment Protection off for the production domain, because the Send
-Email hook must reach it. Disable preview deployments. Use the environment variables listed in E4, and scope **every**
+Email hook must reach it. Disable preview deployments. Turn on Skew Protection (Settings → Advanced), as on production and demo, so an open
+tab keeps talking to the build it loaded during a deploy. Use the environment variables listed in E4, and scope **every**
 variable to the **Production** environment only (not Preview, not Development): a preview build would otherwise run
 any pushed branch with the staging secrets and no approval. The app refuses to build or boot with `APP_ENV=staging`
 when Vercel reports `VERCEL_ENV` other than `production` or a branch other than `feature/v2` (03-13b M-PREVIEW). Paste
@@ -116,6 +117,15 @@ workflow where **any** job has an Environment. Every job in an Environment must 
 (a branch `Feature/V2` passes it), bash `=` does not, and the step runs before any step that holds a secret. A
 `workflow_run` workflow (only `backup-alert.yml`) must require the triggering run's path, head repository and a
 schedule/dispatch event in its `if:` (the trigger matches by the copyable workflow `name:`).
+
+**Production and demo (environments plan, PO decisions 2026-12-21).** `feature/v2` deploys staging; `main` deploys
+production and demo, each started by hand (`production.yml`, `demo.yml`; `docs/runbooks/production-migrate.md`,
+`docs/runbooks/demo.md`). The same policy check binds every `production*`/`demo*` job to `refs/heads/main` and a manual
+dispatch (only `demo-reset` runs on the schedule, read-only URL only), refuses staging secrets in a production or demo
+job and the reverse, and `scripts/staging/target-guard.mjs --env staging` refuses on a runner any branch but
+`feature/v2` (so staging is never migrated from `main`), and, in the `staging.yml` guard and plan
+steps, refuses a staging ref equal to `SUPABASE_PROJECT_REF_PRODUCTION` or `SUPABASE_PROJECT_REF_DEMO` (the seed,
+drift, backup and ops-report scripts keep the staging-only host check).
 
 **Never share secrets across environments.** Staging and production get separately generated values for every secret
 (runner secret, database passwords, keys); `docs/runbooks/jobs.md` §2 explains why for the runner secret (its tokens are

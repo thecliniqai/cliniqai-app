@@ -18,8 +18,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/local-thing
       - name: Uses a staging secret inside a job with an environment
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
         run: echo "fixture"
+  # A local action is exempt from SHA pinning; since C4 review (L3) only outside Environment jobs.
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/local-thing

@@ -95,6 +95,8 @@ jobs:
         env:
           STAGING_DB_URL_RO: ${{ secrets.STAGING_DB_URL_RO }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
         run: node scripts/staging/target-guard.mjs --var STAGING_DB_URL_RO --mask
       # Exit 0 = plan listed, 1 = history drift (an applied version without a file, or an out-of-order file), 2 =
       # refused or the history could not be read (missing 04-P16 grant). `migrate` does not start unless this passes.
@@ -102,6 +104,8 @@ jobs:
         env:
           STAGING_DB_URL_RO: ${{ secrets.STAGING_DB_URL_RO }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
         run: node scripts/staging/migration-plan.mjs
 
   migrate:
@@ -129,11 +133,15 @@ jobs:
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
         run: node scripts/staging/target-guard.mjs --var STAGING_DB_URL --mask
       - name: Migrations that would be applied (dry run)
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
           PGSSLMODE: require
         run: |
           DB_URL="$(node scripts/staging/target-guard.mjs --var STAGING_DB_URL --print-db-url --no-password)"
@@ -144,6 +152,8 @@ jobs:
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
           PGSSLMODE: require
         run: |
           DB_URL="$(node scripts/staging/target-guard.mjs --var STAGING_DB_URL --print-db-url --no-password)"
@@ -180,6 +190,8 @@ jobs:
         env:
           APP_ENV: staging
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
           STAGING_SUPABASE_URL: https://${{ vars.SUPABASE_PROJECT_REF_STAGING }}.supabase.co
           STAGING_SECRET_KEY: ${{ secrets.STAGING_SECRET_KEY }}
           STAGING_SEED_PASSWORD: ${{ secrets.STAGING_SEED_PASSWORD }}
@@ -213,6 +225,8 @@ jobs:
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
         run: node scripts/staging/target-guard.mjs --var STAGING_DB_URL --mask
       # scripts/staging/auth00-recheck.ts refuses unless this is GitHub Actions on feature/v2 with APP_ENV=staging, the
       # API URL and database are the staging project's, and both keys are hosted sb_ keys. It prints statuses only.
@@ -220,6 +234,8 @@ jobs:
         env:
           APP_ENV: staging
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
           STAGING_SUPABASE_URL: https://${{ vars.SUPABASE_PROJECT_REF_STAGING }}.supabase.co
           STAGING_PUBLISHABLE_KEY: ${{ vars.STAGING_PUBLISHABLE_KEY }}
           STAGING_SECRET_KEY: ${{ secrets.STAGING_SECRET_KEY }}

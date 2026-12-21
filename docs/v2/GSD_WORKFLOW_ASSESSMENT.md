@@ -225,7 +225,8 @@ Storage) via @supabase/ssr · zod · Vitest · Playwright. Code: app/ (routes), 
 - Local DB: npx supabase start / npx supabase db reset
 
 ## Non-negotiables
-- Work on feature branches off feature/v2; never commit to main. No force-push.
+- Work on feature branches off feature/v2; never commit or push to main directly (main is the production branch and
+  changes only through a PO-merged PR from feature/v2, PO decision 2026-12-21). No force-push.
 - Every tenant table has tenant_id + RLS; never bypass RLS with the service-role client in
   request paths unless the plan explicitly approves it.
 - Every server action / route checks authentication and permission (lib/permissions).

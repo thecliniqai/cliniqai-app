@@ -106,3 +106,34 @@ API_V1_ENABLED=false
 #                                           job writes its ops.backup_runs row)
 #   Variable STAGING_STORAGE_S3_REGION   = <the region shown on the Storage S3 page, e.g. ap-south-1>
 #   Variable SUPABASE_PROJECT_REF_STAGING = <staging-project-ref> (same as in D; Environment variables are per Environment)
+
+########################################################################################################
+# F. PRODUCTION AND DEMO (environments plan, PO decisions 2026-12-21; both deploy from `main`)
+#    Full lists: docs/runbooks/production-setup.md (production) and docs/runbooks/demo.md §4 and §6 (demo).
+########################################################################################################
+# GitHub → Settings → Secrets and variables → Actions → Variables (repository level; refs are not secrets):
+#   SUPABASE_PROJECT_REF_STAGING    = <staging-project-ref>
+#   SUPABASE_PROJECT_REF_PRODUCTION = <production-project-ref>
+#   SUPABASE_PROJECT_REF_DEMO       = <demo-project-ref>
+#   DEMO_RESET_ENABLED              = true   (only after the first demo seed)
+#
+# GitHub Environment "production" (required reviewer: you; deployment branches: main only):
+#   Secret   PRODUCTION_DB_URL      = <Session pooler URL, user postgres.<production ref>>
+#   Secret   PRODUCTION_SECRET_KEY  = <sb_secret_... of the production project>
+#   Variable PRODUCTION_ORIGIN      = https://app.<domain>
+# GitHub Environment "production-readonly" (no reviewer; main only):
+#   Secret   PRODUCTION_DB_URL_RO   = <Session pooler URL, user clinicos_drift_ro.<production ref>>
+#
+# GitHub Environment "demo" (required reviewer: you; main only):
+#   Secret   DEMO_DB_URL, DEMO_SECRET_KEY, DEMO_PASSWORD_SECRET, DEMO_DB_URL_RO
+#   Variable DEMO_ORIGIN = https://demo.<domain>,  DEMO_PUBLISHABLE_KEY = <sb_publishable_... of the demo project>
+# GitHub Environment "demo-readonly" (no reviewer; main only):
+#   Secret   DEMO_DB_URL_RO
+# GitHub Environment "demo-reset" (no reviewer; deployment branches: feature/v2 only, for the 06:00 IST schedule):
+#   Secret   DEMO_SECRET_KEY, DEMO_PASSWORD_SECRET, DEMO_DB_URL_RO   (never DEMO_DB_URL)
+#   Variable DEMO_PUBLISHABLE_KEY
+#
+# Vercel "clinicos-production": production branch main, auto-assign custom domain OFF, previews off, Skew Protection on,
+#   APP_ENV=production, MESSAGING_PROVIDER=msg91 (see production-setup.md §3 for every name).
+# Vercel "clinicos-demo": production branch main, auto-assign custom domain OFF, previews off,
+#   APP_ENV=demo, MESSAGING_PROVIDER=sink, EMAIL_PROVIDER=disabled, SITE_NOINDEX=true, no MSG91_/RESEND_ names.

@@ -74,6 +74,38 @@
  *                               github.repository` and `contains(fromJSON('[…]'), github.event.workflow_run.event)`
  *                               listing only `schedule` / `workflow_dispatch`, and no top-level `||`.
  *
+ *
+ * Environments plan C4 (PO decision 2026-12-21: feature/v2 auto-deploys staging; `main` is the production branch;
+ * demo and production deploy from main, each started by hand behind a reviewer-gated Environment):
+ *   environment branch          every Environment belongs to one branch: `staging`, `staging-readonly`, `staging-backup`,
+ *                               `ai-eval` and `demo-reset` to feature/v2 (rules `staging-feature-v2-only` and
+ *                               `staging-exact-ref-step` above); `production`, `production-readonly`, `demo` and
+ *                               `demo-readonly` to main, with the same two checks against `refs/heads/main`
+ *                               (`main-only`, `main-exact-ref-step`). So staging is never touched from main, and
+ *                               production and demo never from feature/v2;
+ *   main-dispatch-only          a job in a main Environment requires `github.event_name == 'workflow_dispatch'` among the
+ *                               top-level `&&` conjuncts of its `if:` (started by hand, never by a push or a schedule);
+ *   demo-reset-scope            the reviewer-free `demo-reset` Environment is used only by `demo.yml`, only by a job whose
+ *                               `if:` requires `github.event_name == 'schedule'`, whose every checkout sets `ref: refs/heads/main`
+ *                               (the schedule runs on the default branch; the reset runs main's code against demo's
+ *                               main schema), and which holds no write database URL (a `*DB_URL*` secret must end in `_RO`);
+ *   checkout-ref                outside `demo-reset`, a job with an Environment never sets `ref:` on a checkout (it runs
+ *                               the commit its branch rule admitted, not another one);
+ *   environment-family          one workflow uses Environments of one family only (staging, production, demo, ai-eval);
+ *                               a job in a production Environment references only `PRODUCTION_*` secrets, a demo job only
+ *                               `DEMO_*` secrets, and no other job names a `PRODUCTION` or `DEMO` secret;
+ *   environment-job-hardening   (C4 security review) a job with an Environment sets no `defaults:`, `container:` or
+ *                               `services:`, no `GITHUB_*`/`RUNNER_*` key in any `env:`, runs no local (`./`) action,
+ *                               checks out no other `repository:`, and a step whose `if:` uses always()/failure()/
+ *                               cancelled() runs no script and reads no secret (it would run after a failed ref check);
+ *                               the workflow sets no top-level `defaults:` when it has Environment jobs. Also since then:
+ *                               escapes in double-quoted scalars fail `parseable-yaml`, secret and context names match
+ *                               case-insensitively, and an `if:` with more than one `${{` or text around it is read as
+ *                               the empty expression (no guard accepts it);
+ *   the read-only and plan rules (`staging-readonly-secrets-ro`, `staging-plan-before-migrate`) also cover
+ *   `production-readonly` / `production.yml` and `demo-readonly` / `demo.yml`; secrets whose names contain
+ *   `PRODUCTION` or `DEMO` follow the staging-secret scope rules.
+ *
  * Every job with an `environment:` makes its workflow a staging workflow (04-07c, M-1), so the trigger, token and
  * secret-scope rules apply to it whatever its secrets are called; that also refuses `workflow_run` next to any
  * Environment.
@@ -102,29 +134,73 @@ const BACKUP_ENVIRONMENT = "staging-backup";
 const BACKUP_FILES = new Set(["backup.yml"]);
 const PINNED_ACTION = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}$/;
 const PINNED_DOCKER = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
-const STAGING_SECRET = /secrets\.([A-Za-z0-9_]*STAGING[A-Za-z0-9_]*)|secrets\[\s*['"]([A-Za-z0-9_]*STAGING[A-Za-z0-9_]*)['"]\s*\]/gi;
+// C4: production and demo secrets follow the same scope rules as staging ones.
+const STAGING_SECRET =
+  /secrets\.([A-Za-z0-9_]*(?:STAGING|PRODUCTION|DEMO)[A-Za-z0-9_]*)|secrets\[\s*['"]([A-Za-z0-9_]*(?:STAGING|PRODUCTION|DEMO)[A-Za-z0-9_]*)['"]\s*\]/gi;
 /** Contexts an attacker can influence, or secrets, that must never be interpolated into a shell script. */
-const UNTRUSTED_IN_RUN = /\bgithub\.head_ref\b|\bgithub\.event\b|\bgithub\.event\.|\binputs\.|\bsteps\.[^.\s]+\.outputs\b|\bsecrets\b|\bgithub\.token\b/;
+// C4 review (M3): expression names are case-insensitive in GitHub (`Secrets.X`, `GITHUB.EVENT`), so every scan is too.
+const UNTRUSTED_IN_RUN = /\bgithub\.head_ref\b|\bgithub\.event\b|\bgithub\.event\.|\binputs\.|\bsteps\.[^.\s]+\.outputs\b|\bsecrets\b|\bgithub\.token\b/i;
 const EXPRESSION = /\$\{\{([\s\S]*?)\}\}/g;
 const INSTALL_COMMAND = /\b(npm\s+(?:ci|install|i|add)|pnpm\s+(?:install|i|add)|yarn\s+install)\b/;
 /** 04-00 (L-5): the staging deploy workflow whose `migrate` job must wait for the read-only `plan` job. */
-const STAGING_DEPLOY_FILES = new Set(["staging.yml", "staging.yaml"]);
+// C4: production.yml and demo.yml follow the same rule with their own read-only Environment.
+const PLAN_ENVIRONMENTS = new Map([
+  ["staging.yml", "staging-readonly"],
+  ["staging.yaml", "staging-readonly"],
+  ["production.yml", "production-readonly"],
+  ["production.yaml", "production-readonly"],
+  ["demo.yml", "demo-readonly"],
+  ["demo.yaml", "demo-readonly"],
+]);
 const PLAN_JOB = "plan";
 const MIGRATE_JOB = "migrate";
-const PLAN_ENVIRONMENT = "staging-readonly";
 /** 04-06 (R-28): jobs in the read-only Environment read only read-only credentials (`*_RO`). */
 const READONLY_ENVIRONMENT = "staging-readonly";
+/** C4: every reviewer-free read-only Environment. */
+const READONLY_ENVIRONMENTS = new Set(["staging-readonly", "production-readonly", "demo-readonly"]);
 const READONLY_SECRET_NAME = /_RO$/;
-const ANY_SECRET = /secrets\.([A-Za-z0-9_]+)|secrets\[\s*['"]([A-Za-z0-9_]+)['"]\s*\]/g;
+const ANY_SECRET = /secrets\.([A-Za-z0-9_]+)|secrets\[\s*['"]([A-Za-z0-9_]+)['"]\s*\]/gi;
 /** 04-06: the ops report workflow runs only in the read-only Environment. */
 const READONLY_ONLY_FILES = new Set(["ops-report.yml", "ops-report.yaml"]);
 /** 04-06: a staging job's `if:` must start with this conjunct (feature/v2 only). */
 const FEATURE_V2_GUARD = /^github\.ref\s*==\s*'refs\/heads\/feature\/v2'\s*(?:&&([\s\S]*))?$/;
 /** 04-07c (M-1): the repository's GitHub Environments, the only names a job may use (lower case, literal). */
 // V2-12B 12B-04: `ai-eval` holds the PO's budget-capped eval key (ai-eval.yml only; PO action 12B-P3 creates it with the PO as reviewer).
-const KNOWN_ENVIRONMENTS = new Set(["staging", "staging-readonly", "staging-backup", "ai-eval"]);
+// C4 (environments plan, PO decision 2026-12-21): production and demo deploy from main; `demo-reset` (no reviewer) runs
+// the scheduled daily demo reset, which runs on the default branch (feature/v2) and checks out main.
+const KNOWN_ENVIRONMENTS = new Set([
+  "staging",
+  "staging-readonly",
+  "staging-backup",
+  "ai-eval",
+  "production",
+  "production-readonly",
+  "demo",
+  "demo-readonly",
+  "demo-reset",
+]);
+/** C4: the Environments whose jobs run from main only; every other Environment runs from feature/v2 only. */
+const MAIN_ENVIRONMENTS = new Set(["production", "production-readonly", "demo", "demo-readonly"]);
+/** C4: the family of each Environment (one family per workflow; secret names per family). */
+const ENVIRONMENT_FAMILY = new Map([
+  ["staging", "staging"],
+  ["staging-readonly", "staging"],
+  ["staging-backup", "staging"],
+  ["ai-eval", "ai-eval"],
+  ["production", "production"],
+  ["production-readonly", "production"],
+  ["demo", "demo"],
+  ["demo-readonly", "demo"],
+  ["demo-reset", "demo"],
+]);
+const DEMO_RESET_ENVIRONMENT = "demo-reset";
+const DEMO_RESET_FILES = new Set(["demo.yml", "demo.yaml"]);
+const MAIN_GUARD = /^github\.ref\s*==\s*'refs\/heads\/main'\s*(?:&&([\s\S]*))?$/;
+const MAIN_EXACT_REF_STEP = /^\[ "\$GITHUB_REF" = "refs\/heads\/main" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/;
+const DISPATCH_CONJUNCT = /^github\.event_name\s*==\s*'workflow_dispatch'$/;
+const SCHEDULE_CONJUNCT = /^github\.event_name\s*==\s*'schedule'$/;
 /** 04-07c (M-1): `secrets` read by a literal name only. */
-const LITERAL_SECRET_AT = /^secrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*'[A-Za-z_][A-Za-z0-9_]*'\s*\]|\[\s*"[A-Za-z_][A-Za-z0-9_]*"\s*\])/;
+const LITERAL_SECRET_AT = /^secrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*'[A-Za-z_][A-Za-z0-9_]*'\s*\]|\[\s*"[A-Za-z_][A-Za-z0-9_]*"\s*\])/i;
 /** 04-07c (L-3): the case-sensitive ref check every staging job runs first. */
 const EXACT_REF_STEP = /^\[ "\$GITHUB_REF" = "refs\/heads\/feature\/v2" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/;
 /** 04-07c (L-2): the conjuncts a `workflow_run` job's `if:` must hold. */
@@ -181,10 +257,15 @@ export function topLevelConjuncts(expr) {
 }
 
 /** The expression inside an `if:` value (a `${{ … }}` wrapper removed). */
+// C4 review (L1): an `if:` with more than one `${{`, or text around a wrapper, renders as a (truthy) string; it is read as
+// the empty expression, which no guard accepts (fail closed).
 const unwrapExpression = (condition) => {
   const expr = condition.trim();
+  const opens = (expr.match(/\$\{\{/g) ?? []).length;
+  if (opens > 1) return "";
   const wrapped = /^\$\{\{([\s\S]*)\}\}$/.exec(expr);
-  return wrapped ? wrapped[1].trim() : expr;
+  if (wrapped) return wrapped[1].includes("}}") ? "" : wrapped[1].trim();
+  return opens === 0 ? expr : "";
 };
 
 /** Problems with a `workflow_run` job's `if:` (04-07c, L-2), or an empty list. */
@@ -202,7 +283,7 @@ export function dynamicSecretLines(text) {
   for (const m of text.matchAll(EXPRESSION)) {
     const body = m[1];
     const offset = m.index + 3;
-    for (const s of body.matchAll(/\bsecrets\b/g)) {
+    for (const s of body.matchAll(/\bsecrets\b/gi)) {
       if (s.index > 0 && /[.\w-]/.test(body[s.index - 1])) continue; // e.g. `inputs.secrets`, `my-secrets`
       if (LITERAL_SECRET_AT.test(body.slice(s.index))) continue;
       if (/toJSON\(\s*$/i.test(body.slice(0, s.index))) continue; // reported by no-secrets-dump
@@ -210,6 +291,15 @@ export function dynamicSecretLines(text) {
     }
   }
   return lines;
+}
+
+/** C4: problems with a main-Environment job's `if:` (undefined = none): it must limit the job to main. */
+export function mainGuardProblem(condition) {
+  if (condition === undefined || condition.trim() === "") return "has no job-level `if:`";
+  const m = MAIN_GUARD.exec(unwrapExpression(condition));
+  if (!m) return "has an `if:` that does not start with `github.ref == 'refs/heads/main'`";
+  if (m[1] !== undefined && hasTopLevelOr(m[1])) return "adds a top-level `||` after the main check (it would also run from other refs)";
+  return undefined;
 }
 
 /** Problems with a staging job's `if:` (undefined = none): it must limit the job to feature/v2. */
@@ -287,6 +377,7 @@ function readYaml(text) {
       if (!m) throw new YamlStyleError(i, "only flow sequences of plain scalars ([a, b]) are supported");
       const items = m[1].split(",").map((s) => s.trim()).filter(Boolean);
       for (const item of items) if (/^[&*!{[]/.test(item)) throw new YamlStyleError(i, "only plain scalars in flow sequences");
+      for (const item of items) if (item.startsWith('"') && item.includes("\\")) throw new YamlStyleError(i, "escape sequences in double-quoted scalars are not supported");
       return { kind: "seq", items: items.map((item) => ({ line: i, end: i + 1, value: { kind: "scalar", value: unquote(item) } })) };
     }
     if (rest.startsWith('"') || rest.startsWith("'")) {
@@ -300,6 +391,8 @@ function readYaml(text) {
         }
       }
       if (j >= rest.length || rest.slice(j + 1).trim() !== "") throw new YamlStyleError(i, "a quoted scalar must open and close on one line");
+      // C4 review (M2): GitHub decodes escapes (`\x24{{`, `\u0073ecrets`) before it evaluates; the line scans read raw text.
+      if (q === '"' && rest.slice(1, j).includes("\\")) throw new YamlStyleError(i, "escape sequences in double-quoted scalars are not supported");
       return { kind: "scalar", value: rest.slice(1, j) };
     }
     return { kind: "scalar", value: rest };
@@ -554,29 +647,115 @@ export function checkWorkflow(file, text) {
   // in the read-only Environment only.
   scan.forEach((line, i) => {
     const job = jobs.find((j) => i >= j.start && i < j.end);
-    if (!job || job.environment !== READONLY_ENVIRONMENT) return;
+    if (!job || !READONLY_ENVIRONMENTS.has(job.environment)) return;
     for (const m of line.matchAll(ANY_SECRET)) {
-      const name = m[1] ?? m[2];
+      const name = (m[1] ?? m[2]).toUpperCase();
       if (!READONLY_SECRET_NAME.test(name)) {
-        fail(i, "staging-readonly-secrets-ro", `job \`${job.id}\` in Environment \`${READONLY_ENVIRONMENT}\` uses secrets.${name}; only read-only credentials (names ending in _RO) belong there`);
+        fail(i, "staging-readonly-secrets-ro", `job \`${job.id}\` in Environment \`${job.environment}\` uses secrets.${name}; only read-only credentials (names ending in _RO) belong there`);
       }
     }
   });
+  // C4: secrets per family, and the reviewer-free demo-reset holds no write database URL.
+  scan.forEach((line, i) => {
+    const job = jobs.find((j) => i >= j.start && i < j.end);
+    const family = job ? ENVIRONMENT_FAMILY.get(job.environment) : undefined;
+    for (const m of line.matchAll(ANY_SECRET)) {
+      const name = (m[1] ?? m[2]).toUpperCase();
+      const where = job ? `job \`${job.id}\`${job.environment ? ` (Environment \`${job.environment}\`)` : ""}` : "the workflow level";
+      if (family === "production" && !/^PRODUCTION_/.test(name)) {
+        fail(i, "environment-family", `${where} uses secrets.${name}; a production job reads only PRODUCTION_* secrets`);
+      } else if (family === "demo" && !/^DEMO_/.test(name)) {
+        fail(i, "environment-family", `${where} uses secrets.${name}; a demo job reads only DEMO_* secrets`);
+      } else if (family !== "production" && /PRODUCTION/i.test(name)) {
+        fail(i, "environment-family", `${where} uses secrets.${name}; only a job in a production Environment may name a production secret`);
+      } else if (family !== "demo" && /DEMO/i.test(name)) {
+        fail(i, "environment-family", `${where} uses secrets.${name}; only a job in a demo Environment may name a demo secret`);
+      }
+      if (job?.environment === DEMO_RESET_ENVIRONMENT && /DB_URL/i.test(name) && !READONLY_SECRET_NAME.test(name)) {
+        fail(i, "demo-reset-scope", `job \`${job.id}\` in Environment \`${DEMO_RESET_ENVIRONMENT}\` (no reviewer) uses secrets.${name}; only a read-only database URL (_RO) belongs there`);
+      }
+    }
+  });
+  if (jobs.some((j) => j.environment) && entryOf(doc, "defaults")) {
+    fail(entryOf(doc, "defaults").line, "environment-job-hardening", "the workflow sets `defaults:` and has Environment jobs; their exact-ref step must run in the default shell");
+  }
+  const families = new Set(jobs.map((j) => ENVIRONMENT_FAMILY.get(j.environment)).filter(Boolean));
+  if (families.size > 1) {
+    fail(jobs.find((j) => j.environment)?.envLine ?? 0, "environment-family", `the workflow uses Environments of ${[...families].sort().join(" and ")}; one workflow serves one environment family`);
+  }
   for (const job of jobs) {
-    // Every Environment job (they are all staging*; a computed name is refused above and still checked here).
+    // Every Environment job (a computed name is refused above and still checked here, against feature/v2).
     if (!job.environment) continue;
+    const onMain = MAIN_ENVIRONMENTS.has(job.environment);
     const ifEntry = entryOf(job.node, "if");
-    const problem = featureV2GuardProblem(ifEntry ? scalarOf(ifEntry.value) : undefined);
-    if (problem) fail(ifEntry ? ifEntry.line : job.start, "staging-feature-v2-only", `staging job \`${job.id}\` ${problem}`);
+    const condition = ifEntry ? scalarOf(ifEntry.value) : undefined;
+    const ifLine = ifEntry ? ifEntry.line : job.start;
+    const problem = onMain ? mainGuardProblem(condition) : featureV2GuardProblem(condition);
+    if (problem) fail(ifLine, onMain ? "main-only" : "staging-feature-v2-only", `${onMain ? "main" : "staging"} job \`${job.id}\` ${problem}`);
+    const conjuncts = condition === undefined ? [] : topLevelConjuncts(unwrapExpression(condition));
+    // C4: production and demo are started by hand only; the reviewer-free demo reset only by its schedule.
+    if (onMain && !conjuncts.some((c) => DISPATCH_CONJUNCT.test(c))) {
+      fail(ifLine, "main-dispatch-only", `main job \`${job.id}\` must require \`github.event_name == 'workflow_dispatch'\` in its \`if:\` (production and demo are started by hand)`);
+    }
     // 04-07c (L-3): the `if:` compares case-insensitively; the first step re-checks the ref case-sensitively.
     const stepsNode = entryOf(job.node, "steps")?.value;
     const first = stepsNode?.kind === "seq" ? stepsNode.items[0] : undefined;
     const firstRun = first ? scalarOf(entryOf(first.value, "run")?.value) : undefined;
     const extraKeys = first ? ["if", "shell", "continue-on-error", "uses", "env"].filter((k) => entryOf(first.value, k)) : [];
-    if (firstRun === undefined || !EXACT_REF_STEP.test(firstRun.trim())) {
-      fail(first ? first.line : job.start, "staging-exact-ref-step", `staging job \`${job.id}\` must start with the step \`[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref" >&2; exit 1; }\` (GitHub's \`==\` ignores case; bash \`=\` does not)`);
+    const stepRule = onMain ? "main-exact-ref-step" : "staging-exact-ref-step";
+    const branch = onMain ? "main" : "feature/v2";
+    if (firstRun === undefined || !(onMain ? MAIN_EXACT_REF_STEP : EXACT_REF_STEP).test(firstRun.trim())) {
+      fail(first ? first.line : job.start, stepRule, `${onMain ? "main" : "staging"} job \`${job.id}\` must start with the step \`[ "$GITHUB_REF" = "refs/heads/${branch}" ] || { echo "wrong ref" >&2; exit 1; }\` (GitHub's \`==\` ignores case; bash \`=\` does not)`);
     } else if (extraKeys.length) {
-      fail(first.line, "staging-exact-ref-step", `the exact-ref step of staging job \`${job.id}\` sets \`${extraKeys.join("`, `")}\`; it must run unconditionally in the default shell`);
+      fail(first.line, stepRule, `the exact-ref step of ${onMain ? "main" : "staging"} job \`${job.id}\` sets \`${extraKeys.join("`, `")}\`; it must run unconditionally in the default shell`);
+    }
+    // C4: which commit a privileged job runs. demo-reset checks out main (its schedule runs on feature/v2); every other
+    // Environment job runs the commit its branch rule admitted (no `ref:`).
+    const isReset = job.environment === DEMO_RESET_ENVIRONMENT;
+    for (const step of stepsNode?.kind === "seq" ? stepsNode.items : []) {
+      const uses = scalarOf(entryOf(step.value, "uses")?.value);
+      if (!uses || !/^actions\/checkout@/.test(uses)) continue;
+      const refEntry = entryOf(entryOf(step.value, "with")?.value, "ref");
+      const ref = refEntry ? scalarOf(refEntry.value) : undefined;
+      if (isReset && ref !== "refs/heads/main") {
+        fail(step.line, "demo-reset-scope", `job \`${job.id}\` in Environment \`${DEMO_RESET_ENVIRONMENT}\` must check out \`ref: refs/heads/main\` (the scheduled reset runs main's code)`);
+      } else if (!isReset && refEntry) {
+        fail(refEntry.line, "checkout-ref", `job \`${job.id}\` (Environment \`${job.environment}\`) sets \`ref:\` on a checkout; it must run the commit its branch rule admitted`);
+      }
+    }
+    // C4 review (L2, L3): nothing may neutralise the exact-ref step or run code from outside this commit next to an
+    // Environment's secrets.
+    if (entryOf(job.node, "defaults")) fail(entryOf(job.node, "defaults").line, "environment-job-hardening", `job \`${job.id}\` (Environment \`${job.environment}\`) sets \`defaults:\`; the exact-ref step must run in the default shell`);
+    for (const key of ["container", "services"]) {
+      const e = entryOf(job.node, key);
+      if (e) fail(e.line, "environment-job-hardening", `job \`${job.id}\` (Environment \`${job.environment}\`) sets \`${key}:\`; Environment jobs run on the bare runner`);
+    }
+    for (const envEntry of [entryOf(job.node, "env"), ...(stepsNode?.kind === "seq" ? stepsNode.items.map((st) => entryOf(st.value, "env")) : [])]) {
+      for (const e of envEntry?.value?.kind === "map" ? envEntry.value.entries : []) {
+        if (/^(GITHUB|RUNNER)_/i.test(e.key)) fail(e.line, "environment-job-hardening", `job \`${job.id}\` sets \`${e.key}\` in \`env:\`; GITHUB_* and RUNNER_* come from the runner only`);
+      }
+    }
+    for (const step of stepsNode?.kind === "seq" ? stepsNode.items : []) {
+      const usesStep = scalarOf(entryOf(step.value, "uses")?.value);
+      if (usesStep && usesStep.startsWith("./")) fail(step.line, "environment-job-hardening", `job \`${job.id}\` (Environment \`${job.environment}\`) runs the local action \`${usesStep}\`; Environment jobs use pinned actions and \`run:\` only`);
+      if (usesStep && /^actions\/checkout@/.test(usesStep) && entryOf(entryOf(step.value, "with")?.value, "repository")) {
+        fail(step.line, "environment-job-hardening", `job \`${job.id}\` checks out another \`repository:\`; Environment jobs run this repository only`);
+      }
+      const stepIf = scalarOf(entryOf(step.value, "if")?.value);
+      if (stepIf && /\b(always|failure|cancelled)\s*\(/i.test(stepIf)) {
+        const stepText = raw.slice(step.line, step.end).join("\n");
+        if (entryOf(step.value, "run") || /\bsecrets\b/i.test(stepText)) {
+          fail(step.line, "environment-job-hardening", `job \`${job.id}\` has a step with a status function in its \`if:\` that runs a script or reads a secret; it would run after the exact-ref step failed`);
+        }
+      }
+    }
+    if (isReset) {
+      if (!DEMO_RESET_FILES.has(base)) {
+        fail(job.start, "demo-reset-scope", `job \`${job.id}\` uses Environment \`${DEMO_RESET_ENVIRONMENT}\` (no reviewer, demo secrets); only demo.yml may`);
+      }
+      if (!conjuncts.some((c) => SCHEDULE_CONJUNCT.test(c))) {
+        fail(ifLine, "demo-reset-scope", `job \`${job.id}\` in Environment \`${DEMO_RESET_ENVIRONMENT}\` must require \`github.event_name == 'schedule'\` in its \`if:\` (a dispatched reset goes through the reviewed \`demo\` Environment)`);
+      }
     }
   }
   if (READONLY_ONLY_FILES.has(base)) {
@@ -587,8 +766,10 @@ export function checkWorkflow(file, text) {
     }
   }
 
-  // 04-00 (L-5): in staging.yml the approval of `migrate` is preceded by the read-only plan.
-  if (STAGING_DEPLOY_FILES.has(base)) {
+  // 04-00 (L-5): in staging.yml (C4: and production.yml, demo.yml) the approval of `migrate` is preceded by the
+  // read-only plan.
+  const PLAN_ENVIRONMENT = PLAN_ENVIRONMENTS.get(base);
+  if (PLAN_ENVIRONMENT) {
     const migrate = jobs.find((j) => j.id === MIGRATE_JOB);
     const plan = jobs.find((j) => j.id === PLAN_JOB);
     if (migrate) {

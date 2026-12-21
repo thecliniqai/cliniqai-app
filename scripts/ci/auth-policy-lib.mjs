@@ -5,7 +5,7 @@
  *   - `toml`: the dotted `supabase/config.toml` path (null for hosted-only settings),
  *   - `hosted`: the Management API field of `GET /v1/projects/{ref}/config/auth` (null for local-only settings),
  *   - `transform`: how the policy value maps to the hosted field (see TRANSFORMS),
- *   - `local` / `staging` / `production`: the value; `null` on `local` means "absent from config.toml",
+ *   - `local` / `staging` / `production` / `demo`: the value; `null` on `local` means "absent from config.toml",
  *   - `source`: the AUTH_REDESIGN row or ruling the value comes from,
  *   - `deviation_reason`: required whenever the environments differ.
  * The toml → hosted field mapping is the one Supabase CLI 2.120.0 uses for `config push` (read from the CLI binary).
@@ -17,8 +17,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-export const ENVIRONMENTS = ["local", "staging", "production"];
-export const HOSTED_ENVIRONMENTS = ["staging", "production"];
+export const ENVIRONMENTS = ["local", "staging", "production", "demo"];
+// Environments plan C6 (PO decision 2026-12-21): the demo project has its own column (signups off, its own origin).
+export const HOSTED_ENVIRONMENTS = ["staging", "production", "demo"];
 
 /**
  * Policy value → hosted value:

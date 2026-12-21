@@ -1,5 +1,5 @@
 {
-  "description": "Supabase Auth policy as code (V2-03 03-11a, AUTH-02). One row per setting: the supabase/config.toml path, the Management API field (GET /v1/projects/{ref}/config/auth; mapping as used by Supabase CLI 2.120.0 config push), and the value on each environment. scripts/ci/check-auth-config.mjs checks the local column against config.toml in CI (static); scripts/drift/auth-config-hosted.mjs checks the staging column read-only against the hosted project. Staging/production values are applied by the PO from `node scripts/ci/check-auth-config.mjs --print staging` (R-20; no config push). {{STAGING_ORIGIN}} / {{PRODUCTION_ORIGIN}} are resolved from the environment at check time (PO action E0).",
+  "description": "Supabase Auth policy as code (V2-03 03-11a, AUTH-02). One row per setting: the supabase/config.toml path, the Management API field (GET /v1/projects/{ref}/config/auth; mapping as used by Supabase CLI 2.120.0 config push), and the value on each environment. scripts/ci/check-auth-config.mjs checks the local column against config.toml in CI (static); scripts/drift/auth-config-hosted.mjs checks the staging column read-only against the hosted project. Staging/production values are applied by the PO from `node scripts/ci/check-auth-config.mjs --print staging|production|demo` (R-20; no config push). {{STAGING_ORIGIN}} / {{PRODUCTION_ORIGIN}} / {{DEMO_ORIGIN}} are resolved from the environment at check time (PO action E0).",
   "settings": [
     {
       "id": "auth_enabled",
@@ -9,6 +9,7 @@
       "local": true,
       "staging": null,
       "production": null,
+      "demo": null,
       "dashboard": "(local stack only) Auth service on",
       "source": "Supabase CLI local stack",
       "deviation_reason": null
@@ -21,6 +22,7 @@
       "local": "http://localhost:3000",
       "staging": "{{STAGING_ORIGIN}}",
       "production": "{{PRODUCTION_ORIGIN}}",
+      "demo": "{{DEMO_ORIGIN}}",
       "dashboard": "Authentication > URL Configuration > Site URL",
       "source": "AUTH_REDESIGN §4.1 Site URL / redirect allow-list",
       "deviation_reason": "Each environment uses its own origin; local is the dev server."
@@ -30,9 +32,12 @@
       "toml": "auth.additional_redirect_urls",
       "hosted": "uri_allow_list",
       "transform": "csv_set",
-      "local": ["https://localhost:3000"],
+      "local": [
+        "https://localhost:3000"
+      ],
       "staging": [],
       "production": [],
+      "demo": [],
       "dashboard": "Authentication > URL Configuration > Redirect URLs (none)",
       "source": "AUTH_REDESIGN §4.1 Site URL / redirect allow-list (prevents redirect abuse)",
       "deviation_reason": "Hosted projects allow no extra redirect URLs; the local entry is the CLI template's https dev origin, kept unchanged (flows are code-only and never redirect)."
@@ -45,6 +50,7 @@
       "local": 900,
       "staging": 900,
       "production": 900,
+      "demo": 900,
       "dashboard": "Project Settings > JWT Keys > Access token expiry time (seconds)",
       "source": "AUTH_REDESIGN §4.1 JWT expiry 900 s (AUTH-D2)",
       "deviation_reason": null
@@ -57,6 +63,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Sessions > Detect and revoke potentially compromised refresh tokens",
       "source": "AUTH_REDESIGN §3.6 session revocation (Supabase default, made explicit)",
       "deviation_reason": null
@@ -69,6 +76,7 @@
       "local": 10,
       "staging": 10,
       "production": 10,
+      "demo": 10,
       "dashboard": "Authentication > Sessions > Refresh token reuse interval (seconds)",
       "source": "AUTH_REDESIGN §3.6; AUTH-00 spike config (Supabase default, made explicit)",
       "deviation_reason": null
@@ -81,9 +89,10 @@
       "local": true,
       "staging": true,
       "production": true,
-      "dashboard": "Authentication > Sign In / Providers > User Signups > Allow new users to sign up: ON",
+      "demo": false,
+      "dashboard": "Authentication > Sign In / Providers > User Signups > Allow new users to sign up (ON; demo OFF)",
       "source": "AUTH-07 (V2-13b 13B-02): owner signup at /signup (Turnstile, emailed code); ruling A00-1 lifted. Code-less checkout stays closed until public_signup_open and the supplier GSTIN (plan D-10)",
-      "deviation_reason": null
+      "deviation_reason": "Demo (environments plan E, PO decision 2026-12-21): signups OFF. The demo shows three synthetic clinics; a visitor-created clinic is not a demo clinic, and the daily reset then refuses to run (scripts/demo/guard.ts)."
     },
     {
       "id": "anonymous_sign_ins",
@@ -93,6 +102,7 @@
       "local": false,
       "staging": false,
       "production": false,
+      "demo": false,
       "dashboard": "Authentication > Sign In / Providers > Allow anonymous sign-ins: OFF",
       "source": "AUTH_REDESIGN §4.1 Anonymous sign-ins off",
       "deviation_reason": null
@@ -105,6 +115,7 @@
       "local": 10,
       "staging": 10,
       "production": 10,
+      "demo": 10,
       "dashboard": "Authentication > Sign In / Providers > Email > Minimum password length",
       "source": "AUTH_REDESIGN §4.1 Min password length 10 (§5)",
       "deviation_reason": null
@@ -117,6 +128,7 @@
       "local": "",
       "staging": "",
       "production": "",
+      "demo": "",
       "dashboard": "Authentication > Sign In / Providers > Email > Password requirements: No required characters",
       "source": "AUTH_REDESIGN §4.1 Password requirements none (NIST SP 800-63B-4 §3.1.1.2)",
       "deviation_reason": null
@@ -129,6 +141,7 @@
       "local": 60,
       "staging": 60,
       "production": 60,
+      "demo": 60,
       "dashboard": "Authentication > Rate Limits > Rate limit for sending emails (per hour)",
       "source": "AUTH_REDESIGN §4.1 Rate limits (email sent 60/h); ruling A00-4",
       "deviation_reason": null
@@ -141,6 +154,7 @@
       "local": 30,
       "staging": 30,
       "production": 30,
+      "demo": 30,
       "dashboard": "Authentication > Rate Limits > Rate limit for sign-ups and sign-ins (per 5 min per IP)",
       "source": "AUTH_REDESIGN §4.1 Rate limits (/signup, /recover, /resend, /otp 30 per 5 min); ruling A00-4; AUTH-00 E9 key mapping",
       "deviation_reason": null
@@ -153,6 +167,7 @@
       "local": 150,
       "staging": 150,
       "production": 150,
+      "demo": 150,
       "dashboard": "Authentication > Rate Limits > Rate limit for token refreshes (per 5 min per IP; also the password grant)",
       "source": "AUTH_REDESIGN §4.1 Rate limits (/token 150 per 5 min); ruling A00-4; AUTH-00 E9 (governs the password grant)",
       "deviation_reason": null
@@ -165,6 +180,7 @@
       "local": 30,
       "staging": 30,
       "production": 30,
+      "demo": 30,
       "dashboard": "Authentication > Rate Limits > Rate limit for token verifications (per 5 min per IP)",
       "source": "AUTH_REDESIGN §4.1 Rate limits (/verify 30 per 5 min); ruling A00-4",
       "deviation_reason": null
@@ -177,6 +193,7 @@
       "local": false,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Attack Protection > Enable CAPTCHA protection: ON (secret key: Cloudflare Turnstile secret, PO action E7)",
       "source": "AUTH_REDESIGN §4.1 CAPTCHA (C43); ruling R-22",
       "deviation_reason": "Local GoTrue would call Cloudflare siteverify over the network; the local lanes stay offline (R-22). Staging/production use Turnstile."
@@ -189,6 +206,7 @@
       "local": "turnstile",
       "staging": "turnstile",
       "production": "turnstile",
+      "demo": "turnstile",
       "dashboard": "Authentication > Attack Protection > CAPTCHA provider: Cloudflare Turnstile",
       "source": "AUTH_REDESIGN §4.1 CAPTCHA: Cloudflare Turnstile, Managed mode (C43)",
       "deviation_reason": null
@@ -201,6 +219,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Sign In / Providers > Email > Enable Email provider: ON",
       "source": "AUTH_REDESIGN §4.1 Email provider enabled (password sign-in needs it). User creation is governed by `signup` (A00-1); despite its CLI name this key is the email provider switch.",
       "deviation_reason": null
@@ -213,6 +232,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Sign In / Providers > Email > Secure email change: ON",
       "source": "AUTH_REDESIGN §3.7 email change confirmed on both addresses",
       "deviation_reason": null
@@ -225,6 +245,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Sign In / Providers > Email > Confirm email: ON",
       "source": "AUTH_REDESIGN §4.1 Confirm email ON",
       "deviation_reason": null
@@ -237,6 +258,7 @@
       "local": false,
       "staging": false,
       "production": false,
+      "demo": false,
       "dashboard": "Authentication > Sign In / Providers > Email > Secure password change: OFF",
       "source": "AUTH_REDESIGN §4.1 / §3.5 Secure password change (reauth nonce) OFF",
       "deviation_reason": null
@@ -249,6 +271,7 @@
       "local": null,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Sign In / Providers > Email > Require current password when updating: ON",
       "source": "Ruling A00-5; AUTH_REDESIGN §4.1 Require current password ON; R-34 (no CLI 2.120.0 config.toml key)",
       "deviation_reason": null
@@ -261,6 +284,7 @@
       "local": null,
       "staging": false,
       "production": false,
+      "demo": false,
       "dashboard": "Authentication > Attack Protection > Prevent use of leaked passwords: OFF (Pro only; app-side FT-05 check meanwhile)",
       "source": "AUTH_REDESIGN §4.1 Leaked password protection ON after the Pro upgrade; FT-05 / ruling R-5 on Free",
       "deviation_reason": null
@@ -273,6 +297,7 @@
       "local": "60s",
       "staging": "60s",
       "production": "60s",
+      "demo": "60s",
       "dashboard": "Authentication > Rate Limits > Minimum interval per user between emails: 60 seconds",
       "source": "AUTH_REDESIGN §4.1 Rate limits (1 per 60 s per user)",
       "deviation_reason": null
@@ -285,6 +310,7 @@
       "local": 8,
       "staging": 8,
       "production": 8,
+      "demo": 8,
       "dashboard": "Authentication > Sign In / Providers > Email > Email OTP length: 8",
       "source": "Ruling R-36 (03-13a, review D M-1): Email OTP length 8 (was 6, AUTH_REDESIGN §4.1); check-auth-config.mjs enforces a floor of 8 on every environment",
       "deviation_reason": null
@@ -297,6 +323,7 @@
       "local": 600,
       "staging": 600,
       "production": 600,
+      "demo": 600,
       "dashboard": "Authentication > Sign In / Providers > Email > Email OTP expiration: 600 seconds",
       "source": "AUTH_REDESIGN §4.1 Email OTP expiration 600 s (AR-L6)",
       "deviation_reason": null
@@ -309,6 +336,7 @@
       "local": "Your ClinicOS password reset code",
       "staging": "Your ClinicOS password reset code",
       "production": "Your ClinicOS password reset code",
+      "demo": "Your ClinicOS password reset code",
       "dashboard": "Authentication > Emails > Templates > Reset password > Subject",
       "source": "AUTH-04a code-only reset (01-06 ruling R2)",
       "deviation_reason": null
@@ -321,6 +349,7 @@
       "local": "./supabase/templates/recovery.html",
       "staging": "./supabase/templates/recovery.html",
       "production": "./supabase/templates/recovery.html",
+      "demo": "./supabase/templates/recovery.html",
       "dashboard": "Authentication > Emails > Templates > Reset password > Body (paste the file)",
       "source": "AUTH-04a code-only reset (01-06 ruling R2)",
       "deviation_reason": null
@@ -333,6 +362,7 @@
       "local": "Your ClinicOS confirmation code",
       "staging": "Your ClinicOS confirmation code",
       "production": "Your ClinicOS confirmation code",
+      "demo": "Your ClinicOS confirmation code",
       "dashboard": "Authentication > Emails > Templates > Confirm signup > Subject",
       "source": "AUTH_REDESIGN §3.1 signup OTP (code-only templates)",
       "deviation_reason": null
@@ -345,6 +375,7 @@
       "local": "./supabase/templates/confirmation.html",
       "staging": "./supabase/templates/confirmation.html",
       "production": "./supabase/templates/confirmation.html",
+      "demo": "./supabase/templates/confirmation.html",
       "dashboard": "Authentication > Emails > Templates > Confirm signup > Body (paste the file)",
       "source": "AUTH_REDESIGN §3.1 signup OTP (code-only templates)",
       "deviation_reason": null
@@ -357,6 +388,7 @@
       "local": "Your ClinicOS email change code",
       "staging": "Your ClinicOS email change code",
       "production": "Your ClinicOS email change code",
+      "demo": "Your ClinicOS email change code",
       "dashboard": "Authentication > Emails > Templates > Change email address > Subject",
       "source": "AUTH_REDESIGN §3.7 email change (code-only templates)",
       "deviation_reason": null
@@ -369,6 +401,7 @@
       "local": "./supabase/templates/email_change.html",
       "staging": "./supabase/templates/email_change.html",
       "production": "./supabase/templates/email_change.html",
+      "demo": "./supabase/templates/email_change.html",
       "dashboard": "Authentication > Emails > Templates > Change email address > Body (paste the file)",
       "source": "AUTH_REDESIGN §3.7 email change (code-only templates)",
       "deviation_reason": null
@@ -381,6 +414,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Emails > Security notifications > Password changed: ON",
       "source": "AUTH_REDESIGN §4.1 Security notification emails (password changed)",
       "deviation_reason": null
@@ -393,6 +427,7 @@
       "local": "Your ClinicOS password was changed",
       "staging": "Your ClinicOS password was changed",
       "production": "Your ClinicOS password was changed",
+      "demo": "Your ClinicOS password was changed",
       "dashboard": "Authentication > Emails > Security notifications > Password changed > Subject",
       "source": "AUTH_REDESIGN §4.1 Security notification emails (password changed)",
       "deviation_reason": null
@@ -405,6 +440,7 @@
       "local": "./supabase/templates/password_changed.html",
       "staging": "./supabase/templates/password_changed.html",
       "production": "./supabase/templates/password_changed.html",
+      "demo": "./supabase/templates/password_changed.html",
       "dashboard": "Authentication > Emails > Security notifications > Password changed > Body (paste the file)",
       "source": "AUTH_REDESIGN §4.1 Security notification emails (code-free body)",
       "deviation_reason": null
@@ -417,6 +453,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Emails > Security notifications > MFA method added: ON",
       "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
       "deviation_reason": null
@@ -429,6 +466,7 @@
       "local": "Two-step sign-in was turned on for your ClinicOS account",
       "staging": "Two-step sign-in was turned on for your ClinicOS account",
       "production": "Two-step sign-in was turned on for your ClinicOS account",
+      "demo": "Two-step sign-in was turned on for your ClinicOS account",
       "dashboard": "Authentication > Emails > Security notifications > MFA method added > Subject",
       "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
       "deviation_reason": null
@@ -441,6 +479,7 @@
       "local": "./supabase/templates/mfa_factor_enrolled.html",
       "staging": "./supabase/templates/mfa_factor_enrolled.html",
       "production": "./supabase/templates/mfa_factor_enrolled.html",
+      "demo": "./supabase/templates/mfa_factor_enrolled.html",
       "dashboard": "Authentication > Emails > Security notifications > MFA method added > Body (paste the file)",
       "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
       "deviation_reason": null
@@ -453,6 +492,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Emails > Security notifications > MFA method removed: ON",
       "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
       "deviation_reason": null
@@ -465,6 +505,7 @@
       "local": "Two-step sign-in was turned off for your ClinicOS account",
       "staging": "Two-step sign-in was turned off for your ClinicOS account",
       "production": "Two-step sign-in was turned off for your ClinicOS account",
+      "demo": "Two-step sign-in was turned off for your ClinicOS account",
       "dashboard": "Authentication > Emails > Security notifications > MFA method removed > Subject",
       "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
       "deviation_reason": null
@@ -477,6 +518,7 @@
       "local": "./supabase/templates/mfa_factor_unenrolled.html",
       "staging": "./supabase/templates/mfa_factor_unenrolled.html",
       "production": "./supabase/templates/mfa_factor_unenrolled.html",
+      "demo": "./supabase/templates/mfa_factor_unenrolled.html",
       "dashboard": "Authentication > Emails > Security notifications > MFA method removed > Body (paste the file)",
       "source": "AUTH_REDESIGN §4.1 Security notification emails; V2-11 11-07b (review HIGH-2 re-check: a factor added on any path is announced)",
       "deviation_reason": null
@@ -489,6 +531,7 @@
       "local": false,
       "staging": false,
       "production": false,
+      "demo": false,
       "dashboard": "Authentication > Sign In / Providers > Phone: OFF",
       "source": "AUTH_REDESIGN §0 / §4.1 email + password only; no phone sign-in",
       "deviation_reason": null
@@ -501,6 +544,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Multi-Factor > TOTP (App Authenticator): Enabled",
       "source": "AUTH_REDESIGN §4.1 / §4.6 MFA (TOTP) enabled (free on all plans)",
       "deviation_reason": null
@@ -513,6 +557,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Multi-Factor > TOTP (App Authenticator): Enabled",
       "source": "AUTH_REDESIGN §4.1 / §4.6 MFA (TOTP) enabled (free on all plans)",
       "deviation_reason": null
@@ -525,6 +570,7 @@
       "local": false,
       "staging": false,
       "production": false,
+      "demo": false,
       "dashboard": "Authentication > Multi-Factor > Phone: Disabled",
       "source": "AUTH_REDESIGN §4.1 Phone MFA disabled",
       "deviation_reason": null
@@ -537,6 +583,7 @@
       "local": false,
       "staging": false,
       "production": false,
+      "demo": false,
       "dashboard": "Authentication > Multi-Factor > Phone: Disabled",
       "source": "AUTH_REDESIGN §4.1 Phone MFA disabled",
       "deviation_reason": null
@@ -549,6 +596,7 @@
       "local": false,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Hooks > Send Email hook (HTTPS): Enabled (secret: generated in the dashboard, PO action E8)",
       "source": "AUTH_REDESIGN §4.1 / §4.3 Email delivery via the Send Email hook (AUTH-03, 03-11b)",
       "deviation_reason": "Local auth email goes to Mailpit over SMTP: the GoTrue container cannot reach a loopback-only app server on Linux CI."
@@ -561,6 +609,7 @@
       "local": null,
       "staging": "{{STAGING_ORIGIN}}/api/auth/send-email",
       "production": "{{PRODUCTION_ORIGIN}}/api/auth/send-email",
+      "demo": "{{DEMO_ORIGIN}}/api/auth/send-email",
       "dashboard": "Authentication > Hooks > Send Email hook > URL",
       "source": "AUTH_REDESIGN §4.1 / §4.3 Send Email hook route app/api/auth/send-email (03-11b)",
       "deviation_reason": "The hook is off locally, so config.toml carries no URL."
@@ -573,6 +622,7 @@
       "local": true,
       "staging": true,
       "production": true,
+      "demo": true,
       "dashboard": "Authentication > Hooks > Customize Access Token (JWT) Claims hook: Enabled (Postgres function)",
       "source": "03-13e H-AUTH (review IND H-1, D H-1): GoTrue refuses to mint a token for an emailed-code session older than 600 s (A00-5, AUTH_REDESIGN §3.5); required in every environment (security floor)",
       "deviation_reason": null
@@ -585,6 +635,7 @@
       "local": "pg-functions://postgres/private/session_age_token_hook",
       "staging": "pg-functions://postgres/private/session_age_token_hook",
       "production": "pg-functions://postgres/private/session_age_token_hook",
+      "demo": "pg-functions://postgres/private/session_age_token_hook",
       "dashboard": "Authentication > Hooks > Customize Access Token (JWT) Claims hook > Postgres function: schema private, function session_age_token_hook",
       "source": "03-13e H-AUTH: migration 000030 private.session_age_token_hook (EXECUTE for supabase_auth_admin only)",
       "deviation_reason": null

@@ -18,19 +18,34 @@
  * Agents never run `supabase db push` (CLAUDE.md), so the plan is this testable script, not the CLI's dry run; the
  * `migrate` job keeps `db push --dry-run` as a second listing.
  *
- * Usage: node scripts/staging/migration-plan.mjs
- * Exit 0 = plan listed (0 or more pending), 1 = history drift (an applied version without a file, or a pending file
- * older than the newest applied one, which `db push` refuses), 2 = refused, or the history could not be read.
+ * Environments plan C3/C5/C6 (PO decision 2026-12-21): `--env production|demo` reads `<ENV>_DB_URL_RO` and checks it
+ * with the generalised target guard (the env's ref, the other environments' refs, and on a runner the job's branch).
+ * The first migration of a new, empty project cannot use the read-only role (it does not exist yet):
+ *   - `--first-run` lists every file as pending without any connection (the `plan` job, no secret);
+ *   - `--expect-empty --var <ENV>_DB_URL` (the approved `migrate` job, owner URL, before `db push`) refuses unless the
+ *     database is a fresh project: no table in `public` and no applied migration in the history table (absent or
+ *     empty). So a first-run migrate can never be pointed at a database that already holds an application.
+ *
+ * Usage: node scripts/staging/migration-plan.mjs [--env staging|production|demo] [--first-run | --expect-empty --var <NAME>]
+ * Exit 0 = plan listed (0 or more pending) / database empty, 1 = history drift (an applied version without a file, or a
+ * pending file older than the newest applied one, which `db push` refuses) / database not empty, 2 = refused, usage,
+ * or the history could not be read.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { pgEnv } from "./schema-drift.mjs";
-import { REF_VAR, canonicalDbUrl, redactUrl, stagingTargetProblems } from "./target-guard.mjs";
+import { ENVIRONMENTS, canonicalDbUrl, redactUrl, targetProblems } from "./target-guard.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DB_URL_VAR = "STAGING_DB_URL_RO";
+/** C3: the read-only URL variable of each environment's `plan` job. */
+export const RO_URL_VARS = Object.freeze({ staging: "STAGING_DB_URL_RO", production: "PRODUCTION_DB_URL_RO", demo: "DEMO_DB_URL_RO" });
+/** `--expect-empty`: tables in `public` and whether the history table exists, in one row (`<count>|<t|f>`). */
+export const EMPTY_PROBE_SQL =
+  "select (select count(*) from pg_catalog.pg_tables where schemaname = 'public')::text || '|' || (pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null)::text";
+export const HISTORY_COUNT_SQL = "select count(*) from supabase_migrations.schema_migrations";
 export const MIGRATIONS_DIR = path.join(REPO_ROOT, "supabase/migrations");
 /** The Supabase CLI's migration file rule: `<digits>_<name>.sql`. */
 const MIGRATION_FILE = /^([0-9]+)_.*\.sql$/;
@@ -38,8 +53,8 @@ const VERSION = /^[0-9]+$/;
 export const HISTORY_SQL = "select version from supabase_migrations.schema_migrations order by version";
 
 /** The `psql` arguments: one read-only transaction, unaligned tuples only, no connection data. */
-export function planPsqlArgs() {
-  return ["-v", "ON_ERROR_STOP=1", "-qAt", "-c", "begin read only", "-c", HISTORY_SQL, "-c", "rollback"];
+export function planPsqlArgs(sql = HISTORY_SQL) {
+  return ["-v", "ON_ERROR_STOP=1", "-qAt", "-c", "begin read only", "-c", sql, "-c", "rollback"];
 }
 
 /** `{ version, file }` for every migration file in `dir`, sorted by version. */
@@ -69,23 +84,75 @@ export function comparePlan(applied, files) {
 
 /**
  * @param {{ vars?: Record<string, string | undefined>, migrationsDir?: string, summaryFile?: string,
- *   spawnImpl?: (cmd: string, args: string[], opts: object) => { status: number | null, stdout: string, stderr: string, error?: Error } }} [options]
+ *   spawnImpl?: (cmd: string, args: string[], opts: object) => { status: number | null, stdout: string, stderr: string, error?: Error },
+ *   environment?: string, mode?: "plan" | "first-run" | "expect-empty", urlVar?: string }} [options]
  * @returns {{ exitCode: number, lines: string[] }}
  */
-export function runMigrationPlan({ vars = process.env, migrationsDir = MIGRATIONS_DIR, summaryFile, spawnImpl = spawnSync } = {}) {
-  const url = vars[DB_URL_VAR];
-  const problems = stagingTargetProblems({ url, ref: vars[REF_VAR], kind: "db" });
-  if (problems.length) return { exitCode: 2, lines: problems.map((p) => `migration-plan: REFUSED ${DB_URL_VAR}: ${p}`) };
+export function runMigrationPlan({
+  vars = process.env,
+  migrationsDir = MIGRATIONS_DIR,
+  summaryFile,
+  spawnImpl = spawnSync,
+  environment = "staging",
+  mode = "plan",
+  urlVar,
+} = {}) {
+  const title = `${environment[0].toUpperCase()}${environment.slice(1)} migration plan`;
+  if (mode === "first-run") {
+    // No connection: the read-only role does not exist on a new project yet. `migrate --expect-empty` checks the target.
+    const files = localMigrations(migrationsDir);
+    const lines = [
+      `migration-plan: FIRST RUN on ${environment}: the history is not read; every file is pending (${files.length}); migrate refuses unless the database is empty`,
+      ...files.map((f) => `migration-plan: pending ${f.file}`),
+    ];
+    if (summaryFile) {
+      fs.appendFileSync(summaryFile, [`### ${title} (first run)`, "", `${files.length} pending: every file (the history is not read on a first run)`, "", ""].join("\n"));
+    }
+    return { exitCode: 0, lines };
+  }
+  const name = urlVar ?? RO_URL_VARS[environment];
+  const problems = targetProblems({ environment, urlVar: name, vars, kind: "db" });
+  if (problems.length) return { exitCode: 2, lines: problems.map((p) => `migration-plan: REFUSED ${name}: ${p}`) };
 
+  const url = vars[name];
   const target = canonicalDbUrl(url);
   const redact = (text) => redactUrl(redactUrl(text, url), target);
-  const r = spawnImpl("psql", planPsqlArgs(), {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-    // Only PATH and the PG* variables reach psql (no other secret of the job's environment).
-    env: { PATH: vars.PATH ?? process.env.PATH ?? "", ...pgEnv(target) },
-  });
+  const psql = (sql) =>
+    spawnImpl("psql", planPsqlArgs(sql), {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      // Only PATH and the PG* variables reach psql (no other secret of the job's environment).
+      env: { PATH: vars.PATH ?? process.env.PATH ?? "", ...pgEnv(target) },
+    });
+  const failed = (r, what) => {
+    const stderr = redact(String(r.stderr ?? "")).trim();
+    return { exitCode: 2, lines: [`migration-plan: ${what} failed (exit ${r.status})`, ...(stderr ? [stderr] : [])] };
+  };
+
+  if (mode === "expect-empty") {
+    const probe = psql(EMPTY_PROBE_SQL);
+    if (probe.error || probe.status !== 0) return failed(probe, "reading the catalogue");
+    const m = /^([0-9]+)\|(true|false)$/.exec(String(probe.stdout ?? "").trim());
+    if (!m) return { exitCode: 2, lines: ["migration-plan: the catalogue probe returned an unexpected row"] };
+    const tables = Number(m[1]);
+    let applied = 0;
+    if (m[2] === "true") {
+      const count = psql(HISTORY_COUNT_SQL);
+      if (count.error || count.status !== 0) return failed(count, "counting supabase_migrations.schema_migrations");
+      applied = Number(String(count.stdout ?? "").trim());
+      if (!Number.isInteger(applied)) return { exitCode: 2, lines: ["migration-plan: the history count is not a number"] };
+    }
+    if (tables > 0 || applied > 0) {
+      return {
+        exitCode: 1,
+        lines: [`migration-plan: NOT EMPTY ${environment}: ${tables} table(s) in public, ${applied} applied migration(s); a first run needs a new, empty project (run again without first_run)`],
+      };
+    }
+    return { exitCode: 0, lines: [`migration-plan: ${environment} is empty (no table in public, no applied migration): first run allowed`] };
+  }
+
+  const r = psql(HISTORY_SQL);
   if (r.error || r.status !== 0) {
     const stderr = redact(String(r.stderr ?? "")).trim();
     return {
@@ -105,7 +172,7 @@ export function runMigrationPlan({ vars = process.env, migrationsDir = MIGRATION
 
   const files = localMigrations(migrationsDir);
   const { pending, unknown, outOfOrder } = comparePlan(rows, files);
-  const lines = [`migration-plan: ${rows.length} applied on staging, ${files.length} file(s) in supabase/migrations, ${pending.length} pending`];
+  const lines = [`migration-plan: ${rows.length} applied on ${environment}, ${files.length} file(s) in supabase/migrations, ${pending.length} pending`];
   for (const f of pending) lines.push(`migration-plan: pending ${f.file}`);
   let exitCode = 0;
   if (unknown.length) {
@@ -121,7 +188,7 @@ export function runMigrationPlan({ vars = process.env, migrationsDir = MIGRATION
 
   if (summaryFile) {
     const md = [
-      "### Staging migration plan",
+      `### ${title}`,
       "",
       `${pending.length} pending (${rows.length} applied, ${files.length} files)${exitCode ? " - **history drift, see the job log**" : ""}`,
       "",
@@ -133,12 +200,36 @@ export function runMigrationPlan({ vars = process.env, migrationsDir = MIGRATION
   return { exitCode, lines };
 }
 
+const USAGE = "usage: node scripts/staging/migration-plan.mjs [--env staging|production|demo] [--first-run | --expect-empty --var <NAME>]";
+
+/** Parsed arguments, or null on a usage error. */
+export function parsePlanArgs(argv) {
+  const out = { environment: "staging", mode: "plan", urlVar: undefined };
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (seen.has(a)) return null;
+    seen.add(a);
+    if (a === "--env") out.environment = argv[++i];
+    else if (a === "--var") out.urlVar = argv[++i];
+    else if (a === "--first-run") out.mode = out.mode === "plan" ? "first-run" : "both";
+    else if (a === "--expect-empty") out.mode = out.mode === "plan" ? "expect-empty" : "both";
+    else return null;
+  }
+  if (!ENVIRONMENTS.includes(out.environment) || out.mode === "both") return null;
+  if (out.urlVar !== undefined && !/^[A-Z][A-Z0-9_]*$/.test(out.urlVar)) return null;
+  // --expect-empty reads with the owner URL, named explicitly; the plan reads the env's read-only URL only.
+  if ((out.mode === "expect-empty") !== (out.urlVar !== undefined)) return null;
+  return out;
+}
+
 function main() {
-  if (process.argv.length > 2) {
-    console.error("usage: node scripts/staging/migration-plan.mjs");
+  const args = parsePlanArgs(process.argv.slice(2));
+  if (!args) {
+    console.error(USAGE);
     return 2;
   }
-  const { exitCode, lines } = runMigrationPlan({ summaryFile: process.env.GITHUB_STEP_SUMMARY || undefined });
+  const { exitCode, lines } = runMigrationPlan({ ...args, summaryFile: process.env.GITHUB_STEP_SUMMARY || undefined });
   for (const line of lines) (exitCode === 0 ? console.log : console.error)(line);
   return exitCode;
 }
