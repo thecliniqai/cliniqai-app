@@ -65,7 +65,9 @@ reminders (PO-8: v2.1), selling any AI product in v2.0 (PO-21), live ABDM integr
 ## Constraints
 
 - **Working agreement**: `CLAUDE.md` (stack, commands, non-negotiables, definition of done) — binding.
-- **Branching**: `v2/phase-<n>-<slug>` off `feature/v2`, PR into `feature/v2`; never touch `main`.
+- **Branching**: `v2/phase-<n>-<slug>` off `feature/v2`, PR into `feature/v2`. `main` is the production branch (PO
+  decision 2026-12-21): it changes only through a PR from `feature/v2` that the PO merges; never push or commit to it
+  directly; v1 is preserved by tag `v1.0-mvp-baseline`.
 - **Data**: no PHI or secrets in logs, fixtures, prompts, commits or docs; India-only storage (PO-12).
 - **Tests**: never against hosted Supabase; until V2-01a lands, only the approved override command, with PO approval.
 

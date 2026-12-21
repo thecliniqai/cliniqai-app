@@ -117,6 +117,14 @@ workflow where **any** job has an Environment. Every job in an Environment must 
 `workflow_run` workflow (only `backup-alert.yml`) must require the triggering run's path, head repository and a
 schedule/dispatch event in its `if:` (the trigger matches by the copyable workflow `name:`).
 
+**Production and demo (environments plan, PO decisions 2026-12-21).** `feature/v2` deploys staging; `main` deploys
+production and demo, each started by hand (`production.yml`, `demo.yml`; `docs/runbooks/production-migrate.md`,
+`docs/runbooks/demo.md`). The same policy check binds every `production*`/`demo*` job to `refs/heads/main` and a manual
+dispatch (only `demo-reset` runs on the schedule, read-only URL only), refuses staging secrets in a production or demo
+job and the reverse, and `scripts/staging/target-guard.mjs --env staging` refuses on a runner any branch but
+`feature/v2` (so staging is never migrated from `main`), and refuses a staging ref equal to
+`SUPABASE_PROJECT_REF_PRODUCTION` or `SUPABASE_PROJECT_REF_DEMO` when those repository variables are set.
+
 **Never share secrets across environments.** Staging and production get separately generated values for every secret
 (runner secret, database passwords, keys); `docs/runbooks/jobs.md` §2 explains why for the runner secret (its tokens are
 not bound to an environment).

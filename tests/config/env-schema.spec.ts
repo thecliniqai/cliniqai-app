@@ -986,7 +986,7 @@ describe("env schema: deploy tiers only in a Vercel production deployment (03-13
     expect(parseEnv(profile).VERCEL_ENV).toBeUndefined();
   });
 
-  it("staging refuses any branch but feature/v2; production is not bound to a branch here", () => {
+  it("staging refuses any branch but feature/v2; production accepts main (C2 binds it there)", () => {
     expect(issuesOf({ ...STAGING, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "LEAK-attacker-branch" })).toEqual([
       "VERCEL_GIT_COMMIT_REF: must be feature/v2 when APP_ENV=staging (staging deploys only that branch)",
     ]);
@@ -1306,5 +1306,101 @@ describe("env schema: billing (V2-13b 13B-01, D-1..D-3)", () => {
     expectRejected({ ...STAGING, TEST_NOW: "2026-11-24T04:30:00Z" }, "TEST_NOW");
     expectRejected({ ...CI_BUILD, TEST_NOW: "MARKER-not-a-time" }, "TEST_NOW");
     expect(parseEnv({ ...CI_BUILD, TEST_NOW: "2026-11-24T04:30:00Z" }).TEST_NOW).toBe("2026-11-24T04:30:00Z");
+  });
+});
+
+/**
+ * Environments plan C1 (PO decision D1, 2026-12-21): `APP_ENV=demo` runs with the staging tier's fail-closed rules and
+ * refuses anything that could reach a real person or a search engine. C2: production and demo deploy only `main`.
+ */
+describe("env schema: the demo deployment (C1) and the production branch pin (C2)", () => {
+  const DEMO: EnvSource = {
+    ...STAGING,
+    APP_ENV: "demo",
+    MESSAGING_PROVIDER: "sink",
+    MSG91_AUTH_KEY: undefined,
+    MSG91_INTEGRATED_NUMBER: undefined,
+    MSG91_WEBHOOK_SECRET: undefined,
+    EMAIL_PROVIDER: "disabled",
+    EMAIL_FROM: undefined,
+    SES_ACCESS_KEY_ID: undefined,
+    SES_SECRET_ACCESS_KEY: undefined,
+    SITE_NOINDEX: "true",
+  };
+
+  it("a complete demo profile boots as the staging tier, with sink or disabled messaging", () => {
+    expect(parseEnv(DEMO).APP_ENV).toBe("staging");
+    expect(parseEnv({ ...DEMO, MESSAGING_PROVIDER: "disabled" }).MESSAGING_PROVIDER).toBe("disabled");
+    expect(parseEnv({ ...DEMO, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" }).SITE_NOINDEX).toBe(true);
+  });
+
+  it("refuses a real messaging provider, even with its complete credentials", () => {
+    const issues = issuesOf({ ...DEMO, MESSAGING_PROVIDER: "msg91", MSG91_AUTH_KEY: "MARKER-demo-msg91-key", MSG91_INTEGRATED_NUMBER: "910000000001", MSG91_WEBHOOK_SECRET: "MARKER-demo-msg91-hook" });
+    expect(issues).toContain("MESSAGING_PROVIDER: must be sink or disabled when APP_ENV=demo (demo never sends WhatsApp or SMS)");
+    for (const name of ["MSG91_AUTH_KEY", "MSG91_INTEGRATED_NUMBER", "MSG91_WEBHOOK_SECRET"]) {
+      expect(issues).toContain(`${name}: must not be set when APP_ENV=demo (no real messaging or email provider credential on demo)`);
+    }
+    // The staging tier alone accepts the same messaging configuration: the refusal is the demo rule's.
+    expect(parseEnv({ ...STAGING, MESSAGING_PROVIDER: "msg91" }).MESSAGING_PROVIDER).toBe("msg91");
+  });
+
+  it.each(["resend", "ses"])("refuses EMAIL_PROVIDER=%s", (provider) => {
+    const issues = issuesOf({ ...DEMO, ...RESEND_EMAIL, EMAIL_PROVIDER: provider, EMAIL_FROM: "no-reply@demo.example.test" });
+    expect(issues).toContain("EMAIL_PROVIDER: must be disabled when APP_ENV=demo (demo never sends email)");
+  });
+
+  it.each([
+    ["MSG91_AUTH_KEY", "MARKER-stray-msg91-key"],
+    ["TWILIO_AUTH_TOKEN", "MARKER-stray-twilio-token"],
+    ["GUPSHUP_API_KEY", "MARKER-stray-gupshup-key"],
+    ["RESEND_API_KEY", RESEND_KEY],
+    ["SES_SECRET_ACCESS_KEY", SES_SECRET],
+  ])("refuses a stray %s even while messaging and email are off", (name, value) => {
+    const issues = expectRejected({ ...DEMO, [name]: value }, name);
+    expect(issues).toContain(`${name}: must not be set when APP_ENV=demo (no real messaging or email provider credential on demo)`);
+  });
+
+  it("requires SITE_NOINDEX=true", () => {
+    for (const noindex of [undefined, "false"]) {
+      expect(issuesOf({ ...DEMO, SITE_NOINDEX: noindex })).toEqual(["SITE_NOINDEX: must be true when APP_ENV=demo (the demo is never indexed)"]);
+    }
+  });
+
+  it("keeps the staging billing rules: Razorpay test keys only, never the fake provider", () => {
+    const live = ["rzp", "live", "MARKERdemoLive01"].join("_");
+    const test = ["rzp", "test", "MARKERdemoTest01"].join("_");
+    expectRejected({ ...DEMO, RAZORPAY_KEY_ID: live, RAZORPAY_KEY_SECRET: "MARKER-demo-rzp-secret" }, "RAZORPAY_KEY_ID");
+    expectRejected({ ...DEMO, BILLING_PROVIDER: "fake" }, "BILLING_PROVIDER");
+    expect(parseEnv({ ...DEMO, BILLING_PROVIDER: "razorpay", RAZORPAY_KEY_ID: test, RAZORPAY_KEY_SECRET: "MARKER-demo-rzp-secret" }).BILLING_PROVIDER).toBe("razorpay");
+  });
+
+  it("keeps the staging fail-closed rules (a preview deployment and a missing secret key are refused)", () => {
+    expectRejected({ ...DEMO, VERCEL_ENV: "preview" }, "VERCEL_ENV");
+    expectRejected({ ...DEMO, SUPABASE_SECRET_KEY: undefined }, "SUPABASE_SECRET_KEY");
+  });
+
+  it("demo deploys only main; staging keeps feature/v2", () => {
+    for (const ref of ["feature/v2", "LEAK-other-branch"]) {
+      expect(issuesOf({ ...DEMO, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: ref })).toEqual([
+        "VERCEL_GIT_COMMIT_REF: must be main when APP_ENV=demo (demo deploys only that branch)",
+      ]);
+    }
+    expect(issuesOf({ ...STAGING, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" })).toEqual([
+      "VERCEL_GIT_COMMIT_REF: must be feature/v2 when APP_ENV=staging (staging deploys only that branch)",
+    ]);
+  });
+
+  it("production deploys only main (C2)", () => {
+    for (const ref of ["feature/v2", "release/production", "LEAK-other-branch"]) {
+      expect(issuesOf({ ...PRODUCTION, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: ref })).toEqual([
+        "VERCEL_GIT_COMMIT_REF: must be main when APP_ENV=production (production deploys only that branch)",
+      ]);
+    }
+    expect(parseEnv({ ...PRODUCTION, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" }).APP_ENV).toBe("production");
+    expect(parseEnv(PRODUCTION).APP_ENV).toBe("production");
+  });
+
+  it("an unknown APP_ENV is still refused", () => {
+    expectRejected({ ...DEMO, APP_ENV: "Demo" }, "APP_ENV");
   });
 });

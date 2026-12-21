@@ -107,10 +107,17 @@ bootstrap SQL); the others can start now.
   `node scripts/prod/secret-inventory.mjs --vercel --github-secrets` (add `--supabase-ref <ref>` for the production
   project). It prints names only. Then rotate or revoke each line and fill `docs/ops/secret-rotation.md`
   (see its "Production rotation checklist"). Revoke `SUPABASE_ACCESS_TOKEN`.
-- [ ] **6.2 Supabase production.** New organisation and Free project in Mumbai, settings per
-  `docs/runbooks/production-setup.md` (code part, coming). Run the approval-gated migrate workflow, then the
-  bootstrap SQL.
-- [ ] **6.3 Vercel production.** Project in `bom1`, environment variables per the env schema, Skew Protection on, domain.
+- [ ] **6.2 Supabase production.** New organisation and Free project in Mumbai, GitHub Environments `production` and
+  `production-readonly` (branch `main` only) and the three `SUPABASE_PROJECT_REF_*` repository variables, per
+  `docs/runbooks/production-setup.md`. Then `production.yml` (branch `main`, task `migrate`, `first_run` ticked; your
+  approval), the read-only role, `reference-data`, and the bootstrap SQL (`docs/runbooks/production-bootstrap.sql`).
+  Releases afterwards: `docs/runbooks/production-migrate.md` (PR `feature/v2` → `main` that you merge, then migrate,
+  then promote).
+- [ ] **6.3 Vercel production.** Project `clinicos-production` in `bom1`, production branch `main`, auto-assign of the
+  custom domain off, previews off, variables per `production-setup.md` §3, Skew Protection on, domain.
+- [ ] **6.3a Demo.** `docs/runbooks/demo.md` §6: Supabase project, Vercel project (`APP_ENV=demo`, branch `main`),
+  Environments `demo`, `demo-readonly`, `demo-reset`, first migrate and seed through `demo.yml`, then
+  `DEMO_RESET_ENABLED=true`.
 - [ ] **6.4 Email.** `docs/runbooks/email-production.md`: Resend domain (SPF, DKIM, DMARC), production key, Send Email
   hook, one signup code received. Paste the verify block.
 - [ ] **6.5 Platform admin.** `docs/runbooks/platform-admin-bootstrap.md`: dedicated identity, two TOTP factors,
@@ -119,7 +126,9 @@ bootstrap SQL); the others can start now.
   Rs 5 UPI and card tests, cancel test, one `uat` redemption by your test clinic. Fill
   `.planning/phases/15-production-readiness-uat-launch/15-LIVE-PAYMENTS-CHECKLIST.md`. If KYC is late, tell Claude
   in writing that you choose the comp fallback.
-- [ ] **6.7 Backups and restore drill.** Deploy the AWS `ap-south-1` backup stack (code part, coming); two consecutive
+- [ ] **6.7 Backups and restore drill.** Decide backup storage (D6: Google Cloud Storage or Cloudflare R2; no AWS, PO
+  decision 2026-12-21), then deploy the backup job (code part C9, coming; until then `production.yml` only warns
+  "BACKUP-GATE-TODO" and `scripts/prod/check-readiness.mjs` fails); two consecutive
   dumps and a failure-alert test; then the G6 restore drill on the post-bootstrap dump (`docs/runbooks/restore-drill.md`,
   decision CTO-1: synthetic data only, before any UAT clinic). Later monthly drills: `docs/runbooks/restore-drill-aws.md`.
 - [ ] **6.8 Monitoring.** `docs/runbooks/uptime.md` (two or three monitors) and the alert drill in production

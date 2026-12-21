@@ -3,22 +3,15 @@ import path from "path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/db/types";
 
-// Ensure environment variables are loaded from .env
-if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
-  try {
-    if (typeof process.loadEnvFile === "function") {
-      process.loadEnvFile(path.resolve(process.cwd(), ".env"));
-    }
-  } catch {
-    // Ignore error
-  }
-}
-
-import { getAdminClient } from "../tests/helpers/supabase-admin";
-
-export async function seedOpdDiagnoses(clientOverride?: SupabaseClient<Database>) {
-  const supabase = clientOverride || getAdminClient();
-  const filePath = path.resolve(process.cwd(), "supabase/seed-data/terminology/diagnoses.json");
+/**
+ * OPD diagnosis list seed. Importing this module has no side effect (environments plan C7): no `.env` is read and no
+ * client is created; the caller passes the admin client. `scripts/reference-data.ts` is the guarded path for the hosted
+ * demo and production projects; the legacy direct run below (`npm run seed:diagnoses`) is unchanged.
+ */
+export async function seedOpdDiagnoses(
+  supabase: SupabaseClient<Database>,
+  filePath = path.resolve(process.cwd(), "supabase/seed-data/terminology/diagnoses.json"),
+) {
 
   if (!fs.existsSync(filePath)) {
     throw new Error(`Diagnoses file not found at: ${filePath}`);
@@ -60,8 +53,18 @@ export async function seedOpdDiagnoses(clientOverride?: SupabaseClient<Database>
 }
 
 if (typeof require !== "undefined" && require.main === module) {
-  seedOpdDiagnoses().catch((err) => {
-    console.error("Diagnosis seed failed:", err);
-    process.exit(1);
-  });
+  // Legacy direct run (`npm run seed:diagnoses`, which passes --env-file=.env itself): loads `.env` only here.
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL && typeof process.loadEnvFile === "function") {
+    try {
+      process.loadEnvFile(path.resolve(process.cwd(), ".env"));
+    } catch {
+      // Ignore error
+    }
+  }
+  import("../tests/helpers/supabase-admin")
+    .then(({ getAdminClient }) => seedOpdDiagnoses(getAdminClient() as unknown as SupabaseClient<Database>))
+    .catch((err) => {
+      console.error("Diagnosis seed failed:", err);
+      process.exit(1);
+    });
 }

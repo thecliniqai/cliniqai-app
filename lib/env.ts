@@ -22,6 +22,14 @@ import { z } from "zod";
 
 export const APP_ENVS = ["development", "test", "e2e", "ci", "staging", "production"] as const;
 export type AppEnv = (typeof APP_ENVS)[number];
+/**
+ * Environments plan C1 (PO decision D1, 2026-12-21): `APP_ENV=demo` is accepted as input and runs with the `staging`
+ * tier's fail-closed rules (the parsed `APP_ENV` is `staging`, so observability rows, whose database CHECK lists only
+ * {@link APP_ENVS}, and every tier list stay unchanged), plus {@link demoIssues}: no real messaging, no email, no
+ * live-provider credential, noindex on, and only `main` deploys. Kept deliberately small (PO: "only if small").
+ */
+export const DEMO_APP_ENV = "demo";
+export const APP_ENV_INPUTS = [...APP_ENVS, DEMO_APP_ENV] as const;
 
 /** Tiers a real deployment runs in: every fail-closed rule applies. */
 export const DEPLOY_TIERS: readonly AppEnv[] = ["staging", "production"];
@@ -132,6 +140,16 @@ export const SECRET_KEY_PREFIX = "sb_secret_";
 export const DEPLOY_VERCEL_ENV = "production";
 /** 03-13 M-PREVIEW: staging deploys only from this branch (the Vercel staging project's production branch, PO E4). */
 export const STAGING_GIT_BRANCH = "feature/v2";
+/**
+ * Environments plan C2 + PO decision 2026-12-21: `main` is the production branch; production and demo deploy only from
+ * it (Vercel production branch `main`, each started by hand after the PO-approved migration).
+ */
+export const PRODUCTION_GIT_BRANCH = "main";
+export const DEMO_GIT_BRANCH = "main";
+/** C1: messaging providers a demo deployment may use (nothing leaves the app). */
+export const DEMO_MESSAGING_PROVIDERS: readonly string[] = ["sink", "disabled"];
+/** C1: a demo deployment carries no credential of a real messaging or email provider (refused by name prefix). */
+export const DEMO_REFUSED_PREFIXES = ["MSG91_", "TWILIO_", "GUPSHUP_", "RESEND_", "SES_"] as const;
 export const MIN_CRON_SECRET_LENGTH = 32;
 /**
  * V2-04 04-02 (R-17, R-18, RL-23): the bearer pg_cron sends to `/api/jobs/run` (the same value sits in Supabase Vault as
@@ -223,7 +241,7 @@ export function deploymentIdFrom(source: EnvSource): string | null {
 /** Shapes only; tier rules are in {@link tierIssues}. Every blank value is treated as unset before parsing. */
 const shapeSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).optional(),
-  APP_ENV: z.enum(APP_ENVS).optional(),
+  APP_ENV: z.enum(APP_ENV_INPUTS).optional(),
   NEXT_PUBLIC_SUPABASE_URL: text.url(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: text,
   SUPABASE_SECRET_KEY: text.optional(),
@@ -569,16 +587,47 @@ function normalise(source: EnvSource): EnvSource {
   return out;
 }
 
-/** The tier, or an issue: explicit `APP_ENV` wins; with `NODE_ENV=production` it is required. */
-function resolveTier(raw: EnvSource): { tier: AppEnv | null; issue?: string } {
+/**
+ * The tier, or an issue: explicit `APP_ENV` wins; with `NODE_ENV=production` it is required. C1: `APP_ENV=demo` resolves
+ * to the `staging` tier with `demo: true` (the demo rules of {@link demoIssues} apply on top).
+ */
+function resolveTier(raw: EnvSource): { tier: AppEnv | null; demo: boolean; issue?: string } {
   const appEnv = raw.APP_ENV;
+  if (appEnv === DEMO_APP_ENV) return { tier: "staging", demo: true };
   if (appEnv !== undefined) {
-    return (APP_ENVS as readonly string[]).includes(appEnv) ? { tier: appEnv as AppEnv } : { tier: null };
+    return (APP_ENVS as readonly string[]).includes(appEnv) ? { tier: appEnv as AppEnv, demo: false } : { tier: null, demo: false };
   }
   if (raw.NODE_ENV === "production") {
-    return { tier: null, issue: "APP_ENV: required when NODE_ENV=production (development | test | e2e | ci | staging | production)" };
+    return { tier: null, demo: false, issue: "APP_ENV: required when NODE_ENV=production (development | test | e2e | ci | staging | demo | production)" };
   }
-  return { tier: raw.NODE_ENV === "test" ? "test" : "development" };
+  return { tier: raw.NODE_ENV === "test" ? "test" : "development", demo: false };
+}
+
+/**
+ * C1 (D1): the demo deployment's own rules, on top of the staging tier. Demo shows synthetic clinics to doctors and
+ * must never reach a real person: messaging only `sink`/`disabled`, email `disabled`, no credential of a real messaging
+ * or email provider at all (so a later provider switch cannot find one), noindex on, and only `main` deploys. Billing
+ * keeps the staging rules (Razorpay test-mode keys only; `fake` stays refused in every deploy tier, 13B-08a).
+ */
+function demoIssues(raw: EnvSource): string[] {
+  const issues: string[] = [];
+  const add = (key: string, rule: string) => issues.push(`${key}: ${rule}`);
+  if (present(raw.MESSAGING_PROVIDER) && !DEMO_MESSAGING_PROVIDERS.includes(raw.MESSAGING_PROVIDER)) {
+    add("MESSAGING_PROVIDER", "must be sink or disabled when APP_ENV=demo (demo never sends WhatsApp or SMS)");
+  }
+  if (present(raw.EMAIL_PROVIDER) && raw.EMAIL_PROVIDER !== "disabled") {
+    add("EMAIL_PROVIDER", "must be disabled when APP_ENV=demo (demo never sends email)");
+  }
+  for (const name of ENV_SOURCE_NAMES) {
+    if (DEMO_REFUSED_PREFIXES.some((prefix) => name.startsWith(prefix)) && present(raw[name])) {
+      add(name, "must not be set when APP_ENV=demo (no real messaging or email provider credential on demo)");
+    }
+  }
+  if (raw.SITE_NOINDEX !== "true") add("SITE_NOINDEX", "must be true when APP_ENV=demo (the demo is never indexed)");
+  if (present(raw.VERCEL_GIT_COMMIT_REF) && raw.VERCEL_GIT_COMMIT_REF !== DEMO_GIT_BRANCH) {
+    add("VERCEL_GIT_COMMIT_REF", `must be ${DEMO_GIT_BRANCH} when APP_ENV=demo (demo deploys only that branch)`);
+  }
+  return issues;
 }
 
 /** Every tier rule that `raw` breaks, as `KEY: rule`. `tier` is already resolved. */
@@ -871,8 +920,13 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
   for (const name of DEPLOYMENT_ID_NAMES) {
     if (present(raw[name]) && !DEPLOYMENT_ID_PATTERN.test(raw[name])) add(name, DEPLOYMENT_ID_RULE);
   }
-  if (tier === "staging" && present(raw.VERCEL_GIT_COMMIT_REF) && raw.VERCEL_GIT_COMMIT_REF !== STAGING_GIT_BRANCH) {
+  // The demo deployment (staging tier, C1) is bound to main by demoIssues instead.
+  if (tier === "staging" && raw.APP_ENV !== DEMO_APP_ENV && present(raw.VERCEL_GIT_COMMIT_REF) && raw.VERCEL_GIT_COMMIT_REF !== STAGING_GIT_BRANCH) {
     add("VERCEL_GIT_COMMIT_REF", `must be ${STAGING_GIT_BRANCH} when APP_ENV=staging (staging deploys only that branch)`);
+  }
+  // C2 (PO decision 2026-12-21): production deploys only main, never a stray branch.
+  if (tier === "production" && present(raw.VERCEL_GIT_COMMIT_REF) && raw.VERCEL_GIT_COMMIT_REF !== PRODUCTION_GIT_BRANCH) {
+    add("VERCEL_GIT_COMMIT_REF", `must be ${PRODUCTION_GIT_BRANCH} when APP_ENV=production (production deploys only that branch)`);
   }
 
   if (LOOPBACK_TIERS.includes(tier)) {
@@ -939,7 +993,7 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
  */
 export function parseEnv(source: EnvSource): Env {
   const raw = normalise(source);
-  const { tier, issue: tierIssue } = resolveTier(raw);
+  const { tier, demo, issue: tierIssue } = resolveTier(raw);
   const shaped = shapeSchema.safeParse(raw, { error: shapeErrorMap });
 
   const issues: string[] = [];
@@ -948,6 +1002,7 @@ export function parseEnv(source: EnvSource): Env {
     for (const i of shaped.error.issues) issues.push(`${i.path.join(".")}: ${i.message}`);
   }
   if (tier) issues.push(...tierIssues(raw, tier));
+  if (demo) issues.push(...demoIssues(raw));
 
   const unique = [...new Set(issues)];
   if (unique.length > 0 || !shaped.success || !tier) {

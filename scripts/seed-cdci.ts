@@ -1,23 +1,15 @@
 import fs from "fs";
 import path from "path";
 import { parseGenericSubstanceIds } from "./seed/cdci-parse";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-// Ensure environment variables are loaded from .env
-if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
-  try {
-    if (typeof process.loadEnvFile === "function") {
-      process.loadEnvFile(path.resolve(process.cwd(), ".env"));
-    }
-  } catch {
-    // Ignore error if file already loaded or missing
-  }
-}
-
-import { getAdminClient } from "../tests/helpers/supabase-admin";
-import type { Database } from "@/lib/db/types";
-
+/**
+ * CDCI medicine catalogue ingest. Importing this module has no side effect (environments plan C7): no `.env` is read
+ * and no client is created; the caller passes the admin client. `scripts/reference-data.ts` is the guarded path for
+ * the hosted demo and production projects; the legacy direct run below (`npm run seed:cdci`) is unchanged.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const admin: any = getAdminClient();
+type AdminClient = SupabaseClient<any, any, any>;
 const BATCH_SIZE = 1000;
 
 /** All lines of a seed file (the largest is about 11 MB); blank lines dropped. */
@@ -26,6 +18,7 @@ function readLines(filePath: string): string[] {
 }
 
 export async function ingestTsvFile(
+  admin: AdminClient,
   filePath: string,
   tableName: string,
   transformRow: (headers: string[], fields: string[]) => Record<string, unknown> | null
@@ -82,43 +75,42 @@ export async function ingestTsvFile(
   console.log(`✓ Ingested ${count} rows into ${tableName}`);
 }
 
-export async function seedCdci() {
-  const cdciDir = path.resolve(process.cwd(), "supabase/seed-data/cdci");
+export async function seedCdci(admin: AdminClient, cdciDir = path.resolve(process.cwd(), "supabase/seed-data/cdci")) {
 
   console.log("Starting CDCI ingestion from:", cdciDir);
 
   // 1. Substances
-  await ingestTsvFile(path.join(cdciDir, "SubstanceMaster.txt"), "cdci_substances", (_headers, fields) => ({
+  await ingestTsvFile(admin, path.join(cdciDir, "SubstanceMaster.txt"), "cdci_substances", (_headers, fields) => ({
     id: fields[0],
     substance_name: fields[1] || "Unknown Substance",
   }));
 
   // 2. Drug Forms
-  await ingestTsvFile(path.join(cdciDir, "DrugFormMaster.txt"), "cdci_drug_forms", (_headers, fields) => ({
+  await ingestTsvFile(admin, path.join(cdciDir, "DrugFormMaster.txt"), "cdci_drug_forms", (_headers, fields) => ({
     id: fields[0],
     form_name: fields[1] || "Unknown Form",
   }));
 
   // 3. Routes of Administration
-  await ingestTsvFile(path.join(cdciDir, "RouteOfAdministrationMaster.txt"), "cdci_routes", (_headers, fields) => ({
+  await ingestTsvFile(admin, path.join(cdciDir, "RouteOfAdministrationMaster.txt"), "cdci_routes", (_headers, fields) => ({
     id: fields[0],
     route_name: fields[1] || "Unknown Route",
   }));
 
   // 4. Suppliers
-  await ingestTsvFile(path.join(cdciDir, "SupplierMaster.txt"), "cdci_suppliers", (_headers, fields) => ({
+  await ingestTsvFile(admin, path.join(cdciDir, "SupplierMaster.txt"), "cdci_suppliers", (_headers, fields) => ({
     id: fields[0],
     supplier_name: fields[1] || "Unknown Supplier",
   }));
 
   // 5. Products
-  await ingestTsvFile(path.join(cdciDir, "ProductMaster.txt"), "cdci_products", (_headers, fields) => ({
+  await ingestTsvFile(admin, path.join(cdciDir, "ProductMaster.txt"), "cdci_products", (_headers, fields) => ({
     id: fields[0],
     product_name: fields[1] || "Unknown Product",
   }));
 
   // 6. Generics
-  await ingestTsvFile(path.join(cdciDir, "GenericMaster.txt"), "cdci_generics", (_headers, fields) => ({
+  await ingestTsvFile(admin, path.join(cdciDir, "GenericMaster.txt"), "cdci_generics", (_headers, fields) => ({
     id: fields[0],
     generic_name: fields[1] || "Unknown Generic",
     // V2-09c 09C-02 (R-6, R-7): column 3 holds the generic's substance ids joined by "+"; the allergy check compares them with the patient's coded allergies.
@@ -126,7 +118,7 @@ export async function seedCdci() {
   }));
 
   // 7. Brands
-  await ingestTsvFile(path.join(cdciDir, "BrandMaster.txt"), "cdci_brands", (_headers, fields) => ({
+  await ingestTsvFile(admin, path.join(cdciDir, "BrandMaster.txt"), "cdci_brands", (_headers, fields) => ({
     id: fields[0],
     brand_name: fields[1] || "Unknown Brand",
     product_id: fields[2] || null,
@@ -236,8 +228,18 @@ export async function seedCdci() {
 }
 
 if (typeof require !== "undefined" && require.main === module) {
-  seedCdci().catch((err) => {
-    console.error("CDCI seed failed:", err);
-    process.exit(1);
-  });
+  // Legacy direct run (`npm run seed:cdci`, which passes --env-file=.env itself): loads `.env` only here, never on import.
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL && typeof process.loadEnvFile === "function") {
+    try {
+      process.loadEnvFile(path.resolve(process.cwd(), ".env"));
+    } catch {
+      // Ignore error if file already loaded or missing
+    }
+  }
+  import("../tests/helpers/supabase-admin")
+    .then(({ getAdminClient }) => seedCdci(getAdminClient() as unknown as AdminClient))
+    .catch((err) => {
+      console.error("CDCI seed failed:", err);
+      process.exit(1);
+    });
 }

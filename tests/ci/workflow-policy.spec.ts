@@ -406,7 +406,9 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
     expect(ruleSet(".github/workflows/backup.yml", env("${{ vars.BK_ENV }}"))).toEqual(["environment-literal"]);
     expect(ruleSet(".github/workflows/backup.yml", env("${{ matrix.e }}"))).toEqual(["environment-literal"]);
     expect(ruleSet(".github/workflows/backup.yml", env("Staging-Backup"))).toEqual(["environment-known"]);
-    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["environment-known"]);
+    expect(ruleSet(".github/workflows/backup.yml", env("prod"))).toEqual(["environment-known"]);
+    // C4: `production` exists now, but backup.yml (feature/v2, staging secrets, a schedule) cannot use it.
+    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["environment-family", "main-dispatch-only", "main-exact-ref-step", "main-only"]);
     const mapping = backup.replace("    environment: staging-backup\n", "    environment:\n      name: ${{ inputs.env }}\n");
     expect(ruleSet(".github/workflows/backup.yml", mapping)).toEqual(["environment-literal"]);
     // A mixed-case `staging-backup` in another file is caught by the scope rule too (names compared lower-cased).
@@ -747,5 +749,114 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     expect(playwrightContainerProblems("ci.yml", runScript).join("\n")).toMatch(/Playwright runs outside the pinned image/);
     const versioned = ci.replace(`${IMAGE_RUN}npx playwright test`, "npx playwright@1.63.0 test");
     expect(playwrightContainerProblems("ci.yml", versioned).join("\n")).toMatch(/e2e-latency: Playwright runs outside the pinned image/);
+  });
+});
+
+/**
+ * Environments plan C4 (PO decision 2026-12-21: feature/v2 -> staging automatically; main -> demo and production, each
+ * started by hand behind a reviewer-gated Environment). Each regression is applied to the committed production.yml or
+ * demo.yml and must be refused by name.
+ */
+describe("workflow policy: production and demo from main (environments plan C4)", () => {
+  const prod = workflow("production.yml");
+  const demo = workflow("demo.yml");
+  const P = ".github/workflows/production.yml";
+  const D = ".github/workflows/demo.yml";
+  const rulesOf = (file: string, text: string) => [...new Set(rules(file, text))].sort();
+  const once = (text: string, from: string | RegExp, to: string) => {
+    const out = text.replace(from, to);
+    expect(out, `pattern not found: ${String(from)}`).not.toBe(text);
+    return out;
+  };
+
+  it("the committed production.yml, demo.yml and demo-alert.yml pass", () => {
+    expect(checkWorkflow(P, prod)).toEqual([]);
+    expect(checkWorkflow(D, demo)).toEqual([]);
+    expect(checkWorkflow(".github/workflows/demo-alert.yml", workflow("demo-alert.yml"))).toEqual([]);
+  });
+
+  it("a production job that runs from feature/v2 is refused twice: the if: and the exact-ref step", () => {
+    const fromFeature = prod.replaceAll("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/feature/v2'");
+    expect(rulesOf(P, fromFeature)).toEqual(["main-only"]);
+    const stepToo = fromFeature.replaceAll('[ "$GITHUB_REF" = "refs/heads/main" ]', '[ "$GITHUB_REF" = "refs/heads/feature/v2" ]');
+    expect(rulesOf(P, stepToo)).toEqual(["main-exact-ref-step", "main-only"]);
+    // And a staging job may not run from main.
+    const staging = workflow("staging.yml").replaceAll("github.ref == 'refs/heads/feature/v2'", "github.ref == 'refs/heads/main'");
+    expect(rulesOf(".github/workflows/staging.yml", staging)).toEqual(["staging-feature-v2-only"]);
+  });
+
+  it("a top-level || after the main check is refused", () => {
+    const text = once(prod, "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'reference-data'", "github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'reference-data' || true");
+    expect(rulesOf(P, text)).toEqual(["main-only"]);
+  });
+
+  it("a production or demo job that is not started by hand is refused (push or schedule)", () => {
+    const pushed = once(prod, "on:\n  workflow_dispatch:\n", "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n").replaceAll(
+      "github.event_name == 'workflow_dispatch' && ",
+      "",
+    );
+    expect(rulesOf(P, pushed)).toEqual(["main-dispatch-only"]);
+    const scheduled = demo.replace(/(\n  seed:\n[\s\S]*?)github\.event_name == 'workflow_dispatch'/, "$1github.event_name == 'schedule'");
+    expect(scheduled).not.toBe(demo);
+    expect(rulesOf(D, scheduled)).toEqual(["main-dispatch-only"]);
+  });
+
+  it("a PR trigger next to the production Environments is refused", () => {
+    expect(rulesOf(P, once(prod, "on:\n", "on:\n  pull_request:\n"))).toEqual(["staging-no-pr-trigger"]);
+  });
+
+  it("migrate without its read-only plan, or a plan in the reviewed Environment, is refused", () => {
+    expect(rulesOf(P, once(prod, "    needs: plan\n", ""))).toEqual(["staging-plan-before-migrate"]);
+    expect(rulesOf(P, once(prod, "environment: production-readonly", "environment: production"))).toContain("staging-plan-before-migrate");
+    expect(rulesOf(D, once(demo, "environment: demo-readonly", "environment: demo"))).toContain("staging-plan-before-migrate");
+  });
+
+  it("a write credential in production-readonly or demo-readonly is refused", () => {
+    const text = once(prod, "PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL_RO }}", "PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL }}");
+    expect(rulesOf(P, text)).toEqual(["staging-readonly-secrets-ro"]);
+    const demoText = demo.replace(/(\n  plan:[\s\S]*?)secrets\.DEMO_DB_URL_RO/, "$1secrets.DEMO_SECRET_KEY");
+    expect(rulesOf(D, demoText)).toEqual(["staging-readonly-secrets-ro"]);
+  });
+
+  it("secrets stay in their family: no staging or demo secret in production, no production secret anywhere else", () => {
+    expect(rulesOf(P, once(prod, "${{ secrets.PRODUCTION_SECRET_KEY }}", "${{ secrets.STAGING_SECRET_KEY }}"))).toEqual(["environment-family"]);
+    expect(rulesOf(P, once(prod, "${{ secrets.PRODUCTION_SECRET_KEY }}", "${{ secrets.DEMO_SECRET_KEY }}"))).toEqual(["environment-family"]);
+    expect(rulesOf(D, once(demo, "DEMO_SECRET_KEY: ${{ secrets.DEMO_SECRET_KEY }}", "DEMO_SECRET_KEY: ${{ secrets.PRODUCTION_SECRET_KEY }}"))).toEqual(["environment-family"]);
+    const staging = once(workflow("staging.yml"), "${{ secrets.STAGING_SECRET_KEY }}", "${{ secrets.PRODUCTION_SECRET_KEY }}");
+    expect(rulesOf(".github/workflows/staging.yml", staging)).toEqual(["environment-family"]);
+  });
+
+  it("a production secret in a job without an Environment is refused like a staging one", () => {
+    const text = once(prod, "    environment: production\n    steps:\n      # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).\n      - name: Exact ref check (main, case-sensitive)\n        run: '[ \"$GITHUB_REF\" = \"refs/heads/main\" ] || { echo \"wrong ref: production jobs run from main only\" >&2; exit 1; }'\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - uses", "    steps:\n      - uses");
+    expect(rulesOf(P, text)).toContain("staging-secret-needs-environment");
+  });
+
+  it("one workflow serves one family: a staging job inside production.yml is refused", () => {
+    const text = once(prod, "    environment: production-readonly\n", "    environment: staging-readonly\n");
+    expect(rulesOf(P, text)).toEqual(expect.arrayContaining(["environment-family", "staging-plan-before-migrate"]));
+  });
+
+  it("an Environment job never checks out another commit (ref:) - except demo-reset, which must check out main", () => {
+    const pinned = once(prod, "          fetch-depth: 0\n", "          fetch-depth: 0\n          ref: feature/v2\n");
+    expect(rulesOf(P, pinned)).toEqual(["checkout-ref"]);
+    expect(rulesOf(D, once(demo, "          ref: main\n", ""))).toEqual(["demo-reset-scope"]);
+    expect(rulesOf(D, once(demo, "          ref: main\n", "          ref: feature/v2\n"))).toEqual(["demo-reset-scope"]);
+  });
+
+  it("demo-reset: only demo.yml, only on its schedule, never with a write database URL", () => {
+    expect(rulesOf(".github/workflows/other.yml", demo)).toContain("demo-reset-scope");
+    const dispatched = once(demo, "github.event_name == 'schedule' && vars.DEMO_RESET_ENABLED", "github.event_name == 'workflow_dispatch' && vars.DEMO_RESET_ENABLED");
+    expect(rulesOf(D, dispatched)).toEqual(["demo-reset-scope"]);
+    const writer = demo.replace(/(\n  scheduled-reset:[\s\S]*?)DEMO_DB_URL_RO: \$\{\{ secrets\.DEMO_DB_URL_RO \}\}/, "$1DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL }}");
+    expect(writer).not.toBe(demo);
+    expect(rulesOf(D, writer)).toEqual(["demo-reset-scope"]);
+    // The reset job is a feature/v2 job: a main if: is refused like any other branch mismatch.
+    const onMain = once(demo, "github.ref == 'refs/heads/feature/v2' && github.event_name == 'schedule'", "github.ref == 'refs/heads/main' && github.event_name == 'schedule'");
+    expect(rulesOf(D, onMain)).toEqual(["staging-feature-v2-only"]);
+  });
+
+  it("an unknown or variant Environment name is still refused", () => {
+    expect(rulesOf(P, once(prod, "environment: production-readonly", "environment: Production-Readonly"))).toContain("environment-known");
+    expect(rulesOf(P, once(prod, "environment: production-readonly", "environment: prod"))).toContain("environment-known");
   });
 });

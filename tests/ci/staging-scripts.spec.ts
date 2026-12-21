@@ -93,7 +93,7 @@ describe("target-guard", () => {
   it("CLI --print-db-url prints only the canonical URL on stdout; refuses a re-targeting URL with nothing on stdout", () => {
     const guard = path.join(ROOT, "scripts/staging/target-guard.mjs");
     const pooler = dbUrl(`postgres.${REF}`, "aws-0-ap-south-1.pooler.supabase.com");
-    const base = { PATH: process.env.PATH, GITHUB_ACTIONS: "true", SUPABASE_PROJECT_REF_STAGING: REF };
+    const base = { PATH: process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/feature/v2", SUPABASE_PROJECT_REF_STAGING: REF };
     const ok = runWithEnv(process.execPath, [guard, "--var", "STAGING_DB_URL", "--print-db-url"], { ...base, STAGING_DB_URL: pooler });
     expect(ok.status).toBe(0);
     expect(ok.stdout).toBe(`${pooler}?sslmode=require\n`);
@@ -115,7 +115,7 @@ describe("target-guard", () => {
   it("04-00 L-7: --print-db-url --no-password prints the URL without its password; --print-pgpassword prints only the password", () => {
     const guard = path.join(ROOT, "scripts/staging/target-guard.mjs");
     const pooler = dbUrl(`postgres.${REF}`, "aws-0-ap-south-1.pooler.supabase.com");
-    const base = { PATH: process.env.PATH, GITHUB_ACTIONS: "true", SUPABASE_PROJECT_REF_STAGING: REF, STAGING_DB_URL: pooler };
+    const base = { PATH: process.env.PATH, GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/feature/v2", SUPABASE_PROJECT_REF_STAGING: REF, STAGING_DB_URL: pooler };
 
     const url = runWithEnv(process.execPath, [guard, "--var", "STAGING_DB_URL", "--print-db-url", "--no-password"], base);
     expect(url.status).toBe(0);
@@ -177,6 +177,7 @@ describe("target-guard", () => {
     const ok = runWithEnv(process.execPath, [guard, "--var", "STAGING_DB_URL", "--mask"], {
       PATH: process.env.PATH,
       GITHUB_ACTIONS: "true",
+      GITHUB_REF: "refs/heads/feature/v2",
       SUPABASE_PROJECT_REF_STAGING: REF,
       STAGING_DB_URL: dbUrl(`postgres.${REF}`, "aws-0-ap-south-1.pooler.supabase.com"),
     });
@@ -191,6 +192,7 @@ describe("target-guard", () => {
     const refused = runWithEnv(process.execPath, [guard, "--var", "STAGING_DB_URL", "--mask"], {
       PATH: process.env.PATH,
       GITHUB_ACTIONS: "true",
+      GITHUB_REF: "refs/heads/feature/v2",
       SUPABASE_PROJECT_REF_STAGING: REF,
       STAGING_DB_URL: dbUrl("postgres", "127.0.0.1"),
     });
