@@ -2,6 +2,7 @@
 
 import React, { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   Vitals,
   ChiefComplaintItem,
@@ -25,7 +26,6 @@ import { notify } from "@/components/ui/toast";
 import { PrescriptionSection, type RxLastVisit, type RxLeftOut } from "./sections/prescription-section";
 import type { RxEntryHandle } from "@/components/clinical/rx-entry-row";
 import { useRxLines, type RepeatPart } from "./use-rx-lines";
-import { RxPrintPortal } from "@/components/prescriptions/rx-print-view";
 import type { PrescriptionPdfPayload } from "@/features/prescriptions/pdf/types";
 import { DentalOdontogram } from "../specialty/dental-odontogram";
 import { PediatricsTools } from "../specialty/pediatrics-tools";
@@ -79,6 +79,9 @@ import { AI_ACCEPT_NOTICE, AI_ACCEPT_REFUSED } from "@/lib/integrations/ai/terms
 import type { PatientSnapshot } from "@/features/consultation/snapshot";
 import type { ConsultQueryData } from "@/features/consultation/screen";
 import { ConsultQueryProvider, useConsultQuery } from "./consult-query";
+
+// CLQ-33: the print view (only for a sealed record) loads as its own chunk, off the consult route's first load (route JS ceiling).
+const RxPrintPortal = dynamic(() => import("@/components/prescriptions/rx-print-view").then((m) => m.RxPrintPortal), { ssr: false });
 
 export interface ConsultWorkspaceProps {
   visit: {

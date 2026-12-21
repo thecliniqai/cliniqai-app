@@ -1,38 +1,53 @@
-Patient: Ravi Synthetic (41y MALE)
-Date: 2026-11-20
-Phone: +91 90000 11111 • UHID: AB12CD34
-Visit ID: 11111111
-CHIEF COMPLAINTS
-• 
+Rx v1 · Page 1 of 1
+Ravi Synthetic
+41
+y / M · UHID AB12CD34 · Phone +91 90000 11111
+20 
+Nov 2026
+Visit ID 11111111
+COMPLAINTS
+•
 Fever (3 days)
-DIAGNOSES
-• 
-Viral fever [ICD-11: MG26]
-• 
+DIAGNOSIS
+Viral fever
+  ICD-11 MG26
 Acute bronchitis
-Rx
-PRESCRIBED MEDICATIONS
-#
-Medicine & Generic Salt
-Dosage
-Timing
-Duration
-1
+℞
+Medicines
+Dose
+When
+For
+1.
 Paracetamol 650 (Tablet)
 Paracetamol
-1-0-1
+1
+Morn
+·
+0
+Aft
+·
+1
+Night
 After food
 5 
 days
-2
+2.
 Cetirizine 10
-Note: May cause drowsiness
-0-0-1
+May cause drowsiness
+0
+Morn
+·
+0
+Aft
+·
+1
+Night
 5 
 days
 FOLLOW-UP
-Review on: 2026-11-27
+Fri, 27 Nov 2026
+ELECTRONICALLY SIGNED BY
 Dr. Asha Example
-Reg No: SMC-0001
-Signed on 20 Nov 2026
-Rx v1 · Page 1 of 1
+Reg. No. SMC-0001
+20 
+Nov 2026, 4:00 pm IST

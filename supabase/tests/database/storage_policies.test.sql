@@ -159,9 +159,10 @@ select set_eq(
     'clinic_records_lab_select:SELECT', 'clinic_records_lab_insert:INSERT',
     'clinic_records_referral_letter_select:SELECT', 'clinic_records_referral_letter_insert:INSERT',
     'clinic_records_referral_letter_update:UPDATE',
-    'doctor_signatures_select_own:SELECT', 'doctor_signatures_insert_own:INSERT'
+    'doctor_signatures_select_own:SELECT', 'doctor_signatures_insert_own:INSERT',
+    'clinic_logos_select_member:SELECT', 'clinic_logos_insert_manage:INSERT'
   ]::text[],
-  'storage.objects has exactly the per-class policies of 000058, minus the Rx UPDATE policy 000109 dropped and the lab UPDATE and DELETE policies 000110 dropped (rx, receipt, lab, referral letter), plus the CLQ-32 signature SELECT and INSERT (000212; write-once: no UPDATE, no DELETE)'
+  'storage.objects has exactly the per-class policies of 000058, minus the Rx UPDATE policy 000109 dropped and the lab UPDATE and DELETE policies 000110 dropped (rx, receipt, lab, referral letter), plus the CLQ-32 signature SELECT and INSERT (000212) and the CLQ-33 clinic logo SELECT and INSERT (000213; write-once: no UPDATE, no DELETE)'
 );
 select is_empty(
   $$ select policyname from pg_policies where schemaname = 'storage' and tablename = 'objects'

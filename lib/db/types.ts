@@ -12,6 +12,9 @@ export interface Tenant {
   working_hours: Record<string, { open: string; close: string; closed?: boolean }>;
   timezone: string;
   logo_url?: string | null;
+  /** CLQ-33 (000213): the logo object in the private clinic-logos bucket and its SHA-256 (set only by set_clinic_logo). */
+  logo_path?: string | null;
+  logo_sha256?: string | null;
   phone?: string | null;
   email?: string | null;
   registration_number?: string | null;

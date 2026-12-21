@@ -217,7 +217,10 @@ describe("alert.notify → Mailpit", () => {
       const found = await collect(id);
       expect(found).toHaveLength(1);
       const msg = await mailMessage(found[0].ID);
-      for (const part of [msg.Subject, msg.Text, msg.HTML]) {
+      // The alert's own random id is printed in the mail; a vector's digits (e.g. "00002") can occur in it by chance (CI run
+      // 50629549029: id a8000028-…), so the scan reads the mail with that id masked.
+      for (const raw of [msg.Subject, msg.Text, msg.HTML]) {
+        const part = String(raw ?? "").split(String(id)).join("<alert-id>");
         for (const vector of batch.vectors) {
           for (const absent of vector.absent) expect(part, `${vector.id}: ${absent}`).not.toContain(absent);
         }

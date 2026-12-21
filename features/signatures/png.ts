@@ -67,9 +67,18 @@ export function inspectSignaturePng(bytes: Uint8Array): SignaturePngCheck {
   return walk.ok ? { ok: true, width: walk.width, height: walk.height } : walk;
 }
 
-/** The chunk walk behind `inspectSignaturePng`. */
-export function walkSignaturePng(bytes: Uint8Array): SignaturePngWalk {
-  if (bytes.length < SIGNATURE_MIN_BYTES || bytes.length > SIGNATURE_MAX_BYTES) return { ok: false, reason: "size" };
+/** The size limits a PNG is held to: a signature's by default; CLQ-33's clinic logo has its own byte cap. */
+export interface PngLimits {
+  maxBytes: number;
+  maxWidth: number;
+  maxHeight: number;
+}
+
+export const SIGNATURE_PNG_LIMITS: PngLimits = { maxBytes: SIGNATURE_MAX_BYTES, maxWidth: SIGNATURE_MAX_WIDTH, maxHeight: SIGNATURE_MAX_HEIGHT };
+
+/** The chunk walk behind `inspectSignaturePng` (and, with its own limits, the clinic logo's check). */
+export function walkSignaturePng(bytes: Uint8Array, limits: PngLimits = SIGNATURE_PNG_LIMITS): SignaturePngWalk {
+  if (bytes.length < SIGNATURE_MIN_BYTES || bytes.length > limits.maxBytes) return { ok: false, reason: "size" };
   for (let i = 0; i < PNG_SIGNATURE.length; i++) if (bytes[i] !== PNG_SIGNATURE[i]) return { ok: false, reason: "not_png" };
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let pos = 8;
@@ -95,7 +104,7 @@ export function walkSignaturePng(bytes: Uint8Array): SignaturePngWalk {
       depth = bytes[24]!;
       colorType = bytes[25]!;
       if (bytes[26] !== 0 || bytes[27] !== 0 || bytes[28] !== 0 || !validDepth(colorType, depth)) return { ok: false, reason: "not_png" };
-      if (width < 1 || height < 1 || width > SIGNATURE_MAX_WIDTH || height > SIGNATURE_MAX_HEIGHT) return { ok: false, reason: "dimensions" };
+      if (width < 1 || height < 1 || width > limits.maxWidth || height > limits.maxHeight) return { ok: false, reason: "dimensions" };
     } else if (type === IDAT) {
       if (idatDone || (colorType === 3 && !plte)) return { ok: false, reason: "not_png" };
       idat.push(data);
@@ -171,8 +180,8 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 /** The bytes of a base64 string, or null when it is not base64. */
-export function base64ToBytes(text: string): Uint8Array | null {
-  if (typeof text !== "string" || text.length === 0 || text.length > 204_800 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
+export function base64ToBytes(text: string, maxLength = 204_800): Uint8Array | null {
+  if (typeof text !== "string" || text.length === 0 || text.length > maxLength || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
   try {
     const binary = atob(text);
     const out = new Uint8Array(binary.length);

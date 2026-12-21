@@ -22,7 +22,7 @@ select set_eq(
 
 select set_eq(
   $$ select id from storage.buckets $$,
-  array['clinic-records', 'doctor-signatures', 'prescriptions', 'tenant-exports']::text[],
+  array['clinic-logos', 'clinic-records', 'doctor-signatures', 'prescriptions', 'tenant-exports']::text[],
   'every storage bucket has its path classes in the matrix, and nothing else'
 );
 

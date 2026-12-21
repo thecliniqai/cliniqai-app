@@ -165,7 +165,12 @@ test.describe("the clinic's printing settings", () => {
       await expect(page.locator("[data-consult-workspace]")).toBeHidden();
       const printed = await page.locator("[data-rx-print-root]").innerText();
       expect(printed).toContain(patientName);
-      expect(printed).toContain("Prescribed Medications".toUpperCase());
+      // CLQ-33: the A5 design (Design A, one column), the medicines section, and a blank space for the pen signature (the doctor has not
+      // turned on "Print my signature too"), never the electronic stamp.
+      expect(printed).toMatch(/medicines/i);
+      await expect(page.locator("[data-rx-print]").first()).toHaveAttribute("data-rx-design", "clinical");
+      await expect(page.locator("[data-rx-print-signature]")).toHaveAttribute("data-rx-print-signature", "blank");
+      expect(printed).not.toMatch(/electronically signed by/i);
       expect(printed).not.toContain("After food");
       const pageRule = await page.locator("[data-rx-print-root] style").textContent();
       expect(pageRule).toContain("size: A5 portrait");

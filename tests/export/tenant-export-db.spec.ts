@@ -44,6 +44,7 @@ const SIGNATURE_BYTES = (() => {
     chunk("IEND", Buffer.alloc(0)),
   ]);
 })();
+const LOGO_NAME = "logo-0a0a0a0a-0000-4000-8000-000000000033.png";
 const FILE_BYTES = Buffer.from(`%PDF-1.4\n% synthetic lab report ${Date.now()}\n`.repeat(50));
 
 async function runExportJobs(): Promise<void> {
@@ -89,6 +90,9 @@ beforeAll(async () => {
   // CLQ-32 (000212): a doctor's signature image and pending image never leave in the owner's export (D6).
   const sig = await getAdminClient().storage.from("doctor-signatures").upload(`${a.tenantId}/${a.userId}/sig_v1.png`, SIGNATURE_BYTES, { contentType: "image/png" });
   if (sig.error) throw new Error(sig.error.message);
+  // CLQ-33 (000213): the clinic's logo is the clinic's own file and leaves in the export.
+  const logo = await getAdminClient().storage.from("clinic-logos").upload(`${a.tenantId}/${LOGO_NAME}`, SIGNATURE_BYTES, { contentType: "image/png" });
+  if (logo.error) throw new Error(logo.error.message);
   psql(`insert into public.doctor_signature_pending (tenant_id, user_id, png, sha256, width, height, source, version)
         values ('${a.tenantId}', '${a.userId}', '\\x${Buffer.from(SIGNATURE_BYTES).toString("hex")}', repeat('a', 64), 1, 1, 'upload', 2)`);
 }, 120_000);
@@ -144,6 +148,7 @@ describe("tenant export (13C-03)", () => {
     expect(execFileSync("unzip", ["-p", files, "files/clinic-records/labs/synthetic-report.pdf"]).equals(FILE_BYTES)).toBe(true);
     expect(execFileSync("unzip", ["-p", files, "files/clinic-records/patients/p1/labs/lab.pdf"]).equals(FILE_BYTES)).toBe(true);
     expect(execFileSync("unzip", ["-l", files], { encoding: "utf8" })).not.toContain("doctor-signatures");
+    expect(execFileSync("unzip", ["-p", files, `files/clinic-logos/${LOGO_NAME}`]).equals(SIGNATURE_BYTES)).toBe(true);
     // The clinic profile (13C-06a, iso M-2), without the tombstone marker.
     const clinic = execFileSync("unzip", ["-p", data, "tenants.csv"], { encoding: "utf8" }).split("\r\n");
     expect(clinic[0]).toContain("name");

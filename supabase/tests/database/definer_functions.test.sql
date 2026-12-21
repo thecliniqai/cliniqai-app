@@ -234,6 +234,10 @@ insert into c2c_definer values
   ('public.activate_doctor_signature', 'bound', 'the caller''s own signature; doctor of the active, full clinic; live session and recent auth (000212)'),
   ('public.remove_doctor_signature', 'bound', 'the caller''s own signature; doctor of the active, full clinic; live session (000212)'),
   ('public.set_doctor_signature_print', 'bound', 'the caller''s own print setting; doctor of the active, full clinic (000212)'),
+  -- CLQ-33 (000213): the clinic logo: clinic:manage in the active, full clinic (private.clinic_logo_context); the clinic is the session's.
+  ('public.set_clinic_logo', 'bound', 'the active, full clinic with clinic:manage; live session; the object in its own folder, uploaded by the caller (000213)'),
+  ('public.clear_clinic_logo', 'bound', 'the active, full clinic with clinic:manage; live session (000213)'),
+  ('private.prescriptions_signature_freeze', 'internal', 'trigger: BEFORE INSERT OR UPDATE on prescriptions: the prescribing doctor''s own active signature id at signing (000213)'),
   ('public.ai_record_call', 'bound', 'the caller''s own reservation in the active clinic, consultations:edit there, for the same visit and feature; the row''s tenant, user and visit come from the reservation (000165, 12B-01, D-7)'),
   -- the member helper
   ('public.current_user_tenant_ids', 'member', 'every clinic of the caller (switcher); no policy or function uses it'),
@@ -472,6 +476,7 @@ select set_eq(
     'public.ai_release:authenticated,service_role', 'public.set_ai_opt_in:authenticated',
     'public.stage_doctor_signature:authenticated', 'public.start_signature_capture:authenticated', 'public.activate_doctor_signature:authenticated',
     'public.remove_doctor_signature:authenticated', 'public.set_doctor_signature_print:authenticated',
+    'public.set_clinic_logo:authenticated', 'public.clear_clinic_logo:authenticated', 'private.prescriptions_signature_freeze:',
     'public.signature_capture_info:anon,authenticated,service_role', 'public.submit_signature_capture:anon,authenticated,service_role',
     'public.invitation_issue_token:service_role', 'public.consume_invitation_for:service_role',
     'public.invitation_accept_context:service_role',
@@ -770,6 +775,8 @@ insert into c2c_access values
   -- CLQ-32: the signature commands need the active, full clinic; the capture token answers not_found for a clinic that is not full.
   ('public.stage_doctor_signature', 'refuses'), ('public.start_signature_capture', 'refuses'), ('public.activate_doctor_signature', 'refuses'),
   ('public.remove_doctor_signature', 'refuses'), ('public.set_doctor_signature_print', 'refuses'),
+  -- CLQ-33: the logo commands need the active, full clinic.
+  ('public.set_clinic_logo', 'refuses'), ('public.clear_clinic_logo', 'refuses'),
   ('public.signature_capture_info', 'token'), ('public.submit_signature_capture', 'token'),
   ('public.claim_jobs', 'claim'), ('public.complete_job', 'claim'), ('public.defer_job', 'claim'), ('public.fail_job', 'claim'),
   ('public.release_job', 'claim'), ('public.start_job', 'claim'), ('public.jobs_runner_begin', 'claim'), ('public.jobs_runner_end', 'claim'),

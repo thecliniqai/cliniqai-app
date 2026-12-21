@@ -1,15 +1,13 @@
 import "server-only";
 
-import React from "react";
 import { createHash } from "node:crypto";
-import { pdf } from "@react-pdf/renderer";
 import { recordAudit } from "@/lib/audit/audit";
 import type { ServiceContext } from "@/lib/auth/context";
 import { downloadFile, getStorageProviderForDb, uploadFile } from "@/lib/storage";
 import { recordState } from "@/features/consultation/record-state";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
-import { PrescriptionDocument } from "./prescription-document";
+import { renderRxPdfBytes } from "./render";
 import type { PrescriptionPdfPayload } from "./types";
 import type { PrescriptionPdfSource } from "./payload";
 
@@ -39,23 +37,6 @@ const RX_BUCKET = "prescriptions";
 /** Printed on an on-demand render served in place of a missing or failed archive (review S-8): the bytes are not the archived signed document. */
 export const REGENERATED_COPY_NOTICE = "Regenerated copy, not the archived original";
 
-/** Converts a Node ReadableStream or raw buffer into a single Buffer. */
-async function streamToBuffer(stream: unknown): Promise<Buffer> {
-  if (Buffer.isBuffer(stream)) {
-    return stream;
-  }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if (stream && typeof (stream as any)[Symbol.asyncIterator] === "function") {
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream as AsyncIterable<Uint8Array | Buffer | string>) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
-    return Buffer.concat(chunks);
-  }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return Buffer.from(stream as any);
-}
-
 export function sha256Hex(bytes: Buffer | Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -65,12 +46,28 @@ export function prescriptionPdfPath(tenantId: string, visitId: string, version: 
   return `${tenantId}/${visitId}/rx_v${version}.pdf`;
 }
 
-/** Compiles an electronic prescription into a PDF (A4 or A5, the payload's `paper_size`) on the server. Pure: nothing is stored. A payload with `regenerated_notice` prints that line. */
+/**
+ * Compiles an electronic prescription into a PDF (A4 Design C or A5 Design A, the payload's `paper_size`) on the server. Pure: nothing is stored. A payload
+ * with `regenerated_notice` prints that line. CLQ-33: an image the renderer cannot draw (a clinic logo or a signature image whose bytes pass the header
+ * checks but not the decoder) never fails the prescription: it is rendered again without the logo, then with the stamp in place of the image.
+ */
 export async function renderPrescriptionPdf(payload: PrescriptionPdfPayload): Promise<Buffer> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const doc = React.createElement(PrescriptionDocument, { payload }) as any;
-  const stream = await pdf(doc).toBuffer();
-  return streamToBuffer(stream);
+  try {
+    return await renderRxPdfBytes(payload);
+  } catch (err) {
+    const hasLogo = Boolean(payload.clinic.logo_data_uri);
+    const hasImage = Boolean(payload.doctor.signature_image);
+    if (!hasLogo && !hasImage) throw err;
+    log.warn({ event: "prescriptions.pdf_image_dropped", code: errorTag(err), reason: hasLogo ? "logo" : "signature_image" });
+    if (hasLogo) {
+      try {
+        return await renderRxPdfBytes({ ...payload, clinic: { ...payload.clinic, logo_data_uri: null } });
+      } catch (again) {
+        if (!hasImage) throw again;
+      }
+    }
+    return renderRxPdfBytes({ ...payload, clinic: { ...payload.clinic, logo_data_uri: null }, doctor: { ...payload.doctor, signature_image: null } });
+  }
 }
 
 export interface ArchivedPrescriptionPdf {

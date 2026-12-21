@@ -281,6 +281,9 @@
  *           the generated matrix (4 tables + the doctor-signatures storage class), composite_fks 2 (the prescription signature FK)
  *           and the list updates in place (definer catalogue, storage policies, DELETE policies, retention 30 rules) = 23578
  *           (136 database files; measured on the lane stack after a db reset, restore_drill_checks excluded).
+ *  23800 — CLQ-33 (000213 clinic logo, signature frozen at signing): + clq33_clinic_logo 46 (new, required), the generated matrix
+ *           (the clinic-logos storage class) and the list updates in place (definer catalogue and grants, storage policies) = 23800
+ *           (137 database files; measured on the lane stack after a db reset).
  * REQUIRED_FILES: the converted legacy files (05-01a) and every 05a file (05a gate close); each 05b plan appends its
  * files and raises the floor in the same commit (05b execution rule).
  *
@@ -292,7 +295,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FLOOR = 23578;
+export const FLOOR = 23800;
 
 export const REQUIRED_FILES = [
   // 05-01a: the converted legacy files.
@@ -517,6 +520,8 @@ export const REQUIRED_FILES = [
   "supabase/tests/database/review_fixes_14.test.sql",
   // CLQ-32 (000212): doctor signatures (doctor only, RLS, pending vs active, write-once storage, capture tokens).
   "supabase/tests/database/clq32_doctor_signatures.test.sql",
+  // CLQ-33 (000213): the clinic logo (clinic:manage only, write-once storage, audited) and the signature frozen at signing.
+  "supabase/tests/database/clq33_clinic_logo.test.sql",
 ];
 
 /** `/abs/path/supabase/tests/database/x.test.sql ..` (pg_prove prints the dots as one run, then a space). */

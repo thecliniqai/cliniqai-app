@@ -2,7 +2,7 @@ import "server-only";
 
 import { inflateSync } from "node:zlib";
 
-import { type SignaturePngCheck, walkSignaturePng } from "./png";
+import { type PngLimits, SIGNATURE_PNG_LIMITS, type SignaturePngCheck, walkSignaturePng } from "./png";
 
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
@@ -12,8 +12,8 @@ const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
  * that bound) and compared with that size, and every scanline filter byte must be 0..4. A PDF renderer that reads the image
  * later (PR 2) gets bytes that decode to exactly what the browser previewed.
  */
-export function verifySignaturePng(bytes: Uint8Array): SignaturePngCheck {
-  const check = walkSignaturePng(bytes);
+export function verifySignaturePng(bytes: Uint8Array, limits: PngLimits = SIGNATURE_PNG_LIMITS): SignaturePngCheck {
+  const check = walkSignaturePng(bytes, limits);
   if (!check.ok) return check;
   const rowBytes = Math.ceil((check.width * CHANNELS[check.colorType]! * check.bitDepth) / 8);
   const expected = check.height * (rowBytes + 1);

@@ -33,8 +33,9 @@ async function readPrintPayload(visitId: string): Promise<PrescriptionPdfPayload
   try {
     const resolved = await resolveServiceContext("prescriptions:view");
     if (!resolved.ok) return null;
-    const source = await loadPrescriptionPdfSource(resolved.ctx, visitId);
-    return source?.header?.signed_at && source.payload.medications.length > 0 ? source.payload : null;
+    const source = await loadPrescriptionPdfSource(resolved.ctx, visitId, { output: "print" });
+    // Review HIGH-1: only a sealed record has a print view (an open amendment is not signed).
+    return source?.header?.signed_at && source.payload.signature_state === "signed" && source.payload.medications.length > 0 ? source.payload : null;
   } catch (err) {
     log.error({ event: "consultation.print_payload.failed", code: errorTag(err), requestId: await getRequestId() });
     return null;

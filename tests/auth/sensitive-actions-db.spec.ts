@@ -120,6 +120,7 @@ import { changePasswordAction, setNewPasswordAction } from "@/features/auth/acti
 import { generateScribeDraft } from "@/features/ai/scribe-action";
 import { setAiOptIn } from "@/features/ai/opt-in-action";
 import { activateSignatureAction } from "@/features/signatures/actions";
+import { removeClinicLogoAction, uploadClinicLogoAction } from "@/features/clinics/logo-actions";
 import { cancelSubscriptionAction, startReplacementAction, verifyReplacementAction } from "@/features/subscriptions/commands";
 import { requestEmailChangeAction, startTotpEnrolmentAction, unenrolTotpAction, verifyTotpEnrolmentAction } from "@/features/auth/security-actions";
 import { decidePrivacyRequest, liftPatientRestriction, setClinicRetention } from "@/features/privacy/actions";
@@ -203,6 +204,9 @@ const CASES: Record<string, Call> = {
   "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
   // CLQ-32 (D3): activating a new signature (the owner here is not a doctor: past the gate the action answers doctor-only, nothing written).
   "features/signatures/actions.ts#activateSignatureAction": () => activateSignatureAction({ sha256: "0".repeat(64) }),
+  // CLQ-33: the clinic logo (an input that is not an image: past the gate the action refuses it, nothing written; remove with no logo is a no-op).
+  "features/clinics/logo-actions.ts#uploadClinicLogoAction": () => uploadClinicLogoAction({ data: "AAAA" }),
+  "features/clinics/logo-actions.ts#removeClinicLogoAction": () => removeClinicLogoAction(),
   // V2-13b 13B-05: the owner's cancel and mandate changes (a passing control cancels the synthetic clinic's trial, or opens a Fake
   // replacement checkout; verify refuses the forged signature after the gate).
   "features/subscriptions/commands.ts#cancelSubscriptionAction": () => cancelSubscriptionAction({}),

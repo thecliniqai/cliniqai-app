@@ -55,6 +55,8 @@ export const SENSITIVE_ACTIONS = {
   "clinic_settings.update": ["features/settings/actions.ts#updateClinicSettings"],
   "clinic_settings.statutory": ["features/settings/actions.ts#updateStatutorySettings"],
   "clinic_settings.rx_print": ["features/settings/actions.ts#updateRxPrintSettings"],
+  // CLQ-33: the clinic logo on prescriptions (upload or replace, remove).
+  "clinic_settings.logo": ["features/clinics/logo-actions.ts#uploadClinicLogoAction", "features/clinics/logo-actions.ts#removeClinicLogoAction"],
   // V2-11 11-01 (R-35): the referral directory opt-in.
   "clinic_settings.referral_directory": ["features/referrals/actions.ts#setReferralDirectoryListing"],
   // V2-12A 12A-04: the appointment-reminder switch and windows.

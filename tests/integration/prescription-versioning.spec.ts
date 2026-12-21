@@ -17,6 +17,7 @@ import { renderPrescriptionPdf } from "@/features/prescriptions/pdf/generator";
 import { PrescriptionPdfPayload } from "@/features/prescriptions/pdf/prescription-document";
 import { ctxFor } from "../helpers/context";
 import { getAdminClient } from "../helpers/supabase-admin";
+import { pdfText } from "../helpers/pdf-text";
 
 describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendment Lifecycle (REQ-e-prescriptions, REQ-diagnosis-visit-management, REQ-multi-tenancy)", () => {
   let tenantA: Awaited<ReturnType<typeof seedTenantWithOwner>>;
@@ -321,6 +322,15 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
         special_instructions: "Reduced dose to 500mg",
       }] });
     expect(addRes.success).toBe(true);
+
+    // CLQ-33 (review HIGH-1): while amending, the Rx still carries v1's signed_at, but the on-demand render is DRAFT, never signed.
+    const amending = await loadPrescriptionPdfSource(ctxFor(tenantA), visitAId, { prescriptionId: prescriptionAId });
+    expect(amending?.header?.signed_at).toBeTruthy();
+    expect(amending?.payload.signature_state).toBe("draft");
+    expect(amending?.payload.doctor.signature_image ?? null).toBeNull();
+    const amendingText = pdfText(await renderPrescriptionPdf(amending!.payload)).replace(/\s+/g, " ");
+    expect(amendingText).toMatch(/DRAFT/);
+    expect(amendingText).not.toMatch(/Electronically signed by/);
 
     // 6. Doctor finalizes amendment
     const finalizeRes = await finalizeVisitAmendment(ctxFor(tenantA), visitAId, randomUUID());
