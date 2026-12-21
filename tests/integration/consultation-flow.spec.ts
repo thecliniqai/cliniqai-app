@@ -1,17 +1,16 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import { seedTenantWithOwner } from "../helpers/tenants";
-import { createVisit } from "@/features/visits/actions";
-import { checkInVisit, transitionQueueState } from "@/features/queue/actions";
-import { saveConsultationDraft, recordFollowUp, getPatientConsultationHistory } from "@/features/consultation/actions";
-import {
-  searchDiagnoses,
-  addConsultationDiagnosis,
-  getVisitDiagnoses,
-} from "@/features/terminology/actions";
-import {
-  addPrescriptionItem,
-  getVisitPrescription,
-} from "@/features/prescriptions/actions";
+import { createVisit } from "../helpers/seed-visit";
+import { checkInVisit, startConsultation, completeVisit } from "@/features/queue/service";
+import { getPatientConsultationHistory } from "@/features/consultation/service";
+import { recordVisitVitals } from "@/features/visits/service";
+import { saveDraftAs, saveLegacyDraft as saveConsultationDraft } from "../helpers/consult-draft";
+import { searchDiagnoses, addConsultationDiagnosis, getVisitDiagnoses } from "@/features/terminology/service";
+import { getVisitPrescription } from "@/features/prescriptions/service";
+import { changeRxAs } from "../helpers/rx-lines";
+import { ctxFor } from "../helpers/context";
+import { getAdminClient } from "../helpers/supabase-admin";
 
 describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-workspace, REQ-prescribing, REQ-multi-tenancy)", () => {
   let tenantA: Awaited<ReturnType<typeof seedTenantWithOwner>>;
@@ -32,7 +31,7 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
     sessionB = { userId: tenantB.userId, tenantId: tenantB.tenantId };
 
     // 2. Create test patient for Tenant A
-    const { data: patient, error: pErr } = await tenantA.client
+    const { data: patient, error: pErr } = await getAdminClient()
       .from("patients")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -55,18 +54,15 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
 
   it("1. Setup fixture and create scheduled visit (status 'booked')", async () => {
     const scheduledTime = new Date().toISOString();
-    const createRes = await createVisit(
-      {
-        patient_id: patientAId,
-        doctor_id: tenantA.userId,
-        origin_type: "scheduled",
-        scheduled_at: scheduledTime,
-        estimated_duration_minutes: 20,
-        reason_for_visit: "Severe tooth pain and fever",
-      },
-      tenantA.client,
-      sessionA
-    );
+    const createRes = await createVisit(ctxFor(tenantA), {
+      patient_id: patientAId,
+      doctor_id: tenantA.userId,
+      origin_type: "scheduled",
+      scheduled_at: scheduledTime,
+      estimated_duration_minutes: 20,
+      reason_for_visit: "Severe tooth pain and fever",
+      is_overbooked: false,
+    });
 
     expect(createRes.success).toBe(true);
     if (!createRes.success) return;
@@ -84,7 +80,7 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
   });
 
   it("2. Check-in visit: transitions status from 'booked' -> 'waiting' and generates token", async () => {
-    const checkInRes = await checkInVisit(visitAId, "normal", tenantA.client, sessionA);
+    const checkInRes = await checkInVisit(ctxFor(tenantA), visitAId, "normal", randomUUID());
 
     expect(checkInRes.success).toBe(true);
     if (!checkInRes.success) return;
@@ -110,32 +106,30 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
       height: 172,
     };
 
-    const { error: vitalsErr } = await tenantA.client
-      .from("visits")
-      .update({ vitals: triageVitals, updated_at: new Date().toISOString() })
-      .eq("id", visitAId);
-
-    expect(vitalsErr).toBeNull();
+    // Vitals live in the visit's clinical_notes row (V2-05 05-02a); since V2-14 (000201, 09B S-3) they are written only by the
+    // record_vitals command (the service's path), never by a direct update.
+    const recorded = await recordVisitVitals(ctxFor(tenantA), visitAId, triageVitals);
+    expect(recorded.success).toBe(true);
 
     const { data: visitRow } = await tenantA.client
       .from("visits")
-      .select("status, vitals")
+      .select("status")
       .eq("id", visitAId)
+      .single();
+    const { data: notesRow } = await tenantA.client
+      .from("clinical_notes")
+      .select("vitals")
+      .eq("visit_id", visitAId)
       .single();
 
     expect(visitRow?.status).toBe("waiting");
-    expect(visitRow?.vitals).toEqual(triageVitals);
+    expect(notesRow?.vitals).toMatchObject({ ...triageVitals, bmi: 25, recorded_by: tenantA.userId });
   });
 
   it("4. Doctor calls patient into consultation room: transitions status to 'in_consultation'", async () => {
-    const transitionRes = await transitionQueueState(
-      visitAId,
-      "in_consultation",
-      tenantA.client,
-      sessionA
-    );
+    const transitionRes = await startConsultation(ctxFor(tenantA), visitAId, randomUUID());
 
-    expect(transitionRes.success).toBe(true);
+    expect(transitionRes.ok).toBe(true);
 
     const { data: visitRow } = await tenantA.client
       .from("visits")
@@ -148,6 +142,7 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
 
   it("5. Doctor records chief complaints, clinical examination notes, and specialty data (dental odontogram)", async () => {
     const draftRes = await saveConsultationDraft(
+      ctxFor(tenantA),
       {
         visit_id: visitAId,
         specialty: "dental",
@@ -183,20 +178,19 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
           "Warm salt water rinses three times daily",
         ],
         investigations_advised: ["Intraoral Periapical (IOPA) X-Ray #46"],
-      },
-      tenantA.client,
-      sessionA
+      }
     );
 
     expect(draftRes.success).toBe(true);
 
+    const { data: visitOnly } = await tenantA.client.from("visits").select("specialty").eq("id", visitAId).single();
     const { data: visitRow } = await tenantA.client
-      .from("visits")
-      .select("specialty, chief_complaints, clinical_notes, specialty_data, advice, investigations_advised")
-      .eq("id", visitAId)
+      .from("clinical_notes")
+      .select("chief_complaints, clinical_notes, specialty_data, advice, investigations_advised")
+      .eq("visit_id", visitAId)
       .single();
 
-    expect(visitRow?.specialty).toBe("dental");
+    expect(visitOnly?.specialty).toBe("dental");
     expect(visitRow?.clinical_notes).toContain("Deep cavitated lesion observed");
     expect(visitRow?.chief_complaints).toHaveLength(1);
     expect(visitRow?.advice).toHaveLength(2);
@@ -207,14 +201,14 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
   it("6. Doctor searches terminology and adds 2 diagnoses (1 chronic synced to patient profile, 1 custom)", async () => {
     // 1. Search diagnoses
     const searchRes = await searchDiagnoses(
+      ctxFor(tenantA),
       { query: "Hypertension", limit: 5 },
-      tenantA.client,
-      sessionA
     );
     expect(searchRes.success).toBe(true);
 
     // 2. Add catalog diagnosis with is_chronic: true
     const chronicDiagRes = await addConsultationDiagnosis(
+      ctxFor(tenantA),
       {
         visit_id: visitAId,
         patient_id: patientAId,
@@ -225,8 +219,6 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
         is_custom: false,
         notes: "BP consistently elevated; starting regular monitoring",
       },
-      tenantA.client,
-      sessionA
     );
     expect(chronicDiagRes.success).toBe(true);
 
@@ -242,6 +234,7 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
 
     // 3. Add custom diagnosis for dental pulpitis
     const customDiagRes = await addConsultationDiagnosis(
+      ctxFor(tenantA),
       {
         visit_id: visitAId,
         patient_id: patientAId,
@@ -250,8 +243,6 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
         is_custom: true,
         notes: "Endodontic access opening advised",
       },
-      tenantA.client,
-      sessionA
     );
     expect(customDiagRes.success).toBe(true);
 
@@ -267,7 +258,7 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
     expect(doctorCustom?.diagnosis_name).toBe("Acute Irreversible Pulpitis - 46");
 
     // 4. Verify both diagnoses are returned for this visit
-    const visitDiagsRes = await getVisitDiagnoses(visitAId, tenantA.client, sessionA);
+    const visitDiagsRes = await getVisitDiagnoses(ctxFor(tenantA), visitAId);
     expect(visitDiagsRes.success).toBe(true);
     if (visitDiagsRes.success) {
       expect(visitDiagsRes.diagnoses).toHaveLength(2);
@@ -279,9 +270,7 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
 
   it("7. Doctor prescribes 2 medications using fast dosage chips (Paracetamol & Amoxicillin)", async () => {
     // 1. Prescribe Paracetamol 650mg
-    const med1Res = await addPrescriptionItem(
-      visitAId,
-      {
+    const med1Res = await changeRxAs(ctxFor(tenantA), visitAId, { add: [{
         medicine_name: "Paracetamol 650mg",
         generic_name: "Paracetamol",
         dose_form: "Tablet",
@@ -289,18 +278,13 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
         timing: "After food",
         duration: "5 days",
         special_instructions: "Take SOS if pain recurs",
-      },
-      tenantA.client,
-      sessionA
-    );
+      }] });
     expect(med1Res.success).toBe(true);
     if (!med1Res.success) return;
     prescriptionAId = med1Res.prescriptionId;
 
     // 2. Prescribe Amoxicillin 500mg
-    const med2Res = await addPrescriptionItem(
-      visitAId,
-      {
+    const med2Res = await changeRxAs(ctxFor(tenantA), visitAId, { add: [{
         medicine_name: "Amoxicillin 500mg",
         generic_name: "Amoxicillin",
         dose_form: "Capsule",
@@ -308,14 +292,11 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
         timing: "After food",
         duration: "5 days",
         special_instructions: "Complete full 5-day course",
-      },
-      tenantA.client,
-      sessionA
-    );
+      }] });
     expect(med2Res.success).toBe(true);
 
     // 3. Verify prescription and ordered items
-    const rxRes = await getVisitPrescription(visitAId, tenantA.client, sessionA);
+    const rxRes = await getVisitPrescription(ctxFor(tenantA), visitAId);
     expect(rxRes.success).toBe(true);
     if (rxRes.success && rxRes.prescription) {
       expect(rxRes.prescription.id).toBe(prescriptionAId);
@@ -337,16 +318,9 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
   it("8. Doctor selects follow-up in 5 days; persists to follow_ups table", async () => {
     const followUpDate = new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0];
 
-    const followUpRes = await recordFollowUp(
-      {
-        visitId: visitAId,
-        patientId: patientAId,
-        followUpDate,
-        notes: "RCT obturation and crown preparation",
-      },
-      tenantA.client,
-      sessionA
-    );
+    const followUpRes = await saveDraftAs(ctxFor(tenantA), visitAId, {
+      follow_up: { follow_up_date: followUpDate, notes: "RCT obturation and crown preparation" },
+    });
 
     expect(followUpRes.success).toBe(true);
 
@@ -363,13 +337,11 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
   });
 
   it("9. Complete consultation: transitions status directly to 'completed' and verifies history retrieval", async () => {
-    const compRes = await transitionQueueState(
-      visitAId,
-      "completed",
-      tenantA.client,
-      sessionA
-    );
-    expect(compRes.success).toBe(true);
+    // V2-08 08-06a (S-4): an open consultation is completed by the doctor's sign-off, not at the desk; the desk refuses it. The
+    // sign-off's effect is applied with the service role here (the sign-off command has its own specs).
+    const compRes = await completeVisit(ctxFor(tenantA), visitAId, randomUUID());
+    expect(compRes).toMatchObject({ ok: false, error: { reason: "VISIT_NOT_COMPLETABLE" } });
+    expect((await getAdminClient().from("visits").update({ status: "completed" }).eq("id", visitAId)).error).toBeNull();
 
     const { data: visitRow } = await tenantA.client
       .from("visits")
@@ -381,10 +353,9 @@ describe("Consultation Lifecycle & Clinical Data Progression (REQ-consultation-w
 
     // Longitudinal patient history query retrieves completed consultation encounter
     const historyRes = await getPatientConsultationHistory(
+      ctxFor(tenantA),
       patientAId,
-      undefined,
-      tenantA.client,
-      sessionA
+      undefined
     );
 
     expect(historyRes.success).toBe(true);

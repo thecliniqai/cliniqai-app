@@ -1,370 +1,270 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { focusOnMount } from "@/lib/ui/focus-on-mount";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { en } from "@/messages/en";
+import { LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { requestOtpAction } from "@/features/auth/dev-actions";
+import { signIn } from "@/features/auth/password-flows";
 import { ClinicShowcasePanel } from "@/components/auth/clinic-showcase-panel";
-import { SocialAuthButtons } from "@/components/auth/social-auth-buttons";
+import { TurnstileField, type TurnstileFieldHandle } from "@/components/auth/turnstile-field";
+import { AuthMobileBrand, FormMessage, PasswordInput } from "@/components/auth/auth-form-parts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
-import {
-  Stethoscope,
-  ArrowRight,
-  Mail,
-  KeyRound,
-  CheckCircle2,
-  RefreshCw,
-  Edit2,
-  ShieldCheck,
-} from "lucide-react";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
+import { safeNextPath } from "@/lib/auth/safe-next";
+import { publicEnv } from "@/lib/env";
+import { afterSignIn, hasSessionCookie, onLoginArrival } from "@/lib/pwa/session-arrival";
+import { IDLE_LOGIN_EMAIL_KEY, PARTIAL_SIGN_OUT_NOTICE } from "@/lib/auth/hard-sign-out";
+import { PRODUCT_NAME } from "@/lib/design/brand";
+import { recordSignInAction } from "@/features/auth/security-actions";
+import { TOTP_PROMPT_FLAG } from "@/components/shell/totp-prompt";
+import { LegalLinks } from "@/components/legal/legal-links";
+
+/** 06-09a (M-EVERYWHERE): `?signout=partial` (from hardSignOut or the no-JS form) shows PARTIAL_SIGN_OUT_NOTICE. */
+const noSubscription = () => () => undefined;
+const partialSignOut = () => new URLSearchParams(window.location.search).get("signout") === "partial";
+const notOnServer = () => false;
+/**
+ * V2-11 11-04 (D-9): after an idle sign-out this device's user only types the password. 11-07 (review A L-4): the email comes from
+ * this tab's sessionStorage (written by the sign-out after its purge), read once and removed; never from the URL.
+ */
+let idleEmail: string | null = null;
+const prefilledEmail = () => {
+  // Read once per page load (a stable snapshot for useSyncExternalStore), then removed from storage.
+  if (idleEmail !== null) return idleEmail;
+  try {
+    idleEmail = window.sessionStorage.getItem(IDLE_LOGIN_EMAIL_KEY) ?? "";
+    window.sessionStorage.removeItem(IDLE_LOGIN_EMAIL_KEY);
+  } catch {
+    idleEmail = "";
+  }
+  return idleEmail;
+};
+const noEmailOnServer = () => "";
+
+/** Where to go after sign-in: the `next` the proxy set if it is a same-origin path (03-12c, T-03-04), else `/today` (R-14). */
+function afterSignInPath(): string {
+  return safeNextPath(new URLSearchParams(window.location.search).get("next")) ?? "/today";
+}
 
 export default function LoginPage() {
-  const router = useRouter();
-
-  // Form states: 'email' or 'otp'
-  const [step, setStep] = useState<"email" | "otp">("email");
-  const [email, setEmail] = useState("");
-  const [otp, setOtp] = useState("");
+  const prefill = useSyncExternalStore(noSubscription, prefilledEmail, noEmailOnServer);
+  const [typedEmail, setEmail] = useState<string | null>(null);
+  const email = typedEmail ?? prefill;
+  // V2-11 11-04 (AUTH §4.6): a user with a verified TOTP factor is asked for its code after the password (aal2).
+  const [step, setStep] = useState<"password" | "totp">("password");
+  const [code, setCode] = useState("");
+  const replacedRef = useRef(false);
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const hydrated = useHydrated();
+  // 03-12c (C43): Turnstile on sign-in when a site key is configured; Supabase verifies the token.
+  const siteKey = publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  const turnstile = useRef<TurnstileFieldHandle>(null);
+  const partial = useSyncExternalStore(noSubscription, partialSignOut, notOnServer);
 
-  // Resend cooldown timer
-  const [resendCooldown, setResendCooldown] = useState(0);
-  const [resendSuccess, setResendSuccess] = useState(false);
-
-  const otpInputRef = useRef<HTMLInputElement>(null);
-
-  // Handle countdown timer
+  // 06-09a (IND L-6): a session the server ended (proxy revocation, reset sign-out) reaches this page without
+  // hardSignOut(): purge the device and send the other tabs away when no session cookie is left.
   useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setResendCooldown((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendCooldown]);
+    void onLoginArrival();
+  }, []);
 
-  // Focus OTP input when switching to OTP step
-  useEffect(() => {
-    if (step === "otp") {
-      setTimeout(() => {
-        otpInputRef.current?.focus();
-      }, 80);
-    }
-  }, [step]);
-
-  // Step 1: Send OTP to Email
-  const handleSendOtp = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanEmail = email.trim();
-    if (!cleanEmail) {
-      setError("Please enter your clinic email address.");
+    if (loading) return;
+    setError(null);
+    setLoading(true);
+
+    const captchaToken = siteKey ? ((await turnstile.current?.token()) ?? null) : null;
+    const replacingSession = hasSessionCookie(document.cookie);
+    const result = await signIn(createClient(), { email, password }, { required: Boolean(siteKey), token: captchaToken });
+    // Turnstile tokens are single-use: every attempt that used one needs a new one.
+    if (captchaToken) turnstile.current?.reset();
+    if (!result.ok) {
+      setError(result.message);
+      // A missing security check keeps the typed password; a refused sign-in clears it.
+      if (result.code !== "captcha_required") setPassword("");
+      setLoading(false);
       return;
     }
 
-    setError(null);
-    setLoading(true);
-
+    replacedRef.current = replacingSession;
+    // V2-11 11-04: a verified TOTP factor means the password alone is not the whole sign-in: ask for the code (no call when
+    // the user has none: the level is read from the session the sign-in returned).
     try {
-      const res = await requestOtpAction(cleanEmail, "login");
-      if (!res.success) {
-        setError(res.error || "Failed to send verification code.");
+      const { data: level } = await createClient().auth.mfa.getAuthenticatorAssuranceLevel();
+      if (level?.nextLevel === "aal2" && level.currentLevel !== "aal2") {
+        setStep("totp");
         setLoading(false);
         return;
-      }
-
-      setStep("otp");
-      if (res.devOtp) {
-        setDevOtpHint(res.devOtp);
-      }
-      setOtp("");
-      setResendCooldown(30);
-      setResendSuccess(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to send verification code.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Step 2: Verify OTP
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanOtp = otp.trim();
-    if (!cleanOtp) {
-      setError("Please enter the verification code.");
-      return;
-    }
-
-    setError(null);
-    setLoading(true);
-
-    try {
-      const supabase = createClient();
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: cleanOtp,
-        type: "email",
-      });
-
-      if (verifyError) {
-        setError(verifyError.message);
-        setLoading(false);
-        return;
-      }
-
-      router.push("/");
-      router.refresh();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to verify code.");
-      setLoading(false);
-    }
-  };
-
-  // Resend OTP Action
-  const handleResend = async () => {
-    if (resendCooldown > 0 || loading) return;
-    setError(null);
-    setLoading(true);
-    setResendSuccess(false);
-
-    try {
-      const res = await requestOtpAction(email.trim(), "login");
-      if (!res.success) {
-        setError(res.error || "Failed to resend verification code.");
-      } else {
-        if (res.devOtp) {
-          setDevOtpHint(res.devOtp);
-        }
-        setResendCooldown(30);
-        setResendSuccess(true);
       }
     } catch {
-      setError("Failed to resend verification code.");
-    } finally {
-      setLoading(false);
+      // No level readable: continue; the sensitive actions still ask for the code (requireRecentAuth).
     }
+    await finishSignIn();
   };
 
-  // Handle OTP paste (e.g. 8 digits copied from email)
-  const handleOtpChange = (val: string) => {
-    const digitsOnly = val.replace(/[^0-9]/g, "").slice(0, 8);
-    setOtp(digitsOnly);
+  const finishSignIn = async () => {
+    // 06-09a: signing in over a live session replaced the previous user's cookies; their other tabs leave and the
+    // device is purged before the new user's pages load.
+    const arrival = afterSignIn(replacedRef.current);
+    // V2-11 11-04 (D-10, AUTH §4.6): the sign-in event, and whether to show the owner TOTP prompt in the shell.
+    let promptTotp = false;
+    try {
+      const recorded = await recordSignInAction();
+      promptTotp = recorded.ok && recorded.promptTotp;
+    } catch {
+      // The event is evidence only; the sign-in stands.
+    }
+    await arrival.catch(() => undefined);
+    try {
+      if (promptTotp) window.sessionStorage.setItem(TOTP_PROMPT_FLAG, "1");
+    } catch {
+      // no storage: no prompt this time
+    }
+    // `/` lets the dashboard layout pick the role's page (membership checks); a safe `next` goes back where the
+    // proxy sent the user from. CLQ-6: a full-document navigation, not `router.replace` + `refresh`: the client router
+    // cache can still hold prefetched redirects to /login from while the session was gone, and a soft landing keeps
+    // them, so a link such as Open consult did nothing until a reload. `replace` keeps /login out of the back stack,
+    // as `router.replace` did.
+    window.location.replace(afterSignInPath());
+  };
+
+  const handleCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const client = createClient();
+      const { data: factors, error: listError } = await client.auth.mfa.listFactors();
+      // V2-13c: a user may have several verified factors (platform admins have two, D-3); GoTrue lists them in no fixed order, so
+      // the code is tried against each until one accepts it.
+      const verified = factors?.totp?.filter((f) => f.status === "verified") ?? [];
+      if (listError || verified.length === 0) throw new Error("no factor");
+      let verifyError: unknown = null;
+      for (const factor of verified) {
+        ({ error: verifyError } = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code: code.trim() }));
+        if (!verifyError) break;
+      }
+      if (verifyError) {
+        setError("That code didn't work. Check your authenticator app and try again.");
+        setCode("");
+        setLoading(false);
+        return;
+      }
+    } catch {
+      setError("We couldn't check the code. Try again.");
+      setLoading(false);
+      return;
+    }
+    await finishSignIn();
   };
 
   return (
-    <main className="min-h-screen w-full flex flex-col lg:flex-row bg-white">
-      {/* LEFT SIDE: Rich ClinicOS Showcase Panel */}
+    <main className="min-h-app w-full flex flex-col lg:flex-row bg-surface">
       <ClinicShowcasePanel />
 
-      {/* RIGHT SIDE: Authentication Form (Prioritized on Mobile) */}
-      <div className="w-full lg:w-1/2 min-h-screen flex items-center justify-center p-6 sm:p-12 xl:p-16 bg-white">
+      <div className="w-full lg:w-1/2 min-h-app flex items-center justify-center p-6 sm:p-12 xl:p-16 bg-surface">
         <div className="w-full max-w-md mx-auto space-y-7">
-          {/* Mobile-only Top Brand Header */}
-          <div className="lg:hidden flex items-center justify-between pb-2 border-b border-gray-100">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[#1769E0] text-white flex items-center justify-center shadow-theme-xs">
-                <Stethoscope className="w-5 h-5" />
-              </div>
-              <span className="text-base font-bold text-gray-900">
-                ClinicOS
-              </span>
-            </div>
-            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-              ABDM Ready
-            </span>
-          </div>
+          <AuthMobileBrand />
 
-          {/* Form Header */}
           <div>
-            <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100 text-[#1769E0] flex items-center justify-center mb-4 shadow-2xs">
-              {step === "email" ? (
-                <Mail className="w-5 h-5" />
-              ) : (
-                <KeyRound className="w-5 h-5" />
-              )}
+            <div className="w-11 h-11 rounded-2xl bg-accent-tint border border-accent-border text-accent flex items-center justify-center mb-4 shadow-2xs">
+              <LogIn className="w-5 h-5" aria-hidden="true" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
-              {step === "email" ? "Sign in to ClinicOS" : "Enter verification code"}
-            </h1>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1.5">
-              {step === "email"
-                ? "Enter your clinic email to receive a secure one-time login code."
-                : "Enter the code sent to your email to verify your identity."}
-            </p>
+            <h1 className="font-display text-title-1 sm:text-display text-fg">Sign in to {PRODUCT_NAME}</h1>
+            <p className="text-sm text-fg-muted mt-1.5">Use your clinic email and password.</p>
           </div>
 
-          {/* Error Banner */}
-          {error && (
-            <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-start gap-2.5 shadow-2xs">
-              <span className="font-semibold shrink-0">Error:</span>
-              <span className="leading-relaxed">{error}</span>
-            </div>
-          )}
+          <FormMessage id="login-signout" tone="error" message={partial ? PARTIAL_SIGN_OUT_NOTICE : null} />
+          <FormMessage id="login-error" tone="error" message={error} />
 
-          {/* Resend Success Banner */}
-          {resendSuccess && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2 shadow-2xs">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>A new verification code has been dispatched to your email.</span>
-            </div>
-          )}
-
-          {/* STEP 1: EMAIL INPUT */}
-          {step === "email" && (
-            <form onSubmit={handleSendOtp} className="space-y-4">
-              <Field
-                label="Clinic Email Address"
-                htmlFor="email"
-                required
-              >
-                <div className="relative">
-                  <Input
-                    id="email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="doctor@clinic.com"
-                    required
-                    autoFocus
-                    className="h-11 ps-3.5 text-sm"
-                  />
-                </div>
+          {step === "totp" ? (
+            <form onSubmit={handleCode} className="space-y-4" noValidate aria-describedby="login-error" data-login-totp="">
+              <Field label="Authenticator code" htmlFor="login-code" hint="Open your authenticator app and enter the 6-digit code for ClinicOS." required>
+                <Input
+                  id="login-code"
+                  name="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  invalid={Boolean(error)}
+                  className="h-11"
+                />
               </Field>
-
-              <Button
-                type="submit"
-                variant="primary"
-                loading={loading}
-                className="w-full h-11 text-sm font-semibold gap-2 shadow-theme-xs"
-              >
-                <span>Send Verification Code</span>
-                <ArrowRight className="w-4 h-4" />
+              <Button type="submit" variant="primary" loading={loading} disabled={code.length !== 6} className="w-full h-11 text-sm font-semibold">
+                Verify
               </Button>
             </form>
-          )}
-
-          {/* STEP 2: INLINE OTP VERIFICATION (8-DIGIT SUPPORT) */}
-          {step === "otp" && (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
-              {/* Destination Email Info Bar with Edit Action */}
-              <div className="flex items-center justify-between p-3 rounded-xl bg-gray-50 border border-gray-200/80 text-xs text-gray-600">
-                <div className="truncate max-w-[240px]">
-                  <span className="text-gray-400 block text-[10px] uppercase font-semibold">
-                    Code sent to
-                  </span>
-                  <span className="font-semibold text-gray-900 truncate block">
-                    {email}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStep("email");
-                    setError(null);
-                    setResendSuccess(false);
-                  }}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1769E0] hover:underline cursor-pointer px-2 py-1 rounded-md hover:bg-blue-50 transition-colors"
-                >
-                  <Edit2 className="w-3 h-3" />
-                  <span>Change</span>
-                </button>
-              </div>
-
-              {/* UAT Dev Mode Auto-Hint Banner */}
-              {devOtpHint && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between shadow-xs animate-in fade-in duration-150">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
-                      DEV OTP
-                    </span>
-                    <span className="font-mono text-sm font-bold tracking-widest text-emerald-950">
-                      {devOtpHint}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOtp(devOtpHint);
-                      otpInputRef.current?.focus();
-                    }}
-                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 underline cursor-pointer"
-                  >
-                    Auto-fill
-                  </button>
-                </div>
-              )}
-
-              {/* 8-Digit OTP Input */}
-              <Field
-                label="Verification Code (6 to 8 digits)"
-                htmlFor="otp-code"
+          ) : (
+          <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate aria-describedby="login-error">
+            <Field label="Email" htmlFor="email" required>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@clinic.com"
                 required
-              >
-                <div className="relative">
-                  <Input
-                    ref={otpInputRef}
-                    id="otp-code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={otp}
-                    onChange={(e) => handleOtpChange(e.target.value)}
-                    placeholder="••••••••"
-                    maxLength={8}
-                    required
-                    className="h-12 text-center text-xl font-mono font-bold tracking-[0.28em] rounded-xl border-gray-300 focus:border-[#1769E0]"
-                  />
-                </div>
-              </Field>
+                ref={prefill ? undefined : focusOnMount}
+                invalid={Boolean(error)}
+                className="h-11"
+              />
+            </Field>
 
-              <Button
-                type="submit"
-                variant="primary"
-                loading={loading}
-                className="w-full h-11 text-sm font-semibold gap-2 shadow-theme-xs"
-              >
-                <span>Verify and Continue</span>
-                <ArrowRight className="w-4 h-4" />
-              </Button>
+            <Field label="Password" htmlFor="password" required>
+              <PasswordInput
+                id="password"
+                name="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                invalid={Boolean(error)}
+              />
+            </Field>
 
-              {/* Resend Action with Countdown */}
-              <div className="flex items-center justify-between pt-1 text-xs">
-                <span className="text-gray-500">Didn&apos;t get the email?</span>
-                {resendCooldown > 0 ? (
-                  <span className="text-gray-400 font-medium">
-                    Resend in <strong className="text-gray-600 font-mono">{resendCooldown}s</strong>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleResend}
-                    disabled={loading}
-                    className="inline-flex items-center gap-1 font-semibold text-[#1769E0] hover:underline cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Resend Code</span>
-                  </button>
-                )}
-              </div>
-            </form>
+            <div className="flex justify-end">
+              <Link
+                href="/forgot-password"
+                className="text-sm font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              >
+                Forgot password?
+              </Link>
+            </div>
+
+            <TurnstileField ref={turnstile} siteKey={siteKey} id="login-turnstile" action="sign-in" />
+
+            <Button type="submit" variant="primary" loading={loading} disabled={!hydrated} className="w-full h-11 text-sm font-semibold">
+              Sign in
+            </Button>
+          </form>
           )}
 
-          {/* Social Logins: Google & Microsoft (Locked for Phase 3) */}
-          <SocialAuthButtons />
-
-          {/* Trust, Privacy & HIPAA/ABDM Assurance Footer */}
-          <div className="pt-4 border-t border-gray-100 text-center space-y-2">
-            <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-500 font-medium">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Multi-Tenant RLS &middot; 256-Bit Encrypted &middot; ABDM Compliant</span>
-            </div>
-            <p className="text-[11px] text-gray-400">
-              By accessing ClinicOS, you confirm authorization under your clinic&apos;s healthcare governance policy.
-            </p>
-          </div>
+          <p className="pt-4 border-t border-border-subtle text-center text-sm text-fg-muted">
+            Staff join by invitation from their clinic.{" "}
+            <Link
+              href="/signup"
+              data-testid="login-signup-link"
+              className="font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            >
+              {en.auth.signup.new_clinic}
+            </Link>
+          </p>
+          {/* CLQ-24: the public legal pages. */}
+          <LegalLinks />
         </div>
       </div>
     </main>

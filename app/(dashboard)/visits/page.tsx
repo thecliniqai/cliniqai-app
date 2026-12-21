@@ -1,83 +1,54 @@
 import React from "react";
-import { getActiveMembership } from "@/lib/auth/tenant";
-import {
-  getClinicVisitsRegister,
-  getActiveClinicDoctors,
-} from "@/features/visits/actions";
-import { DatePreset } from "@/features/visits/schema";
+import { requireServiceContext } from "@/lib/auth/context";
+import { redirectRefusedPage, withPageAuth } from "@/lib/auth/page";
+import { hasPerm } from "@/lib/permissions";
+import { readUrlFilters } from "@/lib/pagination/url-filters";
+import { decodeCursor } from "@/lib/pagination/keyset";
+import { VISIT_FILTER_SPEC } from "@/features/registers/schema";
+import { readVisitsPage } from "@/features/registers/service";
+import { ChangedElsewhere } from "@/components/shell/changed-elsewhere";
 import { VisitsRegisterView } from "@/components/visits/visits-register-view";
 
 interface VisitsPageProps {
-  searchParams: Promise<{
-    preset?: string;
-    start?: string;
-    end?: string;
-    doctor?: string;
-    status?: string;
-    specialty?: string;
-    search?: string;
-    page?: string;
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export default async function VisitsPage(props: VisitsPageProps) {
-  const searchParams = await props.searchParams;
-  const membership = await getActiveMembership();
+function firstParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
-  const validPresets: DatePreset[] = [
-    "today",
-    "yesterday",
-    "last_7_days",
-    "this_month",
-    "custom",
-  ];
-
-  const datePreset: DatePreset = validPresets.includes(searchParams.preset as DatePreset)
-    ? (searchParams.preset as DatePreset)
-    : "today";
-
-  const currentPage = Math.max(1, parseInt(searchParams.page || "1", 10) || 1);
-  const doctorId = searchParams.doctor || "all";
-  const status = searchParams.status || "all";
-  const specialty = searchParams.specialty || "all";
-  const searchQuery = searchParams.search || "";
-  const startDate = searchParams.start || null;
-  const endDate = searchParams.end || null;
-
-  const [registerResult, activeDoctors] = await Promise.all([
-    getClinicVisitsRegister({
-      datePreset,
-      startDate,
-      endDate,
-      doctorId,
-      status,
-      specialty,
-      searchQuery,
-      page: currentPage,
-      pageSize: 25,
-    }),
-    getActiveClinicDoctors(),
-  ]);
+/**
+ * The clinic visits register (V2-11 11-01, D-1, D-2): server-rendered from the URL (`?preset=&start=&end=&doctor=&status=&specialty=&search=` plus the
+ * keyset `cursor` and the page number), ONE database read (`public.visits_page`: 50 rows, the metrics of the whole filter and the clinic versions of the
+ * same statement, the basis of the "Changed on another device" notice). The doctors of the filter come from the session bootstrap (no call).
+ */
+async function VisitsPage(props: VisitsPageProps) {
+  let ctx;
+  try {
+    ctx = await requireServiceContext("appointments:view");
+  } catch (err) {
+    return redirectRefusedPage(err);
+  }
+  const params = await props.searchParams;
+  const filters = readUrlFilters(VISIT_FILTER_SPEC, params);
+  const cursor = decodeCursor(firstParam(params.cursor));
+  const pageNumber = cursor ? Math.min(Math.max(1, Number.parseInt(firstParam(params.page) ?? "1", 10) || 1), 100_000) : 1;
+  const result = await readVisitsPage(ctx, { ...filters, cursor });
 
   return (
-    <VisitsRegisterView
-      initialVisits={registerResult.visits}
-      metrics={registerResult.metrics}
-      totalCount={registerResult.totalCount}
-      currentPage={registerResult.page}
-      pageSize={registerResult.pageSize}
-      totalPages={registerResult.totalPages}
-      activeDoctors={activeDoctors}
-      userRole={membership.role}
-      currentFilters={{
-        datePreset,
-        startDate,
-        endDate,
-        doctorId,
-        status,
-        specialty,
-        searchQuery,
-      }}
-    />
+    <div className="mx-auto max-w-7xl space-y-4">
+      <ChangedElsewhere domains={["schedule", "queue"]} basis={result.ok ? (result.value.versions ?? undefined) : undefined} />
+      <VisitsRegisterView
+        filters={filters}
+        pageNumber={pageNumber}
+        data={result.ok ? result.value : null}
+        error={result.ok ? null : result.error.message}
+        canOpenConsult={hasPerm(ctx.roles, "consultations:view")}
+        canShareRx={hasPerm(ctx.roles, "prescriptions:view")}
+      />
+    </div>
   );
 }
+
+// A missing or revoked session in the loader redirects to /login (V2-05 05-11c), never a server error.
+export default withPageAuth(VisitsPage);

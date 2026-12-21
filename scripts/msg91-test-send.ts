@@ -14,14 +14,14 @@ try {
   if (fs.existsSync(".env")) process.loadEnvFile(".env");
 } catch {}
 
-import { sendDirectWhatsApp } from "../lib/messaging";
+import { getMessagingProvider } from "../lib/messaging";
 import { WHATSAPP_TEMPLATES } from "../lib/messaging/templates";
 import { TEMPLATE_POSITIONAL_MAP } from "../lib/messaging/templates/mapping";
 
 const SAMPLE_DATA: Record<string, string> = {
   patient_name: "Test Patient",
   doctor_name: "Dr. Aditi Rao",
-  clinic_name: "ClinicQ Care",
+  clinic_name: "Synthetic Care Clinic",
   appointment_time: "Today at 4:30 PM",
   new_appointment_time: "Tomorrow at 11:00 AM",
   cancellation_reason: "Doctor unavailable",
@@ -34,7 +34,6 @@ const SAMPLE_DATA: Record<string, string> = {
   vaccine_name: "MMR Booster",
   due_date: "Next Monday",
   token: "sample-token-123",
-  otp_code: "481920",
 };
 
 async function main() {
@@ -54,7 +53,7 @@ async function main() {
   const templateName = getArg("--template") || "appointment_booked";
 
   console.log("==================================================================");
-  console.log("  ClinicQ — MSG91 WhatsApp Outbound Test Dispatcher");
+  console.log("  MSG91 WhatsApp Outbound Test Dispatcher");
   console.log("==================================================================\n");
 
   if (!to) {
@@ -90,7 +89,8 @@ async function main() {
   console.log(`Parameters:       `, JSON.stringify(params, null, 2));
   console.log("\nDispatching via MSG91 API...");
 
-  const result = await sendDirectWhatsApp(to, templateName, params, undefined, "msg91");
+  // V2-04 04-03c: sendDirectWhatsApp is deleted; this operator script (never run by agents) uses the provider itself.
+  const result = await getMessagingProvider("msg91").sendWhatsApp(to, templateName, params);
 
   if (result.success) {
     console.log("\n✅ Message successfully sent via MSG91!");

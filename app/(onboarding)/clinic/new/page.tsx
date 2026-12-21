@@ -1,93 +1,63 @@
-"use client";
+import Link from "next/link";
+import { CLINIC_SWITCH_MESSAGES, hasActiveMembership } from "@/features/clinics/switch";
+import { NewClinicForm } from "./new-clinic-form";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionClaims } from "@/lib/auth/tenant";
+import { OnboardingShell } from "@/components/onboarding/onboarding-shell";
+import { BUTTON_BASE, BUTTON_INTERACTIVE, BUTTON_SIZE, BUTTON_VARIANT, FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
+import { cn } from "@/lib/utils";
+import { en } from "@/messages/en";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import { createClinic } from "@/features/clinics/actions";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field } from "@/components/ui/field";
-import { Building2, ArrowRight } from "lucide-react";
-
-export default function NewClinicPage() {
-  const router = useRouter();
-  const [name, setName] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-
-    const formData = new FormData();
-    formData.append("name", name);
-
-    const res = await createClinic(formData);
-
-    if (!res.success) {
-      setError(res.error);
-      setLoading(false);
-      return;
-    }
-
-    router.push("/");
-  };
-
-  return (
-    <main className="min-h-screen bg-gray-50/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white p-8 sm:p-10 rounded-2xl border border-gray-200 shadow-theme-sm">
-        <div className="mb-8 text-center flex flex-col items-center">
-          <div className="w-12 h-12 rounded-2xl bg-brand-500 text-white flex items-center justify-center mb-4 shadow-theme-xs">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-brand-50 text-brand-700 border border-brand-200 mb-2">
-            Step 1 of 2
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">
-            Setup your clinic
-          </h1>
-          <p className="text-sm text-gray-500 mt-1.5 max-w-xs">
-            Name your clinic workspace to initialize your patient roster
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <Field
-            label="Clinic Name"
-            htmlFor="clinic-name"
-            error={error || undefined}
-            help="e.g. Apollo Family Health Clinic"
-            required
-          >
-            <Input
-              id="clinic-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Enter clinic name"
-              required
-              autoFocus
-            />
-          </Field>
-
-          <Button
-            type="submit"
-            variant="primary"
-            loading={loading}
-            className="w-full h-11 text-sm font-semibold gap-2 shadow-theme-xs"
-          >
-            <span>Create Clinic</span>
-            <ArrowRight className="w-4 h-4" />
-          </Button>
-        </form>
-
-        <div className="mt-8 pt-6 border-t border-gray-100 text-center">
-          <p className="text-xs text-gray-400">
-            You will be assigned as the founding Clinic Owner
-          </p>
-        </div>
-      </div>
-    </main>
-  );
+/**
+ * `/clinic/new` (onboarding). A user who already has an active membership does not set up another clinic here (V2-08 08-05, R-17):
+ * the page says so with a fixed text and points to Today (the clinic switcher is in the menu; an invitation is the way into a
+ * second clinic). A UX guard; `createClinic` refuses the same case. A signed-out visitor (the proxy sends them to sign-in before
+ * this runs) and a user without a clinic see the form, as before.
+ * CLQ-13: every variant renders in the onboarding shell; the form is step 1 of 4 (the refusals have no progress). The greeting and
+ * "Signed in as" read the signed-in user's own name and email from the verified session (nothing else; omitted when absent).
+ */
+export default async function NewClinicPage() {
+  const me = await signedInUser();
+  if (await hasActiveMembership()) {
+    return (
+      <OnboardingShell
+        step={null}
+        testId="clinic-new-refused"
+        rootData={{ "data-clinic-new-refused": "" }}
+        title={en.onboarding.clinic.already_title}
+        lead={CLINIC_SWITCH_MESSAGES.ALREADY_MEMBER}
+        signedInAs={me.email}
+      >
+        <Link href="/today" className={cn(BUTTON_BASE, TRANSITION, FOCUS_RING, BUTTON_SIZE.md, BUTTON_VARIANT.primary, BUTTON_INTERACTIVE.primary, "mt-6 w-full min-h-control sm:w-auto")}>
+          {en.onboarding.clinic.go_today}
+        </Link>
+      </OnboardingShell>
+    );
+  }
+  // V2-13b 13B-02 (D-8, AUTH §3.3): a removed user, or an owner who already used a trial, gets the neutral page, never the form.
+  const supabase = await createClient();
+  const { data: verdict } = await supabase.rpc("my_clinic_creation_eligibility");
+  if (verdict === "not_allowed" || verdict === "email_unverified") {
+    return (
+      <OnboardingShell
+        step={null}
+        testId="clinic-new-not-member"
+        title={en.subscription.not_member.title}
+        lead={en.subscription.not_member.body}
+        signedInAs={me.email}
+      />
+    );
+  }
+  return <NewClinicForm fullName={me.fullName} email={me.email} />;
 }
 
+/** The signed-in user's own name (typed at signup, `user_metadata.full_name`) and email; nulls when the session has none. */
+async function signedInUser(): Promise<{ fullName: string | null; email: string | null }> {
+  try {
+    const claims = await getSessionClaims();
+    const name = claims.userMetadata.full_name;
+    return { fullName: typeof name === "string" && name.trim() !== "" ? name.trim().slice(0, 80) : null, email: claims.email };
+  } catch {
+    return { fullName: null, email: null };
+  }
+}

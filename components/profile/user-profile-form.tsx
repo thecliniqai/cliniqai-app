@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Field } from "@/components/ui/field";
-import { Badge } from "@/components/ui/badge";
+import { RoleBadges } from "@/components/staff/role-badges";
+import { hasAnyRole, parseRoleSet } from "@/lib/permissions";
+import { DOCTOR_SPECIALTY_KEYS, specialtyLabel } from "@/features/clinics/specialties";
 import {
   User,
   Phone,
@@ -33,9 +35,11 @@ interface UserProfileFormProps {
   };
   membership: Membership;
   clinicName: string;
+  /** CLQ-18 D3: the specialities released platform-wide; the others are offered as "Coming soon" (disabled). */
+  enabledSpecialties: readonly string[];
 }
 
-export function UserProfileForm({ user, membership, clinicName }: UserProfileFormProps) {
+export function UserProfileForm({ user, membership, clinicName, enabledSpecialties }: UserProfileFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -45,16 +49,19 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
     membership.medical_council_reg_no || ""
   );
   const [qualifications, setQualifications] = useState(membership.qualifications || "");
-  const [defaultSpecialty, setDefaultSpecialty] = useState(
-    membership.default_specialty || "general_physician"
-  );
+  const storedSpecialty = (DOCTOR_SPECIALTY_KEYS as readonly string[]).includes(membership.default_specialty ?? "")
+    ? (membership.default_specialty as string)
+    : "general_physician";
+  const [defaultSpecialty, setDefaultSpecialty] = useState(storedSpecialty);
 
   const [statusMessage, setStatusMessage] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
 
-  const isDoctorOrOwner = membership.role === "doctor" || membership.role === "owner";
+  // CLQ-19: every role the member holds (the stored `role` is only the highest); a doctor among them keeps the credential fields.
+  const roles = parseRoleSet(membership.roles) ?? [membership.role];
+  const isDoctorOrOwner = hasAnyRole(roles, ["doctor", "owner"]);
 
   const addDegreeChip = (deg: string) => {
     if (!qualifications.includes(deg)) {
@@ -90,23 +97,6 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
     });
   };
 
-  const getRoleBadge = (role: string) => {
-    switch (role.toLowerCase()) {
-      case "owner":
-        return <Badge color="primary" size="sm">Owner</Badge>;
-      case "doctor":
-        return <Badge color="info" size="sm">Doctor</Badge>;
-      case "admin":
-        return <Badge color="primary" size="sm">Admin</Badge>;
-      case "nurse":
-        return <Badge color="success" size="sm">Nurse</Badge>;
-      case "receptionist":
-        return <Badge color="warning" size="sm">Receptionist</Badge>;
-      default:
-        return <Badge color="gray" size="sm" className="capitalize">{role}</Badge>;
-    }
-  };
-
   return (
     <div className="space-y-6">
       <form onSubmit={handleSubmit} className="space-y-6">
@@ -114,14 +104,14 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <div
           className={`p-4 rounded-xl flex items-center gap-2.5 text-sm font-medium border ${
             statusMessage.type === "success"
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-              : "bg-rose-50 text-rose-800 border-rose-200"
+              ? "bg-success-bg text-success-fg border-success-border/30"
+              : "bg-danger-bg text-danger-fg border-danger-border/30"
           }`}
         >
           {statusMessage.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-success-fg shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-danger-fg shrink-0" />
           )}
           <span>{statusMessage.text}</span>
         </div>
@@ -132,7 +122,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-[#1769E0] border border-blue-100">
+              <div className="w-8 h-8 rounded-lg bg-accent-tint flex items-center justify-center text-accent border border-accent-border">
                 <User className="w-4 h-4" />
               </div>
               <div>
@@ -142,7 +132,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                 </CardDescription>
               </div>
             </div>
-            <div>{getRoleBadge(membership.role)}</div>
+            <RoleBadges roles={roles} label="Your roles" />
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -150,7 +140,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
             {/* Full Name */}
             <Field label="Full Name" htmlFor="profile_full_name" required>
               <div className="relative">
-                <span className="absolute start-3 top-2.5 text-gray-400">
+                <span className="absolute start-3 top-2.5 text-fg-subtle">
                   <User className="w-4 h-4" />
                 </span>
                 <Input
@@ -178,7 +168,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
             {/* Email Address (Read-only) */}
             <Field label="Login Email" htmlFor="profile_email">
               <div className="relative">
-                <span className="absolute start-3 top-2.5 text-gray-400">
+                <span className="absolute start-3 top-2.5 text-fg-subtle">
                   <Mail className="w-4 h-4" />
                 </span>
                 <Input
@@ -186,7 +176,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                   type="email"
                   disabled
                   value={user.email}
-                  className="ps-9 bg-gray-50 text-gray-500 cursor-not-allowed"
+                  className="ps-9 bg-surface-soft text-fg-muted cursor-not-allowed"
                 />
               </div>
             </Field>
@@ -194,7 +184,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
             {/* Active Clinic (Read-only) */}
             <Field label="Active Clinic / Practice" htmlFor="profile_clinic">
               <div className="relative">
-                <span className="absolute start-3 top-2.5 text-gray-400">
+                <span className="absolute start-3 top-2.5 text-fg-subtle">
                   <Building2 className="w-4 h-4" />
                 </span>
                 <Input
@@ -202,7 +192,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                   type="text"
                   disabled
                   value={clinicName}
-                  className="ps-9 bg-gray-50 text-gray-500 cursor-not-allowed font-medium"
+                  className="ps-9 bg-surface-soft text-fg-muted cursor-not-allowed font-medium"
                 />
               </div>
             </Field>
@@ -215,7 +205,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100">
+              <div className="w-8 h-8 rounded-lg bg-success-bg flex items-center justify-center text-success-fg border border-success-border/30">
                 <GraduationCap className="w-4 h-4" />
               </div>
               <div>
@@ -236,7 +226,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
                 required
               >
                 <div className="relative">
-                  <span className="absolute start-3 top-2.5 text-gray-400">
+                  <span className="absolute start-3 top-2.5 text-fg-subtle">
                     <ShieldCheck className="w-4 h-4" />
                   </span>
                   <Input
@@ -254,18 +244,24 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
               {/* Default Specialty */}
               <Field label="Primary Clinical Specialty" htmlFor="profile_specialty">
                 <div className="relative">
-                  <span className="absolute start-3 top-2.5 text-gray-400">
+                  <span className="absolute start-3 top-2.5 text-fg-subtle">
                     <Stethoscope className="w-4 h-4" />
                   </span>
                   <select
                     id="profile_specialty"
                     value={defaultSpecialty}
                     onChange={(e) => setDefaultSpecialty(e.target.value)}
-                    className="w-full h-10 ps-9 pe-3 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-900 focus:outline-none focus:border-[#1769E0] focus:ring-1 focus:ring-[#1769E0]"
+                    className="w-full h-10 ps-9 pe-3 rounded-xl border border-border-strong bg-surface text-sm font-medium text-fg focus:outline-none focus:border-accent focus:ring-1 focus:ring-ring"
                   >
-                    <option value="general_physician">General Physician</option>
-                    <option value="dental">Dental</option>
-                    <option value="pediatrics">Pediatrics</option>
+                    {DOCTOR_SPECIALTY_KEYS.map((key) => {
+                      // CLQ-18 D3: an unreleased speciality cannot be newly chosen; the stored one stays selectable.
+                      const offered = enabledSpecialties.includes(key) || key === storedSpecialty;
+                      return (
+                        <option key={key} value={key} disabled={!offered}>
+                          {offered ? specialtyLabel(key) : `${specialtyLabel(key)} (Coming soon)`}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </Field>
@@ -292,13 +288,13 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
 
               {/* Quick Add Chips */}
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] text-gray-500 font-medium me-1">Quick Add:</span>
+                <span className="text-caption text-fg-muted font-medium me-1">Quick Add:</span>
                 {["MBBS", "MD", "MS", "DNB", "BDS", "MDS", "DM", "MCh", "DCH", "DGO"].map((deg) => (
                   <button
                     key={deg}
                     type="button"
                     onClick={() => addDegreeChip(deg)}
-                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-blue-200 text-[#1769E0] hover:bg-blue-50 transition-colors cursor-pointer"
+                    className="px-2 py-0.5 rounded-md text-caption font-semibold bg-surface border border-accent-border text-accent hover:bg-accent-subtle transition-colors cursor-pointer"
                   >
                     +{deg}
                   </button>
@@ -307,18 +303,18 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
             </div>
 
             {/* Prescription Preview Banner */}
-            <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 flex items-start gap-3 text-xs text-gray-600">
-              <Stethoscope className="w-4 h-4 text-[#1769E0] shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-surface-soft border border-border flex items-start gap-3 text-xs text-fg-secondary">
+              <Stethoscope className="w-4 h-4 text-accent shrink-0 mt-0.5" />
               <div>
-                <span className="font-semibold text-gray-800 block">
+                <span className="font-semibold text-fg block">
                   How this appears on patient documents:
                 </span>
-                <span className="text-gray-900 font-medium">
+                <span className="text-fg font-medium">
                   {fullName ? fullName : "Dr. [Your Name]"}
                   {qualifications ? `, ${qualifications}` : ""}
                 </span>
                 {medicalCouncilRegNo && (
-                  <span className="text-gray-500 block">
+                  <span className="text-fg-muted block">
                     Reg No: {medicalCouncilRegNo}
                   </span>
                 )}
@@ -333,7 +329,7 @@ export function UserProfileForm({ user, membership, clinicName }: UserProfileFor
         <Button
           type="submit"
           disabled={isPending}
-          className="h-11 px-6 rounded-xl bg-[#1769E0] text-white hover:bg-[#155cc0] font-semibold text-sm shadow-theme-xs cursor-pointer flex items-center gap-2"
+          className="h-11 px-6 rounded-xl bg-accent text-fg-on-accent hover:bg-accent-hover font-semibold text-sm shadow-theme-xs cursor-pointer flex items-center gap-2"
         >
           <Save className="w-4 h-4" />
           <span>{isPending ? "Saving Profile..." : "Save Profile Settings"}</span>

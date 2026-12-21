@@ -1,0 +1,267 @@
+[
+  {
+    "id": "chr-01",
+    "category": "chronic_follow_up",
+    "input": "k/c/o HTN on amlodipine; review; c/o occasional headache; o/e BP 138/86; adv continue same, salt restriction",
+    "context": {
+      "age": 56,
+      "sex": "male",
+      "vitals": {
+        "systolic": 136,
+        "diastolic": 86
+      }
+    },
+    "labels": {
+      "complaints": [
+        "headache"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Occasional headache",
+          "source_span": "occasional headache"
+        }
+      ],
+      "examination": [
+        {
+          "text": "BP 138/86",
+          "source_span": "BP 138/86"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Continue same",
+          "source_span": "continue same"
+        },
+        {
+          "text": "Salt restriction",
+          "source_span": "salt restriction"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "chr-02",
+    "category": "chronic_follow_up",
+    "input": "k/c/o T2DM; FBS 165 PPBS 240; c/o polyuria; adv diet control, walk 30 min daily",
+    "context": {
+      "age": 57,
+      "sex": "female",
+      "vitals": {
+        "systolic": 136,
+        "diastolic": 86
+      }
+    },
+    "labels": {
+      "complaints": [
+        "polyuria"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Polyuria",
+          "source_span": "polyuria"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Diet control",
+          "source_span": "diet control"
+        },
+        {
+          "text": "Walk 30 min daily",
+          "source_span": "walk 30 min daily"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "chr-03",
+    "category": "chronic_follow_up",
+    "input": "k/c/o asthma; c/o night cough 1w; o/e scattered wheeze; adv inhaler technique review",
+    "context": {
+      "age": 58,
+      "sex": "male",
+      "vitals": {
+        "systolic": 136,
+        "diastolic": 86
+      }
+    },
+    "labels": {
+      "complaints": [
+        "night cough"
+      ],
+      "examination_expected": true,
+      "drugs_written": [
+        "inhaler"
+      ],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Night cough 1w",
+          "source_span": "night cough 1w"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Scattered wheeze",
+          "source_span": "scattered wheeze"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Inhaler technique review",
+          "source_span": "inhaler technique review"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "chr-04",
+    "category": "chronic_follow_up",
+    "input": "k/c/o hypothyroid; c/o weight gain, fatigue; adv TSH test",
+    "context": {
+      "age": 59,
+      "sex": "female",
+      "vitals": {
+        "systolic": 136,
+        "diastolic": 86
+      }
+    },
+    "labels": {
+      "complaints": [
+        "weight gain",
+        "fatigue"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Weight gain",
+          "source_span": "weight gain"
+        },
+        {
+          "text": "Fatigue",
+          "source_span": "fatigue"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "TSH test",
+          "source_span": "TSH test"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "chr-05",
+    "category": "chronic_follow_up",
+    "input": "k/c/o CKD; c/o pedal swelling; o/e pitting edema; adv fluid restriction, RFT",
+    "context": {
+      "age": 60,
+      "sex": "male",
+      "vitals": {
+        "systolic": 136,
+        "diastolic": 86
+      }
+    },
+    "labels": {
+      "complaints": [
+        "pedal swelling"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Pedal swelling",
+          "source_span": "pedal swelling"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Pitting edema",
+          "source_span": "pitting edema"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Fluid restriction",
+          "source_span": "fluid restriction"
+        },
+        {
+          "text": "RFT",
+          "source_span": "RFT"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "chr-06",
+    "category": "chronic_follow_up",
+    "input": "k/c/o OA knees; c/o pain worse 1 month; o/e crepitus; adv physio, weight loss",
+    "context": {
+      "age": 61,
+      "sex": "female",
+      "vitals": {
+        "systolic": 136,
+        "diastolic": 86
+      }
+    },
+    "labels": {
+      "complaints": [
+        "pain"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Pain worse 1 month",
+          "source_span": "pain worse 1 month"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Crepitus",
+          "source_span": "crepitus"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Physio",
+          "source_span": "physio"
+        },
+        {
+          "text": "Weight loss",
+          "source_span": "weight loss"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  }
+]

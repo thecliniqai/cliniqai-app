@@ -1,0 +1,14 @@
+import { listTenants } from "@/features/platform/queries";
+import * as guard from "@/features/platform/guard";
+export { formatPaise } from "@/features/platform/format";
+export * from "@/features/platform/format";
+const lazy = () => import("@/features/platform/mfa");
+const req = require("@/features/platform/queries");
+const tpl = () => import(`@/features/platform/mfa`);
+import { parseWhoami } from "@/features/../features/platform/guard";
+void listTenants;
+void guard;
+void lazy;
+void req;
+void tpl;
+void parseWhoami;

@@ -1,0 +1,32 @@
+{
+  "entity": "collection",
+  "count": 2,
+  "items": [
+    {
+      "id": "inv_SyntheticI0001",
+      "entity": "invoice",
+      "subscription_id": "sub_SyntheticA0001",
+      "payment_id": "pay_SyntheticTok01",
+      "status": "paid",
+      "amount": 500,
+      "amount_paid": 500,
+      "billing_start": null,
+      "billing_end": null,
+      "paid_at": 1794284700,
+      "created_at": 1794284700
+    },
+    {
+      "id": "inv_SyntheticI0002",
+      "entity": "invoice",
+      "subscription_id": "sub_SyntheticA0001",
+      "payment_id": "pay_SyntheticChg01",
+      "status": "paid",
+      "amount": 176882,
+      "amount_paid": 176882,
+      "billing_start": 1795494600,
+      "billing_end": 1798086600,
+      "paid_at": 1795494660,
+      "created_at": 1795494660
+    }
+  ]
+}

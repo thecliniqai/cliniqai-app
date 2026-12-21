@@ -1,0 +1,2 @@
+[{"function":"private.ret_clinical_files_horizon","issues":[{"level":"error","message":"relation \"ret_batch\" does not exist","sqlState":"42P01"}]},
+ {"function":"public.broken","issues":[{"level":"error","message":"column \"x\" does not exist","sqlState":"42703"}]}]

@@ -1,0 +1,15 @@
+# Semgrep scan scope (V2-14 14-02). The rule fixtures are scanned only by `semgrep --test` (CI security job).
+:include .gitignore
+node_modules/
+.next/
+coverage/
+playwright-report/
+test-results/
+lint-fixtures/
+# V2-14 F-7: the vendored community packs are rule definitions (their secrets patterns match themselves), not code.
+semgrep/vendor/
+docs/
+.planning/
+types/database.ts
+supabase/seed-data/
+*.min.js

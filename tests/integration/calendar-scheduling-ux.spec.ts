@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { checkSlotAvailability, bookAppointment } from "@/features/visits/scheduling";
-import { confirmAppointment } from "@/features/visits/actions";
+import { checkSlotAvailability } from "@/features/visits/scheduling-service";
+import { mockCtx } from "../helpers/context";
 import { formatDoctorDisplayName } from "@/features/staff/formatters";
 import { DoctorWeeklySchedule } from "@/lib/db/types";
 
@@ -30,26 +30,37 @@ function createMockSupabase(overrides?: {
   const insertedVisits = overrides?.insertedVisits || [];
 
   return {
+    // The user-path audit row goes through public.log_audit (V2-05 05-02c).
+    rpc: async () => ({ data: 1, error: null }),
     from: (table: string) => {
       if (table === "memberships") {
-        return {
-          select: () => ({
-            eq: () => ({
-              eq: () => ({
-                maybeSingle: async () => ({
-                  data: {
-                    id: "mem-doc-1",
-                    user_id: "22222222-2222-4222-8222-222222222222",
-                    tenant_id: "tenant-100",
-                    role: "doctor",
-                    default_slot_duration_minutes: 45,
-                    availability_schedule: mockSchedule,
-                  },
-                }),
-              }),
-            }),
-          }),
+        // Any chain of eq filters (tenant, user and, since V2-05 05-05, status = 'active') ends in maybeSingle.
+        const member = {
+          id: "mem-doc-1",
+          user_id: "22222222-2222-4222-8222-222222222222",
+          tenant_id: "tenant-100",
+          role: "doctor",
+          status: "active",
+          default_slot_duration_minutes: 45,
+          availability_schedule: mockSchedule,
         };
+        const chain: { eq: () => typeof chain; maybeSingle: () => Promise<{ data: typeof member }> } = {
+          eq: () => chain,
+          maybeSingle: async () => ({ data: member }),
+        };
+        return { select: () => chain };
+      }
+      if (table === "patients") {
+        // createVisit checks the patient is an active patient of the caller's clinic (P0-13, lib/auth/tenant-refs.ts):
+        // any chain of eq/is filters ends in maybeSingle/single.
+        const patient = { id: "11111111-1111-4111-8111-111111111111" };
+        const filters: Record<string, unknown> = {
+          eq: () => filters,
+          is: () => filters,
+          maybeSingle: async () => ({ data: patient, error: null }),
+          single: async () => ({ data: patient, error: null }),
+        };
+        return { select: () => filters };
       }
       if (table === "schedule_blocks") {
         return {
@@ -67,25 +78,31 @@ function createMockSupabase(overrides?: {
       if (table === "visits") {
         return {
           select: () => ({
-            eq: (col: string, val: string) => ({
-              single: async () => ({
-                data: existingVisits.find((v) => v.id === val) || null,
-                error: null,
-              }),
-              eq: () => ({
-                gte: () => ({
-                  lte: () => ({
-                    not: async () => ({ data: existingVisits, error: null }),
+            eq: (col: string, val: string) => {
+              const byId = async () => ({ data: existingVisits.find((v) => v.id === val) || null, error: null });
+              return {
+                single: byId,
+                // By id: the services also filter on the caller's clinic (AR-M2b); the slot query filters on the doctor.
+                eq: () => ({
+                  single: byId,
+                  gte: () => ({
+                    lt: () => ({
+                      not: async () => ({ data: existingVisits, error: null }),
+                    }),
                   }),
                 }),
-              }),
-            }),
+              };
+            },
           }),
           update: (payload: any) => ({
-            eq: async (col: string, val: string) => {
-              const target = existingVisits.find((v) => v.id === val);
-              if (target) Object.assign(target, payload);
-              return { error: null };
+            eq: (col: string, val: string) => {
+              const apply = () => {
+                const target = existingVisits.find((v) => v.id === val);
+                if (target) Object.assign(target, payload);
+                return { error: null };
+              };
+              // Awaited directly, or after a further `.eq("tenant_id", …)`.
+              return { then: (resolve: (r: { error: null }) => unknown) => resolve(apply()), eq: async () => apply() };
             },
           }),
           insert: (payload: any) => {
@@ -144,11 +161,10 @@ describe("Calendar & Scheduling UX Integration (REQ-appointment-booking)", () =>
 
       // Monday 2026-10-19 at 09:30 IST = 04:00 UTC
       const res = await checkSlotAvailability(
+        mockCtx(mockClient, mockSession),
         "22222222-2222-4222-8222-222222222222",
         "2026-10-19T04:00:00.000Z",
-        15,
-        mockClient,
-        mockSession
+        15
       );
 
       expect(res.available).toBe(true);
@@ -160,11 +176,10 @@ describe("Calendar & Scheduling UX Integration (REQ-appointment-booking)", () =>
 
       // Monday 2026-10-19 at 18:30 IST = 13:00 UTC
       const res = await checkSlotAvailability(
+        mockCtx(mockClient, mockSession),
         "22222222-2222-4222-8222-222222222222",
         "2026-10-19T13:00:00.000Z",
-        15,
-        mockClient,
-        mockSession
+        15
       );
 
       expect(res.available).toBe(true);
@@ -176,11 +191,10 @@ describe("Calendar & Scheduling UX Integration (REQ-appointment-booking)", () =>
 
       // Monday 2026-10-19 at 14:30 IST = 09:00 UTC
       const res = await checkSlotAvailability(
+        mockCtx(mockClient, mockSession),
         "22222222-2222-4222-8222-222222222222",
         "2026-10-19T09:00:00.000Z",
-        15,
-        mockClient,
-        mockSession
+        15
       );
 
       expect(res.available).toBe(false);
@@ -206,11 +220,10 @@ describe("Calendar & Scheduling UX Integration (REQ-appointment-booking)", () =>
 
       // Attempting to book at 05:00 UTC (10:30 IST, within the 10:00–10:45 window)
       const res = await checkSlotAvailability(
+        mockCtx(mockClient, mockSession),
         "22222222-2222-4222-8222-222222222222",
         "2026-10-19T05:00:00.000Z",
-        15,
-        mockClient,
-        mockSession
+        15
       );
 
       expect(res.available).toBe(false);
@@ -233,171 +246,23 @@ describe("Calendar & Scheduling UX Integration (REQ-appointment-booking)", () =>
 
       // Slot at 05:15 UTC (10:45 IST, after the 45-min appointment ends)
       const res = await checkSlotAvailability(
+        mockCtx(mockClient, mockSession),
         "22222222-2222-4222-8222-222222222222",
         "2026-10-19T05:15:00.000Z",
-        15,
-        mockClient,
-        mockSession
+        15
       );
 
       expect(res.available).toBe(true);
     });
   });
 
-  describe("4. Soft-Block Emergency Override Workflow (T-03.3-06)", () => {
-    it("rejects booking during off-duty slot without override flag", async () => {
-      const mockClient = createMockSupabase();
-
-      const bookResult = await bookAppointment(
-        {
-          patient_id: "11111111-1111-4111-8111-111111111111",
-          doctor_id: "22222222-2222-4222-8222-222222222222",
-          scheduled_at: "2026-10-19T09:00:00.000Z", // 2:30 PM IST off-duty break
-          estimated_duration_minutes: 15,
-          reason_for_visit: "Regular checkup",
-          is_overbooked: false,
-          override_off_duty: false,
-        },
-        mockClient,
-        mockSession
-      );
-
-      expect(bookResult.success).toBe(false);
-      if (!bookResult.success) {
-        expect(bookResult.conflict).toBe(true);
-        expect(bookResult.isOffDuty).toBe(true);
-      }
-    });
-
-    it("successfully creates appointment when emergency override is confirmed with justification", async () => {
-      const insertedVisits: any[] = [];
-      const mockClient = createMockSupabase({ insertedVisits });
-
-      const bookResult = await bookAppointment(
-        {
-          patient_id: "11111111-1111-4111-8111-111111111111",
-          doctor_id: "22222222-2222-4222-8222-222222222222",
-          scheduled_at: "2026-10-19T09:00:00.000Z", // 2:30 PM IST off-duty break
-          estimated_duration_minutes: 15,
-          reason_for_visit: "[EMERGENCY OVERRIDE] Severe acute trauma approved by Dr.",
-          is_overbooked: true,
-          override_off_duty: true,
-        },
-        mockClient,
-        mockSession
-      );
-
-      expect(bookResult.success).toBe(true);
-      expect(insertedVisits.length).toBe(1);
-      expect(insertedVisits[0].is_overbooked).toBe(true);
-      expect(insertedVisits[0].reason_for_visit).toContain("[EMERGENCY OVERRIDE]");
-    });
-
-    it("successfully books when overriding a doctor schedule block for an emergency", async () => {
-      const scheduleBlocks = [
-        {
-          id: "block-ot-1",
-          tenant_id: "tenant-100",
-          doctor_id: "22222222-2222-4222-8222-222222222222",
-          start_time: "2026-10-19T04:00:00.000Z", // 09:30 IST
-          end_time: "2026-10-19T06:00:00.000Z",   // 11:30 IST
-          reason: "In Operation Theatre",
-          all_day: false,
-        },
-      ];
-
-      const insertedVisits: any[] = [];
-      const mockClient = createMockSupabase({ scheduleBlocks, insertedVisits });
-
-      // First try without override -> should be blocked
-      const blockedRes = await bookAppointment(
-        {
-          patient_id: "11111111-1111-4111-8111-111111111111",
-          doctor_id: "22222222-2222-4222-8222-222222222222",
-          scheduled_at: "2026-10-19T04:30:00.000Z", // 10:00 IST (during OT block)
-          estimated_duration_minutes: 15,
-          override_block: false,
-        },
-        mockClient,
-        mockSession
-      );
-
-      expect(blockedRes.success).toBe(false);
-      if (!blockedRes.success) {
-        expect(blockedRes.isBlocked).toBe(true);
-        expect(blockedRes.error).toContain("In Operation Theatre");
-      }
-
-      // Second try with emergency override -> succeeds
-      const overrideRes = await bookAppointment(
-        {
-          patient_id: "11111111-1111-4111-8111-111111111111",
-          doctor_id: "22222222-2222-4222-8222-222222222222",
-          scheduled_at: "2026-10-19T04:30:00.000Z",
-          estimated_duration_minutes: 15,
-          reason_for_visit: "[EMERGENCY OVERRIDE] Patient in ICU needing immediate consult",
-          is_overbooked: true,
-          override_block: true,
-        },
-        mockClient,
-        mockSession
-      );
-
-      expect(overrideRes.success).toBe(true);
-      expect(insertedVisits.length).toBe(1);
-    });
-  });
+  // 4. Soft-block emergency overrides (T-03.3-06): the off-duty and block checks and their overrides run inside the
+  // register_and_book command since V2-07 07-03, so they are proven against the real database in
+  // tests/visits/register-and-book-rpc.spec.ts (SLOT_OFF_DUTY, SLOT_BLOCKED, p_override_off_duty, p_override_block).
 
   describe("5. Soft-Book & Manual Appointment Confirmation (Soft-Book / Confirmed State Transition)", () => {
-    it("transitions booked visit to confirmed with staff metadata and audit trail", async () => {
-      const existingVisits = [
-        {
-          id: "v-soft-book-1",
-          tenant_id: "tenant-100",
-          patient_id: "11111111-1111-4111-8111-111111111111",
-          doctor_id: "22222222-2222-4222-8222-222222222222",
-          status: "booked",
-          scheduled_at: "2026-10-19T04:30:00.000Z",
-          metadata: {},
-        },
-      ];
-
-      const mockClient = createMockSupabase({ existingVisits });
-
-      const confirmRes = await confirmAppointment(
-        "v-soft-book-1",
-        mockClient,
-        mockSession
-      );
-
-      expect(confirmRes.success).toBe(true);
-      expect(existingVisits[0].status).toBe("confirmed");
-      expect(existingVisits[0].metadata?.clinic_confirmed).toBe(true);
-      expect(existingVisits[0].metadata?.confirmed_via).toBe("staff_calendar");
-    });
-
-    it("rejects confirmation if visit is already cancelled", async () => {
-      const existingVisits = [
-        {
-          id: "v-cancelled-1",
-          tenant_id: "tenant-100",
-          status: "cancelled",
-        },
-      ];
-
-      const mockClient = createMockSupabase({ existingVisits });
-
-      const confirmRes = await confirmAppointment(
-        "v-cancelled-1",
-        mockClient,
-        mockSession
-      );
-
-      expect(confirmRes.success).toBe(false);
-      if (!confirmRes.success) {
-        expect(confirmRes.error).toContain("Cannot confirm a cancelled appointment");
-      }
-    });
+    // The confirmation is the confirm_appointment command since V2-08 08-04a: its status, metadata, audit row and refusals
+    // are proven against the real database in tests/visits/no-show-confirm-rpc.spec.ts.
 
     it("properly normalizes doctor titles without double 'Dr. Dr.' prefixing", () => {
       expect(formatDoctorDisplayName("Dr. Nupur Goel")).toBe("Dr. Nupur Goel");

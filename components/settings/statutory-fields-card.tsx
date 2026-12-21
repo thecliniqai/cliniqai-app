@@ -57,15 +57,15 @@ export function StatutoryFieldsCard({ initialTenant, onSaved }: StatutoryFieldsC
   };
 
   return (
-    <Card className="border border-gray-200 shadow-xs">
+    <Card className="border border-border shadow-xs">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <Building2 className="w-5 h-5 text-[#1769E0]" />
-          <CardTitle className="text-xl font-semibold text-gray-900">
+          <Building2 className="w-5 h-5 text-accent" />
+          <CardTitle className="text-xl font-semibold text-fg">
             Statutory Clinic Registrations & Licenses
           </CardTitle>
         </div>
-        <CardDescription className="text-sm text-gray-500">
+        <CardDescription className="text-sm text-fg-muted">
           Official healthcare establishment and regulatory identification numbers (Optional). Printed
           on official clinic letterheads and e-prescription PDFs when populated.
         </CardDescription>
@@ -77,14 +77,14 @@ export function StatutoryFieldsCard({ initialTenant, onSaved }: StatutoryFieldsC
             <div
               className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs font-medium ${
                 statusMessage.type === "success"
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                  : "bg-rose-50 border-rose-200 text-rose-800"
+                  ? "bg-success-bg border-success-border/30 text-success-fg"
+                  : "bg-danger-bg border-danger-border/30 text-danger-fg"
               }`}
             >
               {statusMessage.type === "success" ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-success-fg shrink-0 mt-0.5" />
               ) : (
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-danger-fg shrink-0 mt-0.5" />
               )}
               <span>{statusMessage.text}</span>
             </div>
@@ -103,7 +103,7 @@ export function StatutoryFieldsCard({ initialTenant, onSaved }: StatutoryFieldsC
                 value={ceaRegNo}
                 onChange={(e) => setCeaRegNo(e.target.value)}
                 placeholder="e.g. CEA-MH-2022-8491"
-                className="uppercase font-mono text-xs"
+                className="uppercase tabular-nums text-xs"
               />
             </Field>
 
@@ -119,7 +119,7 @@ export function StatutoryFieldsCard({ initialTenant, onSaved }: StatutoryFieldsC
                 value={smcRegNo}
                 onChange={(e) => setSmcRegNo(e.target.value)}
                 placeholder="e.g. KMC/CLINIC/2021/049"
-                className="uppercase font-mono text-xs"
+                className="uppercase tabular-nums text-xs"
               />
             </Field>
 
@@ -136,7 +136,7 @@ export function StatutoryFieldsCard({ initialTenant, onSaved }: StatutoryFieldsC
                 value={gstin}
                 onChange={(e) => setGstin(e.target.value.toUpperCase())}
                 placeholder="e.g. 27AAPCU5050M1ZV"
-                className="uppercase font-mono text-xs"
+                className="uppercase tabular-nums text-xs"
               />
             </Field>
 
@@ -152,14 +152,14 @@ export function StatutoryFieldsCard({ initialTenant, onSaved }: StatutoryFieldsC
                 value={drugLicenseNo}
                 onChange={(e) => setDrugLicenseNo(e.target.value)}
                 placeholder="e.g. DL-20B-184920"
-                className="uppercase font-mono text-xs"
+                className="uppercase tabular-nums text-xs"
               />
             </Field>
           </div>
 
           {/* Informational Callout */}
-          <div className="p-3 rounded-xl bg-gray-50 border border-gray-100 flex items-start gap-2.5 text-xs text-gray-600">
-            <Info className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-surface-soft border border-border-subtle flex items-start gap-2.5 text-xs text-fg-secondary">
+            <Info className="w-4 h-4 text-fg-subtle shrink-0 mt-0.5" />
             <span>
               Optional fields. When provided, these details automatically render on official
               prescriptions, receipts, and clinical referral documents.
@@ -171,7 +171,7 @@ export function StatutoryFieldsCard({ initialTenant, onSaved }: StatutoryFieldsC
             <Button
               type="submit"
               disabled={isPending}
-              className="h-10 px-5 rounded-xl bg-[#1769E0] text-white hover:bg-[#155cc0] font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
+              className="h-10 px-5 rounded-xl bg-accent text-fg-on-accent hover:bg-accent-hover font-semibold text-xs shadow-theme-xs cursor-pointer flex items-center gap-2"
             >
               {isPending ? (
                 <>

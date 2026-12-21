@@ -31,7 +31,6 @@ export function useNotifications(pollIntervalMs = 30000) {
 
   const fetchList = useCallback(async (category: FilterCategory) => {
     try {
-      setLoading(true);
       const res = await getInAppNotifications({
         category: category === "all" ? undefined : category,
         limit: 50,
@@ -50,10 +49,27 @@ export function useNotifications(pollIntervalMs = 30000) {
     await Promise.all([fetchCount(), fetchList(activeCategory)]);
   }, [fetchCount, fetchList, activeCategory]);
 
-  // Initial load
+  // Initial load: the answers are applied in the promise callbacks, so the effect itself sets no state (11-06, the V2-11
+  // React Compiler waiver removed). A category change fetches through selectCategory (an event).
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    let live = true;
+    getUnreadNotificationCount()
+      .then((res) => {
+        if (live && res.success) setUnreadCount(res.count);
+      })
+      .catch(() => undefined);
+    getInAppNotifications({ limit: 50 }) // the first category is "all"
+      .then((res) => {
+        if (live && res.success) setNotifications(res.notifications);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Periodic polling for unread count
   useEffect(() => {
@@ -65,8 +81,11 @@ export function useNotifications(pollIntervalMs = 30000) {
   }, [pollIntervalMs, fetchCount]);
 
   // When active category tab changes, fetch matching notifications
+  // `loading` is set here (an event), not inside fetchList: the mount effect then sets no state synchronously (11-06,
+  // the V2-11 React Compiler waiver removed; `loading` starts true for the first load).
   const selectCategory = useCallback((cat: FilterCategory) => {
     setActiveCategory(cat);
+    setLoading(true);
     fetchList(cat);
   }, [fetchList]);
 

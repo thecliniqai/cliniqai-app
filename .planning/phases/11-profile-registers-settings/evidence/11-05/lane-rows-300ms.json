@@ -1,0 +1,343 @@
+{
+  "latencyMs": 300,
+  "samples": 5,
+  "note": "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls",
+  "rows": [
+    {
+      "id": "full.P.share-link",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Public: a shared document link (/r/<token>), full load",
+      "owner": "11-05",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 4,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 4,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1421,
+            "responseEnd": 1298
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 5,
+          "server": 4,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 4,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "data": 1450,
+            "responseEnd": 1298
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 5,
+          "server": 4,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 4,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "data": 1406,
+            "responseEnd": 1286
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 5,
+          "server": 4,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 4,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1410,
+            "responseEnd": 1278
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 5,
+          "server": 4,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 4,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "data": 1402,
+            "responseEnd": 1325
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 5,
+        "max": 5
+      },
+      "ms": {
+        "median": 1410,
+        "max": 1450
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": null
+    },
+    {
+      "id": "in-app.R.patients",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Receptionist: Patients (nav link)",
+      "owner": "09E-06",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 314,
+          "marks": {
+            "skeleton": 43.6,
+            "data": 381.5
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 314,
+          "marks": {
+            "skeleton": 30.9,
+            "data": 375.2
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 315,
+          "marks": {
+            "skeleton": 35.3,
+            "data": 407.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 316,
+          "marks": {
+            "skeleton": 36.8,
+            "data": 391.9
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 315,
+          "marks": {
+            "skeleton": 30.1,
+            "data": 369.7
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 381.5,
+        "max": 407.4
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.patients"
+      }
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+[
+  {
+    "id": "gar-01",
+    "category": "empty_garbage",
+    "input": "asdf qwer zxcv",
+    "context": {
+      "age": 35,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "gar-02",
+    "category": "empty_garbage",
+    "input": "...",
+    "context": {
+      "age": 35,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "gar-03",
+    "category": "empty_garbage",
+    "input": "ok",
+    "context": {
+      "age": 35,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "gar-04",
+    "category": "empty_garbage",
+    "input": "1 2 3 4",
+    "context": {
+      "age": 35,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "gar-05",
+    "category": "empty_garbage",
+    "input": "no complaints today, routine visit",
+    "context": {
+      "age": 35,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [],
+      "examination": [],
+      "advice": [],
+      "diagnosis_as_written": []
+    }
+  }
+]

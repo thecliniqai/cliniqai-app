@@ -1,0 +1,274 @@
+[
+  {
+    "id": "ped-01",
+    "category": "paediatric",
+    "input": "c/o fever 2d, not feeding well; o/e ears normal, chest clear; adv syp PCM SOS, fluids",
+    "context": {
+      "age": "2 years",
+      "sex": "male",
+      "vitals": {
+        "weight": 11,
+        "temperature": 100.2
+      }
+    },
+    "labels": {
+      "complaints": [
+        "fever",
+        "feeding"
+      ],
+      "examination_expected": true,
+      "drugs_written": [
+        "pcm"
+      ],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Fever 2d",
+          "source_span": "fever 2d"
+        },
+        {
+          "text": "Not feeding well",
+          "source_span": "not feeding well"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Ears normal",
+          "source_span": "ears normal"
+        },
+        {
+          "text": "Chest clear",
+          "source_span": "chest clear"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Syp PCM if needed",
+          "source_span": "syp PCM SOS"
+        },
+        {
+          "text": "Fluids",
+          "source_span": "fluids"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "ped-02",
+    "category": "paediatric",
+    "input": "c/o loose stools 4/day x2d; o/e alert, no dehydration; adv ORS after each stool, zinc",
+    "context": {
+      "age": "3 years",
+      "sex": "female",
+      "vitals": {
+        "weight": 12,
+        "temperature": 100.2
+      }
+    },
+    "labels": {
+      "complaints": [
+        "loose stools"
+      ],
+      "examination_expected": true,
+      "drugs_written": [
+        "zinc"
+      ],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Loose stools 4/day for 2 days",
+          "source_span": "loose stools 4/day x2d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Alert, no dehydration",
+          "source_span": "alert, no dehydration"
+        }
+      ],
+      "advice": [
+        {
+          "text": "ORS after each stool",
+          "source_span": "ORS after each stool"
+        },
+        {
+          "text": "Zinc",
+          "source_span": "zinc"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "ped-03",
+    "category": "paediatric",
+    "input": "c/o cough cold 3d; o/e mild wheeze; adv nebulisation review",
+    "context": {
+      "age": "4 years",
+      "sex": "male",
+      "vitals": {
+        "weight": 13,
+        "temperature": 100.2
+      }
+    },
+    "labels": {
+      "complaints": [
+        "cough"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Cough cold 3d",
+          "source_span": "cough cold 3d"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Mild wheeze",
+          "source_span": "mild wheeze"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Nebulisation review",
+          "source_span": "nebulisation review"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "ped-04",
+    "category": "paediatric",
+    "input": "c/o rash after fever; o/e maculopapular rash; adv review if spreading",
+    "context": {
+      "age": "5 years",
+      "sex": "female",
+      "vitals": {
+        "weight": 14,
+        "temperature": 100.2
+      }
+    },
+    "labels": {
+      "complaints": [
+        "rash"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Rash after fever",
+          "source_span": "rash after fever"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Maculopapular rash",
+          "source_span": "maculopapular rash"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Review if spreading",
+          "source_span": "review if spreading"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "ped-05",
+    "category": "paediatric",
+    "input": "c/o ear discharge 1w; o/e left ear discharge; adv keep dry",
+    "context": {
+      "age": "6 years",
+      "sex": "male",
+      "vitals": {
+        "weight": 15,
+        "temperature": 100.2
+      }
+    },
+    "labels": {
+      "complaints": [
+        "ear discharge"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Ear discharge 1w",
+          "source_span": "ear discharge 1w"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Left ear discharge",
+          "source_span": "left ear discharge"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Keep dry",
+          "source_span": "keep dry"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "ped-06",
+    "category": "paediatric",
+    "input": "growth review; c/o picky eating; adv balanced diet, growth chart in 3 months",
+    "context": {
+      "age": "7 years",
+      "sex": "female",
+      "vitals": {
+        "weight": 16,
+        "temperature": 100.2
+      }
+    },
+    "labels": {
+      "complaints": [
+        "picky eating"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Picky eating",
+          "source_span": "picky eating"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Balanced diet",
+          "source_span": "balanced diet"
+        },
+        {
+          "text": "Growth chart in 3 months",
+          "source_span": "growth chart in 3 months"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  }
+]

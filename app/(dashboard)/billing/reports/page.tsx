@@ -1,24 +1,30 @@
 import React from "react";
 import { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/permissions/guards";
 import { getDailyCollectionReport } from "@/features/billing/reports-actions";
 import { CollectionReportsView } from "@/components/billing/collection-reports-view";
+import { redirectRefusedPage, withPageAuth } from "@/lib/auth/page";
+import { ChangedElsewhere } from "@/components/shell/changed-elsewhere";
 
 export const metadata: Metadata = {
-  title: "Billing & Financial Reports | ClinicOS",
+  title: "Billing & Financial Reports",
   description: "Daily collection register, payment breakdown, and financial reports.",
 };
 
-export default async function BillingReportsPage() {
+async function BillingReportsPage() {
+  let session;
   try {
-    await requirePermission("billing:view");
-  } catch {
-    redirect("/");
+    session = await requirePermission("billing:view");
+  } catch (err) {
+    return redirectRefusedPage(err);
   }
 
-  const todayStr = new Date().toISOString().split("T")[0];
-  const reportResult = await getDailyCollectionReport(todayStr, todayStr);
+  // V2-10 10-05: one read (public.billing_collections): the clinic's today (two empty dates: the database reads the clinic's zone), the rows, the totals
+  // and the clinic versions of the same statement, the exact basis of the changed-elsewhere notice (R-9, R-18).
+  void session;
+  const reportResult = await getDailyCollectionReport("", "");
+  const basis = reportResult.success ? reportResult.data.versions : null;
+  const todayStr = reportResult.success ? reportResult.data.dateRange.start : "";
 
   const initialData = reportResult.success
     ? reportResult.data
@@ -35,11 +41,18 @@ export default async function BillingReportsPage() {
           outstandingReceivables: 0,
         },
         payments: [],
+        listing: { listed: 0, total: 0, truncated: false },
       };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+    // 06-09e (design review L11): the shell's <main> already pads the page (16 / 24 / 32 px); a second padding here
+    // started the content 32 px in on phones.
+    <div className="max-w-7xl mx-auto space-y-4">
+      <ChangedElsewhere domains={["billing"]} basis={basis ?? undefined} />
       <CollectionReportsView initialData={initialData} />
     </div>
   );
 }
+
+// A missing or revoked session in the loader redirects to /login (V2-05 05-11c), never a server error.
+export default withPageAuth(BillingReportsPage);

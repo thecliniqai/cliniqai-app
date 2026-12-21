@@ -1,19 +1,23 @@
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll } from "vitest";
+import { DEFAULT_CLINIC_TZ, todayInTz } from "@/lib/datetime";
 import { seedTenantWithOwner } from "../helpers/tenants";
-import { createVisit } from "@/features/visits/actions";
+import { createVisit } from "../helpers/seed-visit";
 import {
   createVisitInvoice,
   recordPayment,
   getInvoiceReceiptPdfSignedUrl,
-} from "@/features/billing/actions";
+} from "@/features/billing/service";
 import {
   generateAndArchiveReceiptPdf,
 } from "@/features/billing/pdf/generator";
 import { ReceiptPdfPayload } from "@/features/billing/pdf/receipt-document";
 import {
   getDailyCollectionReport,
-} from "@/features/billing/reports-actions";
-import { formatCollectionReportCsv } from "@/features/billing/csv-utils";
+} from "@/features/billing/reports-service";
+import { ctxFor } from "../helpers/context";
+import { signedUrlLifetimeSeconds } from "../helpers/signed-url";
+import { getAdminClient } from "../helpers/supabase-admin";
 
 describe("Payment Receipts & Financial Collection Reports Integration (REQ-billing-invoicing, REQ-multi-tenancy)", () => {
   let tenantA: Awaited<ReturnType<typeof seedTenantWithOwner>>;
@@ -29,7 +33,7 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
     tenantB = await seedTenantWithOwner("Fortis Health Center");
 
     // 1. Create Patient in Tenant A
-    const { data: pA, error: pAErr } = await tenantA.client
+    const { data: pA, error: pAErr } = await getAdminClient()
       .from("patients")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -48,6 +52,7 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
 
     // 2. Create Visit 1
     const v1 = await createVisit(
+      ctxFor(tenantA),
       {
         patient_id: patientAId,
         doctor_id: tenantA.userId,
@@ -55,15 +60,14 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
         reason_for_visit: "General health checkup",
         estimated_duration_minutes: 15,
         is_overbooked: false,
-      },
-      tenantA.client,
-      sessionA
+      }
     );
     if (!v1.success) throw new Error(`Failed to create visit 1: ${v1.error}`);
     visitA1Id = v1.visitId;
 
     // 3. Create Visit 2
     const v2 = await createVisit(
+      ctxFor(tenantA),
       {
         patient_id: patientAId,
         doctor_id: tenantA.userId,
@@ -71,15 +75,14 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
         reason_for_visit: "Follow-up consultation",
         estimated_duration_minutes: 15,
         is_overbooked: false,
-      },
-      tenantA.client,
-      sessionA
+      }
     );
     if (!v2.success) throw new Error(`Failed to create visit 2: ${v2.error}`);
     visitA2Id = v2.visitId;
 
     // 4. Create Invoice 1: Total ₹700 (Consultation ₹500 + Dressing ₹200)
     const inv1 = await createVisitInvoice(
+      ctxFor(tenantA),
       {
         visit_id: visitA1Id,
         patient_id: patientAId,
@@ -99,15 +102,15 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
         ],
         discount: 0,
         tax: 0,
-      },
-      tenantA.client,
-      sessionA
+        client_request_id: randomUUID(),
+      }
     );
     if (!inv1.success) throw new Error(`Failed to create invoice 1: ${inv1.error}`);
     invoiceA1Id = inv1.invoice.id;
 
     // 5. Create Invoice 2: Total ₹350
     const inv2 = await createVisitInvoice(
+      ctxFor(tenantA),
       {
         visit_id: visitA2Id,
         patient_id: patientAId,
@@ -121,9 +124,8 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
         ],
         discount: 0,
         tax: 0,
-      },
-      tenantA.client,
-      sessionA
+        client_request_id: randomUUID(),
+      }
     );
     if (!inv2.success) throw new Error(`Failed to create invoice 2: ${inv2.error}`);
     invoiceA2Id = inv2.invoice.id;
@@ -131,36 +133,33 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
     // 6. Record payments:
     // Invoice 1: Cash ₹400 + Card ₹300 = ₹700 (Paid)
     await recordPayment(
+      ctxFor(tenantA),
       {
         invoice_id: invoiceA1Id,
         amount: 400,
         payment_method: "cash",
         reference_number: "CSH-001",
-      },
-      tenantA.client,
-      sessionA
+      }
     );
     await recordPayment(
+      ctxFor(tenantA),
       {
         invoice_id: invoiceA1Id,
         amount: 300,
         payment_method: "card",
         reference_number: "POS-7890",
-      },
-      tenantA.client,
-      sessionA
+      }
     );
 
     // Invoice 2: UPI ₹350 = ₹350 (Paid)
     await recordPayment(
+      ctxFor(tenantA),
       {
         invoice_id: invoiceA2Id,
         amount: 350,
         payment_method: "upi",
         reference_number: "UPI-456789123",
-      },
-      tenantA.client,
-      sessionA
+      }
     );
   });
 
@@ -230,7 +229,7 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
     };
 
     const sessionA = { userId: tenantA.userId, tenantId: tenantA.tenantId };
-    const result = await generateAndArchiveReceiptPdf(payload, tenantA.client, sessionA);
+    const result = await generateAndArchiveReceiptPdf(ctxFor(tenantA), payload);
 
     expect(result.buffer).toBeDefined();
     expect(result.buffer.length).toBeGreaterThan(1000);
@@ -238,25 +237,29 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
     const magic = result.buffer.toString("ascii", 0, 5);
     expect(magic).toBe("%PDF-");
     expect(result.signedUrl).toBeTruthy();
+    // 06-09b (N-1): a 5-minute view link (was one hour).
+    expect(signedUrlLifetimeSeconds(result.signedUrl)).toBe(300);
     expect(result.storagePath).toContain(tenantA.tenantId);
   });
 
   it("2. Retrieves signed receipt URL via Server Action with invoice details", async () => {
     const sessionA = { userId: tenantA.userId, tenantId: tenantA.tenantId };
-    const res = await getInvoiceReceiptPdfSignedUrl(invoiceA1Id, tenantA.client, sessionA);
+    const res = await getInvoiceReceiptPdfSignedUrl(ctxFor(tenantA), invoiceA1Id);
 
     expect(res.success).toBe(true);
     if (!res.success) return;
 
     expect(res.signedUrl).toBeTruthy();
-    expect(res.invoiceNumber).toMatch(/^INV-/);
+    expect(signedUrlLifetimeSeconds(res.signedUrl)).toBe(300);
+    expect(res.invoiceNumber).toMatch(/^INV\/\d{4}-\d{2}\/\d{5}$/);
   });
 
   it("3. Aggregates daily collection metrics with Cash, UPI, and Card breakdowns", async () => {
     const sessionA = { userId: tenantA.userId, tenantId: tenantA.tenantId };
-    const todayStr = new Date().toISOString().split("T")[0];
+    // The clinic date in the tenant zone (default Asia/Kolkata), as the service computes it (V2-03 03-05).
+    const todayStr = todayInTz(DEFAULT_CLINIC_TZ);
 
-    const reportRes = await getDailyCollectionReport(todayStr, todayStr, tenantA.client, sessionA);
+    const reportRes = await getDailyCollectionReport(ctxFor(tenantA), todayStr, todayStr);
 
     expect(reportRes.success).toBe(true);
     if (!reportRes.success) return;
@@ -270,27 +273,23 @@ describe("Payment Receipts & Financial Collection Reports Integration (REQ-billi
     expect(data.summary.paymentsCount).toBe(3);
     expect(data.summary.outstandingReceivables).toBe(0);
 
-    // Verify CSV export formatting
-    const csv = formatCollectionReportCsv(data);
-    expect(csv).toContain("Date & Time,Invoice #,Patient Name");
-    expect(csv).toContain("Karan Johar");
-    expect(csv).toContain("1050.00");
-    expect(csv).toContain("Total Cash Received,400.00");
-    expect(csv).toContain("Total UPI Received,350.00");
-    expect(csv).toContain("Total Card Received,300.00");
+    // V2-10 10-06: the page lists every movement of a short range (the CSV is the server's export, tests/billing/collections-db.spec.ts), and no phone.
+    expect(data.listing).toEqual({ listed: 3, total: 3, truncated: false });
+    expect(data.payments.map((p) => p.patient_name)).toContain("Karan Johar");
+    expect(data.payments.every((p) => !("patient_phone" in p))).toBe(true);
   });
 
   it("4. Blocks cross-tenant receipt access and ensures strict financial reporting isolation", async () => {
     const sessionB = { userId: tenantB.userId, tenantId: tenantB.tenantId };
 
     // Tenant B attempts to fetch Tenant A's invoice receipt
-    const crossRes = await getInvoiceReceiptPdfSignedUrl(invoiceA1Id, tenantB.client, sessionB);
-    expect(crossRes.success).toBe(false);
-    expect(crossRes.error).toContain("access denied");
+    const crossRes = await getInvoiceReceiptPdfSignedUrl(ctxFor(tenantB), invoiceA1Id);
+    expect(crossRes).toMatchObject({ success: false, error: expect.stringContaining("access denied") });
 
     // Tenant B queries daily collection report
-    const todayStr = new Date().toISOString().split("T")[0];
-    const bReportRes = await getDailyCollectionReport(todayStr, todayStr, tenantB.client, sessionB);
+    // The clinic date in the tenant zone (default Asia/Kolkata), as the service computes it (V2-03 03-05).
+    const todayStr = todayInTz(DEFAULT_CLINIC_TZ);
+    const bReportRes = await getDailyCollectionReport(ctxFor(tenantB), todayStr, todayStr);
 
     expect(bReportRes.success).toBe(true);
     if (!bReportRes.success) return;

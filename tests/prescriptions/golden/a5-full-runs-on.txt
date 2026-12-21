@@ -1,0 +1,97 @@
+Generated with The CliniQ AI
+Rx v1 · Page 1 of 1
+Synthetic Care Clinic
+12 
+Example Road, Sample Nagar · Phone +91 90000 00000 · 
+Reg No SYN-1234
+CEA: CEA-SYN-001
+Dr. Asha Example
+MBBS, MD · Reg. No. SMC-0001
+Ravi Synthetic
+41
+y / M · UHID AB12CD34 · Phone +91 90000 11111
+20 
+Nov 2026
+Visit ID 11111111
+BP 
+124/82 mmHg
+Pulse 
+76 bpm
+Temp 
+99.1°F
+SpO2 
+98%
+Weight 
+72 kg
+BMI 
+24.3
+COMPLAINTS
+•
+Fever (3 days)
+•
+Cough
+EXAMINATION
+•
+General signs: Pallor
+•
+RS: Crepts, Wheeze (Right) · Basal
+•
+Normal: General, CVS, PA
+DIAGNOSIS
+Viral fever
+  ICD-11 MG26
+Acute bronchitis
+℞
+Medicines
+Dose
+When
+For
+1.
+Paracetamol 650 (Tablet)
+Paracetamol
+1
+Morn
+·
+0
+Aft
+·
+1
+Night
+After food
+5 
+days
+2.
+Cetirizine 10
+May cause drowsiness
+0
+Morn
+·
+0
+Aft
+·
+1
+Night
+5 
+days
+3.
+Ambroxol syrup (Syrup)
+SOS
+With food
+Continue
+INVESTIGATIONS
+•
+CBC
+•
+Chest X-ray
+ADVICE
+•
+Plenty of fluids
+•
+Steam inhalation twice a day
+FOLLOW-UP
+Fri, 27 Nov 2026
+ELECTRONICALLY SIGNED BY
+Dr. Asha Example
+Reg. No. SMC-0001
+20 
+Nov 2026, 4:00 pm IST

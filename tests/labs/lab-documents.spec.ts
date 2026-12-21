@@ -1,8 +1,12 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { uploadLabDocument, getPatientDocuments, deleteLabDocument } from "@/features/labs/actions";
+import { uploadLabDocument, getPatientDocuments, getDocumentSignedUrl } from "@/features/labs/service";
+import { signedUrlLifetimeSeconds } from "../helpers/signed-url";
 import { formatAmendedFilename } from "@/features/labs/utils";
 import { uploadLabDocumentSchema } from "@/features/labs/schema";
 import { seedTenantWithOwner } from "../helpers/tenants";
+import { ctxFor } from "../helpers/context";
+import { consultationDraftInput } from "../helpers/fixtures";
+import { getAdminClient } from "../helpers/supabase-admin";
 
 describe("Lab Reports & Records Management (REQ-lab-records)", () => {
   let tenantA: Awaited<ReturnType<typeof seedTenantWithOwner>>;
@@ -19,7 +23,7 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
     sessionA = { userId: tenantA.userId, tenantId: tenantA.tenantId };
     sessionB = { userId: tenantB.userId, tenantId: tenantB.tenantId };
 
-    const { data: patient, error } = await (tenantA.client.from("patients") as any)
+    const { data: patient, error } = await (getAdminClient().from("patients") as any)
       .insert({
         tenant_id: tenantA.tenantId,
         full_name: "Aarav Sharma",
@@ -101,19 +105,29 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
       formData.set("is_abnormal", "true");
       formData.set("notes", "Elevated WBC count observed");
 
-      const uploadRes = await uploadLabDocument(formData, tenantA.client, sessionA);
+      const uploadRes = await uploadLabDocument(ctxFor(tenantA), formData);
       expect(uploadRes.success).toBe(true);
       if (uploadRes.success) {
         expect(uploadRes.document.title).toBe("Complete Blood Count");
         expect(uploadRes.document.is_abnormal).toBe(true);
-        expect(uploadRes.document.storage_path).toContain(`tenants/${tenantA.tenantId}/patients/${patientAId}/labs/`);
-        expect(uploadRes.document.storage_path).toContain("Aarav_Sharma_CBC_Report_Final_2026-10-22.pdf");
+        // V2-05 05-02c (R-45): the key holds ids only (the document's own id), never the patient's name.
+        expect(uploadRes.document.storage_path).toBe(
+          `tenants/${tenantA.tenantId}/patients/${patientAId}/labs/${uploadRes.document.id}.pdf`
+        );
+        expect(uploadRes.document.storage_path).not.toMatch(/Aarav|Sharma/i);
         documentAId = uploadRes.document.id;
       }
     });
 
+    it("signs a 5-minute view link for the uploaded document (06-09b N-1; was 3600 s)", async () => {
+      const res = await getDocumentSignedUrl(ctxFor(tenantA), documentAId);
+      expect(res.success).toBe(true);
+      expect(new URL(res.signedUrl!).pathname).toContain(`/clinic-records/tenants/${tenantA.tenantId}/patients/${patientAId}/labs/`);
+      expect(signedUrlLifetimeSeconds(res.signedUrl!)).toBe(300);
+    });
+
     it("retrieves patient documents ordered by report_date DESC", async () => {
-      const listRes = await getPatientDocuments(patientAId, tenantA.client, sessionA);
+      const listRes = await getPatientDocuments(ctxFor(tenantA), patientAId);
       expect(listRes.success).toBe(true);
       expect(listRes.documents.length).toBeGreaterThanOrEqual(1);
       const found = listRes.documents.find((d) => d.id === documentAId);
@@ -121,10 +135,10 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
       expect(found?.is_abnormal).toBe(true);
     });
 
-    it("rejects files exceeding 25MB limit", async () => {
-      // Mock File with size property > 25MB
+    it("rejects files exceeding the 4 MB limit (09B-06a, R-U; was 25MB)", async () => {
+      // Mock File with size property > 4 MB
       const mockLargeFile = new File(["test"], "huge.pdf", { type: "application/pdf" });
-      Object.defineProperty(mockLargeFile, "size", { value: 26 * 1024 * 1024 });
+      Object.defineProperty(mockLargeFile, "size", { value: 4 * 1024 * 1024 + 1 });
 
       const formData = new FormData();
       formData.set("file", mockLargeFile);
@@ -133,15 +147,14 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
       formData.set("document_type", "lab_report");
       formData.set("report_date", "2026-10-22");
 
-      const uploadRes = await uploadLabDocument(formData, tenantA.client, sessionA);
-      expect(uploadRes.success).toBe(false);
-      expect(uploadRes.error).toContain("25MB");
+      const uploadRes = await uploadLabDocument(ctxFor(tenantA), formData);
+      expect(uploadRes).toMatchObject({ success: false, error: expect.stringContaining("larger than 4 MB") });
     });
   });
 
   describe("3. Multi-Tenant RLS Boundary (T-04-03, T-04-06)", () => {
     it("proves Tenant B cannot query or view Tenant A patient documents via RLS", async () => {
-      const listRes = await getPatientDocuments(patientAId, tenantB.client, sessionB);
+      const listRes = await getPatientDocuments(ctxFor(tenantB), patientAId);
       // Because patientAId belongs to Tenant A, Tenant B's query filtered by tenant_id returns 0 items
       expect(listRes.documents).toHaveLength(0);
 
@@ -154,10 +167,9 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
       expect(data).toHaveLength(0);
     });
 
-    it("proves Tenant B cannot delete Tenant A patient documents", async () => {
-      const delRes = await deleteLabDocument(documentAId, tenantB.client, sessionB);
-      expect(delRes.success).toBe(false);
-      expect(delRes.error).toContain("not found or access denied");
+    it("proves Tenant B cannot delete Tenant A patient documents (and, since V2-09a 000110, nobody can: see lab-documents-append-only.spec.ts)", async () => {
+      const del = await (tenantB.client.from("patient_documents") as any).delete().eq("id", documentAId).select("id");
+      expect(del.error?.code).toBe("42501");
 
       // Verify document still exists in Tenant A
       const { data: doc } = await (tenantA.client.from("patient_documents") as any)
@@ -174,7 +186,7 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
 
     it("persists advised investigations to visit via consultation draft", async () => {
       // 1. Create a visit for Aarav Sharma
-      const { data: visit, error } = await (tenantA.client.from("visits") as any)
+      const { data: visit, error } = await (getAdminClient().from("visits") as any)
         .insert({
           tenant_id: tenantA.tenantId,
           patient_id: patientAId,
@@ -193,31 +205,31 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
 
       // 2. Doctor saves consultation draft with recommended lab tests
       const advisedTests = ["CBC", "HbA1c", "Lipid Profile", "Thyroid Profile (TSH, T3, T4)"];
-      const { saveConsultationDraft } = await import("@/features/consultation/actions");
+      const { saveLegacyDraft: saveConsultationDraft } = await import("../helpers/consult-draft");
 
       const draftRes = await saveConsultationDraft(
-        {
+        ctxFor(tenantA),
+        consultationDraftInput({
           visit_id: visitId,
           investigations_advised: advisedTests,
           clinical_notes: "Routine diabetic workup and lipid screening advised.",
-        },
-        tenantA.client,
-        sessionA
+        })
       );
 
       expect(draftRes.success).toBe(true);
 
       // 3. Verify database row has investigations_advised array
-      const { data: updatedVisit } = await (tenantA.client.from("visits") as any)
+      // In the visit's clinical_notes row (V2-05 05-02a), read through RLS.
+      const { data: updatedVisit } = await (tenantA.client.from("clinical_notes") as any)
         .select("investigations_advised")
-        .eq("id", visitId)
+        .eq("visit_id", visitId)
         .single();
 
       expect(updatedVisit?.investigations_advised).toEqual(advisedTests);
     });
 
     it("renders advised investigations in prescription requisition PDF", async () => {
-      const { generateAndArchivePrescriptionPdf } = await import("@/features/prescriptions/pdf/generator");
+      const { renderPrescriptionPdf } = await import("@/features/prescriptions/pdf/generator");
 
       const payload = {
         tenant_id: tenantA.tenantId,
@@ -263,10 +275,11 @@ describe("Lab Reports & Records Management (REQ-lab-records)", () => {
         advice: ["30 minutes brisk walking daily", "Reduce refined sugars"],
       };
 
-      const result = await generateAndArchivePrescriptionPdf(payload, tenantA.client, sessionA);
-      expect(result.buffer).toBeInstanceOf(Buffer);
-      expect(result.buffer.length).toBeGreaterThan(1000);
-      expect(result.storagePath).toBe(`${tenantA.tenantId}/${visitId}/rx_v1.pdf`);
+      // Pure render (V2-09a R-12): nothing is stored; the archive of a signed version is tested in tests/prescriptions/rx-pdf-archive.spec.ts.
+      const buffer = await renderPrescriptionPdf(payload);
+      expect(buffer).toBeInstanceOf(Buffer);
+      expect(buffer.length).toBeGreaterThan(1000);
+      expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
     });
   });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll } from "vitest";
 import { seedTenantWithOwner } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -18,7 +19,7 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
     tenantB = await seedTenantWithOwner("Beacon Care Hospital");
 
     // Create 2 test patients for Tenant A via tenantA client
-    const { data: p1, error: p1Err } = await tenantA.client
+    const { data: p1, error: p1Err } = await admin
       .from("patients")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -33,7 +34,7 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
     if (p1Err || !p1) throw new Error(`Failed to seed patient A1: ${p1Err?.message}`);
     patientA1Id = p1.id;
 
-    const { data: p2, error: p2Err } = await tenantA.client
+    const { data: p2, error: p2Err } = await admin
       .from("patients")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -49,9 +50,9 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
     patientA2Id = p2.id;
   });
 
-  it("1. Tenant A owner can create a visit and check in patient, receiving sequential token #1", async () => {
+  it("1. A visit (seeded: no member inserts one since V2-08 08-06a, S-1) is checked in through the token RPC, receiving sequential token #1", async () => {
     // 1. Create visit for patient 1
-    const { data: v1, error: v1Err } = await tenantA.client
+    const { data: v1, error: v1Err } = await admin
       .from("visits")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -71,37 +72,39 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
     expect(v1?.status).toBe("booked");
     visitA1Id = v1!.id;
 
-    // 2. Atomically generate token number via RPC
-    const today = new Date().toISOString().split("T")[0];
-    const { data: tokenNum, error: rpcErr } = await tenantA.client.rpc("generate_daily_queue_token", {
-      p_tenant_id: tenantA.tenantId,
-      p_date: today,
-    });
+    // 2. Check in through the token RPC (V2-05 05-11a, M-TOKEN): it issues the clinic day's next number and writes the
+    // queue_tokens row itself; a member holds no INSERT privilege on queue_tokens.
+    const { data: issued, error: rpcErr } = await tenantA.client.rpc("issue_queue_token", { p_visit_id: visitA1Id });
 
     expect(rpcErr).toBeNull();
-    expect(tokenNum).toBe(1);
+    expect(issued?.[0]).toMatchObject({ token_number: 1, reused: false });
 
-    // 3. Insert queue token row
-    const { data: tokenRow, error: tokenErr } = await tenantA.client
+    // 3. The token row exists; a member cannot write one directly (a forged number once stopped the day's check-ins).
+    const { data: tokenRow } = await tenantA.client
       .from("queue_tokens")
-      .insert({
-        tenant_id: tenantA.tenantId,
-        visit_id: visitA1Id,
-        date: today,
-        token_number: tokenNum!,
-        priority: "normal",
-      })
-      .select("id, token_number, priority")
+      .select("id, token_number, priority, date")
+      .eq("visit_id", visitA1Id)
       .single();
+    expect(tokenRow).toMatchObject({ token_number: 1, priority: "normal", date: issued?.[0]?.token_date });
 
-    expect(tokenErr).toBeNull();
-    expect(tokenRow?.token_number).toBe(1);
+    const { error: forgedErr } = await tenantA.client.from("queue_tokens").insert({
+      tenant_id: tenantA.tenantId,
+      visit_id: visitA1Id,
+      date: issued![0].token_date,
+      token_number: 2147483647,
+      priority: "normal",
+    });
+    expect(forgedErr?.code).toBe("42501");
 
-    // 4. Update visit status to waiting
-    const { error: updateErr } = await tenantA.client
-      .from("visits")
-      .update({ status: "waiting" })
-      .eq("id", visitA1Id);
+    // 4. The visit moves to waiting through the check-in command (V2-08 08-04a: no member holds UPDATE on visits.status).
+    const { error: statusErr } = await tenantA.client.from("visits").update({ status: "waiting" }).eq("id", visitA1Id);
+    expect(statusErr?.code).toBe("42501");
+    const { error: updateErr } = await tenantA.client.rpc("check_in_visit", {
+      p_tenant_id: tenantA.tenantId,
+      p_visit_id: visitA1Id,
+      p_priority: "normal",
+      p_client_request_id: randomUUID(),
+    });
 
     expect(updateErr).toBeNull();
 
@@ -117,7 +120,7 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
 
   it("2. Checking in a second patient receives sequential token #2 on the same day", async () => {
     // 1. Create walk-in visit for patient 2
-    const { data: v2, error: v2Err } = await tenantA.client
+    const { data: v2, error: v2Err } = await admin
       .from("visits")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -136,30 +139,20 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
     expect(v2).not.toBeNull();
     visitA2Id = v2!.id;
 
-    // 2. Generate daily token via RPC
-    const today = new Date().toISOString().split("T")[0];
-    const { data: tokenNum, error: rpcErr } = await tenantA.client.rpc("generate_daily_queue_token", {
-      p_tenant_id: tenantA.tenantId,
-      p_date: today,
+    // 2. Check in through the token RPC with priority "urgent" (05-11a)
+    const { data: issued, error: rpcErr } = await tenantA.client.rpc("issue_queue_token", {
+      p_visit_id: visitA2Id,
+      p_priority: "urgent",
     });
 
     expect(rpcErr).toBeNull();
-    expect(tokenNum).toBe(2);
+    expect(issued?.[0]).toMatchObject({ token_number: 2, reused: false });
 
-    // 3. Insert queue token #2
-    const { data: tokenRow, error: tokenErr } = await tenantA.client
+    const { data: tokenRow } = await tenantA.client
       .from("queue_tokens")
-      .insert({
-        tenant_id: tenantA.tenantId,
-        visit_id: visitA2Id,
-        date: today,
-        token_number: tokenNum!,
-        priority: "urgent",
-      })
       .select("id, token_number, priority")
+      .eq("visit_id", visitA2Id)
       .single();
-
-    expect(tokenErr).toBeNull();
     expect(tokenRow?.token_number).toBe(2);
     expect(tokenRow?.priority).toBe("urgent");
   });
@@ -217,7 +210,7 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
     // Tenant B attempts to update Tenant A visit
     const { data: updateData, error: updateErr } = await tenantB.client
       .from("visits")
-      .update({ reason_for_visit: "Hacked reason" })
+      .update({ specialty: "dental" })
       .eq("id", visitA1Id)
       .select();
 
@@ -231,8 +224,9 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
       .eq("id", visitA1Id)
       .select();
 
-    expect(deleteErr).toBeNull();
-    expect(deleteData).toHaveLength(0);
+    // No member deletes a visit (05-04); since V2-05 05-02c the DELETE privilege itself is revoked (42501).
+    expect(deleteErr?.code).toBe("42501");
+    expect(deleteData).toBeNull();
 
     // Verify Tenant A visit remains untouched
     const { data: originalVisit } = await admin
@@ -245,10 +239,12 @@ describe("Visits & Queue Data Layer (REQ-patient-records, REQ-appointment-bookin
   });
 
   it("6. Proves database unique constraint (tenant_id, date, token_number) rejects duplicate tokens", async () => {
-    const today = new Date().toISOString().split("T")[0];
+    // The clinic-local day token #1 was issued on (SQL's tenant_local_date, not the UTC date).
+    const { data: first } = await admin.from("queue_tokens").select("date").eq("visit_id", visitA1Id).single();
+    const today = first!.date as string;
 
     // Create a 3rd visit for Tenant A
-    const { data: v3 } = await tenantA.client
+    const { data: v3 } = await admin
       .from("visits")
       .insert({
         tenant_id: tenantA.tenantId,

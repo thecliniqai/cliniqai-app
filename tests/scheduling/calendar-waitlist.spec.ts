@@ -1,8 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll } from "vitest";
 import { seedTenantWithOwner } from "../helpers/tenants";
-import { bookAppointment } from "@/features/visits/scheduling";
-import { addToWaitlist, getWaitlistForDate } from "@/features/waitlist/actions";
-import { cancelVisit, getVisitsForDate } from "@/features/visits/actions";
+import { ctxFor } from "../helpers/context";
+import { registerAndBook } from "@/features/visits/scheduling-service";
+import { addToWaitlist, getWaitlistForDate } from "@/features/waitlist/service";
+import { cancelVisit } from "@/features/visits/scheduling-service";
+import { addDaysYmd, todayInTz, weekdayOfYmd } from "@/lib/datetime";
+import { getAdminClient } from "../helpers/supabase-admin";
 
 describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booking, REQ-multi-tenancy)", () => {
   let tenant: Awaited<ReturnType<typeof seedTenantWithOwner>>;
@@ -13,7 +17,12 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
   let overbookedVisitId: string;
   let waitlistEntryId: string;
 
-  const testDate = "2026-10-15";
+  // A clinic day ten days ahead that is not a Sunday (the default schedule is off on Sundays): a cancelled booking is promoted
+  // only into a slot that still lies ahead (V2-08 08-04a).
+  const testDate = (() => {
+    const ymd = addDaysYmd(todayInTz("Asia/Kolkata"), 10);
+    return weekdayOfYmd(ymd) === "sunday" ? addDaysYmd(ymd, 1) : ymd;
+  })();
   // 11:00 AM IST is 05:30:00 UTC, within the doctor's standard 10:00-13:00 morning shift
   const testSlotTime = `${testDate}T05:30:00.000Z`;
 
@@ -21,7 +30,7 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
     tenant = await seedTenantWithOwner("Zenith Care Clinic");
 
     // Create 3 test patients
-    const { data: p1 } = await tenant.client
+    const { data: p1 } = await getAdminClient()
       .from("patients")
       .insert({
         tenant_id: tenant.tenantId,
@@ -35,7 +44,7 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
 
     patient1Id = p1!.id;
 
-    const { data: p2 } = await tenant.client
+    const { data: p2 } = await getAdminClient()
       .from("patients")
       .insert({
         tenant_id: tenant.tenantId,
@@ -49,7 +58,7 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
 
     patient2Id = p2!.id;
 
-    const { data: p3 } = await tenant.client
+    const { data: p3 } = await getAdminClient()
       .from("patients")
       .insert({
         tenant_id: tenant.tenantId,
@@ -65,9 +74,8 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
   });
 
   it("1. Booking an appointment occupies the slot on the doctor's calendar", async () => {
-    const session = { userId: tenant.userId, tenantId: tenant.tenantId };
-
-    const res = await bookAppointment(
+    const res = await registerAndBook(
+      ctxFor(tenant),
       {
         patient_id: patient1Id,
         doctor_id: tenant.userId,
@@ -76,13 +84,12 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
         reason_for_visit: "Cardiac checkup",
         is_overbooked: false,
       },
-      tenant.client,
-      session
+      randomUUID()
     );
 
-    expect(res.success).toBe(true);
-    if (!res.success) return;
-    originalVisitId = res.visitId;
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    originalVisitId = res.value.visitId;
 
     // Verify visit saved in DB
     const { data: visitRow } = await tenant.client
@@ -97,9 +104,8 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
   });
 
   it("2. Attempting a second booking at the same time without override flag is rejected with conflict warning", async () => {
-    const session = { userId: tenant.userId, tenantId: tenant.tenantId };
-
-    const res = await bookAppointment(
+    const res = await registerAndBook(
+      ctxFor(tenant),
       {
         patient_id: patient2Id,
         doctor_id: tenant.userId,
@@ -108,21 +114,18 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
         reason_for_visit: "Routine follow-up",
         is_overbooked: false,
       },
-      tenant.client,
-      session
+      randomUUID()
     );
 
-    // Must be rejected with conflict
-    expect(res.success).toBe(false);
-    if (res.success) return;
-    expect(res.conflict).toBe(true);
-    expect(res.conflictingVisit?.id).toBe(originalVisitId);
+    // Must be rejected with conflict (the drawer then offers the overbook confirmation)
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error).toMatchObject({ code: "CONFLICT", reason: "SLOT_TAKEN" });
   });
 
   it("3. Confirming overbook override successfully schedules the second appointment with is_overbooked: true", async () => {
-    const session = { userId: tenant.userId, tenantId: tenant.tenantId };
-
-    const res = await bookAppointment(
+    const res = await registerAndBook(
+      ctxFor(tenant),
       {
         patient_id: patient2Id,
         doctor_id: tenant.userId,
@@ -131,13 +134,12 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
         reason_for_visit: "Urgent consultation",
         is_overbooked: true, // Overbooking confirmed
       },
-      tenant.client,
-      session
+      randomUUID()
     );
 
-    expect(res.success).toBe(true);
-    if (!res.success) return;
-    overbookedVisitId = res.visitId;
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    overbookedVisitId = res.value.visitId;
 
     // Verify visit saved in DB with is_overbooked = true
     const { data: visitRow } = await tenant.client
@@ -151,9 +153,8 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
   });
 
   it("4. Adding a patient to the waitlist records an active entry under RLS", async () => {
-    const session = { userId: tenant.userId, tenantId: tenant.tenantId };
-
     const res = await addToWaitlist(
+      ctxFor(tenant),
       {
         patient_id: patient3Id,
         doctor_id: tenant.userId,
@@ -162,13 +163,12 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
         priority: 5,
         notes: "Flexible timing",
       },
-      tenant.client,
-      session
+      randomUUID()
     );
 
-    expect(res.success).toBe(true);
-    if (!res.success) return;
-    waitlistEntryId = res.entryId;
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    waitlistEntryId = res.value.entryId;
 
     // Verify waitlist row in DB
     const { data: entryRow } = await tenant.client
@@ -182,7 +182,7 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
     expect(entryRow?.target_date).toBe(testDate);
 
     // Verify retrieval via getWaitlistForDate
-    const listRes = await getWaitlistForDate(testDate, tenant.userId, tenant.client, session);
+    const listRes = await getWaitlistForDate(ctxFor(tenant), testDate, tenant.userId);
     expect(listRes.success).toBe(true);
     if (listRes.success) {
       expect(listRes.entries.some((e) => e.id === waitlistEntryId)).toBe(true);
@@ -190,14 +190,14 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
   });
 
   it("5. Cancelling the original appointment automatically promotes the waitlisted patient into the slot", async () => {
-    const session = { userId: tenant.userId, tenantId: tenant.tenantId };
-
     // Cancel original appointment
-    const cancelRes = await cancelVisit(originalVisitId, tenant.client, session);
-    expect(cancelRes.success).toBe(true);
-    expect(cancelRes.autoPromoted).toBe(true);
-    expect(cancelRes.promotedPatientId).toBe(patient3Id);
-    expect(cancelRes.replacementVisitId).toBeDefined();
+    const cancelRes = await cancelVisit(ctxFor(tenant), { visit_id: originalVisitId, reason_code: "other" }, randomUUID());
+    expect(cancelRes.ok).toBe(true);
+    if (!cancelRes.ok) throw new Error(`cancelVisit failed: ${cancelRes.error.message}`);
+    const cancelled = cancelRes.value;
+    expect(cancelled.autoPromoted).toBe(true);
+    expect(cancelled.promotedPatientId).toBe(patient3Id);
+    expect(cancelled.replacementVisitId).toBeTruthy();
 
     // Verify original visit is cancelled
     const { data: origVisit } = await tenant.client
@@ -215,13 +215,13 @@ describe("Doctor Calendar Scheduling & Waitlist Promotion (REQ-appointment-booki
       .single();
 
     expect(waitlistRow?.status).toBe("promoted");
-    expect(waitlistRow?.promoted_visit_id).toBe(cancelRes.replacementVisitId);
+    expect(waitlistRow?.promoted_visit_id).toBe(cancelled.replacementVisitId);
 
     // Verify newly created replacement visit
     const { data: replacementVisit } = await tenant.client
       .from("visits")
       .select("patient_id, doctor_id, status, scheduled_at, reason_for_visit")
-      .eq("id", cancelRes.replacementVisitId!)
+      .eq("id", cancelled.replacementVisitId!)
       .single();
 
     expect(replacementVisit?.patient_id).toBe(patient3Id);

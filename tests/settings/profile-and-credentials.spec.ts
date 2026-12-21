@@ -11,7 +11,7 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       const input = {
         name: "Apollo Clinic Bangalore",
         address: "123 Indiranagar, 100ft Road",
-        specialties: ["General Physician", "Dental"],
+        specialties: ["general_physician", "dental"],
         timezone: "Asia/Kolkata",
         owner_is_practicing_doctor: true,
         default_consultation_fee: 600,
@@ -37,7 +37,7 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       const input = {
         name: "City Diagnostics",
         address: "MG Road",
-        specialties: ["General Physician"],
+        specialties: ["general_physician"],
         timezone: "Asia/Kolkata",
         owner_is_practicing_doctor: false,
         default_consultation_fee: 400,
@@ -50,6 +50,35 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       if (result.success) {
         expect(result.data.owner_is_practicing_doctor).toBe(false);
       }
+    });
+
+    // Moved from the deleted tests/cabin/navigation-roles.spec.ts (V2-02 02-04): the only case there that exercised
+    // app code.
+    it("validates clinic profile settings with practicing owner and OPD fees", () => {
+      const validData = {
+        name: "Sunrise Family Clinic",
+        address: "123 Main Road, Pune",
+        specialties: ["general_physician"],
+        timezone: "Asia/Kolkata",
+        owner_is_practicing_doctor: true,
+        default_consultation_fee: 600,
+        default_followup_fee: 350,
+        accepted_payment_methods: ["cash", "upi"],
+      };
+
+      const parsed = clinicSettingsSchema.safeParse(validData);
+      expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data.owner_is_practicing_doctor).toBe(true);
+        expect(parsed.data.default_consultation_fee).toBe(600);
+        expect(parsed.data.accepted_payment_methods).toEqual(["cash", "upi"]);
+      }
+
+      // Negative fee rejection
+      expect(clinicSettingsSchema.safeParse({ ...validData, default_consultation_fee: -100 }).success).toBe(false);
+
+      // Empty payment methods rejection
+      expect(clinicSettingsSchema.safeParse({ ...validData, accepted_payment_methods: [] }).success).toBe(false);
     });
   });
 
@@ -98,7 +127,8 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       const result = staffEditSchema.safeParse(input);
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.data.role).toBe("doctor");
+        // CLQ-19: the profile edit carries no role (roles change only through setMemberRoles); a `role` sent anyway is stripped.
+        expect("role" in result.data).toBe(false);
         expect(result.data.default_specialty).toBe("dental");
       }
     });
@@ -115,16 +145,17 @@ describe("Doctor & Staff Profile Schemas (NMC Regulations & Multi-Doctor Practic
       expect(result.success).toBe(false);
     });
 
-    it("rejects invalid role string", () => {
+    it("CLQ-19: carries no role at all: any role value sent is stripped, never validated or applied", () => {
       const input = {
         membership_id: "550e8400-e29b-41d4-a716-446655440000",
-        full_name: "John Doe",
+        full_name: "Synthetic Staff",
         phone: "+91 98765 00000",
         role: "superadmin_invalid",
       };
 
       const result = staffEditSchema.safeParse(input);
-      expect(result.success).toBe(false);
+      expect(result.success).toBe(true);
+      if (result.success) expect("role" in result.data).toBe(false);
     });
   });
 });

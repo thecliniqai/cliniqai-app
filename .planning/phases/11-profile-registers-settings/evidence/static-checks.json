@@ -1,0 +1,68 @@
+{
+ "commit": "5ac5f012101c720728511a313230c332b3c9f5a4",
+ "typecheck": {
+  "command": "npm run typecheck",
+  "exit_code": 0
+ },
+ "eslint": {
+  "command": "npx eslint . --quiet",
+  "exit_code": 0
+ },
+ "grep_auth01_banned_otp_terms_in_app_code": 0,
+ "grep_override_params_in_app_code": 0,
+ "inventory": {
+  "exit_code": 0,
+  "tail": [
+   "      \"methods\": [",
+   "        \"GET\"",
+   "      ]",
+   "    }",
+   "  ]",
+   "}"
+  ]
+ },
+ "files_linted": 747,
+ "boundary_messages": {
+  "P1-34": 0,
+  "P1-21": 0,
+  "P1-25": 0,
+  "P1-15": 0,
+  "P0-12": 0,
+  "flagged": []
+ },
+ "boundary_directives": [],
+ "p1_34_boundary_messages": 0,
+ "utc_today_messages": 0,
+ "service_role_factories": [
+  "lib/supabase/system.ts"
+ ],
+ "system_module_importers": {
+  "factory": [
+   "app/api/jobs/run/route.ts",
+   "app/api/webhooks/messaging/[provider]/route.ts",
+   "features/auth/system.ts",
+   "features/billing/system.ts",
+   "features/sharing/system.ts"
+  ],
+  "feature_system": [
+   "app/api/auth/send-email/route.ts",
+   "app/api/r/[token]/route.ts",
+   "app/api/reports/view/route.ts",
+   "app/api/reschedule/[token]/route.ts",
+   "app/api/webhooks/messaging/[provider]/route.ts",
+   "app/r/[token]/page.tsx",
+   "app/reports/view/page.tsx",
+   "features/auth/invite-flows.ts",
+   "features/sharing/system.ts"
+  ],
+  "non_canonical": []
+ },
+ "exception_register": [],
+ "exception_register_entries": 0,
+ "exception_register_importers": [],
+ "cron_route_files": 0,
+ "dependencies": {
+  "next_declared": "16.4.6",
+  "next_installed": "16.4.6"
+ }
+}

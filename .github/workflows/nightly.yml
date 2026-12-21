@@ -1,0 +1,460 @@
+# Nightly lane (V2-02 plan 02-01 step 7; TEST_STRATEGY §8; PWA_STRATEGY §9.1). Schedules run only from the default
+# branch, so this fires once the default branch is feature/v2 (ruling RL-3, applied by the orchestrator).
+# Same rules as ci.yml: no secrets, read-only token (issues: write only on the reporter job), SHA-pinned actions.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: "nightly = full device matrix + full audit; m0-baseline = M0 baseline capture (02-03b)"
+        type: choice
+        options: [nightly, m0-baseline]
+        default: nightly
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  CI: "true"
+
+jobs:
+  # Full device matrix (02-03a, `e2e:nightly`: smoke + @golden on the PWA_STRATEGY §9.1 nightly projects) or the M0
+  # baseline capture (02-03b, `e2e:baseline`: the six flows on desktop-chrome for interaction counts, screenshots at
+  # 360/768/1280, the report-only axe run per route on the PR-lane devices, then scripts/m0-baseline-report.mjs). The
+  # baseline report is uploaded as an artifact; the orchestrator commits it with the run link.
+  e2e-nightly:
+    name: e2e-nightly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LANE: ${{ inputs.lane || 'nightly' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lane script
+        id: lane
+        run: |
+          case "$LANE" in
+            nightly) script="e2e:nightly" ;;
+            m0-baseline) script="e2e:baseline" ;;
+            *) echo "unknown lane" >&2; exit 2 ;;
+          esac
+          echo "script=$script" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build
+        run: npm run e2e:build
+      - name: Run the lane
+        run: node scripts/ci/playwright-image.mjs run -- npm run "$SCRIPT"
+        env:
+          SCRIPT: ${{ steps.lane.outputs.script }}
+      - name: Run summary (retried and failed tests; report only)
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-${{ env.LANE }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.LANE == 'm0-baseline' }}
+        with:
+          name: m0-baseline-report
+          path: .planning/phases/02-ci-e2e-foundations/evidence/m0-baseline/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # V2-06 06-07 (PWA-09, PWA_STRATEGY §3.9, ruling R-6): Lighthouse CI, report-only, on Login, Today, Patients and
+  # Consult. Runs inside the e2e run (`npm run perf:lhci`, project perf-lhci): the guarded server on 127.0.0.1:3100, the
+  # run's synthetic seed and the signed-in storage states. Chrome resolves only loopback names; results go to the
+  # filesystem only, and the spec strips the Cookie header out of every report before anything is uploaded (the
+  # repository and its artifacts are public). Fails only on a tool error, never on a score; V2-15 makes it blocking.
+  lhci:
+    name: lhci
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build
+        run: npm run e2e:build
+      - name: Lighthouse CI (report-only, loopback only)
+        run: node scripts/ci/playwright-image.mjs run -- npm run perf:lhci
+      - name: Summary (four routes)
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f test-results/lhci/summary.md ]; then
+            cat test-results/lhci/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Lighthouse CI: no summary (tool error; see the job log)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Only a completed run is published: summary.json is written after the scrub and its checks.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('test-results/lhci/summary.json') != '' }}
+        with:
+          name: lhci
+          path: test-results/lhci/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # V2-09e 09E-01 (R-4): the full latency lane (`npm run perf:latency`, project perf-latency): every page, typeahead and save row of
+  # tests/e2e/perf/latency-budgets.ts with 300 ms added to every Supabase call, in the guarded e2e run. Calls and depth block
+  # a rise over the baseline ceilings; milliseconds (medians of 5) go to the job summary and to the artifact, never blocking.
+  latency:
+    name: latency
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build
+        run: npm run e2e:build
+      - name: Latency lane (300 ms per Supabase call; calls and depth block, milliseconds reported)
+        run: node scripts/ci/playwright-image.mjs run -- npm run perf:latency
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('test-results/perf-latency/summary.json') != '' }}
+        with:
+          name: latency
+          path: |
+            test-results/perf-latency/summary.json
+            test-results/perf-latency/summary.md
+          if-no-files-found: error
+          retention-days: 30
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # V2-06 06-08 (design lane on the nightly matrix; roadmap V2-06 evidence "the screenshot set"): `npm run e2e:design`
+  # runs every design spec in the design-360/820/1180/1280 projects, the G3 screenshot set included (axe in each
+  # screen's scope, no horizontal scroll); `screenshot-index.mjs` then fails on a missing capture and writes the index
+  # against the G2-D references. The operator-only capture specs (neutral diff, 06-04b before/after) skip without
+  # their label file. The set is synthetic (the run's seed) and carries no session material: uploaded as an artifact.
+  design:
+    name: design
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build
+        run: npm run e2e:build
+      - name: Design lane (four widths, G3 set included)
+        run: node scripts/ci/playwright-image.mjs run -- npm run e2e:design
+      - name: G3 index (fails on a missing capture)
+        run: node scripts/design/screenshot-index.mjs
+      - name: Run summary (retried and failed tests; report only)
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: g3-screens
+          path: .planning/phases/06-design-system-pwa-shell/evidence/06-08/screens/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # V2-06 06-08 (06-09a M-OFFLINE handover): the service-worker update across two real builds (`npm run e2e:sw-update`;
+  # its own Playwright config, no webServer: it builds twice and serves on 127.0.0.1:3100 itself). Too slow for the PR
+  # lane (two builds); nightly catches a regression of the build-stamped worker and the per-build shell cache.
+  sw-update:
+    name: sw-update
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs), via
+      # `docker run --network host --ipc host`; no apt step, loopback only.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
+      - name: Start the local Supabase stack
+        # The lane reads the local stack's keys for the guarded server env (no seeded data is used).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: Service-worker update across two builds
+        run: node scripts/ci/playwright-image.mjs run -- npm run e2e:sw-update
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: sw-update
+          path: |
+            playwright-report/sw-update.json
+            test-results/sw-update/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # V2-14 14-02 step 2 (plan D-1; 14-NOTES D-14a-10, F-2): the ZAP baselines against the LOCAL e2e server only, signed out and signed in
+  # as clinic A's receptionist and owner (scripts/security/zap-local.mjs --auth: tests/fixtures/security-seed.ts seeds two synthetic clinics
+  # with every role; each session's Cookie header goes in through a replacer rule from .zap-auth/, which is never uploaded; webhooks, the
+  # job runner, the API and sign-out are never spidered; no form is posted). Blocking on High for every report (zap-gate.mjs). The PR
+  # `zap` job in ci.yml stays the signed-out baseline (report in the PR lane; not a required check).
+  zap-auth:
+    name: zap-auth
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Pull the pinned ZAP image
+        run: node scripts/ci/retry.mjs --attempts 3 --delay 30 -- docker pull -q "zaproxy/zap-stable:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af"
+      - name: Start the local Supabase stack
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build (guarded env, output marker scan, build stamp)
+        run: npm run e2e:build
+      - name: ZAP baselines (signed out, receptionist, owner) against the local e2e server
+        run: node scripts/security/zap-local.mjs --out zap-out --minutes 2 --auth
+      - name: ZAP gate (High blocks), every report
+        run: |
+          status=0
+          node scripts/security/zap-gate.mjs zap-out/zap-report.json --summary "$GITHUB_STEP_SUMMARY" --label "signed out" || status=$?
+          for role in receptionist owner; do
+            node scripts/security/zap-gate.mjs "zap-out/zap-report-$role.json" --summary "$GITHUB_STEP_SUMMARY" --label "signed in $role" || status=$?
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: zap-auth-baseline
+          path: zap-out/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
+  # Full dependency audit including dev dependencies: report only (the PR gate is production deps, high/critical).
+  audit-full:
+    name: audit-full
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: npm audit (all deps, report only)
+        run: |
+          npm audit --json > npm-audit-full.json || true
+          # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions
+          node -e '
+            const r = require("./npm-audit-full.json");
+            const v = r.metadata?.vulnerabilities ?? {};
+            const rows = ["critical", "high", "moderate", "low", "info"].map((s) => `| ${s} | ${v[s] ?? 0} |`);
+            console.log(["### Full npm audit (report only)", "", "| severity | count |", "|---|---|", ...rows].join("\n"));
+          ' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-audit-full
+          path: npm-audit-full.json
+          retention-days: 30
+
+  # V2-04 04-05a (FT-02, roadmap "the scripted restore drill"): ops/backup/backup.sh dumps the primary local stack,
+  # encrypts to two throwaway age recipients and uploads to the local Storage S3 endpoint (the bucket stand-in); the
+  # drill restores it into the second local stack (clinicos-drill, ports 553xx) and runs the checks. Synthetic local
+  # data only on a GitHub runner (PO-23(h)); no secret, no AWS. A failure opens/updates the "Nightly failing" issue.
+  backup-roundtrip:
+    name: backup-roundtrip
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install age (pinned release, SHA-256 verified)
+        run: ops/bin/install-age.sh
+      - name: Start the local Supabase stack
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: Restore drill self-test (backup, encrypt, upload, restore into the drill stack, checks)
+        run: ops/restore-drill/run.sh --self-test --evidence restore-drill-selftest.json
+      - name: Check the drill evidence
+        run: npx tsx ops/restore-drill/check-evidence.ts restore-drill-selftest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: restore-drill-selftest
+          path: restore-drill-selftest.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Stop the local stacks
+        if: ${{ always() }}
+        run: |
+          npx supabase stop --workdir ops/restore-drill --no-backup || true
+          npx supabase stop --no-backup
+
+  # Forward-fix 2026-12-14: staging.yml's `migrate` job waits for the PO's `staging` approval while Vercel deploys the
+  # newer app at once, so a forgotten approval left the staging database behind the app for days. Fails (and so opens
+  # or updates the "Nightly failing" issue below) when a staging.yml run has been waiting or pending for more than
+  # 6 hours, naming the run to approve. Reads the Actions API with this job's read-only token; no Supabase, no secret,
+  # never approves or dispatches anything.
+  staging-migrate-stall:
+    name: staging-migrate-stall
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      message: ${{ steps.check.outputs.message }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/staging-migrate-stall.mjs
+          sparse-checkout-cone-mode: false
+      - name: No staging.yml run waiting for approval more than 6 hours
+        id: check
+        run: node scripts/ci/staging-migrate-stall.mjs --hours 6
+
+  # One open "Nightly failing" issue opened by this bot: created on the first failure, commented on every later one.
+  report-failure:
+    name: report-failure
+    needs: [e2e-nightly, lhci, latency, design, sw-update, zap-auth, audit-full, backup-roundtrip, staging-migrate-stall]
+    if: ${{ failure() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      HEAD_SHA: ${{ github.sha }}
+      # The stall check's one-line message ("staging DB is behind the deployed app; approve the migrate job at <url>").
+      STALL_MESSAGE: ${{ needs.staging-migrate-stall.outputs.message }}
+    steps:
+      # Only the issue picker (AR-L1); the job runs on schedule/dispatch from the repository's own branch, never on PR code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/pick-nightly-issue.mjs
+          sparse-checkout-cone-mode: false
+      - name: Open or update the Nightly failing issue
+        run: |
+          body="Nightly run failed: $RUN_URL (commit $HEAD_SHA)."
+          if [ -n "$STALL_MESSAGE" ]; then body="$body $STALL_MESSAGE"; fi
+          # AR-L1: only the bot's own issue (anyone can open one with this title); checked by the query and the script.
+          number="$(gh issue list --state open --author app/github-actions --search 'in:title "Nightly failing"' \
+            --json number,title,author | node scripts/ci/pick-nightly-issue.mjs)"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "Nightly failing" --body "$body"
+          fi

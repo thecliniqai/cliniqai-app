@@ -1,0 +1,1402 @@
+{
+  "latencyMs": 300,
+  "samples": 5,
+  "note": "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls",
+  "rows": [
+    {
+      "id": "full.O.collections",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Owner: Collections register, full load",
+      "owner": "10-05",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 312,
+          "marks": {
+            "data": 1049,
+            "responseEnd": 440
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 312,
+          "marks": {
+            "data": 1090,
+            "responseEnd": 405
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "data": 912,
+            "responseEnd": 445
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 691,
+            "responseEnd": 454
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "data": 995,
+            "responseEnd": 443
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 4,
+        "max": 4
+      },
+      "depth": {
+        "median": 3,
+        "max": 3
+      },
+      "ms": {
+        "median": 995,
+        "max": 1090
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.O.collections"
+      }
+    },
+    {
+      "id": "full.R.billing-reports",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Receptionist: Billing reports, full load",
+      "owner": "09E-06",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "data": 885,
+            "responseEnd": 391
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "data": 806,
+            "responseEnd": 444
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "data": 927,
+            "responseEnd": 409
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 313,
+          "marks": {
+            "data": 771,
+            "responseEnd": 456
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 313,
+          "marks": {
+            "data": 734,
+            "responseEnd": 417
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 4,
+        "max": 4
+      },
+      "depth": {
+        "median": 3,
+        "max": 3
+      },
+      "ms": {
+        "median": 806,
+        "max": 927
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.R.billing-reports"
+      }
+    },
+    {
+      "id": "in-app.O.billing-reports",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Owner: Billing reports (nav link; the receptionist has the permission but no link)",
+      "owner": "09E-06",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 335,
+          "marks": {
+            "skeleton": 52.6,
+            "data": 409.2
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 334,
+          "marks": {
+            "skeleton": 34.4,
+            "data": 395.2
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 342,
+          "marks": {
+            "skeleton": 41.2,
+            "data": 416.9
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 340,
+          "marks": {
+            "skeleton": 66.3,
+            "data": 420.6
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 328,
+          "marks": {
+            "skeleton": 33,
+            "data": 395
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 409.2,
+        "max": 420.6
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.billing-reports"
+      }
+    },
+    {
+      "id": "in-app.O.collections",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Owner: Collections register (the link on Billing & Reports)",
+      "owner": "10-05",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 340,
+          "marks": {
+            "skeleton": 116.2,
+            "data": 433.9
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 325,
+          "marks": {
+            "skeleton": 34.5,
+            "data": 407
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 324,
+          "marks": {
+            "skeleton": 42.4,
+            "data": 388
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 321,
+          "marks": {
+            "skeleton": 73.9,
+            "data": 397
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 324,
+          "marks": {
+            "skeleton": 45.1,
+            "data": 391.7
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 397,
+        "max": 433.9
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections"
+      }
+    },
+    {
+      "id": "in-app.O.collections-next-page",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Owner: Collections register, the next page (keyset cursor in the URL)",
+      "owner": "10-05",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 335,
+          "marks": {
+            "skeleton": null,
+            "data": 408.9
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 343,
+          "marks": {
+            "skeleton": null,
+            "data": 420.3
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 337,
+          "marks": {
+            "skeleton": null,
+            "data": 444.2
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 357,
+          "marks": {
+            "skeleton": null,
+            "data": 455.6
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "shortestMs": 336,
+          "marks": {
+            "skeleton": null,
+            "data": 441.2
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 441.2,
+        "max": 455.6
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections-next-page"
+      }
+    },
+    {
+      "id": "open.R.receipt",
+      "kind": "open",
+      "budget": "B-1",
+      "label": "Receptionist: open a receipt from the collections register (its one read, the receipt on screen)",
+      "owner": "10-05",
+      "main": "confirmed",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "shortestMs": 312,
+          "marks": {
+            "shown": 1114.8,
+            "response": 1106.7,
+            "confirmed": 1114.8
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "shortestMs": 319,
+          "marks": {
+            "shown": 1087.9,
+            "response": 1075.5,
+            "confirmed": 1087.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "shortestMs": 313,
+          "marks": {
+            "shown": 1088.9,
+            "response": 1069,
+            "confirmed": 1088.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 1097.8,
+            "response": 1086.8,
+            "confirmed": 1097.8
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 1054.8,
+            "response": 1045.5,
+            "confirmed": 1054.8
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/invoices": 1,
+            "GET /rest/v1/memberships": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 2,
+        "max": 2
+      },
+      "depth": {
+        "median": 2,
+        "max": 2
+      },
+      "ms": {
+        "median": 1088.9,
+        "max": 1114.8
+      },
+      "targetMs": 1000,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 2,
+        "maxDepth": 2,
+        "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#open.R.receipt"
+      }
+    },
+    {
+      "id": "save.O.refund",
+      "kind": "save",
+      "budget": "B-7",
+      "label": "Owner: refund part of a paid bill from the invoice sheet",
+      "owner": "10-04",
+      "main": "confirmed",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 314,
+          "marks": {
+            "shown": 1053.6,
+            "response": 1045.7,
+            "confirmed": 1053.6
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "shown": 1019.3,
+            "response": 1006.1,
+            "confirmed": 1019.3
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "shown": 1008.6,
+            "response": 1009.6,
+            "confirmed": 1009.6
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 311,
+          "marks": {
+            "shown": 1038.4,
+            "response": 1031.6,
+            "confirmed": 1038.4
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "shown": 1016.7,
+            "response": 1013.2,
+            "confirmed": 1016.7
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 1019.3,
+        "max": 1053.6
+      },
+      "targetMs": 500,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 5,
+        "maxDepth": 4,
+        "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.O.refund"
+      }
+    },
+    {
+      "id": "save.R.collect",
+      "kind": "save",
+      "budget": "B-7",
+      "label": "Receptionist: collect payment",
+      "owner": "09E-08",
+      "main": "confirmed",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 9,
+          "server": 9,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 7,
+          "recordedServer": 9,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "shortestMs": 312,
+          "marks": {
+            "shown": 2101.1,
+            "response": 1365.7,
+            "confirmed": 2101.1
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 9,
+          "server": 9,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 7,
+          "recordedServer": 9,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 2097.5,
+            "response": 1352.3,
+            "confirmed": 2097.5
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 9,
+          "server": 9,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 7,
+          "recordedServer": 9,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 2071.1,
+            "response": 1352.2,
+            "confirmed": 2071.1
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 9,
+          "server": 9,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 7,
+          "recordedServer": 9,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "shortestMs": 308,
+          "marks": {
+            "shown": 2078,
+            "response": 1349,
+            "confirmed": 2078
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 9,
+          "server": 9,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 7,
+          "recordedServer": 9,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "shortestMs": 309,
+          "marks": {
+            "shown": 2086.3,
+            "response": 1360.3,
+            "confirmed": 2086.3
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/collect_payment": 1,
+            "POST /rest/v1/rpc/complete_visit": 1,
+            "GET /rest/v1/invoices": 1,
+            "POST /rest/v1/rpc/today_board": 2
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 9,
+        "max": 9
+      },
+      "depth": {
+        "median": 7,
+        "max": 7
+      },
+      "ms": {
+        "median": 2086.3,
+        "max": 2101.1
+      },
+      "targetMs": 500,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 10,
+        "maxDepth": 9,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.R.collect"
+      }
+    }
+  ]
+}

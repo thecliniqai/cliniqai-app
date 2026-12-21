@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+/**
+ * Playwright PR-lane size gate (CI speed-up R1, review 2026-12-11). Runs in the `e2e` gate job on the report merged from
+ * the six shards. Playwright passes a shard that finds no test ("No tests found" is not an error with --shard), so an
+ * emptied or mis-filtered lane would be green; this gate fails when
+ *   - the report is missing or unreadable;
+ *   - the number of PR-lane tests (every project except the `setup` dependency, which runs once per shard) is below the
+ *     floor;
+ *   - any PR-lane project (desktop-chrome, pixel-7, iphone-15, pwa-ipados) has no test.
+ * Outcomes (failed, flaky) are not judged here: Playwright's exit code in each shard is the gate for those.
+ *
+ * FLOOR rule (as for the Vitest report gate, IR-F5): at least 95% of the measured lane.
+ * FLOOR history (update in the same commit that legitimately removes tests, with the arithmetic):
+ *   1902 — CI speed-up (2026-12-11): `npm run e2e:pr -- --list` at feature/v2 5fc35921 listed 2010 tests, 8 of them in
+ *          the setup project, so 2002 PR-lane tests; 2002 × 0.95 = 1901.9 → 1902.
+ *
+ * Usage: node scripts/ci/assert-playwright-report.mjs <results.json> [--min-total <n>]
+ * Exit 0 = pass, 1 = gate failed, 2 = usage error.
+ */
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+export const FLOOR = 1902;
+export const PR_PROJECTS = ["desktop-chrome", "pixel-7", "iphone-15", "pwa-ipados"];
+const SETUP_PROJECT = "setup";
+
+function* collectTests(suite) {
+  for (const spec of suite.specs ?? []) yield* spec.tests ?? [];
+  for (const child of suite.suites ?? []) yield* collectTests(child);
+}
+
+/** @returns {{ pass: boolean, total: number, perProject: Record<string, number>, problems: string[] }} */
+export function checkReport(report, floor = FLOOR) {
+  const perProject = Object.fromEntries(PR_PROJECTS.map((p) => [p, 0]));
+  let total = 0;
+  for (const suite of report?.suites ?? []) {
+    for (const test of collectTests(suite)) {
+      const project = test.projectName ?? "";
+      if (project === SETUP_PROJECT) continue;
+      total += 1;
+      perProject[project] = (perProject[project] ?? 0) + 1;
+    }
+  }
+  const problems = [];
+  if (total < floor) problems.push(`PR-lane tests ${total} < floor ${floor}`);
+  for (const p of PR_PROJECTS) if (!perProject[p]) problems.push(`project ${p} has no test`);
+  return { pass: problems.length === 0, total, perProject, problems };
+}
+
+function main() {
+  const file = process.argv[2];
+  if (!file || file.startsWith("--")) {
+    console.error("usage: node scripts/ci/assert-playwright-report.mjs <results.json> [--min-total <n>]");
+    process.exit(2);
+  }
+  const mi = process.argv.indexOf("--min-total");
+  const floor = mi > -1 ? Number(process.argv[mi + 1]) : FLOOR;
+  if (!Number.isInteger(floor) || floor < 0) {
+    console.error("playwright-report-gate: --min-total must be a non-negative integer");
+    process.exit(2);
+  }
+  let report;
+  try {
+    report = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    console.error(`FAIL cannot read ${file}: ${error.message}`);
+    process.exit(1);
+  }
+  const r = checkReport(report, floor);
+  for (const p of r.problems) console.error(`FAIL ${p}`);
+  const counts = Object.entries(r.perProject).map(([p, n]) => `${p}=${n}`).join(" ");
+  console.log(`playwright-report-gate: ${r.pass ? "PASS" : "FAIL"} tests=${r.total} floor=${floor} ${counts}`);
+  process.exit(r.pass ? 0 : 1);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

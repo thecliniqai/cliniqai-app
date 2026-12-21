@@ -7,9 +7,8 @@ import {
   Msg91Provider,
   TwilioProvider,
   GupshupProvider,
-  sendDirectSms,
-  sendDirectWhatsApp,
 } from "@/lib/messaging";
+import * as messaging from "@/lib/messaging";
 
 describe("Messaging Provider Layer (REQ-reminders-notifications, T-05-01)", () => {
   const originalEnv = { ...process.env };
@@ -58,9 +57,17 @@ describe("Messaging Provider Layer (REQ-reminders-notifications, T-05-01)", () =
     });
   });
 
+  describe("0. V2-04 04-03c: no direct-send helpers", () => {
+    it("the barrel no longer exports sendDirectSms / sendDirectWhatsApp (R-33: only job handlers send)", () => {
+      expect(Object.keys(messaging)).not.toContain("sendDirectSms");
+      expect(Object.keys(messaging)).not.toContain("sendDirectWhatsApp");
+    });
+  });
+
   describe("2. DevLogger Local Delivery & File Appending (T-05-01)", () => {
-    it("sendDirectSms outputs to console and appends to .planning/dev-messages.txt", async () => {
+    it("the dev provider's sendSms writes one PHI-free log line and appends the message to .planning/dev-messages.txt", async () => {
       const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const testPhone = "+919876543210";
       const templateId = "appointment_reminder";
       const testParams = {
@@ -69,12 +76,20 @@ describe("Messaging Provider Layer (REQ-reminders-notifications, T-05-01)", () =
         time: "10:30 AM",
       };
 
-      const result = await sendDirectSms(testPhone, templateId, testParams, "dev");
+      const result = await getMessagingProvider("dev").sendSms(testPhone, templateId, testParams);
 
       expect(result.success).toBe(true);
       expect(result.channelUsed).toBe("sms");
       expect(result.externalMessageId).toMatch(/^dev-sms-/);
-      expect(consoleSpy).toHaveBeenCalled();
+      // V2-03 03-09c: the log carries the event and a count only; recipient, template and parameters stay in the file.
+      expect(consoleSpy).not.toHaveBeenCalled();
+      const out = stdoutSpy.mock.calls.map((call) => String(call[0]));
+      const lines = out.filter((chunk) => chunk.includes("messaging.dev.recorded")).map((chunk) => JSON.parse(chunk));
+      expect(lines).toEqual([expect.objectContaining({ level: "info", event: "messaging.dev.recorded", action: "sms", count: 1 })]);
+      const logged = out.join("\n");
+      for (const value of [testPhone, "9876543210", templateId, "Rahul Sharma", "Dr. Ananya Rao"]) {
+        expect(logged).not.toContain(value);
+      }
 
       // Verify file appending
       expect(fs.existsSync(devMessagesPath)).toBe(true);
@@ -84,8 +99,9 @@ describe("Messaging Provider Layer (REQ-reminders-notifications, T-05-01)", () =
       expect(fileContent).toContain("Rahul Sharma");
     });
 
-    it("sendDirectWhatsApp formats buttons and simulated callback URLs", async () => {
+    it("the dev provider's sendWhatsApp formats buttons without simulated webhook callback URLs", async () => {
       const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const testPhone = "+919876543210";
       const templateId = "appointment_booked";
       const testParams = {
@@ -98,25 +114,28 @@ describe("Messaging Provider Layer (REQ-reminders-notifications, T-05-01)", () =
         { id: "reschedule", text: "Reschedule" },
       ];
 
-      const result = await sendDirectWhatsApp(
-        testPhone,
-        templateId,
-        testParams,
-        buttons,
-        "dev"
-      );
+      const result = await getMessagingProvider("dev").sendWhatsApp(testPhone, templateId, testParams, buttons);
 
       expect(result.success).toBe(true);
       expect(result.channelUsed).toBe("whatsapp");
       expect(result.externalMessageId).toMatch(/^dev-wa-/);
-      expect(consoleSpy).toHaveBeenCalled();
+      expect(consoleSpy).not.toHaveBeenCalled();
 
       // Verify file content has button actions
       const fileContent = fs.readFileSync(devMessagesPath, "utf8");
       expect(fileContent).toContain("[CLINICOS DEV MESSAGING] 📱 WhatsApp");
       expect(fileContent).toContain("[Confirm]");
-      expect(fileContent).toContain("action=confirm");
-      expect(fileContent).toContain("action=cancel");
+      expect(fileContent).toContain("(confirm)");
+      expect(fileContent).toContain("(cancel)");
+      // P0-03: the dev webhook is gone, so the logger must not advertise a simulator URL.
+      expect(fileContent).toContain("appointment_booked");
+      expect(fileContent).not.toContain("/api/webhooks/messaging/");
+      // V2-03 03-09c: stdout gets one closed-field line, no recipient, template, parameters or buttons.
+      const logged = stdoutSpy.mock.calls.map((call) => String(call[0])).join("\n");
+      expect(logged).toContain('"event":"messaging.dev.recorded"');
+      for (const value of [testPhone, templateId, "Aarav Patel", "[Confirm]", "/api/webhooks/messaging/"]) {
+        expect(logged).not.toContain(value);
+      }
     });
   });
 
@@ -126,7 +145,8 @@ describe("Messaging Provider Layer (REQ-reminders-notifications, T-05-01)", () =
       const provider = new Msg91Provider({ authKey: "" });
       const result = await provider.sendSms("+919999999999", "temp_1", { name: "Test" });
       expect(result.success).toBe(false);
-      expect(result.error).toContain("MSG91_AUTH_KEY is not configured");
+      // V2-04 04-03a (R-20): a fixed machine code, not retryable.
+      expect(result).toMatchObject({ error: "msg91_not_configured", retryable: false });
     });
 
     it("TwilioProvider gracefully reports error when credentials are missing", async () => {

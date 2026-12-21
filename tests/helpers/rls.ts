@@ -4,8 +4,8 @@ export const TENANT_OWNED_TABLES = [
   "tenants",
   "memberships",
   "invitations",
-  "subscriptions",
-  "payment_records",
+  // V2-05 05-09c: the v1 `subscriptions` / `payment_records` are dropped (000086); the clinic's SaaS subscription.
+  "tenant_subscriptions",
   "patients",
   "audit_logs",
   "consent_records",
@@ -36,9 +36,10 @@ export async function assertRlsCatalog(): Promise<{
 }> {
   const admin = getAdminClient();
 
-  const { data, error } = await admin
-    .rpc("get_tenant_table_rls_policies")
-    .returns<PolicyCatalogRow[]>();
+  const { data: rawData, error } = await admin.rpc("get_tenant_table_rls_policies");
+  // `gen types` marks every column of a RETURNS TABLE function non-null; the policy columns come from a LEFT JOIN
+  // (a table with RLS on and no policy yields one row of nulls), so read the rows through the nullable shape.
+  const data = rawData as PolicyCatalogRow[] | null;
 
   if (error) {
     throw new Error(

@@ -1,185 +1,73 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { getActiveMembership } from "@/lib/auth/tenant";
-import { generateAndArchivePrescriptionPdf } from "@/features/prescriptions/pdf/generator";
-import { PrescriptionPdfPayload } from "@/features/prescriptions/pdf/prescription-document";
+import { CONTEXT_FAILURE_MESSAGE, resolveServiceContext } from "@/lib/auth/context";
+import { resolvePrescriptionPdf } from "@/features/prescriptions/pdf/generator";
+import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload";
+import { rxFileName } from "@/features/prescriptions/pdf/content";
+import { errorTag, log } from "@/lib/log";
+import { getRequestId } from "@/lib/log/request-id";
+import { timedRoute } from "@/lib/observability/server-timing";
 
-export async function GET(
+/** 09C-06a (S-9): every answer of this route, an error included, is private and never stored by a cache. */
+const NO_STORE = { "Cache-Control": "private, no-store" } as const;
+
+async function handleGet(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id: visitId } = await params;
 
-    // 1. Authenticate user session
-    const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
-
-    if (authErr || !user) {
-      return new NextResponse("Unauthorized", { status: 401 });
+    // 1-2. Authenticate, check the same permission as the in-app prescription preview (getPrescriptionPdfSignedUrl;
+    // prescriptions:view since V2-05 05-02b, the prescriptions RLS key: nurses, admins and the front desk do not read Rx)
+    // and resolve the tenant membership server-side (session only, never caller input) — V2-01 F3
+    const resolved = await resolveServiceContext("prescriptions:view");
+    if (!resolved.ok) {
+      if (resolved.reason === "unauthenticated") {
+        return new NextResponse("Unauthorized", { status: 401, headers: NO_STORE });
+      }
+      if (resolved.reason === "forbidden") {
+        return new NextResponse("Forbidden", { status: 403, headers: NO_STORE });
+      }
+      // 09C-06a (S-9): a locked or onboarding clinic is 403 SUBSCRIPTION_LOCKED, as the other session routes answer (it was a 500).
+      if (resolved.reason === "locked") {
+        return NextResponse.json({ error: resolved.error, code: "SUBSCRIPTION_LOCKED" }, { status: 403, headers: NO_STORE });
+      }
+      // 06-09d: Supabase Auth could not answer: 503, never 401 (no sign-out during an Auth incident).
+      if (resolved.reason === "unavailable") {
+        return new NextResponse(CONTEXT_FAILURE_MESSAGE, { status: 503, headers: NO_STORE });
+      }
+      return new NextResponse(CONTEXT_FAILURE_MESSAGE, { status: 500, headers: NO_STORE });
     }
+    const ctx = resolved.ctx;
 
-    // 2. Validate tenant membership server-side
-    const membership = await getActiveMembership();
-
-    // 3. Fetch visit data under strict tenant isolation
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: visit, error: visitErr } = await (supabase.from("visits") as any)
-      .select("*")
-      .eq("id", visitId)
-      .eq("tenant_id", membership.tenantId)
-      .single();
-
-    if (visitErr || !visit) {
-      return new NextResponse("Visit not found or access denied", { status: 404 });
-    }
-
-    // 4. Fetch clinic tenant details
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: tenant } = await (supabase.from("tenants") as any)
-      .select("id, name, address, phone, registration_number, logo_url")
-      .eq("id", membership.tenantId)
-      .single();
-
-    // 5. Fetch patient details
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: patient } = await (supabase.from("patients") as any)
-      .select("id, full_name, age, sex, phone, address, abha_id")
-      .eq("id", visit.patient_id)
-      .eq("tenant_id", membership.tenantId)
-      .single();
-
-    // 6. Fetch doctor membership info
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: doctorMember } = await (supabase.from("memberships") as any)
-      .select("full_name, qualifications, medical_council_reg_no")
-      .eq("tenant_id", membership.tenantId)
-      .eq("user_id", visit.doctor_id)
-      .maybeSingle();
-
-    // 7. Fetch consultation diagnoses
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: diagnoses } = await (supabase.from("consultation_diagnoses") as any)
-      .select("diagnosis_name, icd11_code, snomed_concept_id")
-      .eq("visit_id", visitId)
-      .eq("tenant_id", membership.tenantId)
-      .order("created_at", { ascending: true });
-
-    // 8. Fetch active prescription and items
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: prescription } = await (supabase.from("prescriptions") as any)
-      .select("id, version, status, letterhead_mode, amendment_reason, signed_at")
-      .eq("visit_id", visitId)
-      .eq("tenant_id", membership.tenantId)
-      .order("version", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    let items: Array<{
-      medicine_name: string;
-      generic_name?: string | null;
-      dose_form?: string | null;
-      dosage: string;
-      timing?: string | null;
-      duration: string;
-      special_instructions?: string | null;
-    }> = [];
-
-    if (prescription?.id) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: rxItems } = await (supabase.from("prescription_items") as any)
-        .select("medicine_name, generic_name, dose_form, dosage, timing, duration, special_instructions, sort_order")
-        .eq("prescription_id", prescription.id)
-        .order("sort_order", { ascending: true });
-
-      items = rxItems || [];
-    }
-
-    // 9. Fetch scheduled follow-up
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: followUp } = await (supabase.from("follow_ups") as any)
-      .select("follow_up_date")
-      .eq("visit_id", visitId)
-      .eq("tenant_id", membership.tenantId)
-      .maybeSingle();
-
-    // 10. Parse query parameters
+    // 3. The letterhead and the paper: a print variant is rendered on demand and never archived (V2-09a R-12, Q-7; V2-09c R-11); without them the header's own
+    // letterhead mode and paper size apply (frozen at its creation).
     const { searchParams } = new URL(request.url);
     const requestedLetterhead = searchParams.get("letterhead");
-    const letterheadMode: "blank_paper" | "preprinted_letterhead" =
-      requestedLetterhead === "preprinted_letterhead"
-        ? "preprinted_letterhead"
-        : prescription?.letterhead_mode === "preprinted_letterhead"
-          ? "preprinted_letterhead"
-          : "blank_paper";
-
+    const requestedPaper = searchParams.get("paper");
     const isDownload = searchParams.get("download") === "true";
 
-    // 11. Build payload
-    const payload: PrescriptionPdfPayload = {
-      tenant_id: membership.tenantId,
-      visit_id: visit.id,
-      prescription_id: prescription?.id || "",
-      version: prescription?.version || 1,
-      letterhead_mode: letterheadMode,
-      amendment_reason: prescription?.amendment_reason || null,
-      signed_at: visit.signed_at || prescription?.signed_at || null,
-      clinic: {
-        name: tenant?.name || "Clinic",
-        address: tenant?.address || null,
-        phone: tenant?.phone || null,
-        registration_number: tenant?.registration_number || null,
-        logo_url: tenant?.logo_url || null,
-      },
-      doctor: {
-        name: doctorMember?.full_name || user.user_metadata?.full_name || "Doctor",
-        qualifications: doctorMember?.qualifications || null,
-        medical_council_reg_no: doctorMember?.medical_council_reg_no || null,
-      },
-      patient: {
-        full_name: patient?.full_name || "Patient",
-        age: patient?.age || null,
-        sex: patient?.sex || null,
-        phone: patient?.phone || null,
-        address: typeof patient?.address === "string" ? patient.address : null,
-        abha_id: patient?.abha_id || null,
-        uhid: patient?.id ? patient.id.slice(0, 8).toUpperCase() : null,
-      },
-      visit: {
-        visit_date: (visit.scheduled_at || visit.created_at || new Date().toISOString()).split("T")[0],
-        vitals: visit.vitals || null,
-        chief_complaints: visit.chief_complaints || [],
-        clinical_notes: visit.clinical_notes || null,
-        specialty: visit.specialty || "general_physician",
-      },
-      diagnoses: (diagnoses || []).map((d: { diagnosis_name: string; icd11_code?: string; snomed_concept_id?: string }) => ({
-        diagnosis_name: d.diagnosis_name,
-        icd11_code: d.icd11_code || null,
-        snomed_concept_id: d.snomed_concept_id || null,
-      })),
-      medications: items,
-      investigations_advised: visit.investigations_advised || [],
-      advice: visit.advice || [],
-      follow_up_date: followUp?.follow_up_date || null,
-    };
-
-    // 12. Compile and archive PDF
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { buffer } = await generateAndArchivePrescriptionPdf(payload, supabase as any, {
-      userId: membership.userId,
-      tenantId: membership.tenantId,
+    // 4. Load the visit's prescription under strict tenant isolation (the caller's own client; RLS applies). One builder for every reader.
+    const source = await loadPrescriptionPdfSource(ctx, visitId, {
+      letterhead:
+        requestedLetterhead === "preprinted_letterhead" || requestedLetterhead === "blank_paper" ? requestedLetterhead : undefined,
+      paper: requestedPaper === "A4" || requestedPaper === "A5" ? requestedPaper : undefined,
     });
+    if (!source) {
+      return new NextResponse("Visit not found or access denied", { status: 404, headers: NO_STORE });
+    }
 
-    const cleanName = (patient?.full_name || "Patient").replace(/[^a-zA-Z0-9_-]/g, "_");
-    const filename = `Rx-${cleanName}-${visit.id.slice(0, 8)}.pdf`;
+    // 5. A sealed prescription is served from the write-once archive after its SHA-256 is checked (archived first when it is missing); a draft, an open
+    // amendment or a print variant is rendered on demand. A mismatch serves a fresh render, never the stored bytes (R-12).
+    const served = await resolvePrescriptionPdf(ctx, source);
+
+    // The file name carries the visit's date and the version, never the patient's name (it travels in downloads, share sheets and mail; PWA D-7).
+    const filename = rxFileName(source.payload);
     const disposition = isDownload
       ? `attachment; filename="${filename}"`
       : `inline; filename="${filename}"`;
 
-    return new Response(new Uint8Array(buffer), {
+    return new Response(new Uint8Array(served.buffer), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
@@ -188,10 +76,11 @@ export async function GET(
       },
     });
   } catch (err: unknown) {
-    console.error("[app/api/visits/[id]/prescription-pdf] Error:", err);
-    return new NextResponse(
-      err instanceof Error ? err.message : "Internal Server Error",
-      { status: 500 }
-    );
+    // Fixed body; only the error name is logged (IR-L2).
+    log.error({ event: "prescriptions.pdf_route.failed", code: errorTag(err), requestId: await getRequestId() });
+    return new NextResponse("Internal Server Error", { status: 500, headers: NO_STORE });
   }
 }
+
+/** V2-09e 09E-02 (R-20): the answer carries `Server-Timing` and the request writes its `request.timing` line. */
+export const GET = timedRoute(handleGet);

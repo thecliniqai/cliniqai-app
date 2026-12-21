@@ -1,0 +1,16 @@
+{
+  "$comment": "Per-rule finding counts; regenerate with `node scripts/ci/ui-policy.mjs --write-baseline`.",
+  "counts": {
+    "ai-sdk-import": 0,
+    "arbitrary-color": 0,
+    "brand-utility": 0,
+    "link-wraps-button": 0,
+    "money-format": 0,
+    "mono-font": 0,
+    "px-font": 0,
+    "raw-palette": 0,
+    "screen-height": 0,
+    "signout-guard": 0,
+    "window-dialog": 0
+  }
+}

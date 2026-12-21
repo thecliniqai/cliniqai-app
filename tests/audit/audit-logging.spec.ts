@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll } from "vitest";
 import { seedTenantWithOwner, addMemberToTenant } from "../helpers/tenants";
 import { getAdminClient } from "../helpers/supabase-admin";
@@ -13,32 +14,27 @@ describe("Audit Logging & Patient Traceability (REQ-compliance-data-layer, REQ-n
   });
 
   it("proves creating a patient writes a patient record and an audit log row under RLS", async () => {
-    // 1. Insert patient via tenant A owner
-    const { data: newPatient, error: pError } = await (tenantA.client.from("patients") as any)
-      .insert({
-        tenant_id: tenantA.tenantId,
-        full_name: "Rahul Verma",
-        phone: "+919876543210",
-        created_by: tenantA.userId,
-      })
-      .select("id")
-      .single();
-
+    // 1. Register the patient through the command (V2-08 08-06a, S-8: `authenticated` holds no INSERT on patients any more); the
+    //    command writes the patient.create audit row in the same transaction.
+    const { data: registered, error: pError } = await tenantA.client.rpc("register_patient", {
+      p_tenant_id: tenantA.tenantId,
+      p_patient: { full_name: "Rahul Verma", phone: "9876543210", age: 40 },
+      p_client_request_id: randomUUID(),
+    } as never);
     expect(pError).toBeNull();
-    expect(newPatient?.id).toBeDefined();
+    const newPatient = { id: (registered as { patient_id: string }).patient_id };
+    expect(newPatient.id).toBeDefined();
 
-    // 2. Insert audit log
-    const { error: aError } = await (tenantA.client.from("audit_logs") as any).insert({
+    // 2. A member cannot write the audit row directly (V2-05 05-02c, R-20: INSERT on audit_logs is revoked)
+    const { error: directError } = await (tenantA.client.from("audit_logs") as any).insert({
       tenant_id: tenantA.tenantId,
       actor_id: tenantA.userId,
       actor_role: "owner",
       action: "patient.create",
       entity_type: "patient",
       entity_id: newPatient.id,
-      metadata: { fields_changed: ["created"] },
     });
-
-    expect(aError).toBeNull();
+    expect(directError?.code).toBe("42501");
 
     // 3. Verify audit log exists
     const { data: auditRows } = await (tenantA.client.from("audit_logs") as any)
@@ -48,6 +44,8 @@ describe("Audit Logging & Patient Traceability (REQ-compliance-data-layer, REQ-n
 
     expect(auditRows?.length).toBe(1);
     expect(auditRows?.[0].action).toBe("patient.create");
+    expect(auditRows?.[0].actor_id).toBe(tenantA.userId);
+    expect(auditRows?.[0].actor_role).toBe("owner");
   });
 
   it("proves audit logs cannot be updated or deleted by tenant members (strictly append-only)", async () => {

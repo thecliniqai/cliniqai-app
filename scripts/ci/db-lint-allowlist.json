@@ -1,0 +1,9 @@
+[
+  {
+    "function": "private.ret_clinical_files_horizon",
+    "sqlState": "42P01",
+    "message": "relation \"ret_batch\" does not exist",
+    "reason": "ret_batch is a temp table the function creates itself (000177 retention registry, CREATE TEMP TABLE ... ON COMMIT DROP); plpgsql_check checks statements statically and cannot see it",
+    "owner": "V2-13 / 14-05"
+  }
+]

@@ -37,7 +37,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       expect(components).toEqual({
         body_1: { type: "text", value: "Rahul Sharma" },
-        body_2: { type: "text", value: "Dr. Aditi Rao" },
+        // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+        body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Pune Care Clinic" },
         body_4: { type: "text", value: "Wednesday, Oct 28 at 10:30 AM" },
       });
@@ -53,9 +54,10 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       expect(components).toEqual({
         body_1: { type: "text", value: "Rahul Sharma" },
-        body_2: { type: "text", value: "Dr. Aditi Rao" },
+        // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+        body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "rx-token-abc-123" },
+        button_1: { subtype: "url", type: "text", value: "rx-token-abc-123" },
       });
     });
 
@@ -71,7 +73,7 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         body_1: { type: "text", value: "Rahul Sharma" },
         body_2: { type: "text", value: "Complete Blood Count" },
         body_3: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "lab-report-456" },
+        button_1: { subtype: "url", type: "text", value: "lab-report-456" },
       });
     });
 
@@ -86,10 +88,11 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       expect(components).toEqual({
         body_1: { type: "text", value: "Rahul Sharma" },
-        body_2: { type: "text", value: "Dr. Aditi Rao" },
+        // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+        body_2: { type: "text", value: "Aditi Rao" },
         body_3: { type: "text", value: "Dr. Suresh Patil" },
         body_4: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "ref-letter-789" },
+        button_1: { subtype: "url", type: "text", value: "ref-letter-789" },
       });
     });
 
@@ -107,12 +110,12 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         body_2: { type: "text", value: "INV-2026-0042" },
         body_3: { type: "text", value: "500" },
         body_4: { type: "text", value: "Pune Care Clinic" },
-        button_1: { type: "url", value: "inv-token-0042" },
+        button_1: { subtype: "url", type: "text", value: "inv-token-0042" },
       });
     });
 
-    it("maps all 13 pre-approved templates in whatsapp-templates.json without error", () => {
-      expect(WHATSAPP_TEMPLATES.length).toBe(13);
+    it("maps all 12 pre-approved templates in whatsapp-templates.json without error", () => {
+      expect(WHATSAPP_TEMPLATES.length).toBe(12);
 
       for (const tpl of WHATSAPP_TEMPLATES) {
         expect(TEMPLATE_POSITIONAL_MAP[tpl.template_name]).toBeDefined();
@@ -138,7 +141,7 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
   // ==========================================================================
   describe("2. Real Caller Parameter Aliases", () => {
     it("maps appointment_rescheduled caller passing new_date_time to body_4", () => {
-      // From features/appointments/actions.ts:187-191
+      // From features/appointments/system.ts
       const components = mapTemplateParameters("appointment_rescheduled", {
         patient_name: "Rahul Sharma",
         doctor_name: "Doctor",
@@ -166,7 +169,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         value: "Complete Blood Count",
       });
       expect(components.button_1).toEqual({
-        type: "url",
+        subtype: "url",
+        type: "text",
         value: "lab-abc-123",
       });
     });
@@ -189,13 +193,14 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         value: "Dr. Kulkarni",
       });
       expect(components.button_1).toEqual({
-        type: "url",
+        subtype: "url",
+        type: "text",
         value: "ref-xyz-789",
       });
     });
 
     it("maps appointment_cancelled caller passing reason to body_3 (cancellation_reason)", () => {
-      // From features/appointments/actions.ts:280-283
+      // From features/appointments/system.ts
       const components = mapTemplateParameters("appointment_cancelled", {
         patient_name: "Rahul Sharma",
         reason: "Patient unwell",
@@ -232,13 +237,14 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
         value: "INV-2026-0043",
       });
       expect(components.button_1).toEqual({
-        type: "url",
+        subtype: "url",
+        type: "text",
         value: "rx-123",
       });
     });
 
     it("maps appointment_booked caller passing date_time to body_4 (appointment_time)", () => {
-      // From features/appointments/actions.ts:110-114
+      // From features/appointments/system.ts
       const components = mapTemplateParameters("appointment_booked", {
         patient_name: "Rahul Sharma",
         doctor_name: "Dr. Aditi Rao",
@@ -398,7 +404,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
                 to: ["919876543210"],
                 components: {
                   body_1: { type: "text", value: "Rahul Sharma" },
-                  body_2: { type: "text", value: "Dr. Aditi Rao" },
+                  // The template text reads "Dr. {{2}}": the display name's own "Dr." is dropped (no "Dr. Dr.", 2026-12-14).
+                  body_2: { type: "text", value: "Aditi Rao" },
                   body_3: { type: "text", value: "Pune Care Clinic" },
                   body_4: { type: "text", value: "Wednesday, Oct 28 at 10:30 AM" },
                 },
@@ -471,7 +478,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
       const result = await provider.sendWhatsApp("919876543210", "appointment_booked", {});
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("MSG91_AUTH_KEY is not configured");
+      // V2-04 04-03a (R-20): a fixed machine code, not retryable (nothing to retry without credentials).
+      expect(result).toMatchObject({ error: "msg91_not_configured", code: "msg91_not_configured", retryable: false });
     });
 
     it("handles HTTP 400 validation error from MSG91 API", async () => {
@@ -493,7 +501,9 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       const result = await provider.sendWhatsApp("919876543210", "appointment_booked", {});
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Template variable count mismatch");
+      // V2-04 04-03a (R-20): a code, never MSG91's text; a 4xx is not retryable.
+      expect(result).toMatchObject({ error: "msg91_http_400", code: "msg91_http_400", retryable: false });
+      expect(JSON.stringify(result)).not.toContain("Template variable count mismatch");
       expect(result.statusCode).toBe(400);
     });
 
@@ -516,7 +526,8 @@ describe("MSG91 Provider & Template Mapping (REQ-reminders-notifications, T-05.1
 
       const result = await provider.sendWhatsApp("919876543210", "appointment_booked", {});
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Invalid Auth Key");
+      expect(result).toMatchObject({ error: "msg91_http_401", code: "msg91_http_401", retryable: false });
+      expect(JSON.stringify(result)).not.toContain("Invalid Auth Key");
       expect(result.statusCode).toBe(401);
     });
   });

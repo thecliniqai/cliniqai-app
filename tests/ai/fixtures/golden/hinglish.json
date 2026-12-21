@@ -1,0 +1,340 @@
+[
+  {
+    "id": "hi-01",
+    "category": "hinglish",
+    "input": "c/o bukhar 3 din se, khansi; adv garam paani, aaram",
+    "context": {
+      "age": 29,
+      "sex": "female",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "bukhar",
+        "khansi"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Bukhar 3 din se",
+          "source_span": "bukhar 3 din se"
+        },
+        {
+          "text": "Khansi",
+          "source_span": "khansi"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Garam paani",
+          "source_span": "garam paani"
+        },
+        {
+          "text": "Aaram",
+          "source_span": "aaram"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "hi-02",
+    "category": "hinglish",
+    "input": "c/o pet dard subah se, ulti 2 baar; o/e pet naram; adv ORS, halka khana",
+    "context": {
+      "age": 30,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "pet dard",
+        "ulti"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Pet dard subah se",
+          "source_span": "pet dard subah se"
+        },
+        {
+          "text": "Ulti 2 baar",
+          "source_span": "ulti 2 baar"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Pet naram",
+          "source_span": "pet naram"
+        }
+      ],
+      "advice": [
+        {
+          "text": "ORS",
+          "source_span": "ORS"
+        },
+        {
+          "text": "Halka khana",
+          "source_span": "halka khana"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "hi-03",
+    "category": "hinglish",
+    "input": "c/o sir dard 2 din, chakkar; adv paani zyada, neend poori",
+    "context": {
+      "age": 31,
+      "sex": "female",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "sir dard",
+        "chakkar"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Sir dard 2 din",
+          "source_span": "sir dard 2 din"
+        },
+        {
+          "text": "Chakkar",
+          "source_span": "chakkar"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Paani zyada",
+          "source_span": "paani zyada"
+        },
+        {
+          "text": "Neend poori",
+          "source_span": "neend poori"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "hi-04",
+    "category": "hinglish",
+    "input": "c/o gale mein dard, nigalne mein taklif; o/e throat congested; adv gargle namak paani",
+    "context": {
+      "age": 32,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "gale",
+        "nigalne"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Gale mein dard",
+          "source_span": "gale mein dard"
+        },
+        {
+          "text": "Nigalne mein taklif",
+          "source_span": "nigalne mein taklif"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Throat congested",
+          "source_span": "throat congested"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Gargle namak paani",
+          "source_span": "gargle namak paani"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "hi-05",
+    "category": "hinglish",
+    "input": "c/o kamar dard 1 hafta; o/e spasm; adv sekai, aaram",
+    "context": {
+      "age": 33,
+      "sex": "female",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "kamar dard"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Kamar dard 1 hafta",
+          "source_span": "kamar dard 1 hafta"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Spasm",
+          "source_span": "spasm"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Sekai",
+          "source_span": "sekai"
+        },
+        {
+          "text": "Aaram",
+          "source_span": "aaram"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "hi-06",
+    "category": "hinglish",
+    "input": "c/o khujli haath pe; o/e rash; adv sabun avoid",
+    "context": {
+      "age": 34,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "khujli"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Khujli haath pe",
+          "source_span": "khujli haath pe"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Rash",
+          "source_span": "rash"
+        }
+      ],
+      "advice": [
+        {
+          "text": "Sabun avoid",
+          "source_span": "sabun avoid"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "hi-07",
+    "category": "hinglish",
+    "input": "c/o jalan peshab mein 2 din; adv paani zyada piyen",
+    "context": {
+      "age": 35,
+      "sex": "female",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "jalan"
+      ],
+      "examination_expected": false,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Jalan peshab mein 2 din",
+          "source_span": "jalan peshab mein 2 din"
+        }
+      ],
+      "examination": [],
+      "advice": [
+        {
+          "text": "Paani zyada piyen",
+          "source_span": "paani zyada piyen"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  },
+  {
+    "id": "hi-08",
+    "category": "hinglish",
+    "input": "c/o thakaan, kamzori 1 mahina; o/e pallor; adv CBC test",
+    "context": {
+      "age": 36,
+      "sex": "male",
+      "vitals": {}
+    },
+    "labels": {
+      "complaints": [
+        "thakaan",
+        "kamzori"
+      ],
+      "examination_expected": true,
+      "drugs_written": [],
+      "pii": []
+    },
+    "stub_output": {
+      "complaints": [
+        {
+          "text": "Thakaan",
+          "source_span": "thakaan"
+        },
+        {
+          "text": "Kamzori 1 mahina",
+          "source_span": "kamzori 1 mahina"
+        }
+      ],
+      "examination": [
+        {
+          "text": "Pallor",
+          "source_span": "pallor"
+        }
+      ],
+      "advice": [
+        {
+          "text": "CBC test",
+          "source_span": "CBC test"
+        }
+      ],
+      "diagnosis_as_written": []
+    }
+  }
+]

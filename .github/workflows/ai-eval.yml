@@ -1,0 +1,58 @@
+# AI L3 live eval (V2-12B 12B-04; AI_STRATEGY §7 "L3 Live eval"; 12B-PLAN C-1, PO action 12B-P3). The ONLY place a real AI call is made.
+#   - Runs only when the PO starts it (workflow_dispatch), from feature/v2. Never on a pull request, a push or a schedule.
+#   - The job runs in the GitHub Environment `ai-eval`, which holds the PO's budget-capped eval key for the separate, synthetic-only eval GCP
+#     project (AI §3.2 item 8): AI_EVAL_VERTEX_PROJECT, AI_EVAL_MODEL_ID and AI_EVAL_VERTEX_CREDENTIALS (base64 service-account key JSON,
+#     roles/aiplatform.user). Never the production project or key.
+#   - Inputs: the golden set tests/ai/fixtures/golden/*.json (synthetic cases only, no PHI). Every request goes to asia-south1 (the adapter
+#     asserts the host).
+#   - Output: artifact `ai-l3-report` (metrics, case ids and failure classes only; never the model's text). The job fails under the AI §7
+#     thresholds. An isolated reviewer checks the report before the PO switches the scribe on (release rule).
+# Same rules as the other privileged workflows (scripts/ci/workflow-policy.mjs): SHA-pinned actions, read-only token, secrets only in the step
+# that needs them, `npm ci --ignore-scripts`, no cache, checkout without persisted credentials.
+name: AI L3 eval
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    name: eval
+    if: ${{ github.ref == 'refs/heads/feature/v2' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ai-eval
+    steps:
+      # GitHub's `==` ignores case, bash `=` does not; first, before any secret (the policy's exact-ref rule for Environment jobs).
+      - name: Exact ref check (feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref" >&2; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: npm ci (no install scripts)
+        run: npm ci --ignore-scripts
+      - name: Stub-mode scorer first (proves the scorer before any live call)
+        run: node scripts/ai/eval-l3.mjs --provider stub
+      - name: L3 live eval (eval project, synthetic golden set)
+        env:
+          AI_EVAL_LIVE: "true"
+          GOOGLE_VERTEX_PROJECT: ${{ secrets.AI_EVAL_VERTEX_PROJECT }}
+          AI_MODEL_ID: ${{ secrets.AI_EVAL_MODEL_ID }}
+          GOOGLE_VERTEX_CREDENTIALS: ${{ secrets.AI_EVAL_VERTEX_CREDENTIALS }}
+        run: node --conditions=react-server scripts/ai/eval-l3.mjs --provider vertex --out ai-l3-report/ai-l3-report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ai-l3-report
+          path: ai-l3-report/
+          if-no-files-found: warn
+          retention-days: 30

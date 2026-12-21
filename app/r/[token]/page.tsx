@@ -1,307 +1,198 @@
 import React from "react";
-import { getAdminClient } from "@/lib/supabase/admin";
-import { getSignedUrl, SupabaseStorageProvider } from "@/lib/storage";
+import { Calendar, Download, FileText, ShieldCheck, User } from "lucide-react";
 import {
-  FileText,
-  Download,
-  Phone,
-  AlertCircle,
-  ShieldCheck,
-  Calendar,
-  User,
-  Clock,
-  Building2,
-} from "lucide-react";
+  CLINIC_UNAVAILABLE_MESSAGE,
+  DOCUMENT_LINK_KINDS,
+  isPlausibleToken,
+  resolveShareToken,
+  SHARED_RX_PENDING_MESSAGE,
+  SHARED_RX_UNVERIFIED_MESSAGE,
+  type PrescriptionVerification,
+} from "@/features/sharing/public-links";
+import { resolveSharedObject } from "@/features/sharing/system";
+import { isYmd, zonedDateTimeToUtcIso } from "@/lib/datetime";
+import { ClinicHeader, DetailList, PublicCard, PublicPage, PublicStateCard, linkButtonClassName } from "@/components/public/public-page";
+
+/**
+ * `/r/<token>`: a shared document (prescription, receipt, referral, patient document). Rebuilt on the V2-06 parts in V2-11 11-05 (M4.7, 320 px
+ * first); the token checks and the fields shown are unchanged (11-NOTES "11-05" lists them per state):
+ * - ok: the clinic (name, address, phone), the document's kind, date and title, the patient's name, the preview and the download;
+ * - restricted (an expired clinic's prescription, SUB-D6): clinic name, doctor and registration number, issue date, valid or not;
+ * - revoked / expired: the clinic's phone (Call clinic) when the token named one; not found / invalid: nothing of any clinic;
+ * - clinic unavailable (SUB-02): the neutral text only.
+ */
+export const dynamic = "force-dynamic";
 
 interface PublicDocumentPageProps {
   params: Promise<{ token: string }>;
 }
 
-export default async function PublicDocumentViewerPage({ params }: PublicDocumentPageProps) {
-  const { token } = await params;
+const GONE_TEXT = "This document link has expired or been revoked for patient privacy and security.";
 
-  if (!token || typeof token !== "string" || token.length < 32) {
-    return (
-      <div className="min-h-screen bg-[#F7F6F3] flex items-center justify-center p-4">
-        <div className="max-w-[480px] w-full bg-white rounded-xl border border-[#E5E7EB] p-6 text-center shadow-xs">
-          <div className="w-12 h-12 rounded-full bg-[#FFEDEC] text-[#DC2626] flex items-center justify-center mx-auto mb-4">
-            <AlertCircle className="w-6 h-6" />
-          </div>
-          <h1 className="text-lg font-semibold text-[#111827] mb-2">Invalid Document Link</h1>
-          <p className="text-sm text-[#4B5563] leading-relaxed mb-4">
-            This document link is incomplete or missing. Please verify the URL or contact your clinic for a new link.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  const admin = getAdminClient();
-
-  // 1. Fetch token record
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: shareToken, error: tokenErr } = await (admin.from("document_share_tokens") as any)
-    .select("*, tenants(id, name, phone, address, logo_url)")
-    .eq("token", token)
-    .single();
-
-  const isExpired = shareToken && new Date(shareToken.expires_at).getTime() <= Date.now();
-  const isRevoked = shareToken && Boolean(shareToken.revoked_at);
-
-  if (tokenErr || !shareToken || isExpired || isRevoked) {
-    const clinicPhone = shareToken?.tenants?.phone;
-    return (
-      <div className="min-h-screen bg-[#F7F6F3] flex items-center justify-center p-4">
-        <div className="max-w-[480px] w-full bg-white rounded-xl border border-amber-200 bg-amber-50/50 p-6 text-center shadow-xs">
-          <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center mx-auto mb-4">
-            <AlertCircle className="w-6 h-6" />
-          </div>
-          <h1 className="text-lg font-semibold text-amber-950 mb-2">
-            {isRevoked ? "Link Revoked" : "Link Expired"}
-          </h1>
-          <p className="text-sm text-amber-900 leading-relaxed mb-4">
-            This document link has expired or been revoked for patient privacy and security.
-            {clinicPhone && (
-              <> Please call the clinic at <strong className="font-semibold">{clinicPhone}</strong> to request a new link.</>
-            )}
-          </p>
-          {clinicPhone && (
-            <a
-              href={`tel:${clinicPhone}`}
-              className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#1769E0] text-white font-medium text-sm hover:bg-[#0F5AB8] transition-colors"
-            >
-              <Phone className="w-4 h-4" />
-              Call Clinic
-            </a>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  const resourceType = shareToken.resource_type || "patient_document";
-  const resourceId = shareToken.resource_id || shareToken.document_id;
-
-  let docTitle = "Clinical Document";
-  let docBadge = "Document";
-  let originalFilename = "document.pdf";
-  let mimeType = "application/pdf";
-  let storagePath = "";
-  let storageBucket = "clinic-records";
-  let patientName = "Patient";
-  let reportDateStr = new Date(shareToken.created_at).toLocaleDateString("en-IN", {
+function formatClinicDate(ymd: string | null): string | null {
+  // The clinic's date (YYYY-MM-DD) shown as-is: noon of that date in UTC lies in the same calendar day everywhere.
+  if (!ymd || !isYmd(ymd)) return null;
+  return new Date(zonedDateTimeToUtcIso(ymd, "12:00", "UTC")).toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "UTC",
   });
+}
 
-  if (resourceType === "patient_document" || shareToken.document_id) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: doc } = await (admin.from("patient_documents") as any)
-      .select("*, patients(full_name)")
-      .eq("id", resourceId)
-      .single();
+/**
+ * V2-05 05-12 (SUB-D6, IND L-4): an expired clinic's prescription link shows the verification metadata only (clinic name, doctor name and
+ * registration number, issue date, valid or not). No patient name, no document, no download.
+ */
+function PrescriptionVerificationCard({ verification: v }: { verification: PrescriptionVerification }) {
+  const issued = formatClinicDate(v.issuedOn);
+  return (
+    <PublicPage>
+      <PublicCard data-testid="share-restricted" data-public-state="restricted" className="flex flex-col gap-4">
+        <h1 className="text-title-2 break-words text-fg">{v.clinicName ?? "Clinic"}</h1>
+        <p className="inline-flex items-center gap-1.5 text-body-md font-semibold text-fg" data-testid="share-verification-status">
+          <ShieldCheck aria-hidden="true" className={v.valid ? "size-4 text-success-fg" : "size-4 text-danger-fg"} />
+          {v.valid ? "Valid prescription" : "This prescription is no longer valid"}
+        </p>
+        <DetailList
+          items={[
+            { label: "Doctor", value: v.doctorName ?? "Not available" },
+            { label: "Registration number", value: <span className="break-all">{v.doctorRegistrationNumber ?? "Not available"}</span> },
+            { label: "Issued on", value: <span className="tabular-nums">{issued ?? "Not available"}</span> },
+          ]}
+        />
+        <p className="rounded-lg bg-surface-muted p-3 text-body-sm text-fg-secondary">
+          {CLINIC_UNAVAILABLE_MESSAGE} The document cannot be viewed or downloaded here; please contact the clinic.
+        </p>
+      </PublicCard>
+    </PublicPage>
+  );
+}
 
-    if (doc) {
-      docTitle = doc.title || "Lab Report";
-      docBadge = (doc.document_type || "lab_report").replace(/_/g, " ").toUpperCase();
-      originalFilename = doc.original_filename || "report.pdf";
-      mimeType = doc.mime_type || "application/pdf";
-      storagePath = doc.storage_path;
-      storageBucket = "clinic-records";
-      patientName = doc.patients?.full_name || "Patient";
-      if (doc.report_date) {
-        reportDateStr = new Date(doc.report_date).toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        });
-      }
-    }
-  } else if (resourceType === "prescription") {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: rx } = await (admin.from("prescriptions") as any)
-      .select("*, patients(full_name)")
-      .eq("id", resourceId)
-      .single();
+const BADGES: Record<string, string> = { prescription: "Prescription", invoice: "Receipt", referral: "Referral" };
 
-    if (rx) {
-      docTitle = "Official Prescription";
-      docBadge = "PRESCRIPTION";
-      originalFilename = `Prescription_${rx.id.slice(0, 8)}.pdf`;
-      storagePath = rx.pdf_storage_path || `${shareToken.tenant_id}/${rx.id}.pdf`;
-      storageBucket = "prescriptions";
-      patientName = rx.patients?.full_name || "Patient";
-    }
-  } else if (resourceType === "invoice") {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: inv } = await (admin.from("invoices") as any)
-      .select("*, patients(full_name)")
-      .eq("id", resourceId)
-      .single();
+export default async function PublicDocumentViewerPage({ params }: PublicDocumentPageProps) {
+  const { token } = await params;
 
-    if (inv) {
-      docTitle = `Payment Receipt #${inv.invoice_number || ""}`;
-      docBadge = "RECEIPT";
-      originalFilename = `Receipt_${inv.invoice_number || inv.id.slice(0, 8)}.pdf`;
-      storagePath = `${shareToken.tenant_id}/receipts/inv_${inv.id}.pdf`;
-      storageBucket = "prescriptions";
-      patientName = inv.patients?.full_name || "Patient";
-    }
-  } else if (resourceType === "referral") {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: ref } = await (admin.from("referrals") as any)
-      .select("*, patients(full_name)")
-      .eq("id", resourceId)
-      .single();
-
-    if (ref) {
-      docTitle = `Referral Letter — ${ref.referred_to_name || "Specialist"}`;
-      docBadge = "REFERRAL";
-      originalFilename = `Referral_${ref.id.slice(0, 8)}.pdf`;
-      storagePath = ref.pdf_storage_path || `tenants/${shareToken.tenant_id}/referrals/${ref.id}/referral_letter.pdf`;
-      storageBucket = "clinic-records";
-      patientName = ref.patients?.full_name || "Patient";
-    }
-  }
-
-  // Atomically increment access counter
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await (admin.from("document_share_tokens") as any)
-    .update({
-      access_count: (shareToken.access_count || 0) + 1,
-      last_accessed_at: new Date().toISOString(),
-    })
-    .eq("id", shareToken.id);
-
-  // Generate signed URL
-  const storageProvider = new SupabaseStorageProvider({
-    defaultBucket: storageBucket,
-    client: admin,
-  });
-
-  let signedUrl = `/api/r/${token}?download=true`;
-  try {
-    const signedRes = await getSignedUrl(
-      {
-        path: storagePath,
-        bucket: storageBucket,
-        expiresInSeconds: 600,
-        downloadFilename: originalFilename,
-      },
-      storageProvider
+  if (!isPlausibleToken(token)) {
+    return (
+      <PublicPage>
+        <PublicStateCard state="invalid" tone="danger" title="This link is not valid">
+          This document link is incomplete or missing. Please check the address or ask your clinic for a new link.
+        </PublicStateCard>
+      </PublicPage>
     );
-    if (signedRes?.signedUrl) {
-      signedUrl = signedRes.signedUrl;
-    }
-  } catch {
-    // Keep fallback direct download route
   }
 
-  const clinic = shareToken.tenants || {
-    name: "Clinic",
-    phone: null,
-    address: null,
-  };
+  // Token-scoped resolution (P0-04, ADR-0005 D3): bound to the token's tenant and to document kinds only.
+  const resolved = await resolveShareToken(token, DOCUMENT_LINK_KINDS);
+  if (resolved.status === "clinic_unavailable") {
+    return (
+      <PublicPage>
+        <PublicStateCard state="clinic_unavailable" tone="neutral" title={CLINIC_UNAVAILABLE_MESSAGE}>
+          Please contact the clinic directly.
+        </PublicStateCard>
+      </PublicPage>
+    );
+  }
+  if (resolved.status === "restricted") return <PrescriptionVerificationCard verification={resolved.verification} />;
 
+  if (resolved.status !== "ok") {
+    const phone = resolved.status === "revoked" || resolved.status === "expired" ? (resolved.clinic?.phone ?? null) : null;
+    const title = resolved.status === "revoked" ? "Link revoked" : resolved.status === "expired" ? "Link expired" : "Link not found";
+    return (
+      <PublicPage>
+        <PublicStateCard state={resolved.status} tone="warning" title={title} phone={phone}>
+          {GONE_TEXT} {phone ? "Please call the clinic to request a new link." : "Please contact your clinic for a new link."}
+        </PublicStateCard>
+      </PublicPage>
+    );
+  }
+
+  const doc = resolved.document;
+  const docTitle = doc.title || "Clinical Document";
+  const docBadge = BADGES[doc.resource_type] ?? (doc.document_type || "lab_report").replace(/_/g, " ");
+  const originalFilename = doc.original_filename || "document.pdf";
+  const mimeType = doc.mime_type || "application/pdf";
+  const patientName = doc.patient_name || "Patient";
+  const reportDateStr = doc.report_date
+    ? new Date(doc.report_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+    : null;
+
+  // Short-lived signed URL for the object behind this token (tenant-prefix checked); else the download route. A prescription is signed only after its
+  // bytes match the recorded SHA-256 (V2-09a 09A-06a, review S-5); while it is not archived, or when it fails the check, a fixed notice replaces it.
+  const shared = await resolveSharedObject(token, DOCUMENT_LINK_KINDS);
+  const signedUrl = shared?.status === "ok" ? shared.signedUrl : `/api/r/${token}?download=true`;
+  const unavailableNotice =
+    shared?.status === "pending" ? SHARED_RX_PENDING_MESSAGE : shared?.status === "unverified" ? SHARED_RX_UNVERIFIED_MESSAGE : null;
+
+  const clinic = { name: doc.clinic?.name || "Clinic", phone: doc.clinic?.phone ?? null, address: doc.clinic?.address ?? null };
   const isPdf = mimeType === "application/pdf" || originalFilename.toLowerCase().endsWith(".pdf");
   const isImage = mimeType.startsWith("image/");
 
   return (
-    <div className="min-h-screen bg-[#F7F6F3] py-8 px-4 flex flex-col justify-between">
-      <main className="max-w-[480px] w-full mx-auto space-y-4">
-        {/* Clinic Header */}
-        <header className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-xs">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Building2 className="w-5 h-5 text-[#1769E0]" />
-                <h1 className="text-lg font-bold text-[#111827]">{clinic.name}</h1>
-              </div>
-              {clinic.address && (
-                <p className="text-xs text-[#6B7280] leading-relaxed">{clinic.address}</p>
-              )}
-            </div>
-            {clinic.phone && (
-              <a
-                href={`tel:${clinic.phone}`}
-                className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-gray-50 border border-gray-200 text-xs font-medium text-[#111827] hover:bg-gray-100 transition-colors"
-                title="Call Clinic"
-              >
-                <Phone className="w-3.5 h-3.5 text-[#1769E0]" />
-                Call
-              </a>
-            )}
-          </div>
-        </header>
+    <PublicPage>
+      <ClinicHeader name={clinic.name} address={clinic.address} phone={clinic.phone} />
 
-        {/* Document Card */}
-        <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[#F3F4F6] pb-3">
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-[#1769E0]">
-              {docBadge}
+      <PublicCard className="flex flex-col gap-4" data-public-state="ok" aria-labelledby="shared-document-title">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+          <span className="inline-flex h-pill items-center rounded-pill bg-accent-subtle px-2 text-caption font-semibold capitalize text-accent-fg">
+            {docBadge}
+          </span>
+          {reportDateStr && (
+            <span className="inline-flex items-center gap-1.5 text-label text-fg-muted">
+              <Calendar aria-hidden="true" className="size-3.5" />
+              {reportDateStr}
             </span>
-            <div className="flex items-center gap-1.5 text-xs text-[#6B7280]">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>{reportDateStr}</span>
+          )}
+        </div>
+
+        <div className="min-w-0">
+          <h2 id="shared-document-title" className="text-title-3 break-words text-fg">
+            {docTitle}
+          </h2>
+          <p className="mt-1 flex items-center gap-1.5 text-body-sm text-fg-secondary">
+            <User aria-hidden="true" className="size-3.5 shrink-0 text-fg-icon" />
+            <span className="min-w-0 break-words">
+              Patient: <strong className="font-medium text-fg">{patientName}</strong>
+            </span>
+          </p>
+        </div>
+
+        <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-lg border border-border bg-sunken">
+          {unavailableNotice ? (
+            <p role="status" data-testid="share-document-unavailable" className="p-6 text-center text-body-sm text-fg-secondary">
+              {unavailableNotice}
+            </p>
+          ) : isImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={signedUrl} alt={docTitle} className="max-h-[400px] w-full object-contain" />
+          ) : isPdf ? (
+            <iframe src={`${signedUrl}#toolbar=0`} title={docTitle} className="h-[320px] w-full border-0" />
+          ) : (
+            <div className="space-y-2 p-6 text-center">
+              <FileText aria-hidden="true" className="mx-auto size-10 text-fg-icon" />
+              <p className="break-all text-label text-fg-muted">{originalFilename}</p>
             </div>
-          </div>
+          )}
+        </div>
 
-          <div>
-            <h2 className="text-base font-semibold text-[#111827] mb-1">{docTitle}</h2>
-            <div className="flex items-center gap-2 text-xs text-[#4B5563]">
-              <User className="w-3.5 h-3.5 text-[#9CA3AF]" />
-              <span>Patient: <strong className="font-medium text-[#111827]">{patientName}</strong></span>
-            </div>
-          </div>
-
-          {/* Embedded Viewer Preview */}
-          <div className="rounded-lg border border-[#E5E7EB] bg-gray-50 overflow-hidden min-h-[220px] flex items-center justify-center">
-            {isImage ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={signedUrl}
-                alt={docTitle}
-                className="max-h-[400px] w-full object-contain"
-              />
-            ) : isPdf ? (
-              <iframe
-                src={`${signedUrl}#toolbar=0`}
-                title={docTitle}
-                className="w-full h-[320px] border-0"
-              />
-            ) : (
-              <div className="text-center p-6 space-y-2">
-                <FileText className="w-10 h-10 text-gray-400 mx-auto" />
-                <p className="text-xs text-gray-500">{originalFilename}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Primary CTA: Download PDF */}
-          <a
-            href={`/api/r/${token}?download=true`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-lg bg-[#1769E0] text-white font-semibold text-sm hover:bg-[#0F5AB8] transition-colors shadow-xs"
-          >
-            <Download className="w-4 h-4" />
+        {/* Download (not offered while the prescription is unavailable) */}
+        {!unavailableNotice && (
+          <a href={`/api/r/${token}?download=true`} target="_blank" rel="noopener noreferrer" className={linkButtonClassName("primary", "w-full")}>
+            <Download aria-hidden="true" className="size-4" />
             Download Official PDF
           </a>
-        </div>
-      </main>
+        )}
+      </PublicCard>
 
-      {/* Footer Security Badge */}
-      <footer className="max-w-[480px] w-full mx-auto mt-6 text-center space-y-1">
-        <div className="inline-flex items-center gap-1.5 text-xs text-[#6B7280]">
-          <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
-          <span>Secure official document issued via CliniQ.</span>
-        </div>
-        <p className="text-[11px] text-[#9CA3AF] flex items-center justify-center gap-1">
-          <Clock className="w-3 h-3" />
-          <span>Link expires 7 days after issuance.</span>
-        </p>
+      <footer className="flex flex-col items-center gap-1 text-center text-label text-fg-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <ShieldCheck aria-hidden="true" className="size-4 text-success-fg" />
+          Secure official document issued via CliniQ.
+        </span>
+        <span className="text-caption">Link expires 7 days after issuance.</span>
       </footer>
-    </div>
+    </PublicPage>
   );
 }

@@ -6,10 +6,14 @@ import {
   deleteFile,
   sanitizeStoragePath,
   validateStoragePath,
+  getStorageProviderForDb,
   SupabaseStorageProvider,
-  R2StorageProvider,
   StorageProvider,
+  VIEW_LINK_TTL_SECONDS,
+  SIGNED_URL_MAX_TTL_SECONDS,
 } from "@/lib/storage";
+import { isViewLinkFresh } from "@/lib/storage/view-link";
+import * as storageModule from "@/lib/storage";
 
 describe("Unified Storage Provider Abstraction (REQ-lab-records, REQ-referrals)", () => {
   const originalEnv = { ...process.env };
@@ -35,25 +39,63 @@ describe("Unified Storage Provider Abstraction (REQ-lab-records, REQ-referrals)"
       expect(provider).toBeInstanceOf(SupabaseStorageProvider);
     });
 
-    it("selects R2 provider when STORAGE_PROVIDER=r2 and credentials are present", () => {
-      process.env.STORAGE_PROVIDER = "r2";
-      process.env.R2_ACCOUNT_ID = "mock-account-id";
-      process.env.R2_ACCESS_KEY_ID = "mock-access-key";
-      process.env.R2_SECRET_ACCESS_KEY = "mock-secret-key";
-
-      const provider = getStorageProvider();
-      expect(provider.name).toBe("r2");
-      expect(provider).toBeInstanceOf(R2StorageProvider);
+    // P1-43 (V2-03 03-10): Supabase Storage is the only provider. Stale R2 configuration must not switch providers
+    // (before 03-10 both cases below returned the R2/S3 provider).
+    it("stays on Supabase with STORAGE_PROVIDER=r2 and R2 credentials set", () => {
+      vi.stubEnv("STORAGE_PROVIDER", "r2");
+      vi.stubEnv("R2_ACCOUNT_ID", "synthetic-account-id");
+      vi.stubEnv("R2_ACCESS_KEY_ID", "synthetic-access-key");
+      vi.stubEnv("R2_SECRET_ACCESS_KEY", "synthetic-secret-key");
+      try {
+        const provider = getStorageProvider();
+        expect(provider.name).toBe("supabase");
+        expect(provider).toBeInstanceOf(SupabaseStorageProvider);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
-    it("selects R2 provider when R2_ACCOUNT_ID and credentials are set even without STORAGE_PROVIDER=r2", () => {
-      delete process.env.STORAGE_PROVIDER;
-      process.env.R2_ACCOUNT_ID = "mock-account-id";
-      process.env.R2_ACCESS_KEY_ID = "mock-access-key";
-      process.env.R2_SECRET_ACCESS_KEY = "mock-secret-key";
+    it("binds a service call to the caller's client even with R2 credentials set (no provider switch)", async () => {
+      vi.stubEnv("STORAGE_PROVIDER", "r2");
+      vi.stubEnv("R2_ACCOUNT_ID", "synthetic-account-id");
+      vi.stubEnv("R2_ACCESS_KEY_ID", "synthetic-access-key");
+      vi.stubEnv("R2_SECRET_ACCESS_KEY", "synthetic-secret-key");
+      try {
+        const createSignedUrl = vi.fn(async () => ({ data: { signedUrl: "https://storage.local/signed" }, error: null }));
+        const from = vi.fn(() => ({ createSignedUrl }));
+        const callerClient = { storage: { from } } as unknown as Parameters<typeof getStorageProviderForDb>[0];
 
-      const provider = getStorageProvider();
-      expect(provider.name).toBe("r2");
+        const provider = getStorageProviderForDb(callerClient, "clinic-records");
+        expect(provider.name).toBe("supabase");
+        const out = await provider.createSignedUrl({ path: "tenants/t-1/labs/l-1/report.pdf", expiresInSeconds: 60 });
+
+        expect(out.signedUrl).toBe("https://storage.local/signed");
+        expect(from).toHaveBeenCalledWith("clinic-records");
+        expect(createSignedUrl).toHaveBeenCalledWith("tenants/t-1/labs/l-1/report.pdf", 60, { download: undefined });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("a signed URL with no lifetime given is a 5-minute view link, not an hour (06-09b N-1)", async () => {
+      const createSignedUrl = vi.fn(async () => ({ data: { signedUrl: "https://storage.local/signed" }, error: null }));
+      const callerClient = { storage: { from: vi.fn(() => ({ createSignedUrl })) } } as unknown as Parameters<
+        typeof getStorageProviderForDb
+      >[0];
+      await getStorageProviderForDb(callerClient, "clinic-records").createSignedUrl({ path: "tenants/t-1/labs/l-1/report.pdf" });
+      expect(createSignedUrl).toHaveBeenCalledWith("tenants/t-1/labs/l-1/report.pdf", VIEW_LINK_TTL_SECONDS, { download: undefined });
+      expect(VIEW_LINK_TTL_SECONDS).toBe(300);
+    });
+
+    it("a held view link is reused only while it has more than 30 s to live (06-09b N-1)", () => {
+      const signedAt = 1_000_000;
+      expect(isViewLinkFresh(signedAt, signedAt + 269_999)).toBe(true);
+      expect(isViewLinkFresh(signedAt, signedAt + 270_000)).toBe(false);
+      expect(isViewLinkFresh(0, signedAt)).toBe(false);
+    });
+
+    it("exports no R2/S3 provider", () => {
+      expect(Object.keys(storageModule).filter((k) => /r2|s3/i.test(k))).toEqual([]);
     });
   });
 
@@ -111,6 +153,16 @@ describe("Unified Storage Provider Abstraction (REQ-lab-records, REQ-referrals)"
   });
 
   describe("3. Storage Operations Delegation", () => {
+    it("SupabaseStorageProvider.upload writes once by default (upsert false, V2-09a R-13) and upserts only when the caller says so", async () => {
+      const upload = vi.fn(async () => ({ data: { path: "x" }, error: null }));
+      const callerClient = { storage: { from: vi.fn(() => ({ upload })) } } as unknown as Parameters<typeof getStorageProviderForDb>[0];
+      const provider = getStorageProviderForDb(callerClient, "prescriptions");
+      const buffer = Buffer.from("%PDF-1.4 synthetic");
+      await provider.upload({ path: "t/v/rx_v1.pdf", buffer, contentType: "application/pdf" });
+      await provider.upload({ path: "t/r/inv_1.pdf", buffer, contentType: "application/pdf", upsert: true });
+      expect(upload.mock.calls.map((c: unknown[]) => (c[2] as { upsert: boolean }).upsert)).toEqual([false, true]);
+    });
+
     it("uploadFile validates path and delegates to active provider", async () => {
       const mockProvider: StorageProvider = {
         name: "mock",
@@ -141,7 +193,7 @@ describe("Unified Storage Provider Abstraction (REQ-lab-records, REQ-referrals)"
       );
     });
 
-    it("getSignedUrl validates path and defaults to 3600s expiration", async () => {
+    it("getSignedUrl validates path and passes a lifetime below the cap through unchanged", async () => {
       const mockProvider: StorageProvider = {
         name: "mock",
         upload: vi.fn(),
@@ -155,7 +207,7 @@ describe("Unified Storage Provider Abstraction (REQ-lab-records, REQ-referrals)"
       const result = await getSignedUrl(
         {
           path: "tenants/tenant-1/referrals/ref-1/letter.pdf",
-          expiresInSeconds: 3600,
+          expiresInSeconds: 120,
         },
         mockProvider
       );
@@ -164,9 +216,37 @@ describe("Unified Storage Provider Abstraction (REQ-lab-records, REQ-referrals)"
       expect(mockProvider.createSignedUrl).toHaveBeenCalledWith(
         expect.objectContaining({
           path: "tenants/tenant-1/referrals/ref-1/letter.pdf",
-          expiresInSeconds: 3600,
+          expiresInSeconds: 120,
         })
       );
+    });
+
+    it("getSignedUrl clamps the lifetime to 300 s for a view and 900 s for an export (R-29, 05-10a)", async () => {
+      const mockProvider: StorageProvider = {
+        name: "mock",
+        upload: vi.fn(),
+        createSignedUrl: vi.fn().mockResolvedValue({ signedUrl: "https://storage.example.com/signed-url?token=xyz" }),
+        delete: vi.fn(),
+        download: vi.fn(),
+      };
+      const path = "tenants/tenant-1/referrals/ref-1/letter.pdf";
+
+      // Asked for 3600 s; a view is signed for at most 300 s (SUB §7.2, R-29), the view-link lifetime (06-09b N-1).
+      await getSignedUrl({ path, expiresInSeconds: 3600 }, mockProvider);
+      expect(mockProvider.createSignedUrl).toHaveBeenLastCalledWith(expect.objectContaining({ path, expiresInSeconds: 300 }));
+      expect(SIGNED_URL_MAX_TTL_SECONDS.view).toBe(VIEW_LINK_TTL_SECONDS);
+
+      await getSignedUrl({ path, expiresInSeconds: 3600, purpose: "export" }, mockProvider);
+      expect(mockProvider.createSignedUrl).toHaveBeenLastCalledWith(expect.objectContaining({ path, expiresInSeconds: 900 }));
+    });
+
+    it("a direct provider call cannot sign longer than the cap either (R-29, 05-10a)", async () => {
+      const createSignedUrl = vi.fn(async () => ({ data: { signedUrl: "https://storage.local/signed" }, error: null }));
+      const callerClient = { storage: { from: vi.fn(() => ({ createSignedUrl })) } } as unknown as Parameters<
+        typeof getStorageProviderForDb
+      >[0];
+      await getStorageProviderForDb(callerClient, "clinic-records").createSignedUrl({ path: "tenants/t-1/labs/l-1/report.pdf", expiresInSeconds: 3600 });
+      expect(createSignedUrl).toHaveBeenCalledWith("tenants/t-1/labs/l-1/report.pdf", 300, { download: undefined });
     });
 
     it("deleteFile validates path and delegates deletion", async () => {

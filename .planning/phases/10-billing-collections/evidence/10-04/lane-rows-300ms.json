@@ -1,0 +1,389 @@
+{
+  "latencyMs": 300,
+  "samples": 5,
+  "note": "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls",
+  "rows": [
+    {
+      "id": "save.O.refund",
+      "kind": "save",
+      "budget": "B-7",
+      "label": "Owner: refund part of a paid bill from the invoice sheet",
+      "owner": "10-04",
+      "main": "confirmed",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 1056.5,
+            "response": 1050.5,
+            "confirmed": 1056.5
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "shown": 1017,
+            "response": 1008.6,
+            "confirmed": 1017
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "shown": 1010.3,
+            "response": 999.9,
+            "confirmed": 1010.3
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 311,
+          "marks": {
+            "shown": 1027.9,
+            "response": 1022.9,
+            "confirmed": 1027.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 1030,
+            "response": 1024.2,
+            "confirmed": 1030
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/refund_payment": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 1027.9,
+        "max": 1056.5
+      },
+      "targetMs": 500,
+      "verdict": "over target",
+      "ceiling": null
+    },
+    {
+      "id": "save.R.cancel-invoice",
+      "kind": "save",
+      "budget": "B-7",
+      "label": "Receptionist: cancel an unpaid bill from the invoice sheet",
+      "owner": "10-04",
+      "main": "confirmed",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "shown": 1006,
+            "response": 1000.3,
+            "confirmed": 1006
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "shown": 998.3,
+            "response": 994.5,
+            "confirmed": 998.3
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "shown": 1043.9,
+            "response": 1039.4,
+            "confirmed": 1043.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "shown": 993.8,
+            "response": 988.3,
+            "confirmed": 993.8
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 311,
+          "marks": {
+            "shown": 1031.9,
+            "response": 1026,
+            "confirmed": 1031.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/cancel_invoice": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 1006,
+        "max": 1043.9
+      },
+      "targetMs": 500,
+      "verdict": "over target",
+      "ceiling": null
+    }
+  ]
+}

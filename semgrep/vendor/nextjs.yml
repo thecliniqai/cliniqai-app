@@ -1,0 +1,5 @@
+# Semgrep community pack p/nextjs, vendored (V2-14 F-7; 14a review L8). Source: https://semgrep.dev/c/p/nextjs
+# Downloaded 2026-12-12 (anonymous registry, as the CI semgrep/semgrep:1.184.0 image reads it with --metrics=off).
+# sha256 of the registry bytes below this 4-line header: e0dfa70eb69d47fe9cb2be8a4fcd53e74cf7fe26fcbb1f06912b57a9c028e4e0
+# Do not edit by hand: refresh with a reviewed download; scripts/ci/semgrep-vendor-check.mjs verifies the hash.
+rules: []

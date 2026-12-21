@@ -1,0 +1,26 @@
+/*
+ * The receipt's print stylesheet (V2-10 10-05, P2-10; as the prescription's, 09C): on screen the print copy does not exist; when the browser prints while a
+ * receipt is open, everything else on the page is hidden and the print copy is the document. The paper (A4 or A5) and the margins are not here:
+ * `ReceiptPrintPortal` writes the `@page` rule from the same settings as the PDF, so the two cannot disagree.
+ */
+[data-receipt-print-root] {
+  display: none;
+}
+
+@media print {
+  body:has(> [data-receipt-print-root]) > *:not([data-receipt-print-root]) {
+    display: none !important;
+  }
+  body:has(> [data-receipt-print-root]),
+  html:has(> body > [data-receipt-print-root]) {
+    background: white !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  [data-receipt-print-root] {
+    display: block !important;
+  }
+  [data-receipt-print-root] [data-receipt-keep] {
+    break-inside: avoid;
+  }
+}

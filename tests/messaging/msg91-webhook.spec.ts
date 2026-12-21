@@ -1,19 +1,80 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { GET, POST } from "@/app/api/webhooks/messaging/[provider]/route";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
+import { POST } from "@/app/api/webhooks/messaging/[provider]/route";
 import {
-  verifyWebhookSignature,
+  inboundDedupeKey,
+  verifyMsg91WebhookSecret,
   parseInboundAction,
   parseMsg91Payload,
 } from "@/lib/messaging/webhook-helpers";
-import * as appointmentsActions from "@/features/appointments/actions";
+import * as appointmentsActions from "@/features/appointments/system";
+import * as systemDb from "@/lib/supabase/system";
 import * as messagingModule from "@/lib/messaging";
 import { NextRequest } from "next/server";
+import { getAdminClient } from "../helpers/supabase-admin";
+import {
+  auditCount,
+  botReplies,
+  buttonReply,
+  deleteInboundEvents,
+  deleteReplyJobs,
+  keyFor,
+  messageJobCount,
+  resetUnmatchedThrottle,
+  replyJob,
+  postMsg91,
+  seedConversation,
+  seedSentMessage,
+  senderOf,
+  useWebhookSecret,
+  visitStatus,
+} from "./inbound-helpers";
+import { psql } from "../helpers/sql";
+import { seedTenantSubscription } from "../helpers/tenants";
+
+// MSG91 webhook (REQ-reminders-notifications, D-04, D-05, D-06). Section 1 (secret) and section 6 (parsers) are pure
+// unit tests. V2-04 04-03c (P0-12, R-25): sections 2-5 run against the local stack through the real route, because the
+// route now claims each callback in the inbound dedupe store, applies delivery reports in one RPC and QUEUES every bot
+// reply (`communication_queue` rows with a `message.send` job) instead of sending it: the assertions read the rows
+// back and the provider factory is never called by a request (before 04-03c: `sendDirectWhatsApp` spies). The DB-backed
+// P0-03 regression suite (cross-tenant replies, filter injection, 404/401 with no DB access) lives in
+// tests/security/webhook-lockdown.spec.ts; idempotency in tests/messaging/inbound-dedupe-db.spec.ts.
+//
+// P0-03 (V2-01, plan 01-03): the webhook secret is accepted only from the `x-webhook-secret` header (no `?secret=`, no
+// MSG91 auth key, no dev bypass when unset); replies resolve only via `replyMsgId` (the phone-number fallback is
+// deleted); every response body is `{ ok: true }` / `{ ok: false }`.
+
+const TEST_SECRET = "msg91-unit-test-secret";
+const SECRET_HEADERS = { "content-type": "application/json", "x-webhook-secret": TEST_SECRET };
+const MSG91_PARAMS = { params: Promise.resolve({ provider: "msg91" }) };
+const OK = { status: 200, text: JSON.stringify({ ok: true }) };
+
+function msg91Request(payload: unknown, headers: Record<string, string> = SECRET_HEADERS) {
+  return new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+}
+
+const keys: string[] = [];
+const unmatchedKeys: string[] = [];
+function track<T>(body: T): T {
+  const raw = JSON.stringify(body);
+  const key = inboundDedupeKey(parseMsg91Payload(raw), raw);
+  if (key) keys.push(key);
+  return body;
+}
+
+afterAll(() => {
+  deleteInboundEvents(keys);
+  deleteReplyJobs(unmatchedKeys);
+});
 
 describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04, D-05, D-06)", () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
-    process.env = { ...originalEnv };
+    process.env = { ...originalEnv, MSG91_WEBHOOK_SECRET: TEST_SECRET };
   });
 
   afterEach(() => {
@@ -21,857 +82,216 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
     vi.restoreAllMocks();
   });
 
-  describe("1. Signature Validation & Authentication (T-05.1-04)", () => {
-    it("accepts valid authkey header matching MSG91_AUTH_KEY", () => {
+  describe("1. Webhook secret authentication (P0-03, SEC-19)", () => {
+    it("accepts the x-webhook-secret header matching MSG91_WEBHOOK_SECRET", () => {
+      expect(verifyMsg91WebhookSecret(new Headers({ "x-webhook-secret": TEST_SECRET }))).toBe(true);
+    });
+
+    it("rejects the MSG91 API auth key as a webhook credential", () => {
       process.env.MSG91_AUTH_KEY = "valid-auth-key-123";
-      const headers = new Headers({ authkey: "valid-auth-key-123" });
-      expect(verifyWebhookSignature("msg91", headers, "{}")).toBe(true);
+      expect(verifyMsg91WebhookSecret(new Headers({ authkey: "valid-auth-key-123" }))).toBe(false);
+      expect(
+        verifyMsg91WebhookSecret(new Headers({ "x-webhook-secret": "valid-auth-key-123" }))
+      ).toBe(false);
     });
 
-    it("accepts valid secret query parameter matching MSG91_WEBHOOK_SECRET", () => {
-      process.env.MSG91_WEBHOOK_SECRET = "super-secret-token-456";
-      const headers = new Headers();
-      const searchParams = new URLSearchParams({ secret: "super-secret-token-456" });
-      expect(verifyWebhookSignature("msg91", headers, "{}", searchParams)).toBe(true);
+    it("rejects a wrong or differently sized secret without throwing", () => {
+      expect(verifyMsg91WebhookSecret(new Headers({ "x-webhook-secret": "wrong" }))).toBe(false);
+      expect(
+        verifyMsg91WebhookSecret(new Headers({ "x-webhook-secret": `${TEST_SECRET}-and-more` }))
+      ).toBe(false);
+      expect(verifyMsg91WebhookSecret(new Headers())).toBe(false);
     });
 
-    it("accepts valid x-webhook-secret header matching MSG91_WEBHOOK_SECRET", () => {
-      process.env.MSG91_WEBHOOK_SECRET = "super-secret-token-456";
-      const headers = new Headers({ "x-webhook-secret": "super-secret-token-456" });
-      expect(verifyWebhookSignature("msg91", headers, "{}")).toBe(true);
-    });
-
-    it("rejects requests with invalid authkey or secret with HTTP 403 Forbidden", async () => {
-      process.env.MSG91_AUTH_KEY = "valid-auth-key-123";
-      process.env.MSG91_WEBHOOK_SECRET = "super-secret-token-456";
-
-      const headers = new Headers({ authkey: "wrong-auth-key" });
-      expect(verifyWebhookSignature("msg91", headers, "{}")).toBe(false);
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authkey: "wrong-auth-key",
-        },
-        body: JSON.stringify({ eventName: "Inbound" }),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(403);
-      const json = await res.json();
-      expect(json.error).toContain("Forbidden");
-    });
-
-    it("allows dev/test environment bypass when secrets are unset and NODE_ENV !== 'production'", () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-      process.env.NODE_ENV = "test";
-
-      const headers = new Headers();
-      expect(verifyWebhookSignature("msg91", headers, "{}")).toBe(true);
-    });
-
-    it("rejects when secrets are unset in production environment", () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-      process.env.NODE_ENV = "production";
-
-      const headers = new Headers();
-      expect(verifyWebhookSignature("msg91", headers, "{}")).toBe(false);
-    });
-  });
-
-  describe("2. Inbound Interactive Button Replies & Slot Release (D-04)", () => {
-    const mockAppointment = {
-      id: "visit-confirm-123",
-      tenant_id: "tenant-cardio-1",
-      patient_id: "patient-rahul",
-      doctor_id: "doc-aditi",
-      scheduled_at: "2026-10-28T10:30:00.000Z",
-      status: "scheduled",
-      patient: {
-        id: "patient-rahul",
-        full_name: "Rahul Sharma",
-        phone: "+919876543210",
-      },
-      metadata: {},
-    };
-
-    it("processes [Confirm] interactive button reply and sends acknowledgement", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      vi.spyOn(appointmentsActions, "findActiveAppointmentByPhone").mockResolvedValue(mockAppointment as any);
-
-      const updateVisitSpy = vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ data: null, error: null }),
-      });
-      const insertAuditSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "visits") {
-            return { update: updateVisitSpy };
-          }
-          if (table === "audit_logs") {
-            return { insert: insertAuditSpy };
-          }
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                or: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-                }),
-              }),
-            };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-      const sendWaDirectSpy = vi.spyOn(messagingModule, "sendDirectWhatsApp").mockResolvedValue({
-        success: true,
-        messageId: "wa-ack-1",
-      });
-
-      const payload = {
-        eventName: "Inbound",
-        direction: "inbound",
-        customerNumber: "919876543210",
-        interactive: JSON.stringify({
-          button_reply: { id: "btn_confirm", title: "Confirm" },
-        }),
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.action).toBe("confirmed");
-      expect(json.appointment_id).toBe("visit-confirm-123");
-
-      expect(updateVisitSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: "confirmed",
-          metadata: expect.objectContaining({
-            patient_confirmed: true,
-            confirmed_via: "whatsapp_bot",
-          }),
-        })
-      );
-      expect(insertAuditSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: "appointment_confirmed_whatsapp",
-          tenant_id: "tenant-cardio-1",
-          entity_id: "visit-confirm-123",
-        })
-      );
-      expect(sendWaDirectSpy).toHaveBeenCalledWith(
-        expect.stringContaining("919876543210"),
-        "appointment_confirmed_ack",
-        expect.any(Object),
-        undefined,
-        undefined
-      );
-    });
-
-    it("processes [Cancel] interactive button reply, calls cancelAppointment, frees calendar slot, and sends ack", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      vi.spyOn(appointmentsActions, "findActiveAppointmentByPhone").mockResolvedValue(mockAppointment as any);
-      const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment").mockResolvedValue({
-        success: true,
-        appointment: mockAppointment as any,
-      });
-
-      const insertAuditSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "audit_logs") return { insert: insertAuditSpy };
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                or: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-                }),
-              }),
-            };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-      const sendWaDirectSpy = vi.spyOn(messagingModule, "sendDirectWhatsApp").mockResolvedValue({
-        success: true,
-        messageId: "wa-ack-cancel",
-      });
-
-      const payload = {
-        eventName: "Inbound",
-        direction: "inbound",
-        customerNumber: "919876543210",
-        interactive: JSON.stringify({
-          button_reply: { id: "btn_cancel", title: "Cancel" },
-        }),
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.action).toBe("cancelled");
-      expect(json.appointment_id).toBe("visit-confirm-123");
-
-      expect(cancelSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          appointmentId: "visit-confirm-123",
-          reason: "patient_whatsapp_bot",
-        })
-      );
-      expect(insertAuditSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: "appointment_cancelled_whatsapp",
-          tenant_id: "tenant-cardio-1",
-          entity_id: "visit-confirm-123",
-        })
-      );
-      expect(sendWaDirectSpy).toHaveBeenCalledWith(
-        expect.stringContaining("919876543210"),
-        "appointment_cancelled_ack",
-        expect.any(Object),
-        undefined,
-        undefined
-      );
-    });
-
-    it("processes [Reschedule] interactive button reply and sends tokenized URL", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      vi.spyOn(appointmentsActions, "findActiveAppointmentByPhone").mockResolvedValue(mockAppointment as any);
-      vi.spyOn(appointmentsActions, "generateRescheduleToken").mockResolvedValue(
-        "https://app.thecliniqai.com/reschedule/token-24hr-abc"
-      );
-
-      const insertNotifSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "in_app_notifications") return { insert: insertNotifSpy };
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                or: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-                }),
-              }),
-            };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-      const sendWaDirectSpy = vi.spyOn(messagingModule, "sendDirectWhatsApp").mockResolvedValue({
-        success: true,
-        messageId: "wa-reschedule-link",
-      });
-
-      const payload = {
-        eventName: "Inbound",
-        direction: "inbound",
-        customerNumber: "919876543210",
-        interactive: JSON.stringify({
-          button_reply: { id: "btn_reschedule", title: "Reschedule" },
-        }),
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.action).toBe("reschedule_link_generated");
-      expect(json.reschedule_url).toContain("/reschedule/token-24hr-abc");
-
-      expect(insertNotifSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tenant_id: "tenant-cardio-1",
-          recipient_role: "receptionist",
-          category: expect.stringMatching(/^(system|queue)$/),
-          event_type: "reschedule_requested",
-        })
-      );
-      expect(sendWaDirectSpy).toHaveBeenCalledWith(
-        expect.stringContaining("919876543210"),
-        "appointment_reschedule_link",
-        expect.objectContaining({
-          message: expect.stringContaining("https://app.thecliniqai.com/reschedule/token-24hr-abc"),
-        }),
-        undefined,
-        undefined
-      );
-    });
-  });
-
-  describe("3. Cancellation Gating & Multi-Tenant Isolation (Peer Review Finding 5)", () => {
-    it("does NOT cancel appointments or release slots for free-text '2', 'no', or '2 days'", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      const mockAppointment = {
-        id: "visit-protected-456",
-        tenant_id: "tenant-1",
-        patient_id: "patient-1",
-        status: "scheduled",
-        patient: { full_name: "Anita Desai", phone: "+919876543210" },
-      };
-
-      vi.spyOn(appointmentsActions, "findActiveAppointmentByPhone").mockResolvedValue(mockAppointment as any);
-      const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
-
-      const insertNotifSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "in_app_notifications") return { insert: insertNotifSpy };
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                or: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-                }),
-              }),
-            };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-      vi.spyOn(messagingModule, "sendDirectWhatsApp").mockResolvedValue({ success: true, messageId: "wa-triage" });
-
-      // Test loose free text variations that must NOT cancel
-      const testInputs = ["2", "no", "2 days", "No thanks"];
-
-      for (const textInput of testInputs) {
-        cancelSpy.mockClear();
-        insertNotifSpy.mockClear();
-
-        const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            customerNumber: "919876543210",
-            text: textInput,
-          }),
-        });
-
-        const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-        expect(res.status).toBe(200);
-        const json = await res.json();
-
-        // Gated: routes to conversational auto-triage instead of cancellation
-        expect(json.action).toBe("conversational_triage");
-        expect(cancelSpy).not.toHaveBeenCalled();
+    it.each(["test", "development", "production"])(
+      "rejects every request when MSG91_WEBHOOK_SECRET is unset (NODE_ENV=%s)",
+      (nodeEnv) => {
+        delete process.env.MSG91_WEBHOOK_SECRET;
+        process.env.MSG91_AUTH_KEY = "auth-key";
+        (process.env as Record<string, string>).NODE_ENV = nodeEnv;
+        expect(verifyMsg91WebhookSecret(new Headers())).toBe(false);
+        expect(verifyMsg91WebhookSecret(new Headers({ "x-webhook-secret": "" }))).toBe(false);
+        expect(verifyMsg91WebhookSecret(new Headers({ "x-webhook-secret": "anything" }))).toBe(false);
+        expect(verifyMsg91WebhookSecret(new Headers({ authkey: "auth-key" }))).toBe(false);
       }
-    });
+    );
 
-    it("resolves specific clinic tenant via replyMsgId correlation, preventing cross-tenant cancellation", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      // Patient Vikram has appointments at Clinic A and Clinic B
-      const visitClinicA = {
-        id: "visit-clinic-a",
-        tenant_id: "tenant-clinic-a",
-        patient_id: "patient-vikram",
-        status: "scheduled",
-        patient: { full_name: "Vikram", phone: "+919876543210" },
-      };
-
-      const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment").mockResolvedValue({
-        success: true,
-        appointment: visitClinicA as any,
-      });
-
-      const mockQueueItem = {
-        id: "queue-msg-a",
-        tenant_id: "tenant-clinic-a",
-        external_message_id: "wamid.msg-outbound-clinic-a",
-        metadata: {
-          appointment_id: "visit-clinic-a",
-        },
-      };
-
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                or: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: mockQueueItem, error: null }),
-                }),
-              }),
-            };
-          }
-          if (table === "visits") {
-            return {
-              select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  eq: vi.fn().mockReturnValue({
-                    maybeSingle: vi.fn().mockResolvedValue({ data: visitClinicA, error: null }),
-                  }),
-                }),
-              }),
-            };
-          }
-          if (table === "audit_logs") {
-            return { insert: vi.fn().mockResolvedValue({ data: null, error: null }) };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-      vi.spyOn(messagingModule, "sendDirectWhatsApp").mockResolvedValue({ success: true, messageId: "wa-cancel-ack" });
-
-      const payload = {
-        eventName: "Inbound",
-        direction: "inbound",
-        customerNumber: "919876543210",
-        replyMsgId: "wamid.msg-outbound-clinic-a",
-        interactive: JSON.stringify({
-          button_reply: { id: "btn_cancel", title: "Cancel" },
-        }),
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.action).toBe("cancelled");
-      expect(json.appointment_id).toBe("visit-clinic-a");
-
-      // Verifies the cancellation was targeted strictly to tenant-clinic-a
-      expect(cancelSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          appointmentId: "visit-clinic-a",
-          reason: "patient_whatsapp_bot",
-        })
+    it("returns 401 { ok: false } for a wrong secret and never opens a DB client", async () => {
+      const dbSpy = vi.spyOn(systemDb, "getSystemDb");
+      const res = await POST(
+        msg91Request({ eventName: "Inbound" }, { "content-type": "application/json", "x-webhook-secret": "nope" }),
+        MSG91_PARAMS
       );
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ ok: false });
+      expect(dbSpy).not.toHaveBeenCalled();
     });
   });
 
-  describe("4. Conversational Auto-Triage & Receptionist Alerting (D-05)", () => {
-    it("handles conversational query, sends polite triage reply, and creates system category alert", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      const mockAppointment = {
-        id: "visit-triage-789",
-        tenant_id: "tenant-skin-clinic",
-        patient_id: "patient-priya",
-        status: "scheduled",
-        patient: { full_name: "Priya Nair", phone: "+919876543210" },
-      };
-
-      vi.spyOn(appointmentsActions, "findActiveAppointmentByPhone").mockResolvedValue(mockAppointment as any);
-
-      const insertNotifSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "in_app_notifications") return { insert: insertNotifSpy };
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                or: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-                }),
-              }),
-            };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-      const sendWaDirectSpy = vi.spyOn(messagingModule, "sendDirectWhatsApp").mockResolvedValue({
-        success: true,
-        messageId: "wa-triage-ack",
-      });
-
-      const payload = {
-        customerNumber: "919876543210",
-        text: "Is Dr. Rao available earlier on Wednesday?",
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.action).toBe("conversational_triage");
-
-      // Validates Event #18 inbound_whatsapp_reply alert with category: "system"
-      expect(insertNotifSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tenant_id: "tenant-skin-clinic",
-          recipient_role: "receptionist",
-          category: "system", // Constraint check: ('clinical', 'queue', 'billing', 'system')
-          event_type: "inbound_whatsapp_reply",
-          message: expect.stringContaining("Is Dr. Rao available earlier on Wednesday?"),
-        })
-      );
-
-      // Validates polite triage reply dispatched to patient
-      expect(sendWaDirectSpy).toHaveBeenCalledWith(
-        expect.stringContaining("919876543210"),
-        "conversational_triage",
-        expect.objectContaining({
-          message: expect.stringContaining("received your message and our reception desk will assist you shortly"),
-        }),
-        undefined,
-        undefined
-      );
+  describe("2-5. Through the route on the local stack (V2-04 04-03c: replies queued, never sent)", () => {
+    let providerFactory: { mock: { calls: unknown[] } };
+    beforeEach(() => {
+      process.env = { ...originalEnv };
+      useWebhookSecret();
+      providerFactory = vi.spyOn(messagingModule, "getMessagingProvider");
+      resetUnmatchedThrottle();
     });
-  });
-
-  describe("5. Delivery Reports (DLR) Lifecycle Tracking (D-06, Peer Review Findings 3, 4, 6)", () => {
-    it("processes Delivered DLR event, updates queue status, and logs audit event", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      const mockQueueItem = {
-        id: "queue-row-101",
-        tenant_id: "tenant-100",
-        status: "sent",
-        external_message_id: "req-dlr-101",
-        recipient_phone: "+919876543210",
-        metadata: { dispatched_at: "2026-10-28T07:00:00.000Z" },
-      };
-
-      const updateQueueSpy = vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ data: null, error: null }),
-      });
-      const insertAuditSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: mockQueueItem, error: null }),
-                }),
-              }),
-              update: updateQueueSpy,
-            };
-          }
-          if (table === "audit_logs") {
-            return { insert: insertAuditSpy };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-
-      const payload = {
-        eventName: "On Delivered Event",
-        direction: "outbound",
-        status: "Delivered",
-        request_id: "req-dlr-101",
-        delivered_at: "1711086185",
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.event).toBe("dlr_processed");
-      expect(json.status).toBe("delivered");
-
-      expect(updateQueueSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: "delivered",
-          metadata: expect.objectContaining({
-            delivered_at: "1711086185",
-          }),
-        })
-      );
-      expect(insertAuditSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: "communication_dlr_delivered",
-          tenant_id: "tenant-100",
-          entity_type: "communication_queue",
-          entity_id: "queue-row-101",
-        })
-      );
+    afterEach(() => {
+      expect(providerFactory).not.toHaveBeenCalled();
+      vi.unstubAllEnvs();
     });
 
-    it("processes Read DLR event, updates queue status to read, and logs audit event", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      const mockQueueItem = {
-        id: "queue-row-102",
-        tenant_id: "tenant-100",
-        status: "delivered",
-        external_message_id: "req-dlr-102",
-        recipient_phone: "+919876543210",
-        metadata: { delivered_at: "1711086185" },
-      };
-
-      const updateQueueSpy = vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ data: null, error: null }),
-      });
-      const insertAuditSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: mockQueueItem, error: null }),
-                }),
-              }),
-              update: updateQueueSpy,
-            };
-          }
-          if (table === "audit_logs") {
-            return { insert: insertAuditSpy };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-
-      const payload = {
-        direction: "outbound",
-        status: "Read",
-        request_id: "req-dlr-102",
-        read_at: "1711086200",
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+    describe("2. Inbound Interactive Button Replies & Slot Release (D-04)", () => {
+      it("[Confirm] correlated by replyMsgId confirms the visit and queues the acknowledgement to the recipient", async () => {
+        const c = await seedConversation("unit-confirm");
+        expect(await postMsg91(track(buttonReply(c, "btn_confirm")))).toEqual(OK);
+        expect(await visitStatus(c.visitId)).toBe("confirmed");
+        const replies = await botReplies(c.visitId);
+        expect(replies.map((r) => [r.templateId, r.recipient, r.status])).toEqual([["appointment_confirmed_ack", c.phone, "pending"]]);
+        expect(replies[0].params).toMatchObject({ message: expect.stringContaining("confirmed") });
+        expect(messageJobCount(replies[0].id)).toBe(1);
+        // The visit carries the bot's confirmation metadata.
+        const { data } = await getAdminClient().from("visits").select("metadata").eq("id", c.visitId).single();
+        expect(data?.metadata).toMatchObject({ patient_confirmed: true, confirmed_via: "whatsapp_bot" });
       });
 
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.event).toBe("dlr_processed");
-      expect(json.status).toBe("read");
+      it("[Cancel] calls cancelAppointment, frees the slot and queues the cancellation acknowledgement", async () => {
+        const c = await seedConversation("unit-cancel");
+        const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
+        expect(await postMsg91(track(buttonReply(c, "btn_cancel")))).toEqual(OK);
+        expect(cancelSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: "messaging_webhook" }),
+          expect.objectContaining({ appointmentId: c.visitId, reason: "patient_whatsapp_bot", isClinicInitiated: false })
+        );
+        expect(await visitStatus(c.visitId)).toBe("cancelled");
+        expect(await auditCount(c.visitId, "appointment_cancelled_whatsapp")).toBe(1);
+        expect((await botReplies(c.visitId)).map((r) => r.templateId)).toEqual(["appointment_cancelled_ack"]);
+      });
 
-      expect(updateQueueSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: "read",
-          metadata: expect.objectContaining({
-            read_at: "1711086200",
-          }),
-        })
-      );
-      expect(insertAuditSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: "communication_dlr_read",
-          tenant_id: "tenant-100",
-          entity_type: "communication_queue",
-        })
-      );
+      // V2-05 05-12 (ACC L-3, SUB-02): a clinic that is not `full` takes no patient action through a reply.
+      it("[Locked clinic] a confirm or cancel reply changes nothing and is answered like an unmatched reply", async () => {
+        const c = await seedConversation("unit-locked");
+        await seedTenantSubscription(c.tenantId, { status: "expired" });
+        const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
+        for (const action of ["btn_cancel", "btn_confirm"]) {
+          resetUnmatchedThrottle(); // 000209: one unmatched reply per number per 24 h; each action is checked on its own.
+          const body = track(buttonReply(c, action));
+          expect(await postMsg91(body)).toEqual(OK);
+          const replyKey = `bot:${keyFor(body)}:bot_not_found`;
+          unmatchedKeys.push(replyKey);
+          expect(replyJob(replyKey)).toMatchObject({ status: "pending" });
+        }
+        expect(cancelSpy).not.toHaveBeenCalled();
+        expect(await visitStatus(c.visitId)).toBe("booked");
+        expect(await botReplies(c.visitId)).toEqual([]);
+        expect(await auditCount(c.visitId, "appointment_cancelled_whatsapp")).toBe(0);
+        expect(await auditCount(c.visitId, "appointment_confirmed_whatsapp")).toBe(0);
+      });
+
+      it("[Reschedule] queues the tokenized URL to the recipient only (never in the response) and alerts the front desk", async () => {
+        const c = await seedConversation("unit-reschedule");
+        const res = await postMsg91(track(buttonReply(c, "btn_reschedule")));
+        expect(res).toEqual(OK);
+        expect(res.text).not.toMatch(/reschedule|https?:|token/i);
+        const replies = await botReplies(c.visitId);
+        expect(replies.map((r) => [r.templateId, r.recipient])).toEqual([["appointment_reschedule_link", c.phone]]);
+        expect(String(replies[0].params.message)).toContain("/reschedule/");
+        const { count } = await getAdminClient()
+          .from("in_app_notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("tenant_id", c.tenantId)
+          .eq("event_type", "reschedule_requested")
+          .eq("category", "system");
+        expect(count).toBe(1);
+      });
     });
 
-    it("preserves monotonic progression: does NOT regress status from 'read' to 'delivered' on late delivery event", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      const mockQueueItem = {
-        id: "queue-row-103",
-        tenant_id: "tenant-100",
-        status: "read", // Already read
-        external_message_id: "req-dlr-103",
-        recipient_phone: "+919876543210",
-        metadata: { read_at: "1711086200" },
-      };
-
-      const updateQueueSpy = vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ data: null, error: null }),
+    describe("3. Cancellation Gating (Peer Review Finding 5)", () => {
+      it.each(["2", "no", "2 days"])("free text %j does NOT cancel or release the slot (routed to triage)", async (text) => {
+        const c = await seedConversation("unit-gate");
+        const cancelSpy = vi.spyOn(appointmentsActions, "cancelAppointment");
+        expect(
+          await postMsg91(track({ uuid: crypto.randomUUID(), direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text }))
+        ).toEqual(OK);
+        expect(cancelSpy).not.toHaveBeenCalled();
+        expect(await visitStatus(c.visitId)).toBe("booked");
+        expect((await botReplies(c.visitId)).map((r) => r.templateId)).toEqual(["conversational_triage"]);
       });
-
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: mockQueueItem, error: null }),
-                }),
-              }),
-              update: updateQueueSpy,
-            };
-          }
-          if (table === "audit_logs") {
-            return { insert: vi.fn().mockResolvedValue({ data: null, error: null }) };
-          }
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-
-      // Late Delivered DLR arriving after Read
-      const payload = {
-        direction: "outbound",
-        status: "Delivered",
-        request_id: "req-dlr-103",
-        delivered_at: "1711086185",
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-
-      // Status must remain "read"
-      expect(updateQueueSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: "read",
-        })
-      );
     });
 
-    it("processes Failed DLR event: transitions to dead_letter, clears next_retry_at, and creates system category alert", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
-
-      const mockQueueItem = {
-        id: "queue-row-104",
-        tenant_id: "tenant-cardio-2",
-        status: "sent",
-        message_type: "appointment_reminder", // Urgent message type
-        external_message_id: "req-dlr-104",
-        recipient_phone: "+919876543210",
-        next_retry_at: "2026-10-28T08:00:00.000Z",
-      };
-
-      const updateQueueSpy = vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ data: null, error: null }),
+    describe("4. Conversational Auto-Triage & Receptionist Alerting (D-05)", () => {
+      it("a conversational reply queues the polite triage reply and creates one system-category alert", async () => {
+        const c = await seedConversation("unit-triage");
+        const body = track({ uuid: crypto.randomUUID(), direction: "0", customerNumber: senderOf(c.phone), replyMsgId: c.replyMsgId, text: "Can I come at 4pm?" });
+        expect(await postMsg91(body)).toEqual(OK);
+        expect((await botReplies(c.visitId)).map((r) => [r.templateId, r.recipient])).toEqual([["conversational_triage", c.phone]]);
+        const { data } = await getAdminClient()
+          .from("in_app_notifications")
+          .select("category, recipient_role, title")
+          .eq("tenant_id", c.tenantId)
+          .eq("event_type", "inbound_whatsapp_reply");
+        expect(data).toEqual([expect.objectContaining({ category: "system", recipient_role: "receptionist" })]);
       });
-      const insertAuditSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-      const insertNotifSpy = vi.fn().mockResolvedValue({ data: null, error: null });
-
-      const mockSupabase = {
-        from: vi.fn().mockImplementation((table: string) => {
-          if (table === "communication_queue") {
-            return {
-              select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: mockQueueItem, error: null }),
-                }),
-              }),
-              update: updateQueueSpy,
-            };
-          }
-          if (table === "audit_logs") return { insert: insertAuditSpy };
-          if (table === "in_app_notifications") return { insert: insertNotifSpy };
-          return {};
-        }),
-      };
-      vi.spyOn(appointmentsActions, "getAppointmentsDbClient").mockResolvedValue(mockSupabase as any);
-
-      const payload = {
-        direction: "outbound",
-        status: "Failed",
-        request_id: "req-dlr-104",
-        reason: "Invalid Number",
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.status).toBe("dead_letter");
-
-      // Critical: status = 'dead_letter' and next_retry_at = null prevents infinite retry loops
-      expect(updateQueueSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: "dead_letter",
-          next_retry_at: null,
-          error_message: "Invalid Number",
-        })
-      );
-      expect(insertAuditSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: "communication_dlr_failed",
-          tenant_id: "tenant-cardio-2",
-        })
-      );
-
-      // Critical: Valid notification category 'system' adheres to DB CHECK constraint 000014:97
-      expect(insertNotifSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tenant_id: "tenant-cardio-2",
-          recipient_role: "receptionist",
-          category: "system", // Constraint check: ('clinical', 'queue', 'billing', 'system')
-          event_type: "whatsapp_delivery_failed",
-          message: expect.stringContaining("Invalid Number"),
-        })
-      );
     });
 
-    it("handles DLR with missing request_id gracefully without throwing", async () => {
-      delete process.env.MSG91_AUTH_KEY;
-      delete process.env.MSG91_WEBHOOK_SECRET;
+    describe("5. Delivery Reports (DLR) Lifecycle Tracking (D-06, Peer Review Findings 3, 4, 6)", () => {
+      const dlr = (requestId: string, status: string, extra: Record<string, unknown> = {}) =>
+        track({ direction: "outbound", status, request_id: requestId, ...extra });
+      async function status(id: string) {
+        const { data } = await getAdminClient().from("communication_queue").select("status, metadata").eq("id", id).single();
+        return data as { status: string; metadata: Record<string, unknown> };
+      }
 
-      const payload = {
-        direction: "outbound",
-        status: "Submitted",
-      };
-
-      const req = new NextRequest("http://localhost:3000/api/webhooks/messaging/msg91", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+      it("Delivered → delivered (delivered_at), one audit row; Read → read (read_at)", async () => {
+        const c = await seedConversation("unit-dlr");
+        const m = await seedSentMessage(c);
+        expect(await postMsg91(dlr(m.requestId, "Delivered", { delivered_at: "2026-11-01T10:00:00Z" }))).toEqual(OK);
+        const delivered = await status(m.id);
+        expect(delivered.status).toBe("delivered");
+        expect(delivered.metadata).toHaveProperty("delivered_at");
+        expect(await auditCount(m.id, "communication_dlr_delivered")).toBe(1);
+        expect(await postMsg91(dlr(m.requestId, "Read"))).toEqual(OK);
+        const read = await status(m.id);
+        expect(read.status).toBe("read");
+        expect(read.metadata).toHaveProperty("read_at");
       });
 
-      const res = await POST(req, { params: Promise.resolve({ provider: "msg91" }) });
-      expect(res.status).toBe(200);
-      const json = await res.json();
-      expect(json.event).toBe("dlr_ignored_no_request_id");
+      it("Failed on an urgent message → dead_letter and one system-category alert to the receptionist", async () => {
+        const c = await seedConversation("unit-dlr-failed");
+        const m = await seedSentMessage(c, "appointment_booked");
+        expect(await postMsg91(dlr(m.requestId, "Failed", { reason: "unreachable" }))).toEqual(OK);
+        expect((await status(m.id)).status).toBe("dead_letter");
+        const { data } = await getAdminClient()
+          .from("in_app_notifications")
+          .select("category, recipient_role, title, message")
+          .eq("tenant_id", c.tenantId)
+          .eq("event_type", "whatsapp_delivery_failed");
+        expect(data).toEqual([expect.objectContaining({ category: "system", recipient_role: "receptionist", title: "WhatsApp Delivery Failed" })]);
+        // 12A-03 (04 hand-off): the note names no phone number, only the fixed copy and the machine reason.
+        const note = (data ?? [])[0] as { message: string };
+        expect(note.message).toBe(
+          "A WhatsApp appointment message could not be delivered to a patient. Check the patient's number in the schedule. Reason: unreachable"
+        );
+        expect(note.message).not.toMatch(/\d{6,}/);
+      });
+
+      it("a DLR without request_id opens no DB client and echoes nothing", async () => {
+        const dbSpy = vi.spyOn(systemDb, "getSystemDb");
+        const res = await POST(msg91Request({ direction: "outbound", status: "Submitted" }, { "content-type": "application/json", "x-webhook-secret": process.env.MSG91_WEBHOOK_SECRET ?? "" }), MSG91_PARAMS);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ok: true });
+        expect(dbSpy).not.toHaveBeenCalled();
+      });
+
+      it("does not echo the request id for an unknown DLR", async () => {
+        const requestId = `req-unknown-${crypto.randomUUID()}`;
+        const res = await postMsg91(dlr(requestId, "Delivered"));
+        expect(res).toEqual(OK);
+        expect(res.text).not.toContain(requestId);
+        expect(keyFor({ direction: "outbound", status: "Delivered", request_id: requestId })).toBe(`dlr:${requestId}:delivered`);
+        // 04-07a: kept for a later finish write; this spec's report never gets one.
+        psql(`delete from ops.early_delivery_reports where external_message_id = '${requestId}'`);
+      });
     });
   });
 
@@ -892,7 +312,7 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
       }
 
       const inboundJson = JSON.stringify({
-        customerNumber: "919876543210",
+        direction: "0", customerNumber: "919000000001",
         interactive: JSON.stringify({
           button_reply: { id: "btn_confirm", title: "Confirm" },
         }),
@@ -903,6 +323,12 @@ describe("MSG91 Inbound Webhook & DLR Engine (REQ-reminders-notifications, D-04,
         expect(parsedInbound.action).toBe("confirm");
         expect(parsedInbound.buttonId).toBe("btn_confirm");
       }
+    });
+
+    it("reads only the request body and ignores an empty or non-object body (never inbound)", () => {
+      expect(parseMsg91Payload("")).toEqual({ type: "ignored", reason: "unknown_shape" });
+      expect(parseMsg91Payload("null")).toEqual({ type: "ignored", reason: "unknown_shape" });
+      expect(parseMsg91Payload("[1,2]")).toEqual({ type: "ignored", reason: "unknown_shape" });
     });
 
     it("parses interactive button click vs conversational text strictly", () => {

@@ -1,17 +1,16 @@
+import "server-only";
+
 import React from "react";
 import { pdf } from "@react-pdf/renderer";
-import { createClient } from "@/lib/supabase/server";
-import { Database } from "@/lib/db/types";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  uploadFile,
-  getSignedUrl,
-  SupabaseStorageProvider,
-} from "@/lib/storage";
+import type { ServiceContext } from "@/lib/auth/context";
+import { uploadFile, getSignedUrl, getStorageProviderForDb, VIEW_LINK_TTL_SECONDS } from "@/lib/storage";
+import { referralLetterPath } from "@/lib/storage/tenant-path";
 import {
   ReferralLetterDocument,
   ReferralPdfPayload,
 } from "./referral-letter-document";
+import { errorTag, log } from "@/lib/log";
+import { getRequestId } from "@/lib/log/request-id";
 
 export interface GenerateReferralPdfResult {
   signedUrl: string;
@@ -41,14 +40,17 @@ async function streamToBuffer(stream: unknown): Promise<Buffer> {
 /**
  * Compiles a branded referral letter into an A4 PDF document on the server,
  * uploads it via the unified storage abstraction (lib/storage/),
- * generates a 3600-second signed URL, and persists the storage path.
+ * generates a 5-minute signed URL (`VIEW_LINK_TTL_SECONDS`, 06-09b N-1), and persists the storage path.
  */
 export async function generateAndArchiveReferralPdf(
-  payload: ReferralPdfPayload,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  clientOverride?: SupabaseClient<Database, any, any>,
-  sessionOverride?: { userId: string; tenantId: string }
+  ctx: ServiceContext,
+  payload: ReferralPdfPayload
 ): Promise<GenerateReferralPdfResult> {
+  // The letter is always archived under the acting tenant (ADR-0005 D1); a payload for another tenant is refused.
+  if (payload.tenant_id !== ctx.tenantId) {
+    throw new Error("Referral payload does not belong to the active clinic.");
+  }
+
   // 1. Render React-PDF document to binary buffer server-side
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const doc = React.createElement(ReferralLetterDocument, { payload }) as any;
@@ -56,19 +58,13 @@ export async function generateAndArchiveReferralPdf(
   const stream = await instance.toBuffer();
   const buffer = await streamToBuffer(stream);
 
-  const supabase = clientOverride || (await createClient());
-  const session = sessionOverride || {
-    userId: payload.referring_doctor.name,
-    tenantId: payload.tenant_id,
-  };
+  const supabase = ctx.db;
 
   // 2. Define deterministic storage path: tenants/${tenant_id}/referrals/${referral_id}/referral_letter.pdf
-  const storagePath = `tenants/${payload.tenant_id}/referrals/${payload.referral_id}/referral_letter.pdf`;
+  const storagePath = referralLetterPath(payload.tenant_id, payload.referral_id);
 
-  // 3. Resolve storage provider (respecting clientOverride if provided)
-  const storageProvider = clientOverride
-    ? new SupabaseStorageProvider({ defaultBucket: "clinic-records", client: clientOverride })
-    : undefined;
+  // 3. Resolve storage provider bound to the acting user's client
+  const storageProvider = getStorageProviderForDb(ctx.db, "clinic-records");
 
   // Upload using unified storage abstraction
   try {
@@ -83,17 +79,16 @@ export async function generateAndArchiveReferralPdf(
       storageProvider
     );
   } catch (uploadErr) {
-    console.error("[features/referrals/pdf/generator] Upload failed:", uploadErr);
-    throw new Error(
-      `Failed to upload referral letter PDF to storage: ${uploadErr instanceof Error ? uploadErr.message : "Unknown error"}`
-    );
+    log.error({ event: "referrals.pdf_upload.failed", code: errorTag(uploadErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    // Fixed text: the storage error names the object key (03-13d M-ERRMSG); the cause stays server-side.
+    throw new Error("Failed to upload referral letter PDF to storage.", { cause: uploadErr });
   }
 
-  // 4. Generate 3600s signed URL
+  // 4. Generate a short-lived view link (5 minutes; R-29, 05-10a)
   const { signedUrl } = await getSignedUrl(
     {
       path: storagePath,
-      expiresInSeconds: 3600,
+      expiresInSeconds: VIEW_LINK_TTL_SECONDS, // R-29 (05-10a): a view, the 300 s cap
       bucket: "clinic-records",
     },
     storageProvider
@@ -107,7 +102,7 @@ export async function generateAndArchiveReferralPdf(
       updated_at: new Date().toISOString(),
     })
     .eq("id", payload.referral_id)
-    .eq("tenant_id", session.tenantId);
+    .eq("tenant_id", ctx.tenantId);
 
   return {
     signedUrl,

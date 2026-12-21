@@ -1,0 +1,17 @@
+13C-01 fails-without (High: aal1 admin access). Local lane clinicos13c, 2026-12-01T05:11:28Z.
+Step: public.is_platform_admin() replaced WITHOUT the aal2 clause (psql, lane only), then: npx supabase test db supabase/tests/database/platform_portal.test.sql
+/home/sid/clinicOS/.claude/worktrees/agent-adb02160df299bbbe/supabase/tests/database/platform_portal.test.sql .. 
+# Failed test 12: "tracer: the same admin at aal1 is refused"
+#         have: ok
+#         want: error:42501:PLATFORM_ADMIN_REQUIRED
+# Looks like you failed 1 test of 27
+Failed 1/27 subtests 
+
+Test Summary Report
+-------------------
+/home/sid/clinicOS/.claude/worktrees/agent-adb02160df299bbbe/supabase/tests/database/platform_portal.test.sql (Wstat: 0 Tests: 27 Failed: 1)
+  Failed test:  12
+Files=1, Tests=27,  1 wallclock secs ( 0.04 usr  0.03 sys +  0.01 cusr  0.01 csys =  0.09 CPU)
+Result: FAIL
+error running container: exit 1
+Restored: the 000085 definition (aal2 + row) re-created; re-run: Result: PASS

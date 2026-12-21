@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { INDIAN_MOBILE_REGEX, toE164, extractTenDigits } from "@/lib/utils/phone";
+import { DEFAULT_CLINIC_TZ, ageInYears, todayInTz } from "@/lib/datetime";
 
 /**
  * Normalizes Indian and standard mobile numbers.
@@ -9,26 +10,19 @@ export function normalizePhone(phone: string): string {
 }
 
 /**
- * Calculates age in whole years from an ISO date string (YYYY-MM-DD).
+ * Calculates age in whole years from a date of birth (YYYY-MM-DD) on the clinic date `todayYmd` (V2-03 03-05).
+ * Without `todayYmd` it uses today in the default clinic zone, never the server's UTC date.
  */
-export function calculateAgeFromDob(dobStr: string): number | null {
+export function calculateAgeFromDob(dobStr: string, todayYmd: string = todayInTz(DEFAULT_CLINIC_TZ)): number | null {
   if (!dobStr) return null;
-  const birthDate = new Date(dobStr);
-  if (isNaN(birthDate.getTime())) return null;
-  const today = new Date();
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const m = today.getMonth() - birthDate.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
-    age--;
-  }
-  return age >= 0 ? age : 0;
+  return ageInYears(dobStr, todayYmd);
 }
 
 /**
- * Derives a synthetic Jan 01 birth date from an age in years.
+ * Derives a synthetic Jan 01 birth date from an age in years, counted from the clinic date `todayYmd`.
  */
-export function calculateDobFromAge(age: number): string {
-  const currentYear = new Date().getFullYear();
+export function calculateDobFromAge(age: number, todayYmd: string = todayInTz(DEFAULT_CLINIC_TZ)): string {
+  const currentYear = Number(todayYmd.slice(0, 4));
   const birthYear = currentYear - age;
   return `${birthYear}-01-01`;
 }
@@ -71,8 +65,21 @@ export const patientSchema = z
       .optional()
       .nullable(),
     allergies: z.array(z.string()).optional(),
+    // 09C-06a (A-8, S-2): the allergy list the edit form started from (null = not recorded). The edit's allergy change goes through
+    // record_patient_allergies, which refuses it when the stored list differs. Never part of a registration payload.
+    allergies_expected: z.array(z.string()).nullable().optional(),
     chronic_conditions: z.array(z.string()).optional(),
-    emergency_contact: z.record(z.unknown()).optional().nullable(),
+    // The three keys the app writes (edit-patient-modal) and reads (patient detail, DPDP export); the front-desk commands'
+    // `private.patient_input_normalize` refuses any other key (V2-07 07-04a G-6).
+    emergency_contact: z
+      .object({
+        name: z.string().max(200).optional(),
+        phone: z.string().max(200).optional(),
+        relation: z.string().max(200).optional(),
+      })
+      .strict()
+      .optional()
+      .nullable(),
     abha_id: z
       .string()
       .optional()
@@ -82,6 +89,12 @@ export const patientSchema = z
         const trimmed = val.trim();
         return trimmed === "" ? null : trimmed;
       }),
+    // The patient's objection to AI-assisted processing (V2-08 08-02, R-12, AI-03). CLQ-17 (PO D1/D2, 2026-12-11): the app's registration
+    // form no longer sets it (always false); it stays optional here for other callers. Set/clear on the record or the consult header (000094).
+    ai_processing_objected: z.boolean().optional(),
+    // V2-12A 12A-03: the "WhatsApp reminders: patient agreed" box at registration (CLQ-17: ticked by default). Only the registration commands read
+    // it (private.step_create_patient records a staff-attested appointment_communications consent); it is not a patients column.
+    appointment_reminders_consent: z.boolean().optional(),
   })
   .transform((data) => {
     let age = data.age ?? null;
@@ -101,6 +114,32 @@ export const patientSchema = z
   });
 
 export type PatientInput = z.infer<typeof patientSchema>;
+
+/** What a form sends for a new patient (before the schema's phone normalisation and age / date-of-birth derivation). */
+export type NewPatientInput = z.input<typeof patientSchema>;
+
+/**
+ * The `p_new_patient` object of the front-desk commands (V2-07 07-03: `enqueue_walk_in`, `register_and_book`) from a
+ * parsed {@link patientSchema} result: exactly the keys `private.patient_input_normalize` accepts, in the snake_case the
+ * database reads. The database validates the same rules again; it never trusts this mapping.
+ */
+export function newPatientPayload(data: PatientInput): Record<string, unknown> {
+  return {
+    full_name: data.full_name,
+    phone: data.phone,
+    date_of_birth: data.date_of_birth,
+    age: data.age,
+    sex: data.sex ?? null,
+    address: data.address ?? null,
+    // V2-09c 09C-02 (R-8): nothing entered is "not recorded" (null), never "no known allergies" ([] is only an explicit choice of the allergy editor).
+    allergies: data.allergies ?? null,
+    chronic_conditions: data.chronic_conditions ?? [],
+    emergency_contact: data.emergency_contact ?? null,
+    abha_id: data.abha_id,
+    ai_processing_objected: data.ai_processing_objected ?? false,
+    appointment_reminders_consent: data.appointment_reminders_consent ?? false,
+  };
+}
 
 export interface PatientVisitVitals {
   bp_sys?: number | null;

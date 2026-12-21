@@ -1,8 +1,12 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import { seedTenantWithOwner } from "../helpers/tenants";
-import { createVisit } from "@/features/visits/actions";
-import { checkInVisit, transitionQueueState } from "@/features/queue/actions";
-import { saveConsultationDraft } from "@/features/consultation/actions";
+import { createVisit } from "../helpers/seed-visit";
+import { ctxFor } from "../helpers/context";
+import { checkInVisit, startConsultation, completeVisit } from "@/features/queue/service";
+import { saveLegacyDraft as saveConsultationDraft } from "../helpers/consult-draft";
+import { consultationDraftInput } from "../helpers/fixtures";
+import { getAdminClient } from "../helpers/supabase-admin";
 
 describe("Cabin & Live Queue Consultation Launch Integration (REQ-diagnosis-visit-management, REQ-multi-tenancy)", () => {
   let tenantA: Awaited<ReturnType<typeof seedTenantWithOwner>>;
@@ -15,7 +19,7 @@ describe("Cabin & Live Queue Consultation Launch Integration (REQ-diagnosis-visi
     tenantB = await seedTenantWithOwner("Beacon Health Center");
 
     // 1. Create a patient in Tenant A
-    const { data: pA, error: pAErr } = await tenantA.client
+    const { data: pA, error: pAErr } = await getAdminClient()
       .from("patients")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -36,26 +40,22 @@ describe("Cabin & Live Queue Consultation Launch Integration (REQ-diagnosis-visi
     const sessionA = { userId: tenantA.userId, tenantId: tenantA.tenantId };
 
     // Step A: Create scheduled visit
-    const createRes = await createVisit(
-      {
-        patient_id: patientAId,
-        doctor_id: tenantA.userId,
-        origin_type: "scheduled",
-        scheduled_at: new Date().toISOString(),
-        reason_for_visit: "Severe sore throat and fatigue",
-        estimated_duration_minutes: 15,
-        is_overbooked: false,
-      },
-      tenantA.client,
-      sessionA
-    );
+    const createRes = await createVisit(ctxFor(tenantA), {
+      patient_id: patientAId,
+      doctor_id: tenantA.userId,
+      origin_type: "scheduled",
+      scheduled_at: new Date().toISOString(),
+      reason_for_visit: "Severe sore throat and fatigue",
+      estimated_duration_minutes: 15,
+      is_overbooked: false,
+    });
 
     expect(createRes.success).toBe(true);
     if (!createRes.success) return;
     visitAId = createRes.visitId;
 
     // Step B: Check in visit via Queue
-    const checkInRes = await checkInVisit(visitAId, "normal", tenantA.client, sessionA);
+    const checkInRes = await checkInVisit(ctxFor(tenantA), visitAId, "normal", randomUUID());
     expect(checkInRes.success).toBe(true);
     if (!checkInRes.success) return;
     expect(checkInRes.tokenNumber).toBeGreaterThanOrEqual(1);
@@ -69,13 +69,8 @@ describe("Cabin & Live Queue Consultation Launch Integration (REQ-diagnosis-visi
     expect(waitingVisit?.status).toBe("waiting");
 
     // Step C: Launch consultation (1-tap Start Consultation action)
-    const transitionRes = await transitionQueueState(
-      visitAId,
-      "in_consultation",
-      tenantA.client,
-      sessionA
-    );
-    expect(transitionRes.success).toBe(true);
+    const transitionRes = await startConsultation(ctxFor(tenantA), visitAId, randomUUID());
+    expect(transitionRes.ok).toBe(true);
 
     // Verify visit status is now 'in_consultation'
     const { data: inConsultVisit } = await tenantA.client
@@ -87,7 +82,8 @@ describe("Cabin & Live Queue Consultation Launch Integration (REQ-diagnosis-visi
 
     // Step D: Clinician fills in triage vitals and clinical notes in consultation workspace
     const draftRes = await saveConsultationDraft(
-      {
+      ctxFor(tenantA),
+      consultationDraftInput({
         visit_id: visitAId,
         vitals: {
           systolic: 122,
@@ -102,18 +98,16 @@ describe("Cabin & Live Queue Consultation Launch Integration (REQ-diagnosis-visi
         ],
         clinical_notes: "Erythematous pharynx with no tonsillar exudates.",
         specialty: "general_physician",
-      },
-      tenantA.client,
-      sessionA
+      })
     );
 
     expect(draftRes.success).toBe(true);
 
-    // Verify vitals and notes persisted under visit
+    // Verify vitals and notes persisted in the visit's clinical_notes row (V2-05 05-02a), read through RLS
     const { data: updatedVisit } = await tenantA.client
-      .from("visits")
+      .from("clinical_notes")
       .select("vitals, clinical_notes")
-      .eq("id", visitAId)
+      .eq("visit_id", visitAId)
       .single();
 
     expect(updatedVisit?.vitals).toMatchObject({ systolic: 122, pulse: 76 });
@@ -121,15 +115,9 @@ describe("Cabin & Live Queue Consultation Launch Integration (REQ-diagnosis-visi
   });
 
   it("2. Enforces cross-tenant boundary: Tenant B cannot transition or modify Tenant A's visit", async () => {
-    const sessionB = { userId: tenantB.userId, tenantId: tenantB.tenantId };
 
     // Tenant B attempts to transition Tenant A's visit
-    const unauthorizedTransition = await transitionQueueState(
-      visitAId,
-      "completed",
-      tenantB.client,
-      sessionB
-    );
+    const unauthorizedTransition = await completeVisit(ctxFor(tenantB), visitAId, randomUUID());
 
     // Should fail or not find the record under RLS
     // In our system, RLS or tenant check returns failure

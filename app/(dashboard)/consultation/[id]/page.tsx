@@ -1,20 +1,22 @@
 import { notFound, redirect } from "next/navigation";
+import { HydrationBoundary } from "@tanstack/react-query";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveMembership } from "@/lib/auth/tenant";
-import {
-  getPatientConsultationHistory,
-  PastVisitEncounter,
-} from "@/features/consultation/actions";
-import { getVisitDiagnoses } from "@/features/terminology/actions";
-import { getVisitPrescription } from "@/features/prescriptions/actions";
-import { ConsultationWorkspace } from "@/components/consultation/consultation-workspace";
-import {
-  Vitals,
-  ChiefComplaintItem,
-  ClinicalSpecialty,
-  SpecialtyData,
-  FollowUpInput,
-} from "@/features/consultation/schema";
+import { hasPerm, hasRole } from "@/lib/permissions";
+import { navForRoles } from "@/lib/nav/nav-for-role";
+import { ConsultWorkspace } from "@/components/consultation/workspace/consult-workspace";
+import { withPageAuth } from "@/lib/auth/page";
+import { recordState } from "@/features/consultation/record-state";
+import { buildConsultScreen, consultQueryData } from "@/features/consultation/screen";
+import { resolveServiceContext } from "@/lib/auth/context";
+import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload";
+import type { PrescriptionPdfPayload } from "@/features/prescriptions/pdf/types";
+import { createRequestQueryClient, dehydrateRequest } from "@/lib/query/server";
+import { queryKeys } from "@/lib/query/keys";
+import { errorTag, log } from "@/lib/log";
+import { aiConfig } from "@/lib/integrations/ai/config";
+import { getRequestId } from "@/lib/log/request-id";
 
 interface ConsultationPageProps {
   params: Promise<{
@@ -22,9 +24,32 @@ interface ConsultationPageProps {
   }>;
 }
 
-export default async function ConsultationPage(props: ConsultationPageProps) {
+/**
+ * The signed prescription as the browser prints it (V2-09c 09C-04, R-12; CTO ruling Q-2): the PDF's own payload, only for a sealed record and a role that
+ * may read prescriptions. A separate read the page does not wait for (V2-09e R-9): the workspace draws the print view when it resolves. A failed or refused
+ * read is "no print view": the PDF link stays.
+ */
+async function readPrintPayload(visitId: string): Promise<PrescriptionPdfPayload | null> {
+  try {
+    const resolved = await resolveServiceContext("prescriptions:view");
+    if (!resolved.ok) return null;
+    const source = await loadPrescriptionPdfSource(resolved.ctx, visitId, { output: "print" });
+    // Review HIGH-1: only a sealed record has a print view (an open amendment is not signed).
+    return source?.header?.signed_at && source.payload.signature_state === "signed" && source.payload.medications.length > 0 ? source.payload : null;
+  } catch (err) {
+    log.error({ event: "consultation.print_payload.failed", code: errorTag(err), requestId: await getRequestId() });
+    return null;
+  }
+}
+
+/**
+ * The consult (V2-09e 09E-05, R-8, R-9): ONE database call, `public.consult_screen`, answers every part the page used to read in 14 sequential calls (the
+ * visit with its patient and notes, the diagnoses and Rx lines, the amendment, the history, the Smart Assist reads, the documents, the allergy picture and the
+ * doctor's own lists). The page maps it through `features/consultation/screen.ts`, applies the record state and hydrates the consult's query with the doctor's
+ * lists and macros; the clinic's id and the visit's id are the key. A visit the caller cannot read is NULL: 404, as before.
+ */
+async function ConsultationPage(props: ConsultationPageProps) {
   const { id } = await props.params;
-  const supabase = await createClient();
 
   let membership;
   try {
@@ -33,122 +58,73 @@ export default async function ConsultationPage(props: ConsultationPageProps) {
     redirect("/login");
   }
 
-  // 1. Fetch visit and joined patient details
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: visitRow, error: visitError } = await (supabase.from("visits") as any)
-    .select(`
-      id,
-      tenant_id,
-      patient_id,
-      doctor_id,
-      status,
-      scheduled_at,
-      vitals,
-      chief_complaints,
-      clinical_notes,
-      specialty,
-      specialty_data,
-      investigations_advised,
-      advice,
-      patient:patients (
-        id,
-        full_name,
-        phone,
-        sex,
-        date_of_birth,
-        age,
-        allergies,
-        chronic_conditions,
-        national_health_id
-      )
-    `)
-    .eq("id", id)
-    .eq("tenant_id", membership.tenantId)
-    .single();
+  // P1-07: the layout refuses first (it is the full-load path); the page repeats it for a client navigation.
+  if (!hasPerm(membership.roles, "consultations:view")) redirect(navForRoles(membership.roles).home);
 
-  if (visitError || !visitRow) {
-    notFound();
+  // Not a visit id: the same answer as a visit that is not there (no call).
+  if (!z.string().guid().safeParse(id).success) notFound();
+
+  const supabase = await createClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any).rpc("consult_screen", { p_tenant_id: membership.tenantId, p_visit_id: id });
+  if (error) {
+    log.error({ event: "consultation.screen.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: membership.tenantId });
+    throw new Error("The consultation could not be loaded.");
   }
 
-  // 2. Fetch associated token number if visit was checked in
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: tokenRow } = await (supabase.from("queue_tokens") as any)
-    .select("token_number")
-    .eq("visit_id", id)
-    .maybeSingle();
+  const screen = buildConsultScreen(data, { canEdit: hasPerm(membership.roles, "consultations:edit") });
+  if (!screen) notFound();
 
-  // 3. Fetch patient past encounters timeline for the history drawer
-  const patientId = visitRow.patient_id;
-  const historyResult = await getPatientConsultationHistory(patientId);
-  const pastEncounters: PastVisitEncounter[] = historyResult.success
-    ? historyResult.encounters.filter((v: PastVisitEncounter) => v.visitId !== id)
-    : [];
+  const printPayload =
+    recordState(screen.visit) === "sealed" && hasPerm(membership.roles, "prescriptions:view") ? readPrintPayload(id) : null;
 
-  // 4. Fetch follow-up recommendation if one exists
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: followUpRow } = await (supabase.from("follow_ups") as any)
-    .select("follow_up_date, notes")
-    .eq("visit_id", id)
-    .maybeSingle();
-
-  // 5. Fetch consultation diagnoses for this visit
-  const diagResult = await getVisitDiagnoses(id);
-  const initialDiagnoses = diagResult.success ? diagResult.diagnoses : [];
-
-  // 6. Fetch active prescription items for this visit
-  const rxResult = await getVisitPrescription(id);
-  const initialPrescriptionItems =
-    rxResult.success && rxResult.prescription ? rxResult.prescription.items : [];
-
-  // Safely cast joined patient object
-  const patientRaw = Array.isArray(visitRow.patient) ? visitRow.patient[0] : visitRow.patient;
-  if (!patientRaw) {
-    notFound();
-  }
-
-  const patient = {
-    id: patientRaw.id,
-    full_name: patientRaw.full_name,
-    phone: patientRaw.phone,
-    gender: (patientRaw.sex === "male" || patientRaw.sex === "female" || patientRaw.sex === "other"
-      ? patientRaw.sex
-      : null) as "male" | "female" | "other" | null,
-    date_of_birth: patientRaw.date_of_birth,
-    age: patientRaw.age,
-    allergies: patientRaw.allergies ?? [],
-    chronic_conditions: patientRaw.chronic_conditions ?? [],
-    uhid: patientRaw.national_health_id || (patientRaw.id ? patientRaw.id.slice(0, 8).toUpperCase() : null),
-  };
-
-  const visit = {
-    id: visitRow.id,
-    patient_id: visitRow.patient_id,
-    doctor_id: visitRow.doctor_id,
-    status: visitRow.status,
-    scheduled_at: visitRow.scheduled_at,
-    token_number: tokenRow?.token_number ?? null,
-    vitals: (visitRow.vitals as Vitals | null) ?? null,
-    chief_complaints: (visitRow.chief_complaints as ChiefComplaintItem[] | null) ?? null,
-    clinical_notes: visitRow.clinical_notes,
-    specialty: (visitRow.specialty as ClinicalSpecialty) ?? "general_physician",
-    specialty_data: (visitRow.specialty_data as SpecialtyData | null) ?? null,
-    investigations_advised: visitRow.investigations_advised ?? [],
-    advice: visitRow.advice ?? [],
-    follow_up: followUpRow
-      ? ({
-          follow_up_date: followUpRow.follow_up_date,
-          notes: followUpRow.notes,
-        } as FollowUpInput)
-      : null,
-    diagnoses: initialDiagnoses,
-    prescription_items: initialPrescriptionItems,
-  };
+  const queryData = consultQueryData(screen);
+  const queryClient = createRequestQueryClient();
+  queryClient.setQueryData(queryKeys.consult(membership.tenantId, id), queryData);
 
   return (
-    <ConsultationWorkspace
-      visit={visit}
-      patient={patient}
-      pastEncounters={pastEncounters}
-    />
+    <HydrationBoundary state={dehydrateRequest(queryClient)}>
+      <ConsultWorkspace
+        tenantId={membership.tenantId}
+        queryData={queryData}
+        visit={screen.visit}
+        patient={screen.patient}
+        pastEncounters={screen.pastEncounters}
+        assist={screen.assist}
+        printPayload={printPayload}
+        allergyContext={screen.allergyContext}
+        snapshot={screen.snapshot}
+        upcomingVisits={screen.upcomingVisits}
+        canBook={hasPerm(membership.roles, "appointments:edit")}
+        documents={screen.documents}
+        canUpload={hasPerm(membership.roles, "labs:edit")}
+        // 12B-03: the scribe's entry point (the database decides entitlement, the kill switch, the objection and the record state; the deploy
+        // switch is the env). No extra read: consult_screen answers it.
+        scribe={{
+          available: screen.aiScribe.available && aiConfig() !== null,
+          optedIn: screen.aiScribe.optedIn,
+          viewerIsOwner: hasRole(membership.roles, "owner"),
+        }}
+        // 12B-02 (D-10): the objection switch while AI is offered here (or the patient already objected), for a role that edits patients.
+        aiObjection={
+          aiConfig() !== null && (screen.aiScribe.available || screen.aiScribe.objected) && hasPerm(membership.roles, "patients:edit")
+            ? { objected: screen.aiScribe.objected }
+            : undefined
+        }
+        canRecordAllergies={hasPerm(membership.roles, "patients:edit") && hasPerm(membership.roles, "consultations:view")}
+        canEditRx={hasPerm(membership.roles, "prescriptions:edit")}
+        canViewRx={hasPerm(membership.roles, "prescriptions:view")}
+        canCollectPayment={hasPerm(membership.roles, "billing:collect")}
+        // The commands need all three (owner, doctor); the database refuses anyone else, this only shapes the screen.
+        canAmend={
+          hasPerm(membership.roles, "consultations:edit") &&
+          hasPerm(membership.roles, "prescriptions:edit") &&
+          hasPerm(membership.roles, "appointments:edit")
+        }
+      />
+    </HydrationBoundary>
   );
 }
+
+// A missing or revoked session in the loader redirects to /login (V2-05 05-11c), never a server error.
+export default withPageAuth(ConsultationPage);

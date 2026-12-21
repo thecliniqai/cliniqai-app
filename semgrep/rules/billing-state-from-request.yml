@@ -1,0 +1,62 @@
+# V2-14 14-02 (plan D-2): subscription state changes only from a verified provider event or the server's own reads,
+# never from values the browser sent. A billing_internal / apply_provider_state call fed by request input is refused.
+# V2-14 F-6 (14a review L3): also an RPC whose NAME comes from the request, an RPC called through a variable name (it may
+# be a billing command: the arguments must not be request input), and a direct write to the subscription-state tables.
+rules:
+  - id: billing-state-from-request
+    languages: [typescript]
+    severity: ERROR
+    mode: taint
+    message: "Billing state written from request input (`$SINK`). Derive it from the verified provider event or a server read."
+    pattern-sources:
+      - pattern: "($REQ: NextRequest).json()"
+      - pattern: "($REQ: Request).json()"
+      - pattern: "($REQ: NextRequest).nextUrl.searchParams.get(...)"
+      - pattern: "($FD: FormData).get(...)"
+      - pattern: "($FD: FormData).getAll(...)"
+      - patterns:
+          - pattern-inside: |
+              "use server";
+              ...
+          - pattern-inside: "export async function $F(..., $IN, ...) { ... }"
+          - pattern: $IN
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.rpc($NAME, $ARGS)
+              - pattern: $DB.schema("billing_internal").rpc($NAME, $ARGS)
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: ^["'`](apply_provider_state|billing_internal\..*|set_subscription_.*|activate_subscription.*)["'`]$
+          - focus-metavariable: $ARGS
+          - pattern: $SINK
+      # The request picks which function runs.
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.rpc($NAME, ...)
+              - pattern: $DB.schema($S).rpc($NAME, ...)
+          - focus-metavariable: $NAME
+          - pattern: $SINK
+      # A function name that is not written at the call: its arguments must not be request input.
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.rpc($NAME, $ARGS)
+              - pattern: $DB.schema($S).rpc($NAME, $ARGS)
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: ^[^"'`]
+          - focus-metavariable: $ARGS
+          - pattern: $SINK
+      # Direct writes to the subscription state (the billing profile is the owner's own input by design and is not listed).
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.from($T).$OP($ROW, ...)
+              - pattern: $DB.schema("billing_internal").from($T).$OP($ROW, ...)
+          - metavariable-regex:
+              metavariable: $OP
+              regex: ^(insert|update|upsert)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^["'`](subscriptions|subscription_events|plans|plan_prices|plan_entitlements|coupons|coupon_codes|coupon_redemptions|coupon_provider_offers|coupon_applicability|billing_owner_ledger|billing_notices|provider_webhook_events|subscriptions_to_cancel)["'`]$
+          - focus-metavariable: $ROW
+          - pattern: $SINK

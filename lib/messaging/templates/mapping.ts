@@ -7,6 +7,8 @@
  * 
  * Traceability: REQ-reminders-notifications, T-05.1-01, T-05.1-02
  */
+// The JSON itself, not ./index (which re-exports this module): no import cycle.
+import templatesJson from "./whatsapp-templates.json";
 
 export interface TemplatePositionalConfig {
   body: string[];
@@ -14,14 +16,16 @@ export interface TemplatePositionalConfig {
 }
 
 export interface ComponentItem {
-  type: "text" | "url";
+  type: "text";
+  /** Only on a dynamic URL button (`button_1`): MSG91's `subtype`, always "url". */
+  subtype?: "url";
   value: string;
 }
 
 export type TemplateComponents = Record<string, ComponentItem>;
 
 /**
- * Positional mapping dictionary for all 13 pre-approved ClinicQ WhatsApp templates.
+ * Positional mapping dictionary for the pre-approved WhatsApp templates.
  */
 export const TEMPLATE_POSITIONAL_MAP: Record<string, TemplatePositionalConfig> = {
   appointment_booked: {
@@ -33,8 +37,9 @@ export const TEMPLATE_POSITIONAL_MAP: Record<string, TemplatePositionalConfig> =
   appointment_cancelled: {
     body: ["patient_name", "clinic_name", "cancellation_reason"],
   },
+  // V2-12A 12A-04 (000162): the five parameters of the reminder, in the order of the template text.
   appointment_reminder: {
-    body: ["patient_name", "doctor_name", "clinic_name", "appointment_time"],
+    body: ["patient_name", "clinic_name", "appointment_date", "appointment_time", "doctor_name"],
   },
   prescription_ready: {
     body: ["patient_name", "doctor_name", "clinic_name"],
@@ -65,9 +70,6 @@ export const TEMPLATE_POSITIONAL_MAP: Record<string, TemplatePositionalConfig> =
   balance_due_reminder: {
     body: ["patient_name", "balance_amount_inr", "invoice_number", "clinic_name"],
   },
-  staff_onboarding_otp: {
-    body: ["otp_code"],
-  },
 };
 
 /**
@@ -97,7 +99,6 @@ export const PARAMETER_ALIASES: Record<string, string[]> = {
   child_name: ["child_name", "childName", "patient_name", "patient"],
   vaccine_name: ["vaccine_name", "vaccineName", "vaccine"],
   due_date: ["due_date", "dueDate", "date"],
-  otp_code: ["otp_code", "otp", "code"],
   token: [
     "token",
     "document_url",
@@ -195,9 +196,70 @@ export function extractUrlToken(urlOrToken: string): string {
 export const extractDocumentToken = extractUrlToken;
 
 /**
+ * A message's doctor name as the platform builds it (`private.doctor_display_name`, `doctorDisplayName`) already starts
+ * with "Dr.". A leading "Dr." / "Dr " (repeated or not, any case) is matched as SQL matches it (`dr.%`, `dr %`), so a
+ * name such as "Drew" is never cut.
+ */
+const DOCTOR_PREFIX = /^\s*dr(?:\.\s*|\s+)/i;
+
+/** The name without any leading "Dr." prefix ("Dr. Dr. Aditi Rao" -> "Aditi Rao"); empty when nothing else is left. */
+export function stripDoctorPrefix(name: string): string {
+  let out = name.trim();
+  while (DOCTOR_PREFIX.test(out)) out = out.replace(DOCTOR_PREFIX, "").trim();
+  return out;
+}
+
+/**
+ * The producers' fallbacks for a doctor without a name ("Doctor": `private.doctor_display_name`; "your doctor":
+ * `private.produce_appointment_reminders`). Never prefixed, and replaced at send time when the real name is known.
+ */
+export const UNNAMED_DOCTOR: ReadonlySet<string> = new Set(["doctor", "your doctor"]);
+
+/** The name with exactly one "Dr. " prefix; an unnamed fallback ("Doctor", "your doctor") is kept as it is. */
+export function withDoctorPrefix(name: string): string {
+  const bare = stripDoctorPrefix(name);
+  if (!bare || UNNAMED_DOCTOR.has(bare.toLowerCase())) return bare || name.trim();
+  return `Dr. ${bare}`;
+}
+
+/**
+ * Per template, the 1-based body positions the approved text already prefixes with "Dr. " (`Dr. {{2}}`), read from
+ * whatsapp-templates.json (the text submitted to Meta), so a wording change is followed without touching this file.
+ */
+export const DOCTOR_PREFIXED_POSITIONS: Readonly<Record<string, ReadonlySet<number>>> = Object.fromEntries(
+  (templatesJson as Array<{ template_name: string; components: Array<{ type: string; text?: string }> }>).map((t) => {
+    const body = t.components.find((c) => c.type === "BODY")?.text ?? "";
+    const positions = new Set<number>();
+    for (const m of body.matchAll(/\bDr\.\s*\{\{(\d+)\}\}/g)) positions.add(Number(m[1]));
+    return [t.template_name, positions];
+  })
+);
+
+/**
+ * The one place a doctor name is fitted to the template text: a position written "Dr. {{n}}" gets the bare name (never
+ * "Dr. Dr. X"); a `doctor_name` position without that prefix in the text (appointment_reminder: "with {{5}}") gets the
+ * prefixed name. Callers may send either form.
+ */
+function fitDoctorName(templateName: string, position: number, key: string, value: string): string {
+  if (DOCTOR_PREFIXED_POSITIONS[templateName]?.has(position)) return stripDoctorPrefix(value);
+  if (key === "doctor_name") return withDoctorPrefix(value);
+  return value;
+}
+
+/**
+ * {@link fitDoctorName} by parameter key: the doctor name fitted to `templateName`'s text at the position `key` fills. A template
+ * or key not in {@link TEMPLATE_POSITIONAL_MAP} falls back to the key rule alone (`doctor_name` gets exactly one "Dr. ").
+ * The SMS fallbacks use it with their WhatsApp template (`lib/messaging/templates/sms.ts`).
+ */
+export function fitDoctorNameFor(templateName: string, key: string, value: string): string {
+  const position = (TEMPLATE_POSITIONAL_MAP[templateName]?.body.indexOf(key) ?? -1) + 1;
+  return fitDoctorName(templateName, position, key, value);
+}
+
+/**
  * Resolves parameter value from input dictionary using canonical key and alias fallbacks.
  */
-function resolveParameterValue(
+export function resolveParameterValue(
   canonicalKey: string,
   params: Record<string, unknown>
 ): unknown {
@@ -238,7 +300,8 @@ export function buildPositionalComponents(
   config.body.forEach((key, idx) => {
     const rawVal = resolveParameterValue(key, params);
     const fallback = DEFAULT_PARAMETER_FALLBACKS[key] || "-";
-    const sanitized = sanitizeTemplateParameter(rawVal, fallback, 1024);
+    const fitted = rawVal === undefined ? undefined : fitDoctorName(templateName, idx + 1, key, String(rawVal));
+    const sanitized = sanitizeTemplateParameter(fitted, fallback, 1024);
     components[`body_${idx + 1}`] = {
       type: "text",
       value: sanitized,
@@ -249,8 +312,11 @@ export function buildPositionalComponents(
   if (config.button_1) {
     const rawButtonVal = resolveParameterValue(config.button_1, params);
     const token = extractUrlToken(rawButtonVal ? String(rawButtonVal) : "");
+    // MSG91 bulk API: a dynamic URL button is `{ subtype: "url", type: "text", value }`. Meta rejects
+    // `type: "url"` (parameter type enum, error 100), so every button template failed on 2026-12-19.
     components.button_1 = {
-      type: "url",
+      subtype: "url",
+      type: "text",
       value: token,
     };
   }

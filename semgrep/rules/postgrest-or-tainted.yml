@@ -1,0 +1,29 @@
+# V2-14 F-6 (14a review L1; SVP §2 rule 4; SEC-20): the `.or()` filter string built elsewhere (a variable, a helper's
+# return value) from an interpolated or concatenated value. `postgrest-or-interpolation` sees only a template literal
+# written inside the call; this follows the built string to the call. Same remedy: validate the value and say so in
+# `// nosemgrep: postgrest-or-tainted -- <what validated it>`, or use `.eq()`/`.in()` calls.
+rules:
+  - id: postgrest-or-tainted
+    languages: [typescript]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A PostgREST `.or()` filter built from an interpolated or concatenated value (SEC-20). Validate the value and say so
+      in a nosemgrep comment, or build the filter from `.eq()`/`.in()` calls.
+    paths:
+      exclude:
+        - "/tests/**"
+        - "/scripts/**"
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "`...${$X}...`"
+              - pattern: $A + $B
+              - pattern: $ARR.join(...)
+          # A template literal that IS the argument is postgrest-or-interpolation's finding (a concatenation inside the
+          # call, `.or(`a${x}` + `b${y}`)`, is this rule's).
+          - pattern-not-inside: $Q.or(`...`)
+    pattern-sinks:
+      - patterns:
+          - pattern: $Q.or($S, ...)
+          - focus-metavariable: $S

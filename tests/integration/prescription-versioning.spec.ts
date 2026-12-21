@@ -1,21 +1,23 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import { seedTenantWithOwner } from "../helpers/tenants";
-import { createVisit } from "@/features/visits/actions";
-import { transitionQueueState } from "@/features/queue/actions";
+import { createVisit } from "../helpers/seed-visit";
+import { startConsultation } from "@/features/queue/service";
 import {
-  saveConsultationDraft,
   completeAndSignConsultation,
   reopenVisitForAmendment,
   finalizeVisitAmendment,
-} from "@/features/consultation/actions";
-import { addConsultationDiagnosis } from "@/features/terminology/actions";
-import {
-  addPrescriptionItem,
-  removePrescriptionItem,
-  getPrescriptionPdfSignedUrl,
-} from "@/features/prescriptions/actions";
-import { generateAndArchivePrescriptionPdf } from "@/features/prescriptions/pdf/generator";
+} from "@/features/consultation/service";
+import { saveLegacyDraft as saveConsultationDraft } from "../helpers/consult-draft";
+import { addConsultationDiagnosis } from "@/features/terminology/service";
+import { isArchivable, resolvePrescriptionPdf } from "@/features/prescriptions/pdf/generator";
+import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload";
+import { changeRxAs } from "../helpers/rx-lines";
+import { renderPrescriptionPdf } from "@/features/prescriptions/pdf/generator";
 import { PrescriptionPdfPayload } from "@/features/prescriptions/pdf/prescription-document";
+import { ctxFor } from "../helpers/context";
+import { getAdminClient } from "../helpers/supabase-admin";
+import { pdfText } from "../helpers/pdf-text";
 
 describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendment Lifecycle (REQ-e-prescriptions, REQ-diagnosis-visit-management, REQ-multi-tenancy)", () => {
   let tenantA: Awaited<ReturnType<typeof seedTenantWithOwner>>;
@@ -37,7 +39,7 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
     sessionB = { userId: tenantB.userId, tenantId: tenantB.tenantId };
 
     // 2. Create test patient for Tenant A
-    const { data: patient, error: pErr } = await tenantA.client
+    const { data: patient, error: pErr } = await getAdminClient()
       .from("patients")
       .insert({
         tenant_id: tenantA.tenantId,
@@ -59,27 +61,25 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
 
   it("1. Create visit encounter, add clinical notes, diagnoses, and prescription items", async () => {
     // 1. Create walk-in visit
-    const visitRes = await createVisit(
-      {
-        patient_id: patientAId,
-        doctor_id: tenantA.userId,
-        origin_type: "walk_in",
-        estimated_duration_minutes: 15,
-        reason_for_visit: "High grade fever with body ache",
-      },
-      tenantA.client,
-      sessionA
-    );
+    const visitRes = await createVisit(ctxFor(tenantA), {
+      patient_id: patientAId,
+      doctor_id: tenantA.userId,
+      origin_type: "walk_in",
+      estimated_duration_minutes: 15,
+      reason_for_visit: "High grade fever with body ache",
+      is_overbooked: false,
+    });
     expect(visitRes.success).toBe(true);
     if (!visitRes.success) return;
     visitAId = visitRes.visitId;
 
     // 2. Transition status to in_consultation
-    const queueRes = await transitionQueueState(visitAId, "in_consultation", tenantA.client, sessionA);
-    expect(queueRes.success).toBe(true);
+    const queueRes = await startConsultation(ctxFor(tenantA), visitAId, randomUUID());
+    expect(queueRes.ok).toBe(true);
 
     // 3. Save consultation SOAP clinical documentation
     const draftRes = await saveConsultationDraft(
+      ctxFor(tenantA),
       {
         visit_id: visitAId,
         specialty: "general_physician",
@@ -98,14 +98,13 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
         clinical_notes: "Patient presents with chills and rigors. Chest clear, throat mildly congested.",
         advice: ["Strict bed rest", "Maintain oral fluid intake > 2.5L/day"],
         investigations_advised: ["Complete Blood Count (CBC)"],
-      },
-      tenantA.client,
-      sessionA
+      }
     );
     expect(draftRes.success).toBe(true);
 
     // 4. Add diagnosis
     const diagRes = await addConsultationDiagnosis(
+      ctxFor(tenantA),
       {
         visit_id: visitAId,
         patient_id: patientAId,
@@ -114,15 +113,11 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
         is_chronic: false,
         is_custom: false,
       },
-      tenantA.client,
-      sessionA
     );
     expect(diagRes.success).toBe(true);
 
     // 5. Prescribe 2 medications (Paracetamol 650mg & Cetirizine 10mg)
-    const med1Res = await addPrescriptionItem(
-      visitAId,
-      {
+    const med1Res = await changeRxAs(ctxFor(tenantA), visitAId, { add: [{
         medicine_name: "Paracetamol 650mg",
         generic_name: "Paracetamol",
         dose_form: "Tablet",
@@ -130,18 +125,13 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
         timing: "After food",
         duration: "3 days",
         special_instructions: "Take SOS if temp > 100°F",
-      },
-      tenantA.client,
-      sessionA
-    );
+      }] });
     expect(med1Res.success).toBe(true);
     if (!med1Res.success) return;
     prescriptionAId = med1Res.prescriptionId;
-    med1ItemId = med1Res.itemId;
+    med1ItemId = med1Res.addedItemIds[0];
 
-    const med2Res = await addPrescriptionItem(
-      visitAId,
-      {
+    const med2Res = await changeRxAs(ctxFor(tenantA), visitAId, { add: [{
         medicine_name: "Cetirizine 10mg",
         generic_name: "Cetirizine Hydrochloride",
         dose_form: "Tablet",
@@ -149,15 +139,12 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
         timing: "After food",
         duration: "5 days",
         special_instructions: "Take at bedtime",
-      },
-      tenantA.client,
-      sessionA
-    );
+      }] });
     expect(med2Res.success).toBe(true);
   });
 
   it("2. Call completeAndSignConsultation: transitions visit to 'completed' and seals prescription v1", async () => {
-    const signRes = await completeAndSignConsultation(visitAId, tenantA.client, sessionA);
+    const signRes = await completeAndSignConsultation(ctxFor(tenantA), visitAId, randomUUID());
     expect(signRes.success).toBe(true);
 
     // Verify visit status is completed and signed_at is recorded
@@ -225,63 +212,61 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
       advice: ["Strict bed rest"],
     };
 
-    const genRes = await generateAndArchivePrescriptionPdf(payload, tenantA.client, sessionA);
+    const buffer = await renderPrescriptionPdf(payload);
 
-    expect(genRes.buffer).toBeDefined();
-    expect(genRes.buffer.length).toBeGreaterThan(1000);
+    expect(buffer.length).toBeGreaterThan(1000);
     // Verifies PDF magic bytes %PDF-
-    expect(genRes.buffer.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(genRes.storagePath).toBe(`${tenantA.tenantId}/${visitAId}/rx_v1.pdf`);
-    expect(genRes.signedUrl).toContain("http");
+    expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
+
+    // The sign-off in test 2 archived version 1 once, at its canonical key, with the SHA-256 of the stored bytes (V2-09a R-12; the archive's own
+    // behaviour is tested in tests/prescriptions/rx-pdf-archive.spec.ts).
+    const { data: rxRow } = await tenantA.client
+      .from("prescriptions")
+      .select("pdf_storage_path, pdf_sha256")
+      .eq("id", prescriptionAId)
+      .single();
+    expect(rxRow?.pdf_storage_path).toBe(`${tenantA.tenantId}/${visitAId}/rx_v1.pdf`);
+    expect(rxRow?.pdf_sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("4. getPrescriptionPdfSignedUrl generates valid 3600s signed URLs for both Blank Paper and Pre-Printed modes", async () => {
-    // 1. Blank paper mode
-    const blankRes = await getPrescriptionPdfSignedUrl(
-      prescriptionAId,
-      "blank_paper",
-      tenantA.client,
-      sessionA
-    );
+  it("4. the archived Rx at its own letterhead is read from the archive; a print variant (another letterhead or paper) is an on-demand render that is never stored (06-09b N-1, V2-09a R-12, V2-09c R-11)", async () => {
+    // 1. Blank paper mode: the signed version's archived object (verified against its hash), no signed URL of the object ever leaves the server
+    const blank = await loadPrescriptionPdfSource(ctxFor(tenantA), visitAId, { prescriptionId: prescriptionAId });
+    expect(blank).not.toBeNull();
+    expect(isArchivable(ctxFor(tenantA), blank!)).toBe(true);
+    const servedBlank = await resolvePrescriptionPdf(ctxFor(tenantA), blank!);
+    expect(servedBlank.storagePath).toBe(`${tenantA.tenantId}/${visitAId}/rx_v1.pdf`);
+    expect(servedBlank.verified).toBe(true);
+    expect(servedBlank.version).toBe(1);
 
-    expect(blankRes.success).toBe(true);
-    if (blankRes.success) {
-      expect(blankRes.signedUrl).toContain("http");
-      expect(blankRes.version).toBe(1);
+    // 2. Pre-printed letterhead mode and another paper: variants, never stored, rendered with no-store by the route
+    for (const variant of [{ letterhead: "preprinted_letterhead" as const }, { paper: "A5" as const }]) {
+      const source = await loadPrescriptionPdfSource(ctxFor(tenantA), visitAId, { prescriptionId: prescriptionAId, ...variant });
+      expect(isArchivable(ctxFor(tenantA), source!)).toBe(false);
+      const served = await resolvePrescriptionPdf(ctxFor(tenantA), source!);
+      expect(served.storagePath).toBeNull();
+      expect(served.buffer.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(served.version).toBe(1);
     }
-
-    // 2. Pre-printed letterhead mode
-    const preprintedRes = await getPrescriptionPdfSignedUrl(
-      prescriptionAId,
-      "preprinted_letterhead",
-      tenantA.client,
-      sessionA
-    );
-
-    expect(preprintedRes.success).toBe(true);
-    if (preprintedRes.success) {
-      expect(preprintedRes.signedUrl).toContain("http");
-      expect(preprintedRes.version).toBe(1);
-    }
+    const { data: rxRow } = await tenantA.client.from("prescriptions").select("letterhead_mode, paper_size").eq("id", prescriptionAId).single();
+    expect(rxRow).toEqual({ letterhead_mode: "blank_paper", paper_size: "A4" });
   });
 
   it("5. Post-sign-off amendment lifecycle: enforces justification, creates immutable revision snapshot, and increments version to v2", async () => {
     // 1. Attempt amendment without valid reason (< 10 chars) -> must fail
     const invalidRes = await reopenVisitForAmendment(
+      ctxFor(tenantA),
       visitAId,
-      "Too short",
-      tenantA.client,
-      sessionA
+      "Too short", randomUUID()
     );
     expect(invalidRes.success).toBe(false);
 
     // 2. Reopen for amendment with valid mandatory reason
     const validReason = "Adjusted medication dosage after CBC showed viral etiology";
     const reopenRes = await reopenVisitForAmendment(
+      ctxFor(tenantA),
       visitAId,
-      validReason,
-      tenantA.client,
-      sessionA
+      validReason, randomUUID()
     );
 
     expect(reopenRes.success).toBe(true);
@@ -307,6 +292,12 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
     expect((snap.visit as Record<string, unknown>).status).toBe("completed");
     expect((snap.prescription as Record<string, unknown>).version).toBe(1);
     expect(((snap.prescription as Record<string, unknown>).items as unknown[]).length).toBe(2);
+    // V2-05 05-11e (NF-2): the snapshot holds every prescription of the visit with its items, not only the latest.
+    const allRx = snap.prescriptions as Array<{ version: number; items: Array<{ medicine_name: string }> }>;
+    expect(allRx.map((rx) => rx.version)).toEqual([1]);
+    expect(allRx[0].items.map((i) => i.medicine_name).sort()).toEqual(
+      ((snap.prescription as { items: Array<{ medicine_name: string }> }).items.map((i) => i.medicine_name)).sort()
+    );
 
     // 4. Verify visit status has returned to 'in_consultation' to allow doctor edits
     const { data: reopenedVisit } = await tenantA.client
@@ -318,12 +309,10 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
     expect(reopenedVisit?.status).toBe("in_consultation");
 
     // 5. Doctor edits medication: Remove 650mg and add 500mg
-    const removeRes = await removePrescriptionItem(med1ItemId, visitAId, tenantA.client, sessionA);
+    const removeRes = await changeRxAs(ctxFor(tenantA), visitAId, { remove: [med1ItemId] });
     expect(removeRes.success).toBe(true);
 
-    const addRes = await addPrescriptionItem(
-      visitAId,
-      {
+    const addRes = await changeRxAs(ctxFor(tenantA), visitAId, { add: [{
         medicine_name: "Paracetamol 500mg",
         generic_name: "Paracetamol",
         dose_form: "Tablet",
@@ -331,14 +320,20 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
         timing: "After food",
         duration: "3 days",
         special_instructions: "Reduced dose to 500mg",
-      },
-      tenantA.client,
-      sessionA
-    );
+      }] });
     expect(addRes.success).toBe(true);
 
+    // CLQ-33 (review HIGH-1): while amending, the Rx still carries v1's signed_at, but the on-demand render is DRAFT, never signed.
+    const amending = await loadPrescriptionPdfSource(ctxFor(tenantA), visitAId, { prescriptionId: prescriptionAId });
+    expect(amending?.header?.signed_at).toBeTruthy();
+    expect(amending?.payload.signature_state).toBe("draft");
+    expect(amending?.payload.doctor.signature_image ?? null).toBeNull();
+    const amendingText = pdfText(await renderPrescriptionPdf(amending!.payload)).replace(/\s+/g, " ");
+    expect(amendingText).toMatch(/DRAFT/);
+    expect(amendingText).not.toMatch(/Electronically signed by/);
+
     // 6. Doctor finalizes amendment
-    const finalizeRes = await finalizeVisitAmendment(visitAId, tenantA.client, sessionA);
+    const finalizeRes = await finalizeVisitAmendment(ctxFor(tenantA), visitAId, randomUUID());
     expect(finalizeRes.success).toBe(true);
     if (finalizeRes.success) {
       expect(finalizeRes.version).toBe(2);
@@ -363,17 +358,9 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
 
     expect(finalizedVisit?.status).toBe("completed");
 
-    // 9. Verify amended PDF signed URL returns v2
-    const v2PdfRes = await getPrescriptionPdfSignedUrl(
-      prescriptionAId,
-      "blank_paper",
-      tenantA.client,
-      sessionA
-    );
-    expect(v2PdfRes.success).toBe(true);
-    if (v2PdfRes.success) {
-      expect(v2PdfRes.version).toBe(2);
-    }
+    // 9. Verify the amended PDF is the v2 rendering
+    const v2 = await loadPrescriptionPdfSource(ctxFor(tenantA), visitAId, { prescriptionId: prescriptionAId });
+    expect(v2?.payload.version).toBe(2);
   });
 
   it("6. Multi-tenant RLS isolation prevents Tenant B from reading revision snapshots or PDFs", async () => {
@@ -388,20 +375,13 @@ describe("Prescription Archival, Server-Side React-PDF, & Post-Sign-Off Amendmen
 
     // 2. Tenant B cannot reopen Tenant A's visit for amendment
     const maliciousReopen = await reopenVisitForAmendment(
+      ctxFor(tenantB),
       visitAId,
-      "Malicious unauthorized attempt to reopen Tenant A visit",
-      tenantB.client,
-      sessionB
+      "Malicious unauthorized attempt to reopen Tenant A visit", randomUUID()
     );
     expect(maliciousReopen.success).toBe(false);
 
-    // 3. Tenant B cannot generate or access Tenant A's signed prescription PDF URL
-    const maliciousPdf = await getPrescriptionPdfSignedUrl(
-      prescriptionAId,
-      "blank_paper",
-      tenantB.client,
-      sessionB
-    );
-    expect(maliciousPdf.success).toBe(false);
+    // 3. Tenant B cannot load Tenant A's prescription for a PDF
+    expect(await loadPrescriptionPdfSource(ctxFor(tenantB), visitAId, { prescriptionId: prescriptionAId })).toBeNull();
   });
 });

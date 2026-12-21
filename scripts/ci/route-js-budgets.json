@@ -1,0 +1,13 @@
+{
+  "$comment": "First-load JS budgets per app route (PWA_STRATEGY §3.9; V2-06 06-07, ruling R-5). kB = 1024 bytes of gzip -9. Report-only in V2-06; `route-js.mjs --enforce` makes them blocking at V2-15. defaultKb applies to every route not listed (shell-only routes); /_not-found and /_global-error are Next's built-in pages, API routes are excluded by the script.",
+  "defaultKb": 150,
+  "routes": {
+    "/": 200,
+    "/consultation/[id]": 200
+  },
+  "exclude": ["/_not-found", "/_global-error"],
+  "$ceilingsComment": "V2-14 14-PLAN D-7: no-regression ceilings (kB = 1024 bytes of gzip -9), blocking in CI via `route-js.mjs --enforce-ceilings` while the budgets above stay report-only until V2-15. /consultation/[id] measured 471.1 kB on the V2-14 PR-2 tree (feature/v2 CI baseline 471.0); ceiling = 471.1 + 2 % = 480.5. Never raise a ceiling to make a build pass without a reviewed reason.",
+  "ceilings": {
+    "/consultation/[id]": 480.5
+  }
+}
