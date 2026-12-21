@@ -84,11 +84,25 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-/** An RPC that must succeed; the error names the command and the database's code, never row data. */
+/** Postgres codes for a statement the database cancelled and rolled back: statement timeout, lock timeout, deadlock. */
+const RETRYABLE = new Set(["57014", "55P03", "40P01"]);
+const RPC_ATTEMPTS = 4;
+/** Parallel commands per clinic: low enough for the smallest hosted compute (10 timed out on the free demo project). */
+const BATCH_WIDTH = 4;
+
+/**
+ * An RPC that must succeed; the error names the command and the database's code, never row data.
+ * A free-tier demo project (smallest compute) can cancel a command under load. A cancelled statement is rolled back, and
+ * every command here carries its own client request id, so the retry sends the same args (the same id) and can never
+ * apply a command twice.
+ */
 async function rpc<T = Record<string, unknown>>(client: SupabaseClient, fn: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await client.rpc(fn, args);
-  if (error) throw new Error(`${fn} failed: ${error.message}`);
-  return data as T;
+  for (let attempt = 1; ; attempt++) {
+    const { data, error } = await client.rpc(fn, args);
+    if (!error) return data as T;
+    if (!RETRYABLE.has(error.code ?? "") || attempt >= RPC_ATTEMPTS) throw new Error(`${fn} failed: ${error.message}`);
+    await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+  }
 }
 
 async function insertAll(admin: SupabaseClient, table: string, rows: Record<string, unknown>[], size = 500): Promise<void> {
@@ -301,7 +315,7 @@ async function createClinicAndStaff(t: Target, admin: SupabaseClient, plan: Clin
 async function registerPatients(ctx: Ctx): Promise<void> {
   const desk = ctx.clients.get(ctx.frontDesk)!;
   const toRegister = ctx.plan.patients.filter((p) => !p.registersLive);
-  await pool(toRegister, 8, async (p) => {
+  await pool(toRegister, BATCH_WIDTH, async (p) => {
     const res = await rpc<{ patient_id: string }>(desk, "register_patient", {
       p_tenant_id: ctx.tenantId,
       p_patient: patientPayload(p),
@@ -310,7 +324,7 @@ async function registerPatients(ctx: Ctx): Promise<void> {
     ctx.patientIds.set(p.key, res.patient_id);
   });
   // Registration times in the past (the command stamps now()).
-  await pool(toRegister, 8, async (p) => {
+  await pool(toRegister, BATCH_WIDTH, async (p) => {
     const { error } = await ctx.admin.from("patients").update({ created_at: p.registeredAt }).eq("tenant_id", ctx.tenantId).eq("id", ctx.patientIds.get(p.key)!);
     if (error) throw new Error(`back-dating a registration failed: ${error.message}`);
   });
@@ -436,7 +450,7 @@ async function seedHistory(ctx: Ctx): Promise<void> {
   ctx.log(`${plan.clinic.key}: ${plan.history.length} history visits written; signing and billing ${done.length}`);
 
   // Sign (the doctor) and bill (the front desk) through the commands, then put the money on the visit's day.
-  await pool(done, 10, async (h) => {
+  await pool(done, BATCH_WIDTH, async (h) => {
     const visitId = ids.get(h.key)!;
     await rpc(ctx.clients.get(h.doctorKey)!, "sign_consultation", { p_tenant_id: tenantId, p_visit_id: visitId, p_client_request_id: randomUUID() });
     const desk = ctx.clients.get(ctx.frontDesk)!;
