@@ -48,8 +48,10 @@ Storage) via @supabase/ssr · zod · Vitest · Playwright. Code: `app/` (routes)
   (`.claude/*` other than `settings.json` is git-ignored, so the pin is recorded here).
 
 ## Non-negotiables
-- Work on `v2/phase-<n>-<slug>` branches off `feature/v2`; PR into `feature/v2`. Never commit to or
-  check out `main` (v1 baseline, tag `v1.0-mvp-baseline`). No force-push.
+- Work on `v2/phase-<n>-<slug>` branches off `feature/v2`; PR into `feature/v2`. `feature/v2` is the development
+  branch (auto-deploys staging); `main` is the production branch (v1 baseline preserved by tag `v1.0-mvp-baseline`).
+  Changes reach `main` only through a PR from `feature/v2` that the PO merges; never push or commit to `main`
+  directly. No force-push.
 - Every tenant table has `tenant_id` + RLS. No service-role client in request paths unless the approved
   plan says so. Every server action / route authenticates, checks permission, and derives the tenant
   from the session — never from caller input.

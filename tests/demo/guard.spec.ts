@@ -167,3 +167,23 @@ describe("demo credentials file", () => {
     expect(fs.statSync(shared).mode & 0o777).toBe(0o755);
   });
 });
+
+// Environments plan C4 review (L5): on a GitHub runner the hosted demo is written from main, or by the scheduled reset.
+describe("demo guard: the job's git ref on a runner", () => {
+  const onRunner = (ref: string, event: string) => ({ ...demoEnv, GITHUB_ACTIONS: "true", GITHUB_REF: ref, GITHUB_EVENT_NAME: event });
+  const reset: DemoArgs = { ...demoArgs, reset: true };
+  const firstRun: DemoArgs = { ...demoArgs, firstRun: true };
+
+  it("accepts main (dispatched) and the feature/v2 scheduled reset", () => {
+    expect(demoTargetDecision(reset, onRunner("refs/heads/main", "workflow_dispatch")).target).toBe("demo");
+    expect(demoTargetDecision(firstRun, onRunner("refs/heads/main", "workflow_dispatch")).target).toBe("demo");
+    expect(demoTargetDecision(reset, onRunner("refs/heads/feature/v2", "schedule")).target).toBe("demo");
+  });
+
+  it("refuses feature/v2 outside the scheduled reset, a first seed from the schedule, and any other branch", () => {
+    refused(reset, onRunner("refs/heads/feature/v2", "workflow_dispatch"), /needs GITHUB_REF refs\/heads\/main/);
+    refused(firstRun, onRunner("refs/heads/feature/v2", "schedule"), /needs GITHUB_REF refs\/heads\/main/);
+    refused(reset, onRunner("refs/heads/Main", "workflow_dispatch"), /this job runs from refs\/heads\/Main/);
+    refused(reset, onRunner("refs/heads/v2/some-branch", "schedule"), /needs GITHUB_REF/);
+  });
+});

@@ -4,13 +4,13 @@ The demo environment is for showing clinicOS to doctors. It holds three **synthe
 look like they have been running for six months, and "today" always has a live front desk. It is separate from staging
 (development and testing) and production (real clinics).
 
-Status (2026-12-14): the data generator, the seed and reset script, the guard and the noindex switch are in the repo
-and tested on a local stack. The demo Vercel project and Supabase project do not exist yet: §6 lists what the PO does
-when they are created. The proposed defaults below may still change.
+Status (2026-12-21): the data generator, the seed and reset script, the guard, the noindex switch, the `demo` app tier
+(`APP_ENV=demo`) and the `demo.yml` workflow are in the repo. The demo Vercel project and Supabase project are created
+by the PO (§6). Release model (PO decision 2026-12-21): demo, like production, deploys from `main`.
 
 | Decision | Proposed default |
 | --- | --- |
-| Hosting | a separate Vercel project (own env vars, domain and access; pinned to a release) |
+| Hosting | a separate Vercel project (own env vars, domain and access), production branch `main` |
 | URL | `demo.thecliniqai.com` |
 | Database | a separate Supabase project (own auth, storage and keys; no shared data) |
 | Reset | daily before opening (about 06:00 IST), plus on demand |
@@ -97,9 +97,9 @@ npm run seed:demo
 npm run seed:demo -- --reset
 npm run seed:demo -- --wipe-only
 
-# the hosted demo project (only from the demo GitHub Environment, see §6)
-npx tsx scripts/seed-demo.ts --first-run --demo-project-ref=<demo ref>   # once, on the new empty demo database
-npx tsx scripts/seed-demo.ts --reset --demo-project-ref=<demo ref>       # every reset after that
+# the hosted demo project: only through .github/workflows/demo.yml (§5, §6), which runs
+#   npx tsx scripts/seed-demo.ts --first-run --demo-project-ref=<demo ref>   (task seed-first-run, once)
+#   npx tsx scripts/seed-demo.ts --reset --demo-project-ref=<demo ref>       (task reset, and daily at 06:00 IST)
 ```
 
 Options: `--seed=<text>` (default `clinicos-demo-v1`), `--credentials-file=<path outside the repo>`,
@@ -156,50 +156,112 @@ Tests: `tests/demo/guard.spec.ts` (every refusal), `tests/demo/generator.spec.ts
 
 ## 4. Demo environment settings (Vercel project)
 
-The demo app runs with the `staging` tier's fail-closed rules (there is no separate `demo` tier) and offline providers:
+The demo app runs with `APP_ENV=demo` (environments plan C1, PO decision D1): the staging tier's fail-closed rules,
+plus rules that make it refuse to build or boot if anything could reach a real person or a search engine
+(`lib/env.ts` `demoIssues`, tests in `tests/config/env-schema.spec.ts`):
 
-| Variable | Demo value | Why |
+| Variable | Demo value | Enforced by `APP_ENV=demo` |
 | --- | --- | --- |
-| `APP_ENV` | `staging` | fail-closed deploy rules; test-mode Razorpay keys only |
+| `APP_ENV` | `demo` | the tier (runs as staging plus the demo rules) |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | the demo project's | never staging's or production's |
 | `NEXT_PUBLIC_APP_URL` | `https://demo.thecliniqai.com` | |
-| `MESSAGING_PROVIDER` | `sink` | the queue and runner work, nothing is sent (the numbers are synthetic as well) |
-| `EMAIL_PROVIDER` | `disabled` | no auth or alert email; demo logins are created with passwords |
-| `BILLING_PROVIDER` | `fake`, or `razorpay` with `RAZORPAY_KEY_ID=rzp_test_...` only | no real money; the demo clinics are comped and never reach checkout |
-| `SITE_NOINDEX` | `true` | `X-Robots-Tag: noindex, nofollow, noarchive` on every response and a disallow-all `/robots.txt` (a crawler that obeys robots.txt never fetches a page, so a URL linked from elsewhere can still appear as a bare link; nothing of the page is indexed) |
-| `AI_ENABLED`, `AI_PROVIDER`, Vertex variables | as staging, or off | AI sees only the synthetic data |
-| secrets (`CRON_SECRET`, `JOBS_RUNNER_SECRET`, `SESSION_CONTEXT_SECRET`, `RATE_LIMIT_KEY_SECRET`, `ERROR_INGEST_KEY`, ...) | the demo's own values | never copied from staging or production |
+| `MESSAGING_PROVIDER` | `sink` (or `disabled`) | anything else is refused |
+| `EMAIL_PROVIDER` | `disabled` | anything else is refused |
+| `MSG91_*`, `TWILIO_*`, `GUPSHUP_*`, `RESEND_*`, `SES_*` | not set | any of them set is refused (a later switch cannot find a credential) |
+| `BILLING_PROVIDER` | unset, or `razorpay` with `RAZORPAY_KEY_ID=rzp_test_...` only | live keys refused; `fake` stays refused in every deploy tier (its control route is local-only, 13B-08a) |
+| `SITE_NOINDEX` | `true` | must be `true` (`X-Robots-Tag: noindex, nofollow, noarchive` and a disallow-all `/robots.txt`) |
+| `AI_ENABLED`, `API_V1_ENABLED`, `JOBS_DRILL_ENABLED`, `DIAG_ERROR_ROUTE_ENABLED` | `false` | |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | the Cloudflare widget for `demo.thecliniqai.com` | |
+| secrets (`CRON_SECRET`, `JOBS_RUNNER_SECRET`, `SESSION_CONTEXT_SECRET`, `RATE_LIMIT_KEY_SECRET`, `ERROR_INGEST_KEY`, `SEND_EMAIL_HOOK_SECRET`) | the demo's own values | never copied from staging or production |
+| (Vercel) branch | `main` | the build refuses `APP_ENV=demo` from any other branch, and any preview deployment |
 
-In the demo Supabase project: keep `platform_settings.public_signup_open = false` (a clinic created by a visitor is
+Observability rows written by the demo app carry the environment `staging` (the demo is the staging tier; its own
+database keeps them apart).
+
+In the demo Supabase project: Authentication → User Signups **off** (`node scripts/ci/check-auth-config.mjs --print demo`
+lists every demo Auth setting), keep `platform_settings.public_signup_open = false` (a clinic created by a visitor is
 "not a demo clinic", and the scheduled reset then refuses to run until it is removed), and leave clinic messaging off.
 
 ## 5. Upgrade the demo to a release
 
-The demo runs a chosen, tested release, never every commit.
+Demo, like production, runs `main`: a release reaches demo when the PO merges the PR `feature/v2` → `main` (after a green
+staging week, D8: Claude opens that PR, the PO merges and approves).
 
-1. Pick the release: a `feature/v2` (later `main`) commit whose CI is green and that staging has run.
-2. Apply that release's migrations to the demo database the same way as staging (`supabase db push` from a workflow in
-   the `demo` GitHub Environment, after a dry run; see `docs/runbooks/staging.md` §6). Migrations before code.
-3. Deploy the same commit to the demo Vercel project (promote a preview of that commit, or deploy it from the CLI).
-4. Run the reset (`--reset`), so the data matches the new schema and today's date.
+1. In Vercel the demo project builds the new `main` commit; with auto-assign of the custom domain off, the old build
+   keeps serving `demo.thecliniqai.com`.
+2. GitHub → Actions → **Demo** → Run workflow → branch `main`, task `migrate`. Read the `plan` job's list (Environment
+   `demo-readonly`), approve Environment `demo`. `migrate` applies the migrations (target guard `--env demo`).
+3. While `migrate` waits (up to an hour), promote the build of that commit in Vercel. The job passes when
+   `/api/health` reports it and `/api/ready` says the schema is current.
+4. Run workflow again with task `reset` (approval), or wait for the 06:00 reset, so the data matches the new schema.
 5. Sign in as one login per clinic and look at Today, a patient's history and the billing register.
 
 If a release needs a new demo setting, add it to §4 in the same change.
 
 ## 6. What the PO does when the demo environment is created
 
-1. Create the demo Supabase project (region as staging) and note its ref. Keep signup closed (§4).
-2. Create the demo Vercel project, connect the repo, set the variables of §4, attach `demo.thecliniqai.com`, and turn
-   off automatic production deploys from branches (deploy only chosen releases).
-3. Create a GitHub Environment `demo` with required reviewers, holding `DEMO_SUPABASE_URL`, `DEMO_SECRET_KEY`,
-   `DEMO_PUBLISHABLE_KEY`, `DEMO_PASSWORD_SECRET` (`openssl rand -hex 32`), the demo database URL for migrations, and
-   the variables `SUPABASE_PROJECT_REF_STAGING`, `SUPABASE_PROJECT_REF_PRODUCTION` (create or reserve the production
-   project first, so this is its real ref), `DEMO_PROJECT_REF`.
-4. Ask Claude to add the `demo.yml` workflow (one `concurrency` group): migrations on demand (§5), and the reset daily
-   (cron, about 06:00 IST, see §1) and on demand, running `scripts/seed-demo.ts --reset --demo-project-ref=$DEMO_PROJECT_REF` with
-   `MESSAGING_PROVIDER=sink EMAIL_PROVIDER=disabled`. The workflow uploads nothing; the credentials file stays on the
-   runner and is discarded with it.
+1. Supabase (admin@thecliniqai.com, its own Free organisation `clinicos-demo`, billing email = ops inbox): project
+   `clinicos-demo` in Mumbai. Note its ref (not a secret). Signups off (§4).
+2. Vercel (team): project `clinicos-demo`, production branch `main`, functions `bom1`, previews off, auto-assign of the
+   custom domain off, the variables of §4 (Production scope only), domain `demo.thecliniqai.com` (Cloudflare CNAME, DNS
+   only).
+3. GitHub repository variables `SUPABASE_PROJECT_REF_STAGING`, `SUPABASE_PROJECT_REF_PRODUCTION`,
+   `SUPABASE_PROJECT_REF_DEMO` (create or reserve the production project first, so its ref is real), and
+   `DEMO_RESET_ENABLED` (leave unset until step 6). Three Environments (the old single `demo` with a reviewer could not
+   serve a daily cron):
+
+| Environment | Protection | Secrets | Variables |
+| --- | --- | --- | --- |
+| `demo` | required reviewer: the PO; deployment branches: `main` only | `DEMO_DB_URL` (owner Session pooler URL), `DEMO_SECRET_KEY`, `DEMO_PASSWORD_SECRET` (`openssl rand -hex 32`), `DEMO_DB_URL_RO` | `DEMO_ORIGIN` (`https://demo.thecliniqai.com`), `DEMO_PUBLISHABLE_KEY` |
+| `demo-readonly` | no reviewer; deployment branches: `main` only | `DEMO_DB_URL_RO` (user `clinicos_drift_ro.<ref>`) | none |
+| `demo-reset` | **no** reviewer (the 06:00 schedule cannot wait for a click); deployment branches: `feature/v2` only (schedules run on the default branch) | `DEMO_SECRET_KEY`, `DEMO_PASSWORD_SECRET`, `DEMO_DB_URL_RO` (never the owner URL) | `DEMO_PUBLISHABLE_KEY` |
+
+4. First migration: Run workflow, task `migrate`, `first_run` ticked (`docs/runbooks/production-migrate.md` §4 works the
+   same way: `migrate` refuses unless the database is empty). Then create the read-only role (block 4 of
+   `docs/runbooks/production-bootstrap.sql`, in the **demo** SQL editor) and store `DEMO_DB_URL_RO`. The first run
+   skips the release wait. If it fails midway, create the role, store `DEMO_DB_URL_RO` and re-run `migrate` without
+   `first_run`.
+5. Vault and hooks as for production (`docs/runbooks/production-setup.md` §4 steps 1-3, with the demo origin and
+   `--print demo`); task `reference-data` (approval).
+6. Task `seed-first-run` (approval), check §5 step 5, then set the repository variable `DEMO_RESET_ENABLED` = `true`.
    For the password manager, write the same logins on a trusted machine without touching any database:
    `DEMO_PASSWORD_SECRET=<the secret> npx tsx scripts/seed-demo.ts --credentials-only --demo-project-ref=<ref>`.
-5. Run the first migration and the first seed (`--first-run`), check §5 step 5, and share the logins with marketing.
-6. Decide who owns keeping the demo on the latest release (CLQ-20 open question).
+   Share the logins with marketing through the password manager only.
+
+## 7. The daily reset and its alert
+
+`demo.yml` job `scheduled-reset` runs at 06:00 IST (`30 0 * * *` UTC) in Environment `demo-reset` while
+`DEMO_RESET_ENABLED` is `true`. Schedules run on the default branch, so the job checks out **`main`**: the reset runs the
+same code as the demo app, against the schema `main` migrated (never newer `feature/v2` code). The daily writes also keep
+the free project from pausing, on top of the per-minute `jobs-kick` pg_cron call.
+
+After each reset `scripts/demo/quota-check.mjs` reads the database size with the read-only role and fails the run at
+70 % of the Free plan's 500 MB (warning at 60 %). Demo has email off, so the in-app quota email cannot reach anyone:
+instead a failed scheduled run opens (or comments on) the GitHub issue **"Demo reset failing"** (`demo-alert.yml`),
+which GitHub emails to watchers. On a failure: open the run, read the failing step, fix the cause (a foreign clinic in
+the database, a guard refusal, the size), then Run workflow → task `reset`.
+
+**Keep `feature/v2` as the repository's default branch.** Schedules run on the default branch and `scheduled-reset`
+requires `refs/heads/feature/v2` (and Environment `demo-reset` allows only that branch). If the default branch ever
+changes, every scheduled run is skipped silently (a skipped job raises no alert): change `demo.yml` and `demo-reset`
+in the same step.
+
+Runs share one concurrency group (`demo`), so a reset never overlaps a migration or a seed. GitHub keeps one pending run
+per group: a run you dispatch while another demo run is going and the 06:00 schedule fires may be replaced (shown
+"cancelled"); re-run it. A cancelled scheduled run does not open the alert issue.
+
+The quota check reads only the database size (the read-only role has no grant on `ops.quota_snapshot()`); Storage use
+on demo is not watched (the demo stores no uploads).
+
+**Known limit (security review, for a PO decision).** The scheduled job's YAML comes from `feature/v2` (only its
+scripts come from `main`), and `demo-reset` has no reviewer, so a change merged into `feature/v2` could make that job
+send `DEMO_SECRET_KEY` and `DEMO_PASSWORD_SECRET` elsewhere. The impact is the demo project only (synthetic data; the
+logins). Removing it means moving the daily reset off GitHub (a cron route on the demo deployment, which runs `main`,
+or `pg_cron` in the demo database). Until then, `DEMO_RESET_ENABLED` can stay unset and the PO resets by hand (task
+`reset`, approval).
+
+The target guard refuses a `DEMO_DB_URL_RO` (or any `*_RO`) that does not connect as `clinicos_drift_ro`, and the seed
+refuses on a runner any ref but `main`, except this scheduled reset.
+
+The policy check refuses `demo-reset` in any other workflow, in a job not bound to the schedule, with a checkout of
+anything but `refs/heads/main`, or with a write database URL.
