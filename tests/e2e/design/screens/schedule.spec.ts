@@ -2,8 +2,8 @@
  * The Schedule at the design widths (V2-08 08-04b; roadmap V2-08 acceptance "tablet layout at 744, 820, 1180").
  *
  * Runs in the design-* projects (`npm run e2e:design -- tests/e2e/design/screens/schedule.spec.ts`): at the width of the running
- * project (360, 820, 1180, 1280) it captures `/schedule` as the receptionist with a day of visits and checks the structure: the
- * agenda below 768 px (744 included), the doctor columns (day grid) from 768 px, no sideways scroll. The 744 px case (iPad mini portrait) is
+ * project (360, 820, 1180, 1280) it captures `/schedule` as the receptionist with a day of visits and checks the structure: the Day calendar at every
+ * width (CLQ-34: one doctor below 768 px, 744 included; the doctor columns side by side from 768 px), no sideways scroll. The 744 px case (iPad mini portrait) is
  * captured in the same run from the 820 project by resizing the page, so the set is always complete. PNGs go to
  * `.planning/phases/08-front-desk/evidence/screens/schedule/<width>.png`. Synthetic data only.
  */
@@ -32,7 +32,7 @@ async function capture(page: Page, date: string, width: number, height: number):
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), `${width}px scrolls sideways`).toBe(false);
 }
 
-test("the Schedule at the design width: captured, with the agenda on a phone and the doctor columns from 768 px", async ({ page }, testInfo) => {
+test("the Schedule at the design width: captured, the Day calendar at every width", async ({ page }, testInfo) => {
   const { tenantA } = run();
   const doctorId = tenantA.users.doctor.id;
   const date = await freeBookingDate(tenantA.id, doctorId);
@@ -50,12 +50,11 @@ test("the Schedule at the design width: captured, with the agenda on a phone and
   }
   const { width, height } = page.viewportSize()!;
   await capture(page, date, width, height);
-  if (width >= 768) await expect(page.locator("[data-day-grid]")).toBeVisible();
-  else await expect(page.locator("[data-agenda]")).toBeVisible();
+  await expect(page.locator("[data-day-grid] [data-calendar]")).toBeVisible();
   if (width === 820) {
-    // iPad mini portrait (744 px): below the 768 px breakpoint, so the agenda, as on a phone.
+    // iPad mini portrait (744 px): below the 768 px breakpoint, so one doctor, as on a phone.
     await capture(page, date, 744, 1133);
-    await expect(page.locator("[data-agenda]")).toBeVisible();
+    await expect(page.locator("[data-day-grid] [data-calendar]")).toBeVisible();
   }
   testInfo.annotations.push({ type: "capture", description: `${width}` });
 });
