@@ -1,9 +1,10 @@
 # Runbook: backup and restore (FT-02)
 
 V2-04 plan 04-05a (review fixes 04-07c); rulings R-3, R-4, R-10, R-11, R-29, R-31, R-41, R-48. PO decision
-2026-11-13: staging backups go to **Cloudflare R2** through GitHub Actions; AWS `ap-south-1` is decided at go-live (design kept in
-[`docs/ops/backup-aws-golive.md`](../ops/backup-aws-golive.md)). Synthetic staging data only; production backups are
-V2-15.
+2026-11-13: staging backups go to **Cloudflare R2** through GitHub Actions (synthetic staging data only, §1-§11).
+**Production** (environments plan C9; PO decision D6 2026-12-21): **Google Cloud Storage `asia-south1`** in a separate
+GCP project, written by a Cloud Run job inside Google Cloud, never by a GitHub runner; no AWS (§12). The old AWS design
+([`docs/ops/backup-aws-golive.md`](../ops/backup-aws-golive.md)) is superseded.
 
 ## 1. What runs
 
@@ -185,8 +186,8 @@ M-BACKUPAUTH; `ops.backup_runs` holds a copy for the record, never the authority
 SQL only through the guard and psql in restricted mode. The reviewer-free `staging-backup` Environment holds a `postgres` database URL
 for staging, limited to `feature/v2` and to `backup.yml` by the workflow policy, which since 04-07c also refuses the
 review's bypasses (computed or differently spelled Environment names, computed secret names, `workflow_run` next to an
-Environment) and requires a case-sensitive ref check in every staging job. Go-live moves production backups to the AWS design
-(`docs/ops/backup-aws-golive.md`: versioned SSE-KMS bucket in `ap-south-1`, writer without Delete, no GitHub runner).
+Environment) and requires a case-sensitive ref check in every staging job. Production backups do not share these risks: they use the Google Cloud design of §12 (create-only
+writer, 30-day retention policy, India region, no GitHub runner).
 
 ## 11. Local commands (agents may run)
 
@@ -194,5 +195,121 @@ Environment) and requires a case-sensitive ref check in every staging job. Go-li
   synthetic data; uses the drill stack on 553xx and stops it) · `npx vitest run tests/ops`.
 - `npx tsx ops/restore-drill/sql-guard.ts [--emit-dir <dir>] <file.sql> …` (reads files; with `--emit-dir`, writes the
   restore copies there).
-- Never: `ops/backup/backup.sh` with `BACKUP_ENV` other than `local`; dispatching `backup.yml`; any R2/AWS call with
-  real credentials.
+- Never: `ops/backup/backup.sh` with `BACKUP_ENV` other than `local`; dispatching `backup.yml`; any R2/AWS/Google
+  Cloud call with real credentials; `ops/backup/production/setup.sh` (the PO runs it in Cloud Shell).
+- Safe: `npx vitest run tests/ops/backup-gcs.spec.ts tests/ci/backup-gate.spec.ts` (fake gcloud, loopback only) and
+  `ops/backup/production/local-proof.sh` (builds the production image and runs its native path against the local stack
+  only; checks the archive and that roles.sql and schema.sql equal the Docker path's byte for byte; cleans up).
+
+## 12. Production on Google Cloud (C9; PO decision D6, 2026-12-21)
+
+Production holds real patient data, and this repository and its Actions logs are public, so production backups never
+run on a GitHub-hosted runner. They run inside a separate Google Cloud project used only for backups, in Mumbai.
+
+### 12.1 What runs
+
+| Piece | Where | What it does |
+|---|---|---|
+| Cloud Run job `clinicos-backup` | backup project, `asia-south1` | image from `ops/backup/production/Dockerfile` (pg_dump/psql 17, AWS CLI for the Storage source, age, Supabase CLI, node; every tool pinned as in `ops/bin/pins.env`); entrypoint `ops/backup/production/entrypoint.sh`: target guard (`--env production`; password only as `PGPASSWORD`) → `ops/backup/backup.sh` with `BACKUP_ENV=production`, `BACKUP_TARGET=gcs`, `OPS_NATIVE_TOOLS=1`. Same archive as staging (roles, schema, data, migration history, storage policies, every Storage bucket, manifest), byte-for-byte the same dump the Docker path writes (the CLI's own pg_dump script, run by the image's pg_dump 17) |
+| Cloud Scheduler `clinicos-backup-twice-daily` | backup project | 02:00 and 14:00 Asia/Kolkata → the job's `:run` endpoint, as `clinicos-backup-scheduler` (may start this job only) |
+| Bucket `<project>-prod-backups` | `asia-south1`, uniform access, public access prevention | `production/<UTC yyyy-mm-ddTHHMMSSZ>.tar.age`; **30-day retention policy** (no archive can be deleted or replaced for 30 days, by anyone), lifecycle delete at 31 days; Google encrypts at rest, the archive is age-encrypted before it leaves the job |
+| Service account `clinicos-backup-job` | backup project | `roles/storage.objectCreator` on the bucket (create only: no read, list, delete or overwrite) and `secretAccessor` on its three secrets; no project-wide role; no key file (the job takes its token from the metadata server) |
+| Secret Manager (stored in `asia-south1` only) | backup project | `clinicos-prod-backup-db-url` (owner **Session pooler** URL, port 5432, IPv4), `clinicos-prod-storage-s3-key-id`, `clinicos-prod-storage-s3-secret` (production Storage S3 key). The two `age1…` **public** keys are a plain job variable; the private keys never reach Google Cloud |
+| `ops/backup/gcs-upload.mjs` | in the job | create-only upload (`ifGenerationMatch=0`), then GCS's MD5 and size must equal the local file |
+| `ops.backup_runs` | production database | one counts-only row per run (status, key, size, duration, digest, counts; no row data, no object names) |
+| `ops.backup_freshness(text)` (migration 000214) | production database | newest run's status and age, executable by `clinicos_drift_ro` only (bootstrap SQL block 4); read by the fresh-backup gate of `production.yml` |
+
+Setup is code: `ops/backup/production/setup.sh <step>` (the PO runs it in Cloud Shell; the steps and their order are
+in the script header). Claude never holds Google Cloud credentials and never runs it.
+
+### 12.2 Before a production migration (FT-02)
+
+`production.yml` refuses to migrate unless the newest production backup is `ok` and started less than **2 hours** ago
+(`scripts/prod/backup-gate.mjs`; the `plan` job shows the same verdict as a warning before you approve). A scheduled
+run within 2 hours passes. Otherwise, in Cloud Shell of the backup project, run one line and wait for "completed":
+
+```
+gcloud run jobs execute clinicos-backup --region asia-south1 --wait
+```
+
+(or `PROJECT_ID=<backup project> ops/backup/production/setup.sh run`), then start or re-run the workflow.
+
+### 12.3 Alerts (all to the ops inbox)
+
+| Signal | Path |
+|---|---|
+| a run fails (any step; exit 3 stale job runner; the FORCE_FAIL drill), times out | Cloud Monitoring policy "clinicOS production backup: a run failed" (`ops/backup/production/monitoring/execution-failed.json`) → e-mail |
+| no successful run for 14 h (scheduler paused or failing, every run failing) | Cloud Monitoring policy "… no successful run in 14 hours" (`no-success.json`, metric absence) → e-mail |
+| no `ok` row for 13 h, or the newest row failed | the app's own `backup_stale` rule on `ops.backup_runs` → `alert.notify` → `OPS_ALERT_EMAIL` (independent of Google Cloud) |
+
+Failed-run drill: `ops/backup/production/setup.sh drill-fail` (one execution with `FORCE_FAIL=1`: exits 64 before
+any connection) → the "a run failed" e-mail must arrive. When an alert fires: Cloud Run → Jobs → `clinicos-backup` →
+the execution → Logs; read the `backup.*` lines (no URL, key or password is ever logged). `dump_failed`/`connect`:
+the Session pooler URL secret or a paused project; `storage_failed`: the Storage S3 key; `upload_failed`: the job's
+bucket grant; exit 2: a missing variable or secret, named in the log. Fix, then `setup.sh run`.
+
+### 12.4 Where the digest comes from (the authority)
+
+Restore only an archive whose SHA-256 equals the digest the backup job itself logged. The job's log lines are written
+by Cloud Run from its output; the job's account holds no logging permission and cannot write log entries of its own,
+and it cannot replace or delete an archive (create-only role, `ifGenerationMatch=0`, 30-day retention policy). Never
+take the digest from `ops.backup_runs` (the database's owner URL can write that table). Read it with:
+
+```
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="clinicos-backup" AND (textPayload:"backup.encrypted" OR textPayload:"backup.uploaded")' \
+  --freshness 3d --format 'value(timestamp,labels."run.googleapis.com/execution_name",textPayload)'
+```
+
+Pick the execution whose `backup.uploaded key=production/<name>` line names the archive; its `backup.encrypted …
+sha256=<64 hex>` line is the digest.
+
+### 12.5 G6 restore drill (practice restore into a throwaway local Postgres)
+
+Run before any UAT clinic signs up, on the archive taken right after the production bootstrap (platform admin, plans,
+reference data, one synthetic smoke clinic: no real person). Details and the record: `docs/runbooks/restore-drill.md`.
+
+1. Your machine: Docker running, full-disk encryption on, the repository at `main`, `npm run stack:recycle` (the drill
+   starts a second local Supabase stack, `clinicos-drill` on ports 553xx, and removes it afterwards).
+2. Download the archive to a folder **outside** the repository (your Google account; the job's account cannot read):
+   `gcloud storage cp gs://<bucket>/production/<name>.tar.age ~/clinicos-drill/`
+3. Take its digest from the job's log (§12.4). Export the **primary** age key from the password manager to a file
+   outside the repository (mode 600).
+4. `ops/restore-drill/run.sh --dump ~/clinicos-drill/<name>.tar.age --identity <primary key file> --expect-sha256
+   <digest> --evidence .planning/phases/15-production-readiness-uat-launch/evidence/restore-drill-production.json`
+   (refused before decrypting if the digest differs; SQL guard and restricted psql as in §7; restores into the drill
+   stack, verifies counts, RLS, policies and schedules, writes counts/verdicts/RPO/RTO only, stops the drill stack).
+5. Prove the break-glass key: the same command with `--identity <break-glass key file> --decrypt-only`.
+6. Delete the archive and both key files. Claude checks the evidence with
+   `npx tsx ops/restore-drill/check-evidence.ts <evidence>` (RPO ≤ 12 h, RTO ≤ 4 h).
+
+### 12.6 Monthly drills once real patient data exists
+
+No production archive with real patient data goes to a laptop (R-42). Run the §12.5 steps on a throwaway Compute
+Engine VM in the **backup project**, `asia-south1`, no external IP (connect with `gcloud compute ssh --tunnel-through-iap`),
+Google-encrypted boot disk deleted with the VM, an e2-standard-4 with Docker and the repository at the release tag.
+Put the age key only in `/dev/shm`. Copy out only the evidence JSON, then delete the VM
+(`gcloud compute instances delete <name> --zone asia-south1-a`) and check it is gone. This replaces
+`docs/runbooks/restore-drill-aws.md`.
+
+### 12.7 Real restore
+
+As §8 (new Supabase project in Mumbai, digest check per §12.4, SQL guard, restricted psql, objects, schedules, Vault
+secrets), with the archive downloaded from the production bucket.
+
+### 12.8 Keys, rotation, retention
+
+Two **new** production key pairs (never staging's, R-3): primary in the password manager, break-glass sealed offline;
+only their `age1…` public lines go into the job (`BACKUP_AGE_RECIPIENTS`, `setup.sh deploy`). Rotation: add the new
+public key next to the old ones, redeploy, wait 31 days, then remove the old key. Rotate the database password and the
+Storage S3 key on suspicion: `setup.sh secrets` (hidden prompts; Enter keeps a value), no redeploy needed (`:latest`).
+Retention: 30 days (policy) + delete at 31 (lifecycle). `setup.sh lock-retention` makes the 30-day policy permanent
+(irreversible; after the first drill passed). Targets: RPO ≤ 12 h, RTO ≤ 4 h.
+
+### 12.9 Limits and accepted risks
+
+- pg_dump in the image is 17.11: when Supabase moves production to a newer major version, the dump fails (alert) until
+  the image's `POSTGRES_IMAGE` pin is raised (`ops/bin/pins.env` and the Dockerfile together; `tests/ops/backup-gcs.spec.ts`).
+- The Cloud Run file system is memory: the job has 4 GiB. Raise `--memory` in `setup.sh deploy` when the database plus
+  Storage approaches 1.5 GB (the free plan's limits are 0.5 GB + 1 GB).
+- The job's database URL is the owner role (pg_dump needs `SET ROLE postgres`, and the run writes `ops.backup_runs`);
+  it lives only in Secret Manager in the backup project, readable by the job's account and the project owner.

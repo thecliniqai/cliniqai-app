@@ -26,12 +26,12 @@ old build until you promote the new one, after the migration (§3). Migrations f
 
 1. GitHub → Actions → **Production** → Run workflow → branch **main**, task `migrate` (`first_run` only once, §4).
 2. Job `plan` (Environment `production-readonly`, no reviewer) lists the pending migration files in its log and job
-   summary. Read them. Exit 1 means history drift (an applied version without a file, or a file older than the newest
+   summary, and shows the fresh-backup check (§5) as a warning if a backup is needed first. Read them. Exit 1 means history drift (an applied version without a file, or a file older than the newest
    applied one): stop and ask Claude.
 3. Job `migrate` waits for your approval of Environment `production`. Approve only if the list is what you expect.
 4. `migrate` checks the target (`scripts/staging/target-guard.mjs --env production`: the production ref, not staging's
-   or demo's, from `main` only), prints the **fresh-backup hook warning** (§5), runs `supabase db push --dry-run`, then
-   applies the migrations.
+   or demo's, from `main` only), runs the **fresh-backup gate** (§5: stops unless the newest production backup is ok
+   and less than 2 hours old), runs `supabase db push --dry-run`, then applies the migrations.
 5. It then waits up to one hour for the release: in Vercel → `clinicos-production` → Deployments, open the build of the
    same commit and **Promote** it (or "Assign domain"). The job passes when `/api/health` reports that commit (or a
    descendant) and `/api/ready` answers `status: ready` with `checks.schema: current`.
@@ -46,22 +46,35 @@ The read-only role does not exist on a new project, so the first run is differen
 1. Run workflow with task `migrate` and **`first_run` ticked**. `plan` lists every file without connecting.
 2. Approve `production`. `migrate` first checks the database is a new, empty project (no table in `public`, no
    applied migration) and refuses otherwise; then it applies every migration.
-3. In the production SQL editor, run block 4 of `docs/runbooks/production-bootstrap.sql` (read-only role and its
-   migration-history grant), set the role's password, and store `PRODUCTION_DB_URL_RO` (Session pooler, user
-   `clinicos_drift_ro.<ref>`) in Environment `production-readonly`.
+3. In the production SQL editor, run block 4 of `docs/runbooks/production-bootstrap.sql` (read-only role, its
+   migration-history grant and its backup-freshness grant), set the role's password, and store `PRODUCTION_DB_URL_RO`
+   (Session pooler, user `clinicos_drift_ro.<ref>`) in Environment `production-readonly` **and** in Environment
+   `production` (the `migrate` job reads the backup record with it, §5).
 4. Every later run leaves `first_run` unticked.
 5. If the first run fails midway (some migrations applied), a re-run with `first_run` is refused (the database is no
    longer empty). Do step 3 (read-only role, `PRODUCTION_DB_URL_RO`), then run `migrate` without `first_run`: `plan`
    lists the remaining files and `migrate` applies them.
 
-## 5. Fresh-backup gate (not built yet)
+## 5. Fresh-backup gate (FT-02, C9)
 
-FT-02 asks for a fresh dump before every production migration. The storage is decided (D6, 2026-12-21: Google Cloud
-Storage asia-south1 in a separate GCP project; no AWS) but the backup job (C9) is not built yet, so `production.yml` runs a **warning hook** (`scripts/prod/backup-gate.mjs`, marker
-`BACKUP-GATE-TODO`) instead of a gate: every non-first run shows "No fresh-backup gate" on the run page.
-`scripts/prod/check-readiness.mjs` fails while the hook is in place, so production is not ready for real patients
-until the backup job (plan item C9) replaces it with the real check (newest `ops.backup_runs` row `ok`, younger than
-two hours).
+FT-02 asks for a fresh dump before every production migration. Production backups run in Google Cloud (D6,
+2026-12-21: Cloud Run job `clinicos-backup` in the separate backup project, archives in Cloud Storage `asia-south1`;
+`docs/runbooks/backup-restore.md` §12), twice a day at 02:00 and 14:00 IST. The `migrate` job cannot reach Google Cloud,
+so it checks the record the backup job writes into production: `scripts/prod/backup-gate.mjs` reads
+`ops.backup_freshness('production')` with the read-only role (`PRODUCTION_DB_URL_RO`, in Environment `production` too)
+and **stops the migration** unless the newest production backup is `ok` and started less than **2 hours** ago. The
+`plan` job shows the same verdict as a warning before you approve. Skipped on the first run (empty database).
+
+**How to get a fresh backup before a migration.** If the last scheduled run (02:00 or 14:00 IST) is less than 2 hours
+old, nothing to do. Otherwise, before you start the workflow (or after `plan` warns), open Cloud Shell in the backup
+project and run one line; it waits until the backup is done (a few minutes):
+
+```
+gcloud run jobs execute clinicos-backup --region asia-south1 --wait
+```
+
+Then start (or re-run) the workflow and approve within 2 hours. If the gate fails anyway, its message says why: no
+backup recorded, the newest one failed (see the alert e-mail and §12.3 of the backup runbook), or too old.
 
 ## 6. Reference data
 
@@ -74,7 +87,8 @@ idempotent (safe to re-run after a catalogue update).
 
 There are no down migrations. Roll the **app** back by promoting the previous production build in Vercel (allowed only
 while the schema is compatible with it: never across a contract migration). Fix a bad migration forward with a new
-migration through the normal path. Data restore follows the backup runbook once C9 exists.
+migration through the normal path. Data restore: `docs/runbooks/backup-restore.md` §12.7 (from the archive the gate
+proved fresh before the migration).
 
 ## 8. What protects the production database
 

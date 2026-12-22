@@ -59,7 +59,7 @@ the payment id and refund id only. The tester gets the notice template in `docs/
 ## 6. Day-to-day during UAT
 
 Weekly: usage page check, alert e-mails reviewed, feedback triaged (`docs/uat/campaign-guide.md`), `/api/ready` provider
-state. Monthly: restore drill (`docs/runbooks/restore-drill-aws.md`). Success metrics (interaction counts, error rate,
+state. Monthly: restore drill (`docs/runbooks/backup-restore.md` §12.6, Google Cloud). Success metrics (interaction counts, error rate,
 message delivery, UAT-to-paid intent) are read from the ops report and the PO's notes.
 
 ## 7. UAT exit checklist (feeds V2-16 and G7, section 17.2)

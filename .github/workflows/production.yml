@@ -77,6 +77,16 @@ jobs:
             node scripts/staging/target-guard.mjs --env production --var PRODUCTION_DB_URL_RO --mask
             node scripts/staging/migration-plan.mjs --env production
           fi
+      # C9: the same fresh-backup check as `migrate`, as a warning only, so the PO sees before approving whether a backup
+      # must be run first (docs/runbooks/production-migrate.md §5). Skipped on the first run.
+      - name: Fresh-backup check (advisory; migrate enforces it)
+        env:
+          PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL_RO }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
+          FIRST_RUN: ${{ inputs.first_run }}
+        run: node scripts/prod/backup-gate.mjs --advisory
 
   migrate:
     name: migrate
@@ -120,10 +130,15 @@ jobs:
           else
             echo "not a first run: the plan job read the history with the read-only role"
           fi
-      # BACKUP-GATE-TODO (C9, decision D6 pending): a warning hook, not a gate yet. See scripts/prod/backup-gate.mjs;
-      # scripts/prod/check-readiness.mjs fails while it is in place.
-      - name: Fresh-backup precondition (hook; not built yet)
+      # C9 (FT-02, decision D6): the newest production row of ops.backup_runs must be ok and younger than 2 h, read with
+      # the read-only role (PRODUCTION_DB_URL_RO, also set in Environment `production`) through ops.backup_freshness.
+      # The backup itself runs in Google Cloud, never here; skipped on the first run (empty database).
+      - name: Fresh-backup gate (newest production backup ok and < 2 h old)
         env:
+          PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL_RO }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
           FIRST_RUN: ${{ inputs.first_run }}
         run: node scripts/prod/backup-gate.mjs
       - name: Migrations that would be applied (dry run)

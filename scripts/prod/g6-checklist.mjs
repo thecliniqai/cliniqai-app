@@ -28,7 +28,7 @@ export const RULES = [
   { id: "incident", re: /Incident runbook/, kind: "code", runbook: "docs/runbooks/incident.md, public/.well-known/security.txt", verify: "security.txt contact is not a placeholder (PO fills it)" },
   { id: "supabase-prod", re: /New production Supabase project/, kind: "po", runbook: "docs/runbooks/production-setup.md", verify: "production-setup.md verify block" },
   { id: "frontend", re: /Front end deployed by the PO/, kind: "po", runbook: "docs/runbooks/production-setup.md (Vercel)", verify: "readiness check against the production URL (PO runs)" },
-  { id: "ft02", re: /FT-02 live for production/, kind: "po", runbook: "docs/ops/backup-restore.md (production section), docs/runbooks/restore-drill-aws.md", verify: "two ops.backup_runs rows ok, failure alert test issue seen" },
+  { id: "ft02", re: /FT-02 live for production/, kind: "po", runbook: "docs/runbooks/backup-restore.md §12 (Google Cloud, C9), ops/backup/production/setup.sh", verify: "two ops.backup_runs rows ok, drill-fail alert e-mail received" },
   { id: "upgrade-rb", re: /Upgrade runbook \(FT-08\)/, kind: "code", runbook: "docs/runbooks/free-tier-upgrade.md", verify: "runbook present; the PO puts the upgrade date on the calendar" },
   { id: "migrations", re: /Approval-gated migrations/, kind: "code", runbook: "docs/runbooks/production-migrate.md", verify: "production-migrate workflow rehearsal and from-scratch migration CI job" },
   { id: "scheduler", re: /Scheduler \(pg_cron\) live/, kind: "po", runbook: "docs/runbooks/alerts.md", verify: "node scripts/ops/alert-drill.mjs --print on production, then the pg_cron verify query" },

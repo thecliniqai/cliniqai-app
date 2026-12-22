@@ -9,7 +9,8 @@
  * Repository checks:
  *   security-txt       public/.well-known/security.txt carries no `REPLACE-ME` placeholder (PO action 6.9);
  *   backup-gate        the fresh-backup gate before production migrations is built (scripts/prod/backup-gate.mjs
- *                      BACKUP_GATE_IMPLEMENTED; C9, decision D6), not the warning hook;
+ *                      BACKUP_GATE_IMPLEMENTED; C9, decision D6) and .github/workflows/production.yml runs it enforcing
+ *                      (not only `--advisory`), with no BACKUP-GATE-TODO marker left;
  *   bootstrap-sql      docs/runbooks/production-bootstrap.sql exists and still holds only placeholders (no UUID, no
  *                      Razorpay plan id was committed into it).
  * Live checks (`--origin`, a bare https origin):
@@ -26,6 +27,7 @@ import { BACKUP_GATE_IMPLEMENTED } from "./backup-gate.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const SECURITY_TXT = "public/.well-known/security.txt";
 export const BOOTSTRAP_SQL = "docs/runbooks/production-bootstrap.sql";
+export const PRODUCTION_WORKFLOW = ".github/workflows/production.yml";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const RAZORPAY_PLAN_ID = /plan_[A-Za-z0-9]{8,}/;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -56,12 +58,17 @@ export function repoChecks({ root = ROOT, backupGateImplemented = BACKUP_GATE_IM
       detail: placeholders === 0 ? "no placeholder" : `${placeholders} line(s) still hold REPLACE-ME (PO action 6.9: contact and production domain)`,
     });
   }
+  // C9: the gate is built and production.yml calls it (enforcing, not --advisory) with no BACKUP-GATE-TODO marker left.
+  const workflow = read(PRODUCTION_WORKFLOW) ?? "";
+  const wired = /^\s*run: node scripts\/prod\/backup-gate\.mjs\s*$/m.test(workflow) && !workflow.includes("BACKUP-GATE-TODO");
   checks.push({
     id: "backup-gate",
-    ok: backupGateImplemented,
-    detail: backupGateImplemented
-      ? "the fresh-backup gate runs before every production migration"
-      : "production.yml runs the BACKUP-GATE-TODO warning hook, not a gate (C9 backups not built; D6: Google Cloud Storage asia-south1)",
+    ok: backupGateImplemented && wired,
+    detail: !backupGateImplemented
+      ? "production.yml runs the BACKUP-GATE-TODO warning hook, not a gate (C9 backups not built; D6: Google Cloud Storage asia-south1)"
+      : wired
+        ? "the fresh-backup gate runs before every production migration"
+        : `${PRODUCTION_WORKFLOW} does not run the enforcing gate (node scripts/prod/backup-gate.mjs) or still holds BACKUP-GATE-TODO`,
   });
   const sql = read(BOOTSTRAP_SQL);
   if (sql === null) checks.push({ id: "bootstrap-sql", ok: false, detail: `${BOOTSTRAP_SQL} is missing` });
