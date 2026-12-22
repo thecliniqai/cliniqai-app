@@ -15,13 +15,14 @@ import { addDaysYmd } from "@/lib/datetime";
 import { formatClinicDateWithWeekday, formatMonthYear } from "@/lib/datetime/format";
 import { visitStatus } from "@/lib/visit-status";
 import { cn } from "@/lib/utils";
+import { LegendInfo } from "./legend-info";
 import { calendarHref, inPlace, useScheduleNavigate } from "./navigate";
 
 /**
  * The head of the Schedule (CLQ-34, the PO-approved mock; was V2-08 08-04b): Today, previous and next (a day, a week, three days on a phone, or a
  * month) and the date or range, "Today" when it is today; the view (Day, Week or "3 days" on a phone, Month) and, with more than one doctor, the layout
  * (Side by side, Combined: D4); the doctor chips (several at once from 768 px, one on a phone); Go to date, Waitlist, Block time, Missed reminders and
- * Book; and the status colours. Every change moves the address in place (`history.pushState`, no page render) and stays a real link. The view and
+ * Book; and the status colours, ending in an "i" that says which appointments can be dragged. Every change moves the address in place (`history.pushState`, no page render) and stays a real link. The view and
  * layout the user picks are remembered (`onViewChange`, `onLayoutChange`).
  */
 export interface ScheduleHeadProps {
@@ -212,7 +213,11 @@ export function ScheduleHead(props: ScheduleHeadProps) {
                 </li>
               );
             })}
-            {data.canEdit && <li className="text-caption text-fg-muted">Booked and confirmed appointments can be dragged; the others are locked.</li>}
+            {data.canEdit && (
+              <li className="inline-flex items-center">
+                <LegendInfo label="About moving appointments" text="Booked and confirmed appointments can be dragged; the others are locked." />
+              </li>
+            )}
           </ul>
         </details>
       )}

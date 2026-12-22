@@ -450,6 +450,41 @@ test("@golden AC-3 to AC-5: the month counts each day; week and month switch wit
   await expect(page.locator("[data-appointment]").filter({ hasText: later.name })).toBeVisible();
 });
 
+test("@golden CLQ-34: the legend's i says which appointments drag, on hover, on keyboard focus and on a tap", async ({ page }) => {
+  const clinic = await ownClinic();
+  await open(page, clinic, `date=${weekdayWithNext(3)}&view=day`);
+  const sentence = "Booked and confirmed appointments can be dragged; the others are locked.";
+  const legend = page.locator("[data-schedule-legend]");
+  // A phone folds the legend under "Status colours".
+  if (!(await legend.evaluate((el) => (el as HTMLDetailsElement).open))) await legend.locator("summary").click();
+  const info = legend.getByRole("button", { name: "About moving appointments" });
+  await expect(info).toBeVisible();
+  // Named, and described by the sentence for screen readers whether the bubble is open or not; the sentence is no longer on screen.
+  await expect(info).toHaveAccessibleDescription(sentence);
+  const bubble = page.locator("[data-legend-info-text]");
+  await expect(bubble).toHaveCount(0);
+
+  if (test.info().project.use.hasTouch) {
+    // Touch has no hover: a tap opens it, and it stays open.
+    await info.tap();
+    await expect(bubble).toHaveText(sentence);
+    await page.waitForTimeout(600);
+    await expect(bubble).toHaveText(sentence);
+  } else {
+    await info.hover();
+    await expect(bubble).toHaveText(sentence);
+    await page.mouse.move(0, 0);
+    await expect(bubble).toHaveCount(0);
+    // Keyboard: focus opens it, Escape closes it.
+    await info.focus();
+    await expect(bubble).toHaveText(sentence);
+    await expect(info).toBeFocused();
+  }
+  await expectAxeClean(page, "[data-schedule-head]", "the head with the legend's bubble open");
+  await page.keyboard.press("Escape");
+  await expect(bubble).toHaveCount(0);
+});
+
 test("AC-4: a month that is not held is one read of its six weeks, without slots", async ({ page }) => {
   const clinic = await ownClinic();
   const date = weekdayWithNext(3);
