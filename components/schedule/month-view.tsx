@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { Ban } from "lucide-react";
-import { scheduleHref, type ScheduleData } from "@/features/schedule/schema";
+import { useSearchParams } from "next/navigation";
+import type { ScheduleData } from "@/features/schedule/schema";
 import { formatClinicDateWithWeekday, formatMonthYear } from "@/lib/datetime/format";
 import { cn } from "@/lib/utils";
-import { inPlace, useScheduleNavigate } from "./navigate";
+import { calendarHref, inPlace, useScheduleNavigate } from "./navigate";
 
 /**
  * The month view (V2-09f 09F; `/schedule?view=month`, every width): the six Monday-first weeks that hold the month, one cell per day with its booked
  * count for the doctor filter ("All doctors" allowed), "Today" and a closed mark (a clinic-wide all-day block, or the filtered doctor's own). A tap on a
- * day opens that day (the day view from 768 px, the agenda below: the address leaves the view to the width). The counts come from the month's
+ * day opens that day in the Day view (CLQ-34; the doctors shown are kept). The counts come from the month's
  * `schedule_range` answer read WITHOUT slots (42 days, the range cap): free slots are the week and day views' business. Live like the other views.
  * A table: the weekday headers name each column for a screen reader, and each day is one link with its full date and count.
  */
@@ -25,6 +26,7 @@ function dayLabel(date: string, booked: number, closed: "clinic" | "doctor" | nu
 
 export function MonthView({ data }: { data: ScheduleData }) {
   const navigate = useScheduleNavigate();
+  const params = useSearchParams();
   const days = data.month ?? [];
   const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
   const title = formatMonthYear(data.date);
@@ -47,7 +49,7 @@ export function MonthView({ data }: { data: ScheduleData }) {
           {weeks.map((week) => (
             <tr key={week[0]!.date}>
               {week.map((day) => {
-                const href = scheduleHref({ date: day.date, view: null, doctor: data.doctorFilter, today: data.today });
+                const href = calendarHref(params, { date: day.date, view: "day" }, data.today);
                 const isToday = day.date === data.today;
                 return (
                   <td key={day.date} className="h-16 border border-border p-0 align-top md:h-24">

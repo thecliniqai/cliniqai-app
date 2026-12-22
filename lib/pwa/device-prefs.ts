@@ -21,6 +21,11 @@ export const DEVICE_PREF_KEYS = [
    * (`clinicMark`, components/today/finish-setup-card.tsx), at most 20; never an id itself.
    */
   "clinicos.pref.finishSetupHidden",
+  /**
+   * Each user's chosen Schedule view and layout (CLQ-34, D4): comma-separated `<8-hex hash of the user id>:<day|week|month>:<side|combined>`, at most 20
+   * (`features/schedule/prefs.ts`); never an id itself.
+   */
+  "clinicos.pref.scheduleView",
 ] as const;
 
 export type DevicePrefKey = (typeof DEVICE_PREF_KEYS)[number];
