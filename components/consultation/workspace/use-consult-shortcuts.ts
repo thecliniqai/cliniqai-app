@@ -113,6 +113,12 @@ export function useConsultShortcuts(options: {
       shortcutsEnabled: readShortcutsEnabled,
     });
     document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
+    // Ready marker: React sets a node's props at hydration, but this listener is attached in a passive effect after it. A key pressed in between is lost,
+    // so the e2e helper `awaitHydrated` waits for this attribute before it presses a shortcut.
+    document.documentElement.dataset.consultShortcuts = "ready";
+    return () => {
+      document.removeEventListener("keydown", handler);
+      delete document.documentElement.dataset.consultShortcuts;
+    };
   }, []);
 }
