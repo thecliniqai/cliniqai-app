@@ -338,11 +338,31 @@ export interface FollowSignOutDeps {
 export async function followSignOutElsewhere(
   deps: FollowSignOutDeps = { runCleanups: () => runCleanups("signout"), purge: () => purgeDeviceState(), replace: (url) => window.location.replace(url) },
 ): Promise<void> {
-  if (current) return current.promise;
+  if (current) {
+    // A "recovery" run (forgot-password, signup) signs out and purges but never navigates: leave once it has finished.
+    await leaveAfter(current, deps);
+    return;
+  }
   try {
     await within(() => deps.runCleanups(), CLEANUP_BUDGET_MS);
     await within(() => deps.purge(), PURGE_TIMEOUT_MS);
   } finally {
-    if (!current) deps.replace(SIGN_OUT_TARGET);
+    if (current) await leaveAfter(current, deps);
+    else deps.replace(SIGN_OUT_TARGET);
   }
+}
+
+/** Lets this tab's running sign-out finish; navigates only when that run will not (a "recovery" run). */
+async function leaveAfter(run: { state: RunState; promise: Promise<void> }, deps: FollowSignOutDeps): Promise<void> {
+  const navigates = run.state.reason !== "recovery";
+  await run.promise.catch(() => undefined);
+  if (!navigates) deps.replace(SIGN_OUT_TARGET);
+}
+
+/**
+ * True while this tab runs `hardSignOut()`. Other reactions that navigate (the lock redirect, `lib/pwa/lock.ts`) wait for
+ * it: leaving now would abort the open `POST /auth/signout`, and the run leaves for `/login` by itself.
+ */
+export function isSigningOut(): boolean {
+  return current !== null;
 }

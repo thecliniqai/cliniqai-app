@@ -13,7 +13,7 @@
  * - IND L-6: a session that ended without `hardSignOut()` (here: its cookies are gone, as after the proxy's H-AUTH
  *   revocation or a reset's global sign-out) purges the device on arrival at `/login`, and other tabs leave.
  */
-import type { Page } from "@playwright/test";
+import type { Browser, Cookie, Page } from "@playwright/test";
 import {
   authCookies,
   deviceState,
@@ -25,6 +25,7 @@ import {
 import { readRunData } from "../support/run-data";
 import {
   freshMember,
+  guardedContext,
   otherDevice,
   uiSignIn,
   expectSignedOut,
@@ -40,6 +41,19 @@ async function menuItem(page: Page, name: string) {
   return page.getByRole("menuitem", { name, exact: true });
 }
 
+/**
+ * Proves the server ended the session, not only that this browser forgot it: the cookies captured before the sign-out,
+ * replayed in a fresh context, no longer open a dashboard page.
+ */
+async function expectSessionRevoked(browser: Browser, cookies: Cookie[]) {
+  const replay = await guardedContext(browser);
+  await replay.context.addCookies(cookies);
+  await replay.page.goto("/patients");
+  await expect(replay.page).toHaveURL((url) => url.pathname === "/login");
+  expect(replay.blocked).toEqual([]);
+  await replay.context.close();
+}
+
 async function openPatient(page: Page) {
   const { patientId, patientName } = readRunData().tenantA;
   await page.goto(`/patients/${patientId}`);
@@ -49,12 +63,14 @@ async function openPatient(page: Page) {
 test("M-TABS: signing out in one tab sends the other tab to /login within 2 s, patient gone @golden", async ({
   page,
   context,
+  browser,
 }) => {
   const user = await freshMember();
   await uiSignIn(page, user);
   await waitForServiceWorker(page);
   const tab2 = await context.newPage();
   await openPatient(tab2);
+  const signedInCookies = await context.cookies();
 
   await (await menuItem(page, "Sign out")).click();
   const clicked = Date.now();
@@ -70,6 +86,7 @@ test("M-TABS: signing out in one tab sends the other tab to /login within 2 s, p
   );
   await page.waitForURL((url) => url.pathname === "/login");
   expect(await authCookies(context)).toEqual([]);
+  await expectSessionRevoked(browser, signedInCookies);
   // The tab that heard the signal purged too (sessionStorage is per tab). Storage keys only: the /login purges may still
   // be running, and deviceState must not touch Cache Storage then (see storageKeys).
   expect((await storageKeys(tab2)).sessionKeys).toEqual([]);
@@ -139,11 +156,13 @@ test.describe("M-EVERYWHERE (no service worker: page.route must see the app's ca
   test("M-TABS: a sign-out signal from another tab while this tab signs out does not cut its server call short; no auth cookie is left @golden", async ({
     page,
     context,
+    browser,
   }) => {
     const user = await freshMember();
     await uiSignIn(page, user);
     const tab2 = await context.newPage();
     await openPatient(tab2);
+    const signedInCookies = await context.cookies();
     // This tab's sessionStorage is cleared by a purge, so it shows whether the tab started to leave when the signal came.
     await page.evaluate(
       ([channel, type]) => {
@@ -185,6 +204,7 @@ test.describe("M-EVERYWHERE (no service worker: page.route must see the app's ca
     release();
     await page.waitForURL((url) => url.pathname === "/login");
     expect(await authCookies(context)).toEqual([]);
+    await expectSessionRevoked(browser, signedInCookies);
   });
 });
 

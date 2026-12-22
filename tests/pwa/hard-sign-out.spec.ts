@@ -490,6 +490,57 @@ describe("M-TABS: a tab that hears another tab's sign-out", () => {
     expect(calls).toEqual(["cleanups", "conceal", "announce", "fetch /auth/signout POST", "conceal", "purge", "replace /login"]);
   });
 
+  it("a signal heard during a 'recovery' run (which never navigates) still leaves for /login, after that run", async () => {
+    let release!: () => void;
+    const { d, calls } = deps(
+      (input, init) => new Promise<Response>((resolve) => (release = () => void revoked(input, init).then(resolve))),
+    );
+    const recovery = hardSignOut("recovery", d);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    const followed: string[] = [];
+    const follow = followSignOutElsewhere({
+      runCleanups: async () => void followed.push("cleanups"),
+      purge: async () => {
+        followed.push("purge");
+        return { failed: [] };
+      },
+      replace: (url) => void followed.push(`replace ${url}`),
+    });
+    await Promise.resolve();
+    expect(followed).toEqual([]);
+    release();
+    await Promise.all([recovery, follow]);
+    expect(calls).toEqual(["cleanups", "announce", "fetch /auth/signout POST", "purge"]);
+    expect(followed).toEqual(["replace /login"]);
+  });
+
+  it("a 'recovery' run that starts while this tab follows another tab's sign-out: the follow still leaves, after that run", async () => {
+    let releasePurge!: () => void;
+    const followed: string[] = [];
+    const follow = followSignOutElsewhere({
+      runCleanups: async () => void followed.push("cleanups"),
+      purge: () =>
+        new Promise((resolve) => {
+          releasePurge = () => resolve({ failed: [] });
+        }),
+      replace: (url) => void followed.push(`replace ${url}`),
+    });
+    await vi.waitFor(() => expect(releasePurge).toBeTypeOf("function"));
+    let releaseServer!: () => void;
+    const { d, calls } = deps(
+      (input, init) => new Promise<Response>((resolve) => (releaseServer = () => void revoked(input, init).then(resolve))),
+    );
+    const recovery = hardSignOut("recovery", d);
+    await vi.waitFor(() => expect(releaseServer).toBeTypeOf("function"));
+    releasePurge();
+    await Promise.resolve();
+    expect(followed).toEqual(["cleanups"]);
+    releaseServer();
+    await Promise.all([recovery, follow]);
+    expect(calls.at(-1)).toBe("purge");
+    expect(followed).toEqual(["cleanups", "replace /login"]);
+  });
+
   it("a sign-out of this tab that starts while it follows another tab's is not cut short: only that run navigates, after its server call", async () => {
     let releasePurge!: () => void;
     const followed: string[] = [];
