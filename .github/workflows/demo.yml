@@ -162,7 +162,8 @@ jobs:
     name: seed
     if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.task == 'seed-first-run' || inputs.task == 'reset') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The full seed bills ~6,000 history visits on the smallest compute: about an hour (30 min cut run 50838783616).
+    timeout-minutes: 120
     environment: demo
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
@@ -239,7 +240,8 @@ jobs:
     name: scheduled-reset
     if: ${{ github.ref == 'refs/heads/feature/v2' && github.event_name == 'schedule' && vars.DEMO_RESET_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The full seed bills ~6,000 history visits on the smallest compute: about an hour (30 min cut run 50838783616).
+    timeout-minutes: 120
     environment: demo-reset
     steps:
       # Schedules run on the default branch; first, before any secret (staging-exact-ref-step).
