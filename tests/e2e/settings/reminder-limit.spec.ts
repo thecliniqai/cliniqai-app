@@ -17,6 +17,7 @@ import { addMemberToTenant, seedTenantWithOwner, seededUserPassword, type Seeded
 import { psql } from "../../helpers/sql";
 import { settleAnimations } from "../support/settle";
 import { testTag } from "../support/m0-data";
+import { isPhone } from "../support/schedule-page";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -125,9 +126,12 @@ test("@golden CLQ-16 receptionist: Missed reminders lists the appointment skippe
 
   await signIn(page, receptionist.userEmail);
   await page.goto("/schedule");
+  // Below 768 px (CLQ-34) the link is in the Schedule head's ⋯ menu, with the count.
+  if (isPhone(page)) await page.getByRole("button", { name: /^More options/ }).click({ timeout: 20_000 });
   const link = page.locator('[data-schedule-action="missed-reminders"]');
   await expect(link).toBeVisible({ timeout: 20_000 });
   await expect(link).toHaveAttribute("href", "/schedule/missed-reminders");
+  if (isPhone(page)) await expect(link).toHaveText("Missed reminders (1)");
 
   await page.goto("/schedule/missed-reminders");
   const list = page.locator("[data-missed-reminders]");

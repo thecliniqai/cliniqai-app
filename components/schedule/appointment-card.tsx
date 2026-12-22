@@ -20,7 +20,16 @@ import { formatClinicTime } from "@/lib/datetime/format";
  * (Move, Mark as no-show, Cancel). There is no consult action here: a consultation starts from Today. Used by the day grid
  * and the agenda.
  */
-export function AppointmentCard({ appointment: a, showDoctor = false }: { appointment: ScheduleAppointment; showDoctor?: boolean }) {
+export function AppointmentCard({
+  appointment: a,
+  showDoctor = false,
+  peek = false,
+}: {
+  appointment: ScheduleAppointment;
+  showDoctor?: boolean;
+  /** CLQ-34: the card inside the calendar's peek: marked `data-appointment-peek`, so the calendar's own `data-appointment` stays one per visit. */
+  peek?: boolean;
+}) {
   const confirm = useConfirmedCall();
   const afterSave = useAfterSave();
   const rowChanged = useRowChanged();
@@ -37,9 +46,10 @@ export function AppointmentCard({ appointment: a, showDoctor = false }: { appoin
   };
   return (
     <li
-      data-appointment={a.visitId}
+      data-appointment={peek ? undefined : a.visitId}
+      data-appointment-peek={peek ? a.visitId : undefined}
       data-status={a.status}
-      className="flex flex-col gap-1.5 rounded-md border border-border bg-surface px-3 py-2.5"
+      className={peek ? "flex flex-col gap-1.5" : "flex flex-col gap-1.5 rounded-md border border-border bg-surface px-3 py-2.5"}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
