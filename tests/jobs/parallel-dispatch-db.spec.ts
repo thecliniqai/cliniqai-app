@@ -455,9 +455,13 @@ describe("8 parallel runners over 200 queued messages (04-03a, real message.send
     const t = owner.tenantId;
     const { patientId, phone } = await seedPatient(t, owner.userId);
     const run = letters(8);
+    // Each row's patient_name is `<run>-<n>`: unique to this test, so the provider calls below are matched to these 200
+    // rows only. The runners claim every due `message.send` job, including rows an earlier spec file left pending, and
+    // the synthetic range has only 100 numbers: matching on recipient + template alone counted another clinic's leftover
+    // prescription_ready row to the same number as a 201st call (CI 51057108760, shard 2/3: the 8 runners claimed 287).
     const ids = psql(
       `select (public.enqueue_message_system('system:jobs', '${patientId}', null, 'whatsapp', 'prescription_ready', ` +
-        `'prescription_ready', jsonb_build_object('patient_name', g::text), null, null, '{}'::jsonb, now(), 'par:${run}:' || g) ->> 'id') ` +
+        `'prescription_ready', jsonb_build_object('patient_name', '${run}-' || g), null, null, '{}'::jsonb, now(), 'par:${run}:' || g) ->> 'id') ` +
         `from generate_series(1, 200) g`
     );
     expect(new Set(ids).size).toBe(200);
@@ -466,9 +470,14 @@ describe("8 parallel runners over 200 queued messages (04-03a, real message.send
     const provider = recordingProvider();
     await Promise.all(Array.from({ length: 8 }, (_, i) => runMessages(provider, `${WORKER}-msg-${i}`, { batch: 10, perTenant: 10, budgetMs: 60_000 })));
 
-    const ours = provider.calls.filter((c) => c.to === phone && c.templateId === "prescription_ready").map((c) => c.params.patient_name); // 04-07a: a declared parameter carries the number
+    // 04-07a: a declared parameter carries the row's number. Every call carrying this run's tag counts, so a second send
+    // of one of these rows still shows here (as a 201st call and a repeated value).
+    const ours = provider.calls
+      .filter((c) => c.to === phone && c.templateId === "prescription_ready" && c.params.patient_name?.startsWith(`${run}-`))
+      .map((c) => c.params.patient_name);
     expect(ours).toHaveLength(200);
     expect(new Set(ours).size).toBe(200);
+    expect([...ours].sort()).toEqual(Array.from({ length: 200 }, (_, i) => `${run}-${i + 1}`).sort());
     expect(psql(`select status || ':' || count(*) from public.communication_queue where tenant_id = '${t}' group by status`)).toEqual(["sent:200"]);
     expect(
       psql(`select status || ':' || attempts || ':' || count(*) from ops.jobs where kind = 'message.send' and tenant_id = '${t}' group by status, attempts`)
