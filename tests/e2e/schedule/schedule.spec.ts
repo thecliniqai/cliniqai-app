@@ -18,7 +18,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";
 import { freeBookingDate, istInstant, run, seedPatient, seedVisit, testTag, visitById, visitsOf } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";
-import { appointmentOf, bookingSheet, conflictDialog, moveSheet, openAppointment, openSchedule, setSlot, slotsLoaded } from "../support/schedule-page";
+import { appointmentOf, bookingSheet, conflictDialog, isPhone, moveSheet, openAppointment, openSchedule, setSlot, slotsLoaded } from "../support/schedule-page";
 import { settleAnimations } from "../support/settle";
 import { seedBookedToday } from "../support/today-data";
 import { openToday, rowOf, filterToday } from "../support/today-page";
@@ -210,6 +210,8 @@ test("the Today row's menu opens the move sheet on Today", async ({ page }) => {
 });
 
 test("day, agenda and week show the booked visit; the week counts it", async ({ page }) => {
+  // The phone Schedule (CLQ-34) is a List and a one-day Timeline: phone.spec.ts.
+  test.skip(isPhone(page), "the day, agenda and week views are 768 px and up");
   const { tenantA } = run();
   const date = await freeBookingDate(tenantA.id, tenantA.users.doctor.id);
   const { name } = await seedBooked(date, "10:15", "Views");
@@ -250,10 +252,12 @@ test("@golden the Schedule has no horizontal scroll and passes axe at this width
   const base = await new AxeBuilder({ page }).include("[data-schedule]").withTags(TAGS).analyze();
   expect(base.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
 
-  // Every view of the Schedule is axe-clean at this width, not only the one the width picks.
-  for (const view of ["day", "agenda", "week", "month"]) {
-    await openSchedule(page, date, `view=${view}&doctor=${tenantA.users.doctor.id}`);
-    await expect(page.locator("[data-schedule]")).toHaveAttribute("data-schedule-view", view);
+  // Every view of the Schedule is axe-clean at this width, not only the one the width picks (a phone: its List and its Timeline, CLQ-34).
+  for (const view of isPhone(page) ? ["day", "list"] : ["day", "agenda", "week", "month"]) {
+    await openSchedule(page, date, view === "list" ? `doctor=${tenantA.users.doctor.id}` : `view=${view}&doctor=${tenantA.users.doctor.id}`);
+    if (view === "list") await page.getByRole("button", { name: "Show list" }).click();
+    if (isPhone(page)) await expect(page.locator("[data-schedule-phone]")).toHaveAttribute("data-schedule-phone", view === "list" ? "list" : "timeline");
+    else await expect(page.locator("[data-schedule]")).toHaveAttribute("data-schedule-view", view);
     await settleAnimations(page);
     const result = await new AxeBuilder({ page }).include("[data-schedule]").withTags(TAGS).analyze();
     expect(result.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${view}: ${v.id}`)).toEqual([]);
@@ -335,8 +339,12 @@ test("the patient record's Book Slot opens the booking sheet on that patient", a
 test("the B shortcut opens the booking sheet (shortcuts switched on for this device)", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("clinicos.pref.shortcuts", "on"));
   await openSchedule(page);
-  await page.keyboard.press("b");
-  await expect(page.getByRole("dialog", { name: "Book appointment" })).toBeVisible();
+  // The shortcuts are armed a tick after the screen hydrates (FrontDeskSheets reads the device preference in a timeout): a press before that is
+  // ignored, as it is for a user, so the press is repeated until the sheet opens (a press while it is open does nothing).
+  await expect(async () => {
+    await page.keyboard.press("b");
+    await expect(page.getByRole("dialog", { name: "Book appointment" })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   await expect(page).toHaveURL(/book=1/);
 });
 

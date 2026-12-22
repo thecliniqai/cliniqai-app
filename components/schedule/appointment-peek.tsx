@@ -10,6 +10,7 @@ import { formatClinicDateWithWeekday } from "@/lib/datetime/format";
 import { useRowChanged } from "@/lib/live/use-row-changed";
 import { useAfterSave } from "@/lib/query/after-save";
 import { useConfirmedCall } from "@/lib/query/mutations";
+import { cn } from "@/lib/utils";
 import { AppointmentCard } from "./appointment-card";
 
 /**
@@ -18,7 +19,7 @@ import { AppointmentCard } from "./appointment-card";
  * (`check_in_visit`) and Start consult (`start_consultation`, which opens the consultation). Every action is an existing server action with the version
  * the screen shows (R-19); nothing new on the server.
  */
-export function AppointmentPeek({ appointment: a, date, onDone }: { appointment: ScheduleAppointment; date: string; onDone: () => void }) {
+export function AppointmentPeek({ appointment: a, date, onDone, className }: { appointment: ScheduleAppointment; date: string; onDone: () => void; className?: string }) {
   const router = useRouter();
   const checkIn = useConfirmedCall();
   const start = useConfirmedCall();
@@ -52,7 +53,7 @@ export function AppointmentPeek({ appointment: a, date, onDone }: { appointment:
   };
 
   return (
-    <div className="flex w-80 max-w-full flex-col gap-2" data-appointment-peek-panel="">
+    <div className={cn("flex w-80 max-w-full flex-col gap-2", className)} data-appointment-peek-panel="">
       <p className="text-caption font-semibold tracking-caps text-fg-muted uppercase">{formatClinicDateWithWeekday(date)}</p>
       <ul>
         <AppointmentCard appointment={a} showDoctor peek />

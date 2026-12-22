@@ -30,6 +30,12 @@ import type { ClinicOption } from "./clinic-switcher";
 
 export const SKIP_LINK_TEXT = "Skip to content";
 
+/** CLQ-34: a screen with its own search button (the phone Schedule's head) opens the shell's command palette with this window event. */
+export const OPEN_PALETTE_EVENT = "clinicos:open-palette";
+
+/** CLQ-34: the phone Schedule draws its own head (the PO-approved phone mock), so the shell's top bar is hidden there below 768 px. */
+export const OWN_PHONE_HEAD = new Set(["/schedule"]);
+
 /** ⌘K (macOS) / Ctrl+K anywhere, inside text fields too (a chord, so WCAG 2.1.4 does not apply; CD-18). */
 function isPaletteShortcut(event: KeyboardEvent): boolean {
   return (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
@@ -98,8 +104,13 @@ export function AppShell({
       event.preventDefault();
       setPaletteOpen((open) => !open);
     };
+    const onOpen = () => setPaletteOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_PALETTE_EVENT, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_PALETTE_EVENT, onOpen);
+    };
   }, []);
 
   const getStack = useCallback(() => stack.current, []);
@@ -143,6 +154,7 @@ export function AppShell({
           backParent={navParent(pathname, model)}
           showHomeMark={pathname === model.home}
           sticky={!focusMode}
+          hiddenOnPhone={OWN_PHONE_HEAD.has(pathname)}
           onOpenPalette={() => setPaletteOpen(true)}
           paletteOpen={paletteOpen}
           clinicName={clinicName}

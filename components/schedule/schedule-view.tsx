@@ -18,6 +18,7 @@ import { BlockTimeDialog } from "./block-time-dialog";
 import { CalendarGrid } from "./calendar-grid";
 import { ScheduleHead } from "./schedule-head";
 import { MonthView } from "./month-view";
+import { PhoneSchedule } from "./phone-schedule";
 import { calendarHref, useScheduleNavigate } from "./navigate";
 import { scheduleRangeOptions, useScheduleRange } from "./use-schedule-range";
 import { useSchedulePref } from "./use-schedule-pref";
@@ -26,7 +27,8 @@ import { WaitlistSheet } from "./waitlist-sheet";
 /**
  * The Schedule screen (CLQ-34, a Teams-style calendar; `/schedule?date&view=day|week|month&doctors`): the head, then the calendar (`CalendarGrid`):
  * the Day view (a column per doctor side by side, or one combined column), the Week (per-doctor lanes inside each day, or combined) and the Month.
- * On a phone (below 768 px) the calendar shows one doctor, and "Week" is three days. With no `view` in the address the user's remembered view decides
+ * Below 768 px the phone Schedule (`PhoneSchedule`, the PO-approved phone mock) replaces the head and the calendar: a List of the chosen doctors'
+ * appointments or the Timeline of one doctor. With no `view` in the address the user's remembered view decides
  * (D4, `useSchedulePref`), else the Day; the layout is remembered the same way (Side by side by default). `?view=agenda` (older links) still shows the
  * agenda.
  * V2-09e 09E-12 (R-10): the screen reads the week that holds the date from the range query (hydrated by the page) and builds every view on the device
@@ -69,9 +71,11 @@ export interface ScheduleViewProps {
   defaultDoctor?: string;
   /** The clinic versions of the page's read (exact: same statement). */
   versions?: Versions;
+  /** CLQ-34: the coming appointments whose reminder was not sent (the phone menu's count); absent when it could not be read. */
+  missedReminders?: number;
 }
 
-export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoctor, versions }: ScheduleViewProps) {
+export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoctor, versions, missedReminders }: ScheduleViewProps) {
   const params = useSearchParams();
   const wide = useWide();
   const navigate = useScheduleNavigate();
@@ -81,7 +85,9 @@ export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoct
   const layout: GridLayout = wide ? (pref?.layout ?? "side") : "side";
   const askedDate = params.get("date");
   const date = isYmd(askedDate) ? askedDate : initialDate;
-  const month = view === "month";
+  // The phone shows the week of the date (its List and Timeline); the month only opens in its strip.
+  const phone = !wide;
+  const month = !phone && view === "month";
   const { range, ahead } = useMemo(() => rangesFor(date, month), [date, month]);
   const { data: raw, isError, fetchStatus, refetch } = useScheduleRange(tenantId, range, ahead, versions);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
@@ -89,11 +95,11 @@ export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoct
 
   // The dates the calendar shows: the day, the Monday-to-Sunday week, or (a phone) three days from the date.
   const dates = useMemo(() => {
-    if (view !== "week") return [date];
+    if (phone || view !== "week") return [date];
     if (!wide) return [date, addDaysYmd(date, 1), addDaysYmd(date, 2)];
     const monday = weekStart(date);
     return Array.from({ length: 7 }, (_, i) => addDaysYmd(monday, i));
-  }, [view, wide, date]);
+  }, [phone, view, wide, date]);
   // Three days that run past Sunday read the next week as well (prefetched with the week, so usually no call).
   const nextWeek = !month && dates[dates.length - 1]! > range.to ? { ...rangeOfDate(dates[dates.length - 1]!), withSlots: true } : null;
   const next = useQuery({ ...scheduleRangeOptions(tenantId, nextWeek ?? range, false, true), enabled: nextWeek !== null });
@@ -125,7 +131,7 @@ export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoct
   );
 
   const days = useMemo<DayInput[]>(() => {
-    if (!raw || month || view === "agenda") return [];
+    if (!raw || month || (!phone && view === "agenda")) return [];
     const out: DayInput[] = [];
     for (const day of dates) {
       const source: ScheduleRange | undefined = day >= range.from && day <= range.to ? raw : next.data;
@@ -140,7 +146,7 @@ export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoct
       });
     }
     return out;
-  }, [raw, next.data, month, view, dates, range.from, range.to, roles, userId, now]);
+  }, [raw, next.data, month, phone, view, dates, range.from, range.to, roles, userId, now]);
 
   const hueOf = useCallback((doctorId: string) => DOCTOR_HUES[Math.max(0, known.indexOf(doctorId)) % DOCTOR_HUES.length]!, [known]);
   const today = data?.today ?? initialDate;
@@ -166,6 +172,43 @@ export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoct
     if (fetchStatus === "paused") return <ScheduleUnavailable offline onRetry={() => void refetch()} />;
     if (isError && fetchStatus === "idle") return <ScheduleUnavailable onRetry={() => void refetch()} />;
     return <ScheduleSkeleton />;
+  }
+  const sheets = (
+    <>
+      <WaitlistSheet open={waitlistOpen} onOpenChange={setWaitlistOpen} data={data} />
+      <BlockTimeDialog
+        open={blockOpen}
+        onOpenChange={setBlockOpen}
+        doctors={data.doctors.map((d) => ({ id: d.id, name: d.name }))}
+        doctorId={data.block.doctorId ?? undefined}
+        initialDate={data.date}
+      />
+    </>
+  );
+  if (phone && raw) {
+    return (
+      <div data-schedule="" data-schedule-view="phone" data-schedule-range={`${range.from}..${range.to}`}>
+        <PhoneSchedule
+          tenantId={tenantId}
+          userId={userId}
+          roles={roles}
+          defaultDoctor={defaultDoctor}
+          data={data}
+          raw={raw}
+          date={date}
+          now={now}
+          doctors={doctors}
+          hueOf={hueOf}
+          timelineDays={days}
+          bookHref={bookHref}
+          dayHref={dayHref}
+          missedReminders={missedReminders}
+          onOpenWaitlist={() => setWaitlistOpen(true)}
+          onOpenBlock={() => setBlockOpen(true)}
+        />
+        {sheets}
+      </div>
+    );
   }
   const shown = doctors.filter((d) => selected.includes(d.id));
   const gridView = view === "day" || view === "week";
@@ -211,14 +254,7 @@ export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoct
         ))}
       {view === "agenda" && <Agenda data={data} />}
       {month && <MonthView data={data} />}
-      <WaitlistSheet open={waitlistOpen} onOpenChange={setWaitlistOpen} data={data} />
-      <BlockTimeDialog
-        open={blockOpen}
-        onOpenChange={setBlockOpen}
-        doctors={data.doctors.map((d) => ({ id: d.id, name: d.name }))}
-        doctorId={data.block.doctorId ?? undefined}
-        initialDate={data.date}
-      />
+      {sheets}
     </div>
   );
 }

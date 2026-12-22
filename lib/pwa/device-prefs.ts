@@ -26,6 +26,11 @@ export const DEVICE_PREF_KEYS = [
    * (`features/schedule/prefs.ts`); never an id itself.
    */
   "clinicos.pref.scheduleView",
+  /**
+   * The phone Schedule's List or Timeline and the doctors shown (CLQ-34): comma-separated `<user mark>:<list|timeline>:<all | doctor marks joined by
+   * "+">`, at most 20 (`features/schedule/prefs.ts`); 8-hex marks of the ids, never an id itself.
+   */
+  "clinicos.pref.schedulePhone",
 ] as const;
 
 export type DevicePrefKey = (typeof DEVICE_PREF_KEYS)[number];

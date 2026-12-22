@@ -5,7 +5,7 @@
  *   chosen and books it (the visit in the database);
  * - AC-3 / AC-4: the month counts each day's visits; week to month and month to week read no range (each is the other's read-ahead); a day opens its day;
  * - AC-5: a booking committed elsewhere raises the open month's count with no render request;
- * - AC-6: the month has no sideways scroll at the project's width (below 768 px the week is three days of the grid);
+ * - AC-6: the month has no sideways scroll at the project's width;
  * - CLQ-34 drag: a booked appointment dragged to another day and time asks "Reschedule appointment?" and Move saves it (database: the new instant, the
  *   same length, `row_version` + 1); only booked and confirmed appointments move (D2: a no-show is locked, neither the pointer nor M picks it up); a
  *   drop on blocked time is refused with the reason and saves nothing;
@@ -23,11 +23,17 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { seedTenantWithOwner, seededUserPassword, type SeededTenant } from "../../helpers/tenants";
 import { istDate, istInstant, seedPatient, testTag } from "../support/m0-data";
 import { uiSignIn } from "../support/password-journeys";
-import { bookingSheet, chooseExistingPatient, scheduleHydrated, slotsLoaded } from "../support/schedule-page";
+import { bookingSheet, chooseExistingPatient, isPhone, scheduleHydrated, slotsLoaded } from "../support/schedule-page";
 import { settleAnimations } from "../support/settle";
 import { countRscRequests, countStateRequests } from "../support/today-page";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+
+// Below 768 px the Schedule is the phone screen (CLQ-34, the PO-approved phone mock): its List, its one-day Timeline (the drag, the move bar) and its
+// month strip are covered by phone.spec.ts; this file is the calendar of tablets and desktops.
+test.beforeEach(async ({ page }) => {
+  test.skip(isPhone(page), "the calendar head and its views are 768 px and up (phone.spec.ts covers the phone)");
+});
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const SCHEDULE = "#main [data-schedule]";

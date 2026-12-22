@@ -14,7 +14,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";
 import { appToday, freeBookingDate, istInstant, run, seedPatient, testTag, visitById } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";
-import { appointmentOf, moveSheet, openAppointment, openSchedule, slotsLoaded } from "../support/schedule-page";
+import { appointmentOf, isPhone, moveSheet, openAppointment, openSchedule, scheduleAction, slotsLoaded } from "../support/schedule-page";
 import { seedWaitingToday, todayName, visitStatusOf, vitalsOfVisit } from "../support/today-data";
 import { filterToday, openToday, rowInLane, rowOf, showLane } from "../support/today-page";
 
@@ -178,14 +178,15 @@ test.describe("receptionist", () => {
 
   test("A-8: the receptionist is not offered Block time", async ({ page }) => {
     await openSchedule(page);
-    await expect(page.getByRole("button", { name: "Waitlist", exact: false }).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Block time" })).toHaveCount(0);
+    // From 768 px the head's buttons; on a phone (CLQ-34) the items of its ⋯ menu.
+    await expect(await scheduleAction(page, /^Waitlist/)).toBeVisible();
+    await expect(page.getByRole(isPhone(page) ? "menuitem" : "button", { name: "Block time" })).toHaveCount(0);
   });
 });
 
 async function blockTimeButton(page: Page) {
   await openSchedule(page);
-  return page.getByRole("button", { name: "Block time" });
+  return scheduleAction(page, "Block time");
 }
 
 test.describe("owner", () => {

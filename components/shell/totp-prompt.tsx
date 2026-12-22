@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonClassName } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { dismissTotpPromptAction } from "@/features/auth/security-actions";
 import { noteAppError } from "@/lib/pwa/skew";
 
@@ -34,6 +35,14 @@ function clearFlag() {
   }
 }
 
+/** CLQ-34: whether the prompt is flagged for this session (the phone Schedule offers "Set up two-step sign-in" in its menu instead of the notice). */
+export function useTotpPromptFlagged(): boolean {
+  return useSyncExternalStore(subscribe, flagged, onServer);
+}
+
+/** CLQ-34: the phone Schedule's menu item clears the flag as the notice's Set up does. */
+export const clearTotpPromptFlag = () => clearFlag();
+
 export function TotpPrompt({ pathname }: { pathname: string }) {
   const stored = useSyncExternalStore(subscribe, flagged, onServer);
   const [hidden, setHidden] = useState(false);
@@ -54,7 +63,8 @@ export function TotpPrompt({ pathname }: { pathname: string }) {
   };
 
   return (
-    <div className="mb-4" data-totp-prompt="">
+    // CLQ-34: below 768 px the Schedule offers the set-up in its ⋯ menu instead (the PO-approved phone mock).
+    <div className={cn("mb-4", pathname === "/schedule" && "max-md:hidden")} data-totp-prompt="">
       <Alert
         tone="info"
         title="Protect your clinic with two-step sign-in"

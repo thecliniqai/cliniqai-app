@@ -20,12 +20,13 @@ function memory(): Storage {
 }
 
 describe("device preferences (D-3)", () => {
-  it("are exactly the seven clinicos.pref.* keys", () => {
+  it("are exactly the eight clinicos.pref.* keys", () => {
     expect([...DEVICE_PREF_KEYS].sort()).toEqual([
       "clinicos.pref.density",
       "clinicos.pref.finishSetupHidden",
       "clinicos.pref.installDismissedUntil",
       "clinicos.pref.lastLane",
+      "clinicos.pref.schedulePhone",
       "clinicos.pref.scheduleView",
       "clinicos.pref.shortcuts",
       "clinicos.pref.signedInSessions",

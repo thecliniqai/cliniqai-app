@@ -18,7 +18,7 @@ import {
   snapMinute,
   type DayInput,
 } from "@/features/schedule/time-grid";
-import { DEFAULT_SCHEDULE_PREF, readSchedulePref, userMark, withSchedulePref } from "@/features/schedule/prefs";
+import { DEFAULT_SCHEDULE_PREF, doctorsOfPref, marksOf, readPhonePref, readSchedulePref, userMark, timelineOfPref, withPhonePref, withSchedulePref } from "@/features/schedule/prefs";
 
 const TZ = "Asia/Kolkata";
 const DATE = "2030-03-12"; // a Tuesday, far in the future
@@ -237,5 +237,38 @@ describe("the remembered view and layout (D4)", () => {
     expect(many!.split(",")).toHaveLength(20);
     expect(readSchedulePref("garbage,:::,zzzzzzzz:day:side", "user-1")).toBeNull();
     expect(readSchedulePref(`${userMark("user-1")}:agenda:side`, "user-1")).toBeNull();
+  });
+});
+
+describe("the phone's remembered List or Timeline and doctors (CLQ-34)", () => {
+  const known = ["doc-a", "doc-b", "doc-c"];
+  it("keeps marks, never the user's or the doctors' ids, and resolves them against the clinic's doctors", () => {
+    expect(readPhonePref(null, "user-1")).toBeNull();
+    const all = withPhonePref(null, "user-1", { mode: "list", doctors: marksOf(known, known), timeline: null });
+    expect(all).toBe(`${userMark("user-1")}:list:all:-`);
+    expect(doctorsOfPref(readPhonePref(all, "user-1"), known)).toEqual(known);
+    expect(timelineOfPref(readPhonePref(all, "user-1"), known)).toBeNull();
+
+    const two = withPhonePref(all, "user-1", { mode: "timeline", doctors: marksOf(["doc-c", "doc-a"], known), timeline: userMark("doc-b") });
+    for (const id of ["user-1", ...known]) expect(two).not.toContain(id);
+    expect(two.split(",")).toHaveLength(1);
+    expect(readPhonePref(two, "user-1")?.mode).toBe("timeline");
+    expect(timelineOfPref(readPhonePref(two, "user-1"), known)).toBe("doc-b");
+    // In the clinic's order, whatever order they were chosen in.
+    expect(doctorsOfPref(readPhonePref(two, "user-1"), known)).toEqual(["doc-a", "doc-c"]);
+    // A doctor who left the clinic is dropped; a choice that names nobody left is no choice.
+    expect(doctorsOfPref(readPhonePref(two, "user-1"), ["doc-a"])).toEqual(["doc-a"]);
+    expect(doctorsOfPref(readPhonePref(two, "user-1"), ["doc-z"])).toBeNull();
+    expect(timelineOfPref(readPhonePref(two, "user-1"), ["doc-a"])).toBeNull();
+
+    const other = withPhonePref(two, "user-2", { mode: "list", doctors: "all", timeline: null });
+    expect(readPhonePref(other, "user-1")?.mode).toBe("timeline");
+    let many: string | null = other;
+    for (let i = 0; i < 30; i++) many = withPhonePref(many, `u${i}`, { mode: "list", doctors: "all", timeline: null });
+    expect(many!.split(",")).toHaveLength(20);
+    expect(readPhonePref("garbage,zzzzzzzz:list:all:-", "user-1")).toBeNull();
+    expect(readPhonePref(`${userMark("user-1")}:grid:all:-`, "user-1")).toBeNull();
+    expect(readPhonePref(`${userMark("user-1")}:list:doc-a:-`, "user-1")).toBeNull();
+    expect(readPhonePref(`${userMark("user-1")}:list:all`, "user-1")).toBeNull();
   });
 });

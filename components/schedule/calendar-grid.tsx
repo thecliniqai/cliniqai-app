@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
-import { Check, Clock, Lock, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Clock, Lock, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { notify } from "@/components/ui/toast";
@@ -73,6 +74,14 @@ export interface CalendarGridProps {
   compact: boolean;
   bookHref: (doctorId: string | null, date: string, time: string) => string;
   dayHref: (date: string) => string;
+  /**
+   * CLQ-34 phone: a tap on an appointment opens the screen's own peek (a bottom sheet) instead of the popover, and a move is driven from a bar of
+   * buttons above the tab bar as well as by the keys.
+   */
+  onOpenAppointment?: (appointment: ScheduleAppointment, date: string) => void;
+  /** CLQ-34 phone: the appointment to pick up for a move once the grid shows it (the peek's Reschedule); `onMoveStarted` is told when it was. */
+  moveVisit?: string | null;
+  onMoveStarted?: () => void;
 }
 
 interface Draft {
@@ -133,7 +142,7 @@ const requestKey = (r: MoveRequest | null) => (r ? `${r.appointment.visitId}|${r
 const columnKeyOf = (layout: GridLayout, date: string, doctorId: string) => `${date}|${layout === "combined" ? "*" : doctorId}`;
 
 export function CalendarGrid(props: CalendarGridProps) {
-  const { mode, layout, days, doctors, hueOf, now, timeZone, today, canEdit, compact, bookHref, dayHref } = props;
+  const { mode, layout, days, doctors, hueOf, now, timeZone, today, canEdit, compact, bookHref, dayHref, onOpenAppointment, moveVisit, onMoveStarted } = props;
   const navigate = useScheduleNavigate();
   const names = useMemo(() => new Map(doctors.map((d) => [d.id, d.name])), [doctors]);
   const nameOf = useCallback((id: string) => names.get(id) ?? "the doctor", [names]);
@@ -382,20 +391,65 @@ export function CalendarGrid(props: CalendarGridProps) {
 
   useEffect(() => endGesture, [endGesture]);
 
+  /** Starts a keyboard-style move of `a` (the M key, or the phone peek's Reschedule). */
+  const startKeyMove = useCallback(
+    (a: ScheduleAppointment, from: DropTarget) => {
+      if (!canDrag(a, canEdit)) {
+        setLive(`${a.name} cannot be moved: only a booked or confirmed appointment moves.`);
+        return;
+      }
+      setPeek(null);
+      const next: Draft = { appointment: a, from, to: from, kind: "move", via: "keyboard", check: check(a, from) };
+      setDraft(next);
+      setLive(
+        onOpenAppointment
+          ? `Moving ${a.name}. Use Earlier and Later, then Move; or Cancel.`
+          : `Moving ${a.name}. Up and down arrows: 15 minutes; Shift: the length; left and right: ${layout === "combined" ? "the day" : "the doctor or the day"}. Enter to confirm, Escape to cancel.`,
+      );
+    },
+    [canEdit, check, onOpenAppointment, layout, setDraft],
+  );
+
+  /** Moves the keyboard draft `step` minutes (the phone bar's Earlier and Later). */
+  const nudge = useCallback(
+    (step: number) => {
+      const mine = draftRef.current;
+      if (!mine || mine.via !== "keyboard") return;
+      const to: DropTarget = { ...mine.to, minutes: mine.from.minutes, start: Math.max(0, mine.to.start + step) };
+      const nextDraft: Draft = { ...mine, to, kind: "move", check: check(mine.appointment, to) };
+      setDraft(nextDraft);
+      setLive(describe(nextDraft));
+    },
+    [check, describe, setDraft],
+  );
+
+  // The phone peek's Reschedule: pick the appointment up once the grid holds it, and bring it into view.
+  useEffect(() => {
+    if (!moveVisit) return;
+    for (const day of grid) {
+      for (const column of day.columns) {
+        const event = column.events.find((e) => e.appointment.visitId === moveVisit);
+        if (!event) continue;
+        const a = event.appointment;
+        const frame = window.requestAnimationFrame(() => {
+          startKeyMove(a, { doctorId: a.doctorId, date: column.date, start: event.start, minutes: a.minutes });
+          onMoveStarted?.();
+          const el = scrollRef.current?.querySelector<HTMLElement>(`[data-appointment="${moveVisit}"] [data-appointment-block]`);
+          el?.scrollIntoView({ block: "center" });
+          el?.focus({ preventScroll: true });
+        });
+        return () => window.cancelAnimationFrame(frame);
+      }
+    }
+  }, [moveVisit, grid, startKeyMove, onMoveStarted]);
+
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, a: ScheduleAppointment, from: DropTarget) => {
     const d = draftRef.current;
     const mine = d?.via === "keyboard" && d.appointment.visitId === a.visitId ? d : null;
     if (!mine) {
       if ((event.key === "m" || event.key === "M") && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
-        if (!canDrag(a, canEdit)) {
-          setLive(`${a.name} cannot be moved: only a booked or confirmed appointment moves.`);
-          return;
-        }
-        setPeek(null);
-        const next: Draft = { appointment: a, from, to: from, kind: "move", via: "keyboard", check: check(a, from) };
-        setDraft(next);
-        setLive(`Moving ${a.name}. Up and down arrows: 15 minutes; Shift: the length; left and right: ${layout === "combined" ? "the day" : "the doctor or the day"}. Enter to confirm, Escape to cancel.`);
+        startKeyMove(a, from);
       }
       return;
     }
@@ -522,6 +576,7 @@ export function CalendarGrid(props: CalendarGridProps) {
                     onKeyDown={onKeyDown}
                     suppressClick={() => Date.now() < suppressClickUntil.current}
                     lanes={multiLanes}
+                    onOpen={onOpenAppointment}
                   />
                 ))}
               </div>
@@ -535,6 +590,22 @@ export function CalendarGrid(props: CalendarGridProps) {
           <Kbd>↓</Kbd> 15 min (<Kbd>Shift</Kbd> the length), <Kbd>←</Kbd>
           <Kbd>→</Kbd> {layout === "combined" ? "day" : "doctor or day"}, <Kbd>Enter</Kbd> to confirm, <Kbd>Esc</Kbd> to cancel.
         </p>
+      )}
+      {onOpenAppointment && draft?.via === "keyboard" && (
+        <MoveBar
+          draft={draft}
+          onEarlier={() => nudge(-KEY_STEP_MINUTES)}
+          onLater={() => nudge(KEY_STEP_MINUTES)}
+          onCancel={() => {
+            const name = draft.appointment.name;
+            setDraft(null);
+            setLive(`Move of ${name} cancelled.`);
+          }}
+          onMove={() => {
+            const d = draftRef.current;
+            if (d) finish(d);
+          }}
+        />
       )}
       <p className="sr-only" aria-live="assertive" data-calendar-live="">
         {live}
@@ -764,6 +835,8 @@ interface ColumnProps {
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, a: ScheduleAppointment, from: DropTarget) => void;
   suppressClick: () => boolean;
   lanes: boolean;
+  /** CLQ-34 phone: the screen's own peek instead of the popover. */
+  onOpen?: (appointment: ScheduleAppointment, date: string) => void;
 }
 
 function Column(props: ColumnProps) {
@@ -899,7 +972,7 @@ function Ghost({ draft, top, height, doctorName }: { draft: Draft; top: number; 
 }
 
 function EventBlock(props: ColumnProps & { event: GridEvent; top: number }) {
-  const { event, top, column, layout, ppm, canEdit, pendingIds, draft, peek, setPeek, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, suppressClick, lanes } = props;
+  const { event, top, column, layout, ppm, canEdit, pendingIds, draft, peek, setPeek, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, suppressClick, lanes, onOpen } = props;
   const a = event.appointment;
   const status = displayVisitStatus(a.status);
   const Icon = a.status === "confirmed" ? Check : status.icon;
@@ -927,7 +1000,14 @@ function EventBlock(props: ColumnProps & { event: GridEvent; top: number }) {
       style={{ top: top + 1, height, left: `${event.lane * width}%`, width: `${width}%` }}
       aria-busy={saving || undefined}
     >
-      <Popover open={peek === a.visitId} onOpenChange={(open) => setPeek(open ? a.visitId : null)}>
+      <Popover
+        open={!onOpen && peek === a.visitId}
+        onOpenChange={(open) => {
+          if (!onOpen) setPeek(open ? a.visitId : null);
+          // The phone opens its own peek; not while an appointment is being moved.
+          else if (open && draft === null) onOpen(a, column.date);
+        }}
+      >
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -985,5 +1065,47 @@ function EventBlock(props: ColumnProps & { event: GridEvent; top: number }) {
         />
       )}
     </li>
+  );
+}
+
+/**
+ * The phone's move bar (CLQ-34, the PO-approved phone mock): while an appointment is picked up for a move (the peek's Reschedule), the bar above the
+ * tab bar says where it is going and offers Earlier and Later (15 minutes), Cancel and Move (the same confirm, rules and Undo as a drag).
+ */
+function MoveBar({ draft, onEarlier, onLater, onCancel, onMove }: { draft: Draft; onEarlier: () => void; onLater: () => void; onCancel: () => void; onMove: () => void }) {
+  const detail = !draft.check.ok
+    ? ` · ${draft.check.reason}`
+    : draft.check.overlaps.length > 0
+      ? ` · overlaps ${draft.check.overlaps.map((o) => o.name).join(", ")}`
+      : "";
+  return (
+    <div
+      role="region"
+      aria-label="Move appointment"
+      data-move-bar=""
+      className="fixed inset-x-3 bottom-[calc(var(--spacing-bottom-bar)+env(safe-area-inset-bottom,0px)+0.75rem)] z-40 flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 shadow-popover"
+    >
+      <div className="min-w-0">
+        <p className="truncate text-body-md font-semibold text-fg">Moving {draft.appointment.name}</p>
+        <p className="truncate text-body-sm text-fg-secondary tabular-nums" data-move-bar-where="">
+          {spanText(draft.to.start, draft.to.minutes)}
+          {detail}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0" aria-label="15 minutes earlier" onClick={onEarlier}>
+          <ChevronUp aria-hidden="true" className="size-5" />
+        </Button>
+        <Button type="button" variant="secondary" className="min-h-11 min-w-11 px-0" aria-label="15 minutes later" onClick={onLater}>
+          <ChevronDown aria-hidden="true" className="size-5" />
+        </Button>
+        <Button type="button" variant="secondary" className="ml-auto min-h-11" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" className="min-h-11" onClick={onMove} disabled={sameSpot(draft.from, draft.to)}>
+          Move
+        </Button>
+      </div>
+    </div>
   );
 }
