@@ -73,7 +73,11 @@ project and run one line; it waits until the backup is done (a few minutes):
 gcloud run jobs execute clinicos-backup --region asia-south1 --wait
 ```
 
-Then start (or re-run) the workflow and approve within 2 hours. If the gate fails anyway, its message says why: no
+Then start (or re-run) the workflow and approve within 2 hours.
+
+**Order (C9):** the gate needs `ops.backup_freshness` (migration 000214). Production's first run (§4) must be made from
+a `main` that already contains 000214, otherwise the next run's gate cannot read the record and stops (exit 2). The gate
+trusts the `ops.backup_runs` row; only the backup job and the owner URL (reviewed `migrate` job) can write it. If the gate fails anyway, its message says why: no
 backup recorded, the newest one failed (see the alert e-mail and §12.3 of the backup runbook), or too old.
 
 ## 6. Reference data

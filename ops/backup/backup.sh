@@ -245,10 +245,11 @@ dump_native() {
   done
   [[ -n "$out" ]] || { echo "backup: dump_native needs -f" >&2; return 1; }
   local script="$WORK/dump-script.sh"
-  supabase_cli db dump --db-url "$DB_URL" --dry-run "${args[@]}" > "$script" 2> "$WORK/dump-cli.err" ||
+  # The CLI runs without PGPASSWORD (it would print it into the script); its output is filtered in the pipe, so the
+  # password is never written to any file.
+  (unset PGPASSWORD; supabase_cli db dump --db-url "$DB_URL" --dry-run "${args[@]}") 2> "$WORK/dump-cli.err" |
+    sed -n '/^#!\/usr\/bin\/env bash$/,$p' | { grep -v '^export PGPASSWORD=' || true; } > "$script.run" ||
     { redact < "$WORK/dump-cli.err" >&2; return 1; }
-  sed -n '/^#!\/usr\/bin\/env bash$/,$p' "$script" | grep -v '^export PGPASSWORD=' > "$script.run" || true
-  rm -f "$script"
   grep -Eq '^(pg_dump|pg_dumpall) ' "$script.run" || { echo "backup: the CLI printed no dump script" >&2; return 1; }
   bash "$script.run" > "$out" 2> "$WORK/dump-script.err" || { redact < "$WORK/dump-script.err" >&2; return 1; }
   redact < "$WORK/dump-script.err"
@@ -379,7 +380,13 @@ while IFS= read -r bucket; do
   fi
   mkdir -p "$STAGE/storage/$bucket"
   # stdin from /dev/null: the containerised CLI must not swallow the rest of the bucket list this loop reads.
-  aws_storage s3 sync "s3://$bucket" "$STAGE/storage/$bucket" --only-show-errors < /dev/null 2>&1 | redact
+  if [[ "$BACKUP_TARGET" == "gcs" ]]; then
+    # Production: sync errors name object keys (tenant/patient ids); they stay out of the logs, only a code is logged.
+    aws_storage s3 sync "s3://$bucket" "$STAGE/storage/$bucket" --only-show-errors < /dev/null > "$WORK/sync.err" 2>&1 ||
+      { log "backup.storage_sync_failed (object names withheld)"; exit 1; }
+  else
+    aws_storage s3 sync "s3://$bucket" "$STAGE/storage/$bucket" --only-show-errors < /dev/null 2>&1 | redact
+  fi
 done < "$WORK/buckets.txt"
 
 # ---------------------------------------------------------------------------------------------------------------------

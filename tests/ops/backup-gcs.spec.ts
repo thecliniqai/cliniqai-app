@@ -285,7 +285,7 @@ process.exit(0);
         `secrets add-iam-policy-binding clinicos-prod-backup-db-url ${job} roles/secretmanager.secretAccessor`,
         `secrets add-iam-policy-binding clinicos-prod-storage-s3-key-id ${job} roles/secretmanager.secretAccessor`,
         `secrets add-iam-policy-binding clinicos-prod-storage-s3-secret ${job} roles/secretmanager.secretAccessor`,
-        `run jobs add-iam-policy-binding clinicos-backup ${sched} roles/run.invoker`,
+        `run jobs add-iam-policy-binding clinicos-backup ${sched} roles/run.jobsExecutor`,
       ].sort(),
     );
     // Every located resource is in Mumbai.

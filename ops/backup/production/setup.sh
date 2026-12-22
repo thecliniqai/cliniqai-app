@@ -129,6 +129,8 @@ step_secrets() {
 step_build() {
   say "Image (from this checkout; clean tree required)"
   [[ -z "$(git -C "$REPO" status --porcelain)" ]] || die "the checkout has local changes; build only a reviewed commit"
+  git -C "$REPO" fetch --quiet origin main
+  git -C "$REPO" merge-base --is-ancestor HEAD origin/main || die "HEAD is not on origin/main; build only a reviewed main commit"
   local sha
   sha="$(git -C "$REPO" rev-parse HEAD)"
   quiet gc artifacts repositories describe "$AR_REPO" --location "$REGION" ||
@@ -185,7 +187,8 @@ YAML
 
 step_schedule() {
   say "Schedule $SCHEDULE_CRON $SCHEDULE_TZ"
-  gc run jobs add-iam-policy-binding "$JOB" --region "$REGION" --member "serviceAccount:$SCHED_SA" --role roles/run.invoker
+  # jobsExecutor: run the job as configured, never with overrides (env overrides would expose the job's secrets).
+  gc run jobs add-iam-policy-binding "$JOB" --region "$REGION" --member "serviceAccount:$SCHED_SA" --role roles/run.jobsExecutor
   local verb=create
   quiet gc scheduler jobs describe "$SCHEDULE_NAME" --location "$REGION" && verb=update
   gc scheduler jobs "$verb" http "$SCHEDULE_NAME" --location "$REGION" \
@@ -211,7 +214,7 @@ step_alerts() {
     local name
     name="$(sed -n 's/^  "displayName": "\(.*\)",$/\1/p' "$file")"
     if [[ -n "$(gc alpha monitoring policies list --filter "displayName=\"$name\"" --format 'value(name)')" ]]; then
-      echo "alert policy exists: $name"
+      echo "alert policy exists, NOT updated: $name (edit it in Console > Monitoring > Alerting if monitoring/$policy.json changed)"
     else
       gc alpha monitoring policies create --policy-from-file "$file"
     fi

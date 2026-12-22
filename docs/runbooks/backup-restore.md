@@ -211,7 +211,7 @@ run on a GitHub-hosted runner. They run inside a separate Google Cloud project u
 | Piece | Where | What it does |
 |---|---|---|
 | Cloud Run job `clinicos-backup` | backup project, `asia-south1` | image from `ops/backup/production/Dockerfile` (pg_dump/psql 17, AWS CLI for the Storage source, age, Supabase CLI, node; every tool pinned as in `ops/bin/pins.env`); entrypoint `ops/backup/production/entrypoint.sh`: target guard (`--env production`; password only as `PGPASSWORD`) → `ops/backup/backup.sh` with `BACKUP_ENV=production`, `BACKUP_TARGET=gcs`, `OPS_NATIVE_TOOLS=1`. Same archive as staging (roles, schema, data, migration history, storage policies, every Storage bucket, manifest), byte-for-byte the same dump the Docker path writes (the CLI's own pg_dump script, run by the image's pg_dump 17) |
-| Cloud Scheduler `clinicos-backup-twice-daily` | backup project | 02:00 and 14:00 Asia/Kolkata → the job's `:run` endpoint, as `clinicos-backup-scheduler` (may start this job only) |
+| Cloud Scheduler `clinicos-backup-twice-daily` | backup project | 02:00 and 14:00 Asia/Kolkata → the job's `:run` endpoint, as `clinicos-backup-scheduler` (`roles/run.jobsExecutor` on this job only: no overrides; whoever may run the job **with overrides** can read its secrets, so that stays with the project owner) |
 | Bucket `<project>-prod-backups` | `asia-south1`, uniform access, public access prevention | `production/<UTC yyyy-mm-ddTHHMMSSZ>.tar.age`; **30-day retention policy** (no archive can be deleted or replaced for 30 days, by anyone), lifecycle delete at 31 days; Google encrypts at rest, the archive is age-encrypted before it leaves the job |
 | Service account `clinicos-backup-job` | backup project | `roles/storage.objectCreator` on the bucket (create only: no read, list, delete or overwrite) and `secretAccessor` on its three secrets; no project-wide role; no key file (the job takes its token from the metadata server) |
 | Secret Manager (stored in `asia-south1` only) | backup project | `clinicos-prod-backup-db-url` (owner **Session pooler** URL, port 5432, IPv4), `clinicos-prod-storage-s3-key-id`, `clinicos-prod-storage-s3-secret` (production Storage S3 key). The two `age1…` **public** keys are a plain job variable; the private keys never reach Google Cloud |
@@ -250,14 +250,17 @@ bucket grant; exit 2: a missing variable or secret, named in the log. Fix, then 
 
 ### 12.4 Where the digest comes from (the authority)
 
-Restore only an archive whose SHA-256 equals the digest the backup job itself logged. The job's log lines are written
-by Cloud Run from its output; the job's account holds no logging permission and cannot write log entries of its own,
-and it cannot replace or delete an archive (create-only role, `ifGenerationMatch=0`, 30-day retention policy). Never
-take the digest from `ops.backup_runs` (the database's owner URL can write that table). Read it with:
+Restore only an archive whose SHA-256 equals the digest the backup job itself logged, in the **same execution** as its
+`backup.uploaded` line. Cloud Run writes the log from the job's output; the job's account holds no logging role, and it
+cannot replace or delete an archive (create-only role, `ifGenerationMatch=0`, 30-day retention policy), so a planted
+archive cannot appear in the bucket at all. Lines that do not start with `<ISO time> backup.` are tool output (psql
+notices, pg_dump warnings) and are never a digest. Never take the digest from `ops.backup_runs` (the database's owner
+URL can write that table). The default log bucket keeps 30 days; for the oldest archive (day 31) the digest may be gone:
+use a newer archive. Read it with:
 
 ```
 gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="clinicos-backup" AND (textPayload:"backup.encrypted" OR textPayload:"backup.uploaded")' \
-  --freshness 3d --format 'value(timestamp,labels."run.googleapis.com/execution_name",textPayload)'
+  --freshness 31d --format 'value(timestamp,labels."run.googleapis.com/execution_name",textPayload)'
 ```
 
 Pick the execution whose `backup.uploaded key=production/<name>` line names the archive; its `backup.encrypted …
