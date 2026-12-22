@@ -8,7 +8,7 @@
  *   until confirmed;
  * - cancel with a waitlist: the cancelled visit's slot goes to the waiting entry and the screen says so;
  * - no-show: only for an appointment whose time has passed; confirm: one action;
- * - the day, agenda and week views show the same visit; the week view counts booked and free;
+ * - the day, agenda and week views show the same visit; the week's day header counts it;
  * - the Schedule has no horizontal scroll and passes axe (0 serious or critical) at the project's width;
  * - the patient's own reschedule page names times in the clinic's zone whatever zone the browser is in.
  */
@@ -18,7 +18,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";
 import { freeBookingDate, istInstant, run, seedPatient, seedVisit, testTag, visitById, visitsOf } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";
-import { appointmentOf, bookingSheet, conflictDialog, moveSheet, openSchedule, setSlot, slotsLoaded } from "../support/schedule-page";
+import { appointmentOf, bookingSheet, conflictDialog, moveSheet, openAppointment, openSchedule, setSlot, slotsLoaded } from "../support/schedule-page";
 import { settleAnimations } from "../support/settle";
 import { seedBookedToday } from "../support/today-data";
 import { openToday, rowOf, filterToday } from "../support/today-page";
@@ -45,7 +45,7 @@ async function seedBooked(date: string, time: string, label: string): Promise<{ 
 }
 
 async function openMenuItem(page: Page, name: string, item: string, ux?: import("../support/ux-counter").UxCounter): Promise<void> {
-  const trigger = appointmentOf(page, name).getByRole("button", { name: `More actions for ${name}` });
+  const trigger = (await openAppointment(page, name, ux)).getByRole("button", { name: `More actions for ${name}` });
   if (ux) await ux.click(trigger, "More actions");
   else await trigger.click();
   const entry = page.getByRole("menuitem", { name: item });
@@ -151,7 +151,7 @@ test("a no-show is marked only once the appointment time has passed", async ({ p
   const futureDate = await freeBookingDate(tenantA.id, tenantA.users.doctor.id);
   const future = await seedBooked(futureDate, "10:00", "Future");
   await openSchedule(page, futureDate);
-  await appointmentOf(page, future.name).getByRole("button", { name: `More actions for ${future.name}` }).click();
+  await (await openAppointment(page, future.name)).getByRole("button", { name: `More actions for ${future.name}` }).click();
   await expect(page.getByRole("menuitem", { name: "Move appointment" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Mark as no-show" })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -178,18 +178,20 @@ test("a no-show is marked only once the appointment time has passed", async ({ p
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Mark as no-show" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(appointmentOf(page, name).locator('[data-status-chip="no_show"]')).toBeVisible();
+  await expect(appointmentOf(page, name)).toHaveAttribute("data-status", "no_show");
   expect((await visitById(visitId))?.status).toBe("no_show");
 });
 
-test("confirm is one action", async ({ page, ux }) => {
+test("confirm is one action from the appointment", async ({ page, ux }) => {
   ux.flow("confirm-appointment", "Front desk confirms a booked appointment from the Schedule");
   const { tenantA } = run();
   const date = await freeBookingDate(tenantA.id, tenantA.users.doctor.id);
   const { visitId, name } = await seedBooked(date, "10:30", "Confirm");
   await openSchedule(page, date);
-  await ux.click(appointmentOf(page, name).getByRole("button", { name: `Confirm ${name}` }), "Confirm");
-  await expect(appointmentOf(page, name).locator('[data-status-chip="confirmed"]')).toBeVisible();
+  // CLQ-34: on the calendar the appointment's peek holds Confirm (one click opens it).
+  const actions = await openAppointment(page, name, ux);
+  await ux.click(actions.getByRole("button", { name: `Confirm ${name}` }), "Confirm");
+  await expect(appointmentOf(page, name)).toHaveAttribute("data-status", "confirmed");
   ux.done();
   expect((await visitById(visitId))?.status).toBe("confirmed");
 });
@@ -226,18 +228,14 @@ test("day, agenda and week show the booked visit; the week counts it", async ({ 
   await page.getByRole("button", { name: "Close" }).click();
 
   await openSchedule(page, date, `view=week&doctor=${doctorId}`);
-  if ((page.viewportSize()?.width ?? 0) >= 768) {
-    // V2-09f: from 768 px the week is the time grid: the visit is a block in its day's column, and the day's header opens the day.
-    const column = page.locator(`[data-week-grid-column="${date}"]`);
-    await expect(column.locator("[data-appointment]").filter({ hasText: name })).toBeVisible();
-    await expect(column.locator("[data-free-slot]").first()).toBeVisible();
-    await page.locator(`[data-week-grid-day="${date}"]`).click();
-  } else {
-    const day = page.locator(`[data-week-day="${date}"]`);
-    await expect(day).toContainText("1 booked");
-    await expect(day).toContainText("free");
-    await day.getByRole("link", { name: /^Open/ }).click();
-  }
+  // CLQ-34: the week is the time grid at every width (a phone shows three days from the date): the visit is a block in its day's column, the day's
+  // header counts it and opens the day.
+  const column = page.locator(`[data-week-grid-column="${date}"]`);
+  await expect(column.locator("[data-appointment]").filter({ hasText: name })).toBeVisible();
+  await expect(column.locator("[data-free-slot]").first()).toBeAttached();
+  const header = page.locator(`[data-week-grid-day="${date}"]`);
+  await expect(header).toContainText("1 appt");
+  await header.click();
   await expect(page.locator("[data-schedule]")).toHaveAttribute("data-schedule-view", "day");
 });
 
@@ -253,7 +251,7 @@ test("@golden the Schedule has no horizontal scroll and passes axe at this width
   expect(base.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
 
   // Every view of the Schedule is axe-clean at this width, not only the one the width picks.
-  for (const view of ["day", "agenda", "week"]) {
+  for (const view of ["day", "agenda", "week", "month"]) {
     await openSchedule(page, date, `view=${view}&doctor=${tenantA.users.doctor.id}`);
     await expect(page.locator("[data-schedule]")).toHaveAttribute("data-schedule-view", view);
     await settleAnimations(page);

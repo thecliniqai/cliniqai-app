@@ -5,6 +5,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "../fixtures";
+import { run } from "./m0-data";
 import type { UxCounter } from "./ux-counter";
 
 /**
@@ -22,19 +23,42 @@ export async function scheduleHydrated(page: Page): Promise<void> {
   }, SCHEDULE);
 }
 
-/** Opens the Schedule on `date` (setup: reaching a day is not counted) and waits for it to be on screen and hydrated. */
+/**
+ * Opens the Schedule on `date` (setup: reaching a day is not counted) and waits for it to be on screen and hydrated. Below 768 px the calendar shows one
+ * doctor at a time (CLQ-34), the clinic's first when none is chosen: a query that names no doctor opens the run clinic's doctor there, whose
+ * appointments the specs seed and book.
+ */
 export async function openSchedule(page: Page, date?: string, query = ""): Promise<void> {
   const params = new URLSearchParams(query);
   if (date) params.set("date", date);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+  if (phone && !params.has("doctor") && !params.has("doctors")) params.set("doctor", run().tenantA.users.doctor.id);
   const q = params.toString();
   await page.goto(q ? `/schedule?${q}` : "/schedule");
   await page.locator(SCHEDULE).waitFor();
   await scheduleHydrated(page);
 }
 
-/** The appointment of the patient named `name` (a card in the day grid or the agenda). */
+/** The appointment of the patient named `name` (a block on the calendar, or a card in the agenda). */
 export function appointmentOf(page: Page, name: string): Locator {
   return page.locator("[data-appointment]").filter({ hasText: name });
+}
+
+/**
+ * The actions of the appointment of `name`: on the calendar (CLQ-34) a click on its block opens its peek (the card with Confirm and the ⋯ menu, plus
+ * Mark arrived and Start consult), which is returned; in the agenda the card itself holds them.
+ */
+export async function openAppointment(page: Page, name: string, ux?: UxCounter): Promise<Locator> {
+  const card = appointmentOf(page, name);
+  const block = card.locator("[data-appointment-block]");
+  if ((await block.count()) === 0) return card;
+  const peek = page.locator("[data-appointment-peek-panel]").filter({ hasText: name });
+  if (!(await peek.isVisible())) {
+    if (ux) await ux.click(block, "the appointment (open its peek)");
+    else await block.click();
+  }
+  await expect(peek).toBeVisible();
+  return peek;
 }
 
 export function bookingSheet(page: Page): Locator {

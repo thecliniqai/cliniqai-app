@@ -1,5 +1,6 @@
 /**
- * The calendar views at the design widths (V2-09f 09F, AC-6): the week view (the time grid from 768 px, the overview list below) and the month view,
+ * The calendar views at the design widths (V2-09f 09F, AC-6; CLQ-34): the week view (the time grid; three days below 768 px), a keyboard move in
+ * progress (its ghost) and the month view,
  * captured as the receptionist with a week of visits, and checked for sideways scroll. Runs in the design-* projects
  * (`npm run e2e:design -- tests/e2e/design/screens/calendar.spec.ts`); the 820 project also captures 744 px (iPad mini portrait, below 768 px). PNGs go
  * to `.planning/phases/09F-calendar-views/evidence/screens/{week,month,move}-<width>.png`. Synthetic data only.
@@ -29,24 +30,21 @@ async function shot(page: Page, name: string): Promise<void> {
 async function captureAt(page: Page, date: string, doctorId: string, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   await openSchedule(page, date, `view=week&doctor=${doctorId}`);
-  if (width >= 768) {
-    await expect(page.locator("[data-week-grid] [data-appointment]").first()).toBeVisible();
-  } else {
-    await expect(page.locator("[data-week-overview]")).toBeVisible();
-  }
+  await expect(page.locator("[data-week-grid] [data-appointment]").first()).toBeVisible();
   await shot(page, `week-${width}`);
-  if (width >= 768) {
-    await page.locator("[data-week-grid] [data-appointment-block]").first().click();
-    await page.getByRole("button", { name: "Pick a new time on the grid" }).click();
-    await expect(page.locator("[data-move-mode]")).toBeVisible();
-    await shot(page, `move-${width}`);
-  }
+  // A keyboard move in progress: M picks the appointment up, ↓ moves its ghost 15 minutes; Esc puts it back.
+  await page.locator("[data-week-grid] [data-appointment-block]").first().focus();
+  await page.keyboard.press("m");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("[data-move-ghost]")).toBeVisible();
+  await shot(page, `move-${width}`);
+  await page.keyboard.press("Escape");
   await openSchedule(page, date, `view=month&doctor=${doctorId}`);
   await expect(page.locator("[data-month-view]")).toBeVisible();
   await shot(page, `month-${width}`);
 }
 
-test("the calendar views at the design width: week (grid or list) and month, captured, no sideways scroll", async ({ page }, testInfo) => {
+test("the calendar views at the design width: week, a move and month, captured, no sideways scroll", async ({ page }, testInfo) => {
   const { tenantA } = run();
   const doctorId = tenantA.users.doctor.id;
   const date = await freeBookingDate(tenantA.id, doctorId);

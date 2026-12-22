@@ -12,7 +12,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { freeBookingDate, invoicesOf, istInstant, run, seedPatient, seedPrescription, seedQueueToken, seedVisit, testTag } from "../support/m0-data";
 import { seedBookedToday, seedWaitingToday, todayName } from "../support/today-data";
 import { filterToday, openBill, openToday, rowInLane, showLane } from "../support/today-page";
-import { appointmentOf, bookingSheet, moveSheet, openSchedule, slotsLoaded } from "../support/schedule-page";
+import { appointmentOf, bookingSheet, moveSheet, openAppointment, openSchedule, slotsLoaded } from "../support/schedule-page";
 import { rxField } from "../support/rx-entry";
 import { PERF_FAMILY } from "../support/perf-catalogue";
 import {
@@ -391,7 +391,7 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       await page.waitForLoadState("networkidle");
       const card = appointmentOf(page, name);
       await expect(card).toBeVisible();
-      await card.getByRole("button", { name: `More actions for ${name}` }).click();
+      await (await openAppointment(page, name)).getByRole("button", { name: `More actions for ${name}` }).click();
       await page.getByRole("menuitem", { name: "Move appointment" }).click();
       const sheet = moveSheet(page);
       await expect(sheet).toBeVisible();
@@ -427,7 +427,7 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       await page.waitForLoadState("networkidle");
       const card = appointmentOf(page, name);
       await expect(card).toBeVisible();
-      await card.getByRole("button", { name: `More actions for ${name}` }).click();
+      await (await openAppointment(page, name)).getByRole("button", { name: `More actions for ${name}` }).click();
       await page.getByRole("menuitem", { name: "Cancel appointment" }).click();
       const dialog = page.getByRole("alertdialog", { name: "Cancel this appointment?" });
       await expect(dialog).toBeVisible();

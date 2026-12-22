@@ -918,7 +918,12 @@ function EventBlock(props: ColumnProps & { event: GridEvent; top: number }) {
       data-appointment={a.visitId}
       data-status={a.status}
       data-draggable={draggable ? "true" : "false"}
-      className={cn("absolute z-10 px-0.5 transition-opacity", moving && "opacity-40", saving && "opacity-70")}
+      className={cn(
+        "absolute z-10 px-0.5 transition-opacity",
+        // The appointment being moved keeps its contrast (axe, WCAG 1.4.3): a dashed outline marks it instead of fading it.
+        moving && "[&>button]:outline-2 [&>button]:outline-offset-1 [&>button]:outline-accent [&>button]:outline-dashed",
+        saving && "opacity-70",
+      )}
       style={{ top: top + 1, height, left: `${event.lane * width}%`, width: `${width}%` }}
       aria-busy={saving || undefined}
     >

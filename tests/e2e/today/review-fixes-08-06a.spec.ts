@@ -14,7 +14,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";
 import { appToday, freeBookingDate, istInstant, run, seedPatient, testTag, visitById } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";
-import { appointmentOf, moveSheet, openSchedule, slotsLoaded } from "../support/schedule-page";
+import { appointmentOf, moveSheet, openAppointment, openSchedule, slotsLoaded } from "../support/schedule-page";
 import { seedWaitingToday, todayName, visitStatusOf, vitalsOfVisit } from "../support/today-data";
 import { filterToday, openToday, rowInLane, rowOf, showLane } from "../support/today-page";
 
@@ -158,7 +158,7 @@ test.describe("receptionist", () => {
     if (error || !data) throw new Error(`seed failed: ${error?.message}`);
 
     await openSchedule(page, date);
-    await appointmentOf(page, name).getByRole("button", { name: `More actions for ${name}` }).click();
+    await (await openAppointment(page, name)).getByRole("button", { name: `More actions for ${name}` }).click();
     await page.getByRole("menuitem", { name: "Move appointment" }).click();
     const sheet = moveSheet(page);
     await expect(sheet).toBeVisible();

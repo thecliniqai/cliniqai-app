@@ -108,43 +108,43 @@ export function useCalendarMove({ timeZone, nameOf }: { timeZone: string; nameOf
     async (request: MoveRequest, notifyPatient: boolean, overbookFirst = false): Promise<void> => {
       const { appointment: a, to, kind } = request;
       const attempt = async (overbook: boolean): Promise<void> => {
-      setPendingOf(a.visitId, { to, version: a.rowVersion });
-      const result = await run((clientRequestId) =>
-        rescheduleVisit(
-          {
-            visit_id: a.visitId,
-            new_scheduled_at: instantOf(to),
-            doctor_id: to.doctorId,
-            // A move keeps the visit's own length (A-7); a resize sends the new one.
-            estimated_duration_minutes: kind === "resize" ? to.minutes : null,
-            is_overbooked: overbook,
-            override_off_duty: false,
-            override_block: false,
-            notify: notifyPatient,
-            expected_version: a.rowVersion,
-          },
-          clientRequestId,
-        ),
-      );
-      if (!result.ok) {
-        setPendingOf(a.visitId, null);
-        if (result.error.reason === "SLOT_TAKEN" && !overbook) {
-          // The user confirmed the overlap they saw: the same move, now as overbooked. One the screen did not show asks first.
-          if (request.overlaps.length > 0) return attempt(true);
-          setConflict({ request, notifyPatient });
+        setPendingOf(a.visitId, { to, version: a.rowVersion });
+        const result = await run((clientRequestId) =>
+          rescheduleVisit(
+            {
+              visit_id: a.visitId,
+              new_scheduled_at: instantOf(to),
+              doctor_id: to.doctorId,
+              // A move keeps the visit's own length (A-7); a resize sends the new one.
+              estimated_duration_minutes: kind === "resize" ? to.minutes : null,
+              is_overbooked: overbook,
+              override_off_duty: false,
+              override_block: false,
+              notify: notifyPatient,
+              expected_version: a.rowVersion,
+            },
+            clientRequestId,
+          ),
+        );
+        if (!result.ok) {
+          setPendingOf(a.visitId, null);
+          if (result.error.reason === "SLOT_TAKEN" && !overbook) {
+            // The user confirmed the overlap they saw: the same move, now as overbooked. One the screen did not show asks first.
+            if (request.overlaps.length > 0) return attempt(true);
+            setConflict({ request, notifyPatient });
+            return;
+          }
+          rowChanged(result.error);
+          notify.error(`Couldn't move ${a.name}. ${result.error.message}`);
           return;
         }
-        rowChanged(result.error);
-        notify.error(`Couldn't move ${a.name}. ${result.error.message}`);
-        return;
-      }
-      afterSave.refreshScreens();
-      const what =
-        kind === "resize"
-          ? `${a.name}'s appointment is now ${to.minutes} min`
-          : `Moved ${a.name} to ${formatClinicDateWithWeekday(to.date)}, ${formatClinicTime(hhmmOf(to.start))} · ${nameOf(to.doctorId)}`;
-      const version = result.value.rowVersion;
-      notify.success(what, { undo: () => void undo(request, version, notifyPatient) });
+        afterSave.refreshScreens();
+        const what =
+          kind === "resize"
+            ? `${a.name}'s appointment is now ${to.minutes} min`
+            : `Moved ${a.name} to ${formatClinicDateWithWeekday(to.date)}, ${formatClinicTime(hhmmOf(to.start))} · ${nameOf(to.doctorId)}`;
+        const version = result.value.rowVersion;
+        notify.success(what, { undo: () => void undo(request, version, notifyPatient) });
       };
       return attempt(overbookFirst);
     },
