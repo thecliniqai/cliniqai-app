@@ -754,6 +754,12 @@ export const ROUTE_GUARDS: Record<string, RouteGuard> = {
     keys: ["from", "to", "zone", "server_now", "versions", "clinicians", "blocks", "visits", "waitlist", "slots", "slot_load"],
     currentWeek: true,
   },
+  // CLQ-34: the phone Schedule menu's Missed reminders count (a number only, no patient data), read when the menu opens.
+  "app/api/schedule/missed-reminders/route.ts#GET": {
+    kind: "session-board",
+    permission: "appointments:view",
+    keys: ["count"],
+  },
   "app/api/prescriptions/medicines/route.ts#GET": {
     kind: "session-medicine-search",
     permission: "prescriptions:edit",

@@ -29,6 +29,7 @@ export const SERVER_ROUTE_PATTERNS = [
   "/api/reschedule/[token]",
   "/api/rum",
   "/api/s/[token]",
+  "/api/schedule/missed-reminders",
   "/api/schedule/range",
   "/api/session-status",
   "/api/session/bootstrap",

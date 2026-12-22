@@ -52,7 +52,7 @@ for (const zone of ["America/New_York", "UTC"]) {
 
       const errors = pageErrors(page);
       await openSchedule(page, date);
-      await expect(appointmentOf(page, name)).toContainText("11:00 am – 11:15 am");
+      await expect(appointmentOf(page, name).locator("[data-appointment-block]")).toHaveAccessibleName(new RegExp(`^${name}, 11:00 am–11:15 am,`));
       await page.waitForLoadState("networkidle");
       expect(errors, "page errors on the Schedule (React #418 is a hydration mismatch)").toEqual([]);
     });
@@ -80,7 +80,7 @@ for (const zone of ["America/New_York", "UTC"]) {
       await expect(sheet.getByRole("radio", { name: "10:00 am", exact: true })).toBeChecked();
       await ux.click(sheet.getByRole("button", { name: "Book", exact: true }), "Book");
       await expect(sheet).toHaveCount(0);
-      await expect(appointmentOf(page, name)).toContainText("10:00 am – 10:15 am");
+      await expect(appointmentOf(page, name).locator("[data-appointment-block]")).toHaveAccessibleName(new RegExp(`^${name}, 10:00 am–10:15 am,`));
 
       const visits = await visitsOf(tenantA.id, patient.id);
       expect(visits).toHaveLength(1);

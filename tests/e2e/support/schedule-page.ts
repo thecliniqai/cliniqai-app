@@ -5,6 +5,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "../fixtures";
+import { run } from "./m0-data";
 import type { UxCounter } from "./ux-counter";
 
 /**
@@ -22,19 +23,71 @@ export async function scheduleHydrated(page: Page): Promise<void> {
   }, SCHEDULE);
 }
 
-/** Opens the Schedule on `date` (setup: reaching a day is not counted) and waits for it to be on screen and hydrated. */
+/** Below 768 px the Schedule is the phone screen (CLQ-34): its own head, the List or the Timeline (tests/e2e/schedule/phone.spec.ts). */
+export function isPhone(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 1280) < 768;
+}
+
+/**
+ * Opens the Schedule on `date` (setup: reaching a day is not counted) and waits for it to be on screen and hydrated. Below 768 px (CLQ-34) a query that
+ * names no view opens the phone's Timeline (`view=day`: one doctor's calendar grid, as these specs drive it), and one that names no doctor opens the run
+ * clinic's doctor there, whose appointments the specs seed and book.
+ */
 export async function openSchedule(page: Page, date?: string, query = ""): Promise<void> {
   const params = new URLSearchParams(query);
   if (date) params.set("date", date);
+  const phone = isPhone(page);
+  if (phone && !params.has("view")) params.set("view", "day");
+  if (phone && !params.has("doctor") && !params.has("doctors")) params.set("doctor", run().tenantA.users.doctor.id);
   const q = params.toString();
   await page.goto(q ? `/schedule?${q}` : "/schedule");
   await page.locator(SCHEDULE).waitFor();
   await scheduleHydrated(page);
 }
 
-/** The appointment of the patient named `name` (a card in the day grid or the agenda). */
+/** The appointment of the patient named `name` (a block on the calendar, or a card in the agenda). */
 export function appointmentOf(page: Page, name: string): Locator {
   return page.locator("[data-appointment]").filter({ hasText: name });
+}
+
+/**
+ * The actions of the appointment of `name`: on the calendar (CLQ-34) a click on its block opens its peek (the card with Confirm and the ⋯ menu, plus
+ * Mark arrived and Start consult), which is returned; so does a tap on its row of the phone's List; in the agenda the card itself holds them.
+ */
+export async function openAppointment(page: Page, name: string, ux?: UxCounter): Promise<Locator> {
+  const card = appointmentOf(page, name);
+  const block = card.locator("[data-appointment-block], [data-list-row]");
+  if ((await block.count()) === 0) return card;
+  const peek = page.locator("[data-appointment-peek-panel]").filter({ hasText: name });
+  if (!(await peek.isVisible())) {
+    if (ux) await ux.click(block, "the appointment (open its peek)");
+    else await block.click();
+  }
+  await expect(peek).toBeVisible();
+  return peek;
+}
+
+/**
+ * One of the Schedule's actions besides Book (Waitlist, Block time, Missed reminders, Go to date): a button in the head from 768 px; on a phone
+ * (CLQ-34) an item of the head's ⋯ menu, which is opened first.
+ */
+export async function scheduleAction(page: Page, name: string | RegExp): Promise<Locator> {
+  if (!isPhone(page)) return page.locator("[data-schedule-head]").getByRole("button", { name });
+  await page.getByRole("button", { name: /^More options/ }).click();
+  return page.getByRole("menu").getByRole("menuitem", { name });
+}
+
+/** Moves the Schedule to `date` with Go to date: the head's date field from 768 px; on a phone the ⋯ menu's Go to date sheet (CLQ-34). */
+export async function goToDate(page: Page, date: string): Promise<void> {
+  if (!isPhone(page)) {
+    await page.getByLabel("Go to date").fill(date);
+    return;
+  }
+  await (await scheduleAction(page, "Go to date")).click();
+  const sheet = page.getByRole("dialog", { name: "Go to date" });
+  await sheet.getByLabel("Date").fill(date);
+  await sheet.getByRole("button", { name: "Go" }).click();
+  await expect(sheet).toBeHidden();
 }
 
 export function bookingSheet(page: Page): Locator {
