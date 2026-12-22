@@ -1,5 +1,5 @@
 import type { AccessDestination } from "@/lib/auth/access-redirect";
-import { concealDocument, hardSignOut } from "@/lib/auth/hard-sign-out";
+import { concealDocument, hardSignOut, isSigningOut } from "@/lib/auth/hard-sign-out";
 import { runCleanups } from "@/lib/pwa/cleanup";
 import { requestSessionCheck } from "@/lib/pwa/session-status";
 import { reportClientError } from "@/lib/log/client";
@@ -31,7 +31,9 @@ const browserLockDeps = (): LockDeps => ({
 let leaving = false;
 
 export async function onLocked(destination: AccessDestination, deps: LockDeps = browserLockDeps()): Promise<void> {
-  if (leaving) return;
+  // A sign-out of this tab is running: it leaves for /login once the server ended the session; a lock redirect now would
+  // abort its POST /auth/signout and keep the session alive (same class as the flaky M-TABS, CI run 51114021405).
+  if (leaving || isSigningOut()) return;
   leaving = true;
   try {
     deps.conceal();

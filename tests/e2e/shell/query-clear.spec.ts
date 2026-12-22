@@ -18,6 +18,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { createDualMembershipUser, seedTenantWithOwner, seededUserPassword } from "../../helpers/tenants";
 import { seedPatient, testTag } from "../support/m0-data";
 import { uiSignIn } from "../support/password-journeys";
+import { isPhone } from "../support/schedule-page";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -94,7 +95,7 @@ test("clinic switch: no row of clinic A is on the old page once the switch is ac
   const switchedAt = Date.now();
   records.push({ origin: -1, text: "<click>" });
   held = true;
-  await page.getByRole("button", { name: /^Account menu/ }).click();
+  await accountMenu(page);
   await page.getByRole("menuitem", { name: `Switch to ${b.tenantName}` }).click();
 
   await page.waitForURL((url) => url.pathname === "/today", { timeout: 30_000 });
@@ -127,7 +128,7 @@ test("sign-out, then another user on the same browser: no row of the first clini
   await expect.poll(() => records.some((r) => r.text.includes(nameA))).toBe(true);
 
   const signedOutAt = Date.now();
-  await page.getByRole("button", { name: /^Account menu/ }).click();
+  await accountMenu(page);
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/login", { timeout: 30_000 });
 
@@ -159,6 +160,18 @@ async function seedBookedToday(tenant: { tenantId: string; userId: string }, nam
 
 const scheduleShown = (page: Page) => page.locator("#main [data-schedule]");
 
+/**
+ * Opens the shell's account menu. On a phone the Schedule has its own head in place of the shell's top bar (CLQ-34), so the user goes to Today first by
+ * the in-app link (no new document: the data layer the Schedule filled is still there to be cleared).
+ */
+async function accountMenu(page: Page): Promise<void> {
+  if (isPhone(page) && new URL(page.url()).pathname === "/schedule") {
+    await page.getByRole("link", { name: "Today" }).first().click();
+    await page.waitForURL((url) => url.pathname === "/today");
+  }
+  await page.getByRole("button", { name: /^Account menu/ }).click();
+}
+
 test("09E-12: the Schedule's ranges: after a clinic switch and after a sign-out, no appointment of the first clinic ever renders", async ({ page }) => {
   const tag = testTag();
   const a = await seedTenantWithOwner(`E2E Synthetic ClearSched Alpha ${tag}`);
@@ -178,7 +191,7 @@ test("09E-12: the Schedule's ranges: after a clinic switch and after a sign-out,
   await expect.poll(() => records.some((r) => r.text.includes(nameA)), { message: "the Schedule showed clinic A's appointment" }).toBe(true);
 
   const switchedAt = Date.now();
-  await page.getByRole("button", { name: /^Account menu/ }).click();
+  await accountMenu(page);
   await page.getByRole("menuitem", { name: `Switch to ${b.tenantName}` }).click();
   await page.waitForURL((url) => url.pathname === "/today", { timeout: 30_000 });
   await board(page).waitFor();
@@ -191,7 +204,7 @@ test("09E-12: the Schedule's ranges: after a clinic switch and after a sign-out,
   expect(records.filter((r) => r.origin > switchedAt && r.text.includes(nameA)), "no appointment of clinic A after the switch").toEqual([]);
 
   const signedOutAt = Date.now();
-  await page.getByRole("button", { name: /^Account menu/ }).click();
+  await accountMenu(page);
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/login", { timeout: 30_000 });
   await uiSignIn(page, { email: a.userEmail, password: seededUserPassword() });
@@ -222,7 +235,7 @@ test("09E-13: the session bootstrap: after a clinic switch and after a sign-out,
   await expect.poll(() => shells.some((r) => r.text.includes(a.tenantName)), { message: "the shell showed clinic A" }).toBe(true);
 
   const switchedAt = Date.now();
-  await page.getByRole("button", { name: /^Account menu/ }).click();
+  await accountMenu(page);
   await page.getByRole("menuitem", { name: `Switch to ${b.tenantName}` }).click();
   await page.waitForURL((url) => url.pathname === "/today", { timeout: 30_000 });
   await board(page).waitFor();
@@ -242,7 +255,7 @@ test("09E-13: the session bootstrap: after a clinic switch and after a sign-out,
   await page.goto("/today");
   await board(page).waitFor();
   const signedOutAt = Date.now();
-  await page.getByRole("button", { name: /^Account menu/ }).click();
+  await accountMenu(page);
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/login", { timeout: 30_000 });
   await uiSignIn(page, { email: a.userEmail, password: seededUserPassword() });

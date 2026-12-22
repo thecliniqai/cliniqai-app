@@ -325,14 +325,44 @@ export interface FollowSignOutDeps {
   replace: (url: string) => void;
 }
 
-/** Another tab signed this device out: drop this tab's state and leave for `/login` (PwaRuntime calls it). */
+/**
+ * Another tab signed this device out: drop this tab's state and leave for `/login` (PwaRuntime calls it).
+ *
+ * Never while this tab runs its own `hardSignOut()` (flaky M-TABS, CI run 51114021405): a sign-out signal can reach the
+ * signing-out tab too (another tab's own exit, e.g. its idle timer or session check firing at the same moment), and leaving
+ * then aborts this tab's `POST /auth/signout` before the server has revoked the session or deleted the cookies: the device
+ * sat on `/login` still holding a live session. The running sign-out hides the page, purges and leaves by itself once its
+ * server call (or the local fallback) has ended the session; a sign-out of this tab that starts while this one runs
+ * navigates by itself too, so this one does not cut it short either.
+ */
 export async function followSignOutElsewhere(
   deps: FollowSignOutDeps = { runCleanups: () => runCleanups("signout"), purge: () => purgeDeviceState(), replace: (url) => window.location.replace(url) },
 ): Promise<void> {
+  if (current) {
+    // A "recovery" run (forgot-password, signup) signs out and purges but never navigates: leave once it has finished.
+    await leaveAfter(current, deps);
+    return;
+  }
   try {
     await within(() => deps.runCleanups(), CLEANUP_BUDGET_MS);
     await within(() => deps.purge(), PURGE_TIMEOUT_MS);
   } finally {
-    deps.replace(SIGN_OUT_TARGET);
+    if (current) await leaveAfter(current, deps);
+    else deps.replace(SIGN_OUT_TARGET);
   }
+}
+
+/** Lets this tab's running sign-out finish; navigates only when that run will not (a "recovery" run). */
+async function leaveAfter(run: { state: RunState; promise: Promise<void> }, deps: FollowSignOutDeps): Promise<void> {
+  const navigates = run.state.reason !== "recovery";
+  await run.promise.catch(() => undefined);
+  if (!navigates) deps.replace(SIGN_OUT_TARGET);
+}
+
+/**
+ * True while this tab runs `hardSignOut()`. Other reactions that navigate (the lock redirect, `lib/pwa/lock.ts`) wait for
+ * it: leaving now would abort the open `POST /auth/signout`, and the run leaves for `/login` by itself.
+ */
+export function isSigningOut(): boolean {
+  return current !== null;
 }

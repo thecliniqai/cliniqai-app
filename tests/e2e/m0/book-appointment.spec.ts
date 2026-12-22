@@ -306,7 +306,7 @@ test("CLQ-9 outside hours: warned with the doctor's hours before any write; Book
   const [visit] = await visitsOf(tenantA.id, patient.id);
   expect(new Date(visit.scheduled_at!).getTime()).toBe(new Date(istInstant(date, "15:00")).getTime());
   expect(await flagsOf(visit.id)).toEqual({ is_overbooked: false, booked_outside_hours: true });
-  await expect(appointmentOf(page, patientName).filter({ visible: true }).locator("[data-outside-hours-flag]")).toBeVisible();
+  await expect(appointmentOf(page, patientName).filter({ visible: true }).locator("[data-outside-hours-flag], [data-outside-hours-icon]")).toBeVisible();
 });
 
 test("CLQ-9 outside hours on Today: the front desk row carries the marker", async ({ page }) => {

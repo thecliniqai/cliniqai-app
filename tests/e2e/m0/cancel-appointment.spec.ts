@@ -18,7 +18,7 @@ import {
   visitsOf,
 } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";
-import { appointmentOf, chooseExistingPatient, conflictDialog, openBookingSheet, openSchedule, setSlot } from "../support/schedule-page";
+import { appointmentOf, chooseExistingPatient, conflictDialog, openAppointment, openBookingSheet, openSchedule, setSlot } from "../support/schedule-page";
 
 test.use({ storageState: storageStatePath("receptionist"), timezoneId: "Asia/Kolkata" });
 
@@ -44,7 +44,8 @@ test("cancel a booked visit → cancelled, slot free again for a booking without
   const card = appointmentOf(page, bookedName);
   await expect(card).toBeVisible();
 
-  await ux.click(card.getByRole("button", { name: `More actions for ${bookedName}` }), "More actions");
+  const actions = await openAppointment(page, bookedName, ux);
+  await ux.click(actions.getByRole("button", { name: `More actions for ${bookedName}` }), "More actions");
   await ux.click(page.getByRole("menuitem", { name: "Cancel appointment" }), "Cancel appointment");
   const dialog = page.getByRole("alertdialog", { name: "Cancel this appointment?" });
   await expect(dialog).toBeVisible();

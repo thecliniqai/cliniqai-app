@@ -33,6 +33,7 @@ export function TopBar({
   backParent,
   showHomeMark,
   sticky,
+  hiddenOnPhone = false,
   onOpenPalette,
   paletteOpen,
   clinicName,
@@ -50,6 +51,8 @@ export function TopBar({
   showHomeMark: boolean;
   /** False in focus mode: the consult's own workspace header sticks instead (as in v1). */
   sticky: boolean;
+  /** CLQ-34: the screen draws its own head below 768 px (the phone Schedule). */
+  hiddenOnPhone?: boolean;
   onOpenPalette: () => void;
   paletteOpen: boolean;
   clinicName: string;
@@ -64,6 +67,7 @@ export function TopBar({
       className={cn(
         "z-30 flex min-h-[calc(var(--spacing-bar)+env(safe-area-inset-top,0px))] shrink-0 items-center gap-2 border-b border-border bg-surface pt-safe pr-2 pl-4",
         sticky ? "sticky top-0" : "relative",
+        hiddenOnPhone && "max-md:hidden",
       )}
     >
       {showBack && <BackButton getStack={getBackStack} parent={backParent} className={cn(!backAlways && "xl:hidden")} />}
