@@ -30,6 +30,19 @@
 #                               backup.yml uploads it in the `backup-evidence` artifact. With GITHUB_STEP_SUMMARY set,
 #                               the same digest is appended to the job summary. Both are records the R2 token cannot
 #                               write; a restore passes the digest as `ops/restore-drill/run.sh --expect-sha256`.
+#   BACKUP_TARGET               s3 (default; local stand-in and staging R2) | gcs (production only, and production must
+#                               use it: PO decision D6 2026-12-21, Google Cloud Storage asia-south1). gcs uploads with
+#                               ops/backup/gcs-upload.mjs as the Cloud Run job's own service account (metadata server
+#                               token; no key anywhere) and needs none of the BACKUP_S3_* variables.
+#   BACKUP_GCS_BUCKET           gcs: the backup bucket (in the separate backup GCP project)
+#   OPS_NATIVE_TOOLS=1          run psql, pg_dump and the AWS CLI from the image instead of Docker (the production Cloud
+#                               Run job, ops/backup/production/Dockerfile: Cloud Run has no Docker). The database dump
+#                               then runs the Supabase CLI's own pg_dump script (`db dump --dry-run`) with the image's
+#                               pg_dump 17, so the archive holds exactly what the Docker path writes.
+#   SUPABASE_BIN                optional path to the Supabase CLI binary (the image's pinned copy)
+#
+# Production runs only inside Google Cloud (ops/backup/production/entrypoint.sh), never on a GitHub-hosted runner:
+# this repository and its Actions logs are public (PO-23(h)).
 #
 # Exit codes: 0 ok; 2 configuration refused; 3 backup uploaded but the job runner is stale (dead-man, R-41); 64 forced
 # failure; any other non-zero = a failed step (a best-effort `failed` ops.backup_runs row is written first).
@@ -97,19 +110,41 @@ esac
 db_host="$(url_host "$DB_URL")"
 [[ -n "$db_host" ]] || refuse "DB_URL has no host"
 
-[[ -n "${BACKUP_S3_BUCKET:-}" ]] || refuse "BACKUP_S3_BUCKET is not set"
-[[ "$BACKUP_S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || refuse "BACKUP_S3_BUCKET is not a valid bucket name"
+BACKUP_TARGET="${BACKUP_TARGET:-s3}"
+case "$BACKUP_TARGET" in
+  s3 | gcs) ;;
+  *) refuse "BACKUP_TARGET must be s3 or gcs" ;;
+esac
+# D6 (2026-12-21): production archives go to Google Cloud Storage only; the GCS path is production's only.
+if [[ "$BACKUP_ENV" == "production" && "$BACKUP_TARGET" != "gcs" ]]; then
+  refuse "BACKUP_TARGET must be gcs when BACKUP_ENV=production (decision D6: Google Cloud Storage asia-south1)"
+fi
+if [[ "$BACKUP_TARGET" == "gcs" && "$BACKUP_ENV" != "production" ]]; then
+  refuse "BACKUP_TARGET=gcs is for BACKUP_ENV=production only"
+fi
+
+if [[ "$BACKUP_TARGET" == "s3" ]]; then
+  [[ -n "${BACKUP_S3_BUCKET:-}" ]] || refuse "BACKUP_S3_BUCKET is not set"
+  [[ "$BACKUP_S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || refuse "BACKUP_S3_BUCKET is not a valid bucket name"
+else
+  [[ -n "${BACKUP_GCS_BUCKET:-}" ]] || refuse "BACKUP_GCS_BUCKET is not set"
+  [[ "$BACKUP_GCS_BUCKET" =~ ^[a-z0-9][a-z0-9_-]{1,61}[a-z0-9]$ ]] || refuse "BACKUP_GCS_BUCKET is not a valid bucket name"
+fi
 BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-${BACKUP_ENV}/}"
 [[ "$BACKUP_S3_PREFIX" =~ ^[a-z0-9-]+/$ ]] || refuse "BACKUP_S3_PREFIX must look like <name>/"
 
-for name in BACKUP_S3_ENDPOINT BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY \
-  STORAGE_S3_ENDPOINT STORAGE_S3_REGION STORAGE_S3_KEY_ID STORAGE_S3_SECRET; do
+required=(STORAGE_S3_ENDPOINT STORAGE_S3_REGION STORAGE_S3_KEY_ID STORAGE_S3_SECRET)
+[[ "$BACKUP_TARGET" == "s3" ]] && required=(BACKUP_S3_ENDPOINT BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY "${required[@]}")
+for name in "${required[@]}"; do
   [[ -n "${!name:-}" ]] || refuse "$name is not set"
 done
-has_scheme "$BACKUP_S3_ENDPOINT" || refuse "BACKUP_S3_ENDPOINT must be a URL"
 has_scheme "$STORAGE_S3_ENDPOINT" || refuse "STORAGE_S3_ENDPOINT must be a URL"
-target_host="$(url_host "$BACKUP_S3_ENDPOINT")"
 storage_host="$(url_host "$STORAGE_S3_ENDPOINT")"
+target_host=""
+if [[ "$BACKUP_TARGET" == "s3" ]]; then
+  has_scheme "$BACKUP_S3_ENDPOINT" || refuse "BACKUP_S3_ENDPOINT must be a URL"
+  target_host="$(url_host "$BACKUP_S3_ENDPOINT")"
+fi
 
 if [[ "$BACKUP_ENV" == "local" ]]; then
   is_local_host "$db_host" && [[ "$db_host" != "host.docker.internal" ]] || refuse "DB_URL must point at a loopback host when BACKUP_ENV=local"
@@ -118,8 +153,10 @@ if [[ "$BACKUP_ENV" == "local" ]]; then
   BACKUP_S3_REGION="${BACKUP_S3_REGION:-$STORAGE_S3_REGION}"
 else
   is_local_host "$db_host" && refuse "DB_URL must not point at a loopback host when BACKUP_ENV=$BACKUP_ENV"
-  [[ "$BACKUP_S3_ENDPOINT" =~ ^https:// ]] || refuse "BACKUP_S3_ENDPOINT must be https when BACKUP_ENV=$BACKUP_ENV"
-  is_local_host "$target_host" && refuse "BACKUP_S3_ENDPOINT must not point at a loopback host when BACKUP_ENV=$BACKUP_ENV"
+  if [[ "$BACKUP_TARGET" == "s3" ]]; then
+    [[ "$BACKUP_S3_ENDPOINT" =~ ^https:// ]] || refuse "BACKUP_S3_ENDPOINT must be https when BACKUP_ENV=$BACKUP_ENV"
+    is_local_host "$target_host" && refuse "BACKUP_S3_ENDPOINT must not point at a loopback host when BACKUP_ENV=$BACKUP_ENV"
+  fi
   [[ "$STORAGE_S3_ENDPOINT" =~ ^https:// ]] || refuse "STORAGE_S3_ENDPOINT must be https when BACKUP_ENV=$BACKUP_ENV"
   is_local_host "$storage_host" && refuse "STORAGE_S3_ENDPOINT must not point at a loopback host when BACKUP_ENV=$BACKUP_ENV"
   [[ "$target_host" != "$storage_host" ]] || refuse "BACKUP_S3_ENDPOINT must not be the source project's Storage endpoint"
@@ -136,7 +173,9 @@ done
 [[ ${#recipients[@]} -ge 2 ]] || refuse "BACKUP_AGE_RECIPIENTS needs at least 2 distinct age1... recipients (primary + break-glass)"
 
 if [[ "$MODE" == "check" ]]; then
-  echo "backup: configuration ok (env=$BACKUP_ENV, recipients=${#recipients[@]}, prefix=$BACKUP_S3_PREFIX)"
+  target_note=""
+  [[ "$BACKUP_TARGET" == "gcs" ]] && target_note=", target=gcs"
+  echo "backup: configuration ok (env=$BACKUP_ENV, recipients=${#recipients[@]}, prefix=$BACKUP_S3_PREFIX$target_note)"
   exit 0
 fi
 
@@ -183,15 +222,44 @@ aws_storage() {
 }
 
 supabase_cli() {
-  if [[ -x "$REPO/node_modules/.bin/supabase" ]]; then
+  if [[ -n "${SUPABASE_BIN:-}" ]]; then
+    "$SUPABASE_BIN" "$@"
+  elif [[ -x "$REPO/node_modules/.bin/supabase" ]]; then
     "$REPO/node_modules/.bin/supabase" "$@"
   else
     npx --yes "supabase@${SUPABASE_CLI_VERSION}" "$@"
   fi
 }
 
+# OPS_NATIVE_TOOLS=1 (C9, the production Cloud Run job): the CLI prints the exact pg_dump/pg_dumpall script it would
+# run in its Docker image (`--dry-run`, no connection), and the image's pg_dump 17 runs it. The script's own
+# `export PGPASSWORD=` line is dropped: the password comes from this environment (the URL carries none), so it is never
+# written to a file. Usage: dump_native -f <out> <db dump args...>
+dump_native() {
+  local out="" args=()
+  while (($#)); do
+    case "$1" in
+      -f) out="$2"; shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  [[ -n "$out" ]] || { echo "backup: dump_native needs -f" >&2; return 1; }
+  local script="$WORK/dump-script.sh"
+  # The CLI runs without PGPASSWORD (it would print it into the script); its output is filtered in the pipe, so the
+  # password is never written to any file.
+  (unset PGPASSWORD; supabase_cli db dump --db-url "$DB_URL" --dry-run "${args[@]}") 2> "$WORK/dump-cli.err" |
+    sed -n '/^#!\/usr\/bin\/env bash$/,$p' | { grep -v '^export PGPASSWORD=' || true; } > "$script.run" ||
+    { redact < "$WORK/dump-cli.err" >&2; return 1; }
+  grep -Eq '^(pg_dump|pg_dumpall) ' "$script.run" || { echo "backup: the CLI printed no dump script" >&2; return 1; }
+  bash "$script.run" > "$out" 2> "$WORK/dump-script.err" || { redact < "$WORK/dump-script.err" >&2; return 1; }
+  redact < "$WORK/dump-script.err"
+  rm -f "$script.run" "$WORK/dump-script.err"
+}
+
 dump() {
-  if [[ "$BACKUP_ENV" == "local" ]]; then
+  if [[ "${OPS_NATIVE_TOOLS:-}" == "1" ]]; then
+    dump_native "$@"
+  elif [[ "$BACKUP_ENV" == "local" ]]; then
     supabase_cli db dump --local --workdir "$SUPABASE_WORKDIR" "$@" 2>&1 | redact
   else
     # The URL carries no password in the workflow (target-guard --no-password); pgx reads PGPASSWORD (04-00, L-7).
@@ -239,7 +307,8 @@ on_exit() {
 }
 trap on_exit EXIT
 
-if [[ "$BACKUP_ENV" == "local" ]]; then
+# The native path dumps through --db-url and needs no supabase/config.toml (the Docker path's `--local` does).
+if [[ "$BACKUP_ENV" == "local" && "${OPS_NATIVE_TOOLS:-}" != "1" ]]; then
   SUPABASE_WORKDIR="${SUPABASE_WORKDIR:-$(cd "$HERE/../.." && pwd)}"
   [[ -f "$SUPABASE_WORKDIR/supabase/config.toml" ]] || { echo "backup: SUPABASE_WORKDIR has no supabase/config.toml" >&2; exit 2; }
 fi
@@ -311,7 +380,13 @@ while IFS= read -r bucket; do
   fi
   mkdir -p "$STAGE/storage/$bucket"
   # stdin from /dev/null: the containerised CLI must not swallow the rest of the bucket list this loop reads.
-  aws_storage s3 sync "s3://$bucket" "$STAGE/storage/$bucket" --only-show-errors < /dev/null 2>&1 | redact
+  if [[ "$BACKUP_TARGET" == "gcs" ]]; then
+    # Production: sync errors name object keys (tenant/patient ids); they stay out of the logs, only a code is logged.
+    aws_storage s3 sync "s3://$bucket" "$STAGE/storage/$bucket" --only-show-errors < /dev/null > "$WORK/sync.err" 2>&1 ||
+      { log "backup.storage_sync_failed (object names withheld)"; exit 1; }
+  else
+    aws_storage s3 sync "s3://$bucket" "$STAGE/storage/$bucket" --only-show-errors < /dev/null 2>&1 | redact
+  fi
 done < "$WORK/buckets.txt"
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -397,7 +472,13 @@ log "backup.encrypted age_header=ok bytes=$ARCHIVE_BYTES sha256=$ARCHIVE_SHA"
 # ---------------------------------------------------------------------------------------------------------------------
 STEP=upload
 KEY="${BACKUP_S3_PREFIX}${NAME}"
-aws_target s3 cp "$ARCHIVE" "s3://$BACKUP_S3_BUCKET/$KEY" --only-show-errors < /dev/null 2>&1 | redact
+if [[ "$BACKUP_TARGET" == "gcs" ]]; then
+  # C9: create-only upload as the job's service account (no overwrite: ifGenerationMatch=0; the bucket's retention
+  # policy also forbids replacing or deleting it), then GCS's MD5 and size are compared with the local file.
+  node "$HERE/gcs-upload.mjs" --bucket "$BACKUP_GCS_BUCKET" --key "$KEY" --file "$ARCHIVE" < /dev/null 2>&1 | redact
+else
+  aws_target s3 cp "$ARCHIVE" "s3://$BACKUP_S3_BUCKET/$KEY" --only-show-errors < /dev/null 2>&1 | redact
+fi
 log "backup.uploaded key=$KEY"
 
 # 04-07c (M-BACKUPAUTH): the digest outside the bucket, where the restore reads it (--expect-sha256).

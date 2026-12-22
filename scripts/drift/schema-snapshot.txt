@@ -2368,6 +2368,7 @@ function ops.auth_events_count_insert() returns trigger lang=plpgsql security_de
 function ops.auth_events_count_truncate() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=2fc48f3f66335bd2cb9139b5e9436468
 function ops.auth_events_user_daily_cap() returns integer lang=sql security_definer=f volatility=i config=search_path="" body_md5=a3825ea8ad3dc94e081594f1c64d061f
 function ops.backfill_delivery_jobs() returns integer lang=plpgsql security_definer=t volatility=v config=lock_timeout=2s,search_path="" body_md5=ef4f996cd2cb1cc86acedcd710f1a30b
+function ops.backup_freshness(p_environment text) returns TABLE(status text, started_at timestamp with time zone, finished_at timestamp with time zone, age_seconds bigint) lang=sql security_definer=t volatility=s config=search_path="" body_md5=b50856321a610194a08f8c5fd89bc20d
 function ops.backup_runner_stale() returns boolean lang=sql security_definer=f volatility=s config=search_path="" body_md5=0131a43cf8b3b30d276ccfaea51c7b94
 function ops.cleanup() returns jsonb lang=plpgsql security_definer=t volatility=v config=lock_timeout=5s,search_path="" body_md5=467c47ebe492af07ab03eefb5229c7e1
 function ops.communication_queue_apply_early_dlr() returns trigger lang=plpgsql security_definer=t volatility=v config=search_path="" body_md5=b95506dc9d65cfb02c46ce95260b7dbd

@@ -21,6 +21,14 @@ if [[ -z "${PSQL_DB_URL:-}" ]]; then
   exit 2
 fi
 
+# C9 (production backup in a Cloud Run job, which has no Docker): OPS_NATIVE_TOOLS=1 runs the image's own psql 17
+# (ops/backup/production/Dockerfile), as the container would: the URL there carries no password (target-guard
+# --no-password; the password comes as PGPASSWORD), so psql's argv holds no secret.
+if [[ "${OPS_NATIVE_TOOLS:-}" == "1" ]]; then
+  export PGCONNECT_TIMEOUT=15
+  exec psql "$PSQL_DB_URL" "$@"
+fi
+
 loopback_to_docker_host() {
   local url="$1"
   url="${url/@127.0.0.1:/@host.docker.internal:}"

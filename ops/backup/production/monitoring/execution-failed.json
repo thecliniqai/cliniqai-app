@@ -1,0 +1,24 @@
+{
+  "displayName": "clinicOS production backup: a run failed",
+  "documentation": {
+    "content": "A run of the Cloud Run job __JOB__ (production backup, FT-02) failed, timed out or was the FORCE_FAIL drill. Open Cloud Run > Jobs > __JOB__ > the failed execution > Logs and read the `backup.*` lines (they never hold a URL, key or password). Runbook: docs/runbooks/backup-restore.md section 12 (production on Google Cloud).",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "__JOB__ execution failed",
+      "conditionThreshold": {
+        "filter": "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"__JOB__\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\" AND metric.labels.result = \"failed\"",
+        "aggregations": [{ "alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_SUM" }],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "86400s" },
+  "notificationChannels": ["__CHANNEL__"],
+  "severity": "CRITICAL"
+}

@@ -1,14 +1,15 @@
 /**
- * Environments plan C8 / C5: the production readiness check fails on the security.txt placeholder, on the backup-gate
- * hook still in place, on a real-looking id committed into the bootstrap SQL, and on an unhealthy or schema-behind
- * production app; the backup-gate hook warns on every non-first migration. No network (fetch is a fake).
+ * Environments plan C8 / C5 / C9: the production readiness check fails on the security.txt placeholder, on a
+ * production.yml that does not run the enforcing fresh-backup gate, on a real-looking id committed into the bootstrap
+ * SQL, and on an unhealthy or schema-behind production app. No network (fetch is a fake). The gate itself:
+ * tests/ci/backup-gate.spec.ts.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BOOTSTRAP_SQL, liveChecks, parseArgs, repoChecks } from "@/scripts/prod/check-readiness.mjs";
-import { BACKUP_GATE_IMPLEMENTED, backupGateLines } from "@/scripts/prod/backup-gate.mjs";
+import { BOOTSTRAP_SQL, PRODUCTION_WORKFLOW, liveChecks, parseArgs, repoChecks } from "@/scripts/prod/check-readiness.mjs";
+import { BACKUP_GATE_IMPLEMENTED } from "@/scripts/prod/backup-gate.mjs";
 
 function repo(files: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "readiness-"));
@@ -21,16 +22,32 @@ function repo(files: Record<string, string>): string {
 const READY_SEC = "# comment mentions REPLACE-ME\nContact: mailto:security@clinic.example.test\nExpires: 2027-06-30T00:00:00.000Z\n";
 // A synthetic bootstrap file with the same placeholders as the committed one.
 const SQL = "insert into public.platform_admins (user_id, granted_by) values ('<admin-user-uuid>', null);\nselect platform.create_plan_price('standard', 'flat_recurring', 149900, 1800, false, '<live plan id>', '<effective-from>');\n";
+// The enforcing gate step as production.yml writes it (the plan job's --advisory step alone is not enough).
+const WORKFLOW = "      - name: Fresh-backup gate\n        run: node scripts/prod/backup-gate.mjs\n";
 const byId = (checks: { id: string; ok: boolean }[]) => Object.fromEntries(checks.map((c) => [c.id, c.ok]));
 
 describe("production readiness: repository checks", () => {
-  it("the committed repository is not ready: security.txt placeholders and the backup-gate hook", () => {
-    expect(byId(repoChecks())).toEqual({ "security-txt": false, "backup-gate": BACKUP_GATE_IMPLEMENTED, "bootstrap-sql": true });
-    expect(BACKUP_GATE_IMPLEMENTED).toBe(false);
+  it("the committed repository: the backup gate is built and wired (C9); security.txt still holds placeholders", () => {
+    expect(BACKUP_GATE_IMPLEMENTED).toBe(true);
+    expect(byId(repoChecks())).toEqual({ "security-txt": false, "backup-gate": true, "bootstrap-sql": true });
+  });
+
+  it.each([
+    ["the advisory step only", WORKFLOW.replace("backup-gate.mjs", "backup-gate.mjs --advisory")],
+    ["the BACKUP-GATE-TODO marker", `${WORKFLOW}      # BACKUP-GATE-TODO\n`],
+    ["no gate step", "      - run: echo migrate\n"],
+  ])("fails the backup-gate check when production.yml has %s", (_label, workflow) => {
+    const root = repo({ "public/.well-known/security.txt": READY_SEC, [BOOTSTRAP_SQL]: SQL, [PRODUCTION_WORKFLOW]: workflow });
+    expect(byId(repoChecks({ root, backupGateImplemented: true }))["backup-gate"]).toBe(false);
+  });
+
+  it("fails the backup-gate check while the gate is not built, even when the step is wired", () => {
+    const root = repo({ "public/.well-known/security.txt": READY_SEC, [BOOTSTRAP_SQL]: SQL, [PRODUCTION_WORKFLOW]: WORKFLOW });
+    expect(byId(repoChecks({ root, backupGateImplemented: false }))["backup-gate"]).toBe(false);
   });
 
   it("passes once the contact is filled (comments may mention the placeholder) and the gate is built", () => {
-    const root = repo({ "public/.well-known/security.txt": READY_SEC, [BOOTSTRAP_SQL]: SQL });
+    const root = repo({ "public/.well-known/security.txt": READY_SEC, [BOOTSTRAP_SQL]: SQL, [PRODUCTION_WORKFLOW]: WORKFLOW });
     expect(byId(repoChecks({ root, backupGateImplemented: true }))).toEqual({ "security-txt": true, "backup-gate": true, "bootstrap-sql": true });
   });
 
@@ -43,7 +60,7 @@ describe("production readiness: repository checks", () => {
   });
 
   it("fails when a file is missing", () => {
-    expect(byId(repoChecks({ root: repo({}), backupGateImplemented: true }))).toEqual({ "security-txt": false, "backup-gate": true, "bootstrap-sql": false });
+    expect(byId(repoChecks({ root: repo({}), backupGateImplemented: true }))).toEqual({ "security-txt": false, "backup-gate": false, "bootstrap-sql": false });
   });
 });
 
@@ -77,12 +94,5 @@ describe("production readiness: live checks", () => {
     expect(parseArgs([])).toEqual({ origin: null });
     expect(parseArgs(["--origin", "https://app.clinic.example.test"])).toEqual({ origin: "https://app.clinic.example.test" });
     for (const bad of [["--origin", "http://app.clinic.example.test"], ["--origin", "https://app.clinic.example.test/"], ["--origin"], ["--x", "y"]]) expect(parseArgs(bad)).toBeNull();
-  });
-});
-
-describe("backup-gate hook (BACKUP-GATE-TODO)", () => {
-  it("warns on every migration of a non-empty database and only notes the first run", () => {
-    expect(backupGateLines(false)[0]).toMatch(/^::warning title=No fresh-backup gate \(BACKUP-GATE-TODO\)::.*WITHOUT a proven fresh dump/);
-    expect(backupGateLines(true)).toEqual(["backup-gate: first run on an empty database: nothing to back up (BACKUP-GATE-TODO)"]);
   });
 });

@@ -1,0 +1,22 @@
+{
+  "displayName": "clinicOS production backup: no successful run in 14 hours",
+  "documentation": {
+    "content": "The Cloud Run job __JOB__ (production backup, FT-02, scheduled 02:00 and 14:00 IST) has not completed a successful execution for 14 hours: the scheduler is paused or failing, or every run fails. Check Cloud Scheduler > clinicos-backup-twice-daily (last run, status), then Cloud Run > Jobs > __JOB__ > Executions. Runbook: docs/runbooks/backup-restore.md section 12 (production on Google Cloud). The app's own backup_stale alert (13 h, ops.backup_runs) reports the same condition from inside the database.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "__JOB__ has no succeeded execution for 14 h",
+      "conditionAbsent": {
+        "filter": "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"__JOB__\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\" AND metric.labels.result = \"succeeded\"",
+        "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_SUM" }],
+        "duration": "50400s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "86400s" },
+  "notificationChannels": ["__CHANNEL__"],
+  "severity": "CRITICAL"
+}
