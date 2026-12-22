@@ -37,6 +37,7 @@ import {
   type WatchDeps,
 } from "@/lib/pwa/session-status";
 import { onAppErrorCode, onLocked, resetLockForTests } from "@/lib/pwa/lock";
+import { hardSignOut } from "@/lib/auth/hard-sign-out";
 import { noteAppError, startSkewGuard } from "@/lib/pwa/skew";
 import { getUpdateState, resetUpdateStateForTests } from "@/lib/pwa/update";
 
@@ -483,6 +484,31 @@ describe("onLocked (D-8: the session is kept)", () => {
     await onLocked("/billing/locked/staff", deps);
     await onLocked("/billing/locked/staff", deps);
     expect(order).toEqual(["conceal", "replace /billing/locked/staff"]);
+  });
+
+  it("a lock answer during this tab's sign-out does not navigate: the open POST /auth/signout is not aborted", async () => {
+    const order: string[] = [];
+    let release!: (r: Response) => void;
+    const signOut = hardSignOut("user", {
+      runCleanups: async () => undefined,
+      announce: () => undefined,
+      fetch: () => new Promise<Response>((resolve) => (release = resolve)),
+      signOutLocally: async () => true,
+      expireAuthCookies: () => undefined,
+      conceal: () => undefined,
+      purge: async () => ({ failed: [] }),
+      replace: (url) => order.push(`signout replace ${url}`),
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await onLocked("/billing/locked", {
+      conceal: () => order.push("conceal"),
+      runCleanups: async () => void order.push("cleanups"),
+      replace: (url) => order.push(`replace ${url}`),
+    });
+    expect(order).toEqual([]);
+    release(Response.json({ scope: "local", revoked: true }, { status: 200 }));
+    await signOut;
+    expect(order).toEqual(["signout replace /login"]);
   });
 
   it("onAppErrorCode: SUBSCRIPTION_LOCKED → a status check; UNAUTHENTICATED → expired sign-out; others untouched", () => {
