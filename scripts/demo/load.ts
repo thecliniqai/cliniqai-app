@@ -105,6 +105,16 @@ async function rpc<T = Record<string, unknown>>(client: SupabaseClient, fn: stri
   }
 }
 
+/** An idempotent direct update (same values every time): a cancelled one is sent again, like rpc(). */
+async function retryUpdate(label: string, send: () => PromiseLike<{ error: { code?: string; message: string } | null }>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const { error } = await send();
+    if (!error) return;
+    if (!RETRYABLE.has(error.code ?? "") || attempt >= RPC_ATTEMPTS) throw new Error(`${label} failed: ${error.message}`);
+    await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+  }
+}
+
 async function insertAll(admin: SupabaseClient, table: string, rows: Record<string, unknown>[], size = 500): Promise<void> {
   for (const part of chunks(rows, size)) {
     const { error } = await admin.from(table).insert(part);
@@ -325,8 +335,9 @@ async function registerPatients(ctx: Ctx): Promise<void> {
   });
   // Registration times in the past (the command stamps now()).
   await pool(toRegister, BATCH_WIDTH, async (p) => {
-    const { error } = await ctx.admin.from("patients").update({ created_at: p.registeredAt }).eq("tenant_id", ctx.tenantId).eq("id", ctx.patientIds.get(p.key)!);
-    if (error) throw new Error(`back-dating a registration failed: ${error.message}`);
+    await retryUpdate("back-dating a registration", () =>
+      ctx.admin.from("patients").update({ created_at: p.registeredAt }).eq("tenant_id", ctx.tenantId).eq("id", ctx.patientIds.get(p.key)!),
+    );
   });
   ctx.log(`${ctx.plan.clinic.key}: ${toRegister.length} patients registered`);
 }
@@ -484,8 +495,7 @@ async function seedHistory(ctx: Ctx): Promise<void> {
       ["invoice_items", { created_at: at }, "invoice_id"],
       ["payments", { recorded_at: later }, "invoice_id"],
     ] as const) {
-      const { error } = await ctx.admin.from(table).update(patch).eq("tenant_id", tenantId).eq(col, paid.invoice_id);
-      if (error) throw new Error(`back-dating ${table} failed: ${error.message}`);
+      await retryUpdate(`back-dating ${table}`, () => ctx.admin.from(table).update(patch).eq("tenant_id", tenantId).eq(col, paid.invoice_id));
     }
   });
   ctx.log(`${plan.clinic.key}: history signed and billed`);
