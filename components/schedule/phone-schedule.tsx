@@ -9,6 +9,7 @@ import { BrandMark } from "@/components/brand/brand-mark";
 import { StatusChip } from "@/components/clinical/status-chip";
 import { OPEN_PALETTE_EVENT } from "@/components/shell/app-shell";
 import { LiveBadge } from "@/components/shell/live-badge";
+import { useMissedCount } from "./use-missed-count";
 import { clearTotpPromptFlag, useTotpPromptFlagged } from "@/components/shell/totp-prompt";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -66,7 +67,6 @@ export interface PhoneScheduleProps {
   timelineDays: DayInput[];
   bookHref: (doctorId: string | null, date: string, time: string) => string;
   dayHref: (date: string) => string;
-  missedReminders?: number;
   onOpenWaitlist: () => void;
   onOpenBlock: () => void;
 }
@@ -120,7 +120,7 @@ interface ListDay {
  * floats above the tab bar; Today shows when another day is shown. Every rule, command and permission is the calendar's own.
  */
 export function PhoneSchedule(props: PhoneScheduleProps) {
-  const { tenantId, userId, roles, defaultDoctor, data, raw, date, now, doctors, hueOf, timelineDays, bookHref, dayHref, missedReminders, onOpenWaitlist, onOpenBlock } = props;
+  const { tenantId, userId, roles, defaultDoctor, data, raw, date, now, doctors, hueOf, timelineDays, bookHref, dayHref, onOpenWaitlist, onOpenBlock } = props;
   const params = useSearchParams();
   const navigate = useScheduleNavigate();
   const [pref, savePref] = usePhonePref(userId);
@@ -276,6 +276,9 @@ export function PhoneSchedule(props: PhoneScheduleProps) {
   bookParams.set("book", "1");
   bookParams.set("date", date);
   if (shownDoctors.length === 1) bookParams.set("doctor", shownDoctors[0]!);
+  // The Missed reminders count is read the first time the menu opens (never with the page), then kept: the dot then reflects it as well.
+  const [menuOpened, setMenuOpened] = useState(false);
+  const missedReminders = useMissedCount(tenantId, menuOpened);
   const attention = (missedReminders ?? 0) > 0 || totpDue;
 
   return (
@@ -310,7 +313,7 @@ export function PhoneSchedule(props: PhoneScheduleProps) {
           >
             <Search aria-hidden="true" className="size-5.5" />
           </button>
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={(open) => open && setMenuOpened(true)}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
@@ -655,7 +658,7 @@ function ListRow({ a, hue, onOpen }: { a: ScheduleAppointment; hue: string; onOp
         <span className="flex min-w-0 items-center gap-1.5 text-body-sm text-fg-secondary">
           <span
             aria-hidden="true"
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded-pill border-2 bg-surface text-[0.5625rem] font-bold text-fg"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-pill border-2 bg-surface text-caption leading-none font-bold text-fg"
             style={{ borderColor: hue }}
           >
             {initialsOf(a.doctorName)}

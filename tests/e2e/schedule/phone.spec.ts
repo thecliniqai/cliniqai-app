@@ -277,7 +277,8 @@ test("@golden Book floats above the tab bar and opens the booking sheet; the ⋯
   await expect(menu.getByRole("menuitem", { name: "Go to date" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Waitlist (0)" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Block time" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: /^Missed reminders/ })).toBeVisible();
+  // The count is read when the menu opens (not with the page): none in this clinic.
+  await expect(menu.getByRole("menuitem", { name: /^Missed reminders/ })).toHaveText("Missed reminders (0)");
   await expect(menu.getByRole("menuitem", { name: "Set up two-step sign-in" })).toBeVisible();
   await menu.getByRole("menuitem", { name: "Go to date" }).click();
   const goTo = page.getByRole("dialog", { name: "Go to date" });

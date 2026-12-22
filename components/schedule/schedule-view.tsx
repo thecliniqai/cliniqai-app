@@ -71,11 +71,9 @@ export interface ScheduleViewProps {
   defaultDoctor?: string;
   /** The clinic versions of the page's read (exact: same statement). */
   versions?: Versions;
-  /** CLQ-34: the coming appointments whose reminder was not sent (the phone menu's count); absent when it could not be read. */
-  missedReminders?: number;
 }
 
-export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoctor, versions, missedReminders }: ScheduleViewProps) {
+export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoctor, versions }: ScheduleViewProps) {
   const params = useSearchParams();
   const wide = useWide();
   const navigate = useScheduleNavigate();
@@ -202,7 +200,6 @@ export function ScheduleView({ tenantId, roles, userId, initialDate, defaultDoct
           timelineDays={days}
           bookHref={bookHref}
           dayHref={dayHref}
-          missedReminders={missedReminders}
           onOpenWaitlist={() => setWaitlistOpen(true)}
           onOpenBlock={() => setBlockOpen(true)}
         />

@@ -120,7 +120,7 @@ export function PhoneStrip({ date, today, counts, expanded, onExpandedChange, on
               className="relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
             >
               {expanded && day.endsWith("-01") && (
-                <span aria-hidden="true" className="absolute top-0 text-[0.625rem] leading-3 font-semibold text-accent-fg">
+                <span aria-hidden="true" className="absolute top-0 text-caption leading-3 font-semibold text-accent-fg">
                   {MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}
                 </span>
               )}

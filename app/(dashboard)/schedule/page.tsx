@@ -5,7 +5,6 @@ import { hasRole } from "@/lib/permissions";
 import { redirectIfTenantLocked, withPageAuth } from "@/lib/auth/page";
 import { DEFAULT_CLINIC_TZ, isYmd, resolveTimeZone, todayInTz } from "@/lib/datetime";
 import { getScheduleRange } from "@/features/schedule/queries";
-import { listMissedReminders } from "@/features/schedule/missed-reminders";
 import { rangeOfDate, rangeVersions } from "@/features/schedule/range";
 import { rangeOfMonth } from "@/features/schedule/calendar";
 import { ScheduleView } from "@/components/schedule/schedule-view";
@@ -42,8 +41,6 @@ async function SchedulePage(props: { searchParams: Promise<{ date?: string; view
   const withSlots = !month;
   let date = asked ?? todayInTz(DEFAULT_CLINIC_TZ);
   let range = rangeOf(date);
-  // CLQ-34: the phone menu's Missed reminders count, read alongside the range (the same permission; a failed read shows no count).
-  const missedRead = listMissedReminders(ctx).catch(() => ({ ok: false as const }));
   let result = await getScheduleRange(ctx, { ...range, withSlots });
   if (result.ok && !asked) {
     date = todayInTz(resolveTimeZone(result.range.zone));
@@ -54,7 +51,6 @@ async function SchedulePage(props: { searchParams: Promise<{ date?: string; view
     }
   }
   if (!result.ok) throw new Error("The schedule could not be loaded.");
-  const missed = await missedRead;
 
   const queryClient = createRequestQueryClient();
   queryClient.setQueryData(queryKeys.scheduleRange(ctx.tenantId, range.from, range.to, withSlots), result.range);
@@ -68,7 +64,6 @@ async function SchedulePage(props: { searchParams: Promise<{ date?: string; view
         // CLQ-19 (D2): anyone who holds the doctor role opens on their own schedule.
         defaultDoctor={hasRole(ctx.roles, "doctor") ? ctx.userId : undefined}
         versions={rangeVersions(result.range) ?? undefined}
-        missedReminders={missed.ok ? missed.items.length : undefined}
       />
     </HydrationBoundary>
   );
