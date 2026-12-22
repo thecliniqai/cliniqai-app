@@ -325,14 +325,24 @@ export interface FollowSignOutDeps {
   replace: (url: string) => void;
 }
 
-/** Another tab signed this device out: drop this tab's state and leave for `/login` (PwaRuntime calls it). */
+/**
+ * Another tab signed this device out: drop this tab's state and leave for `/login` (PwaRuntime calls it).
+ *
+ * Never while this tab runs its own `hardSignOut()` (flaky M-TABS, CI run 51114021405): a sign-out signal can reach the
+ * signing-out tab too (another tab's own exit, e.g. its idle timer or session check firing at the same moment), and leaving
+ * then aborts this tab's `POST /auth/signout` before the server has revoked the session or deleted the cookies: the device
+ * sat on `/login` still holding a live session. The running sign-out hides the page, purges and leaves by itself once its
+ * server call (or the local fallback) has ended the session; a sign-out of this tab that starts while this one runs
+ * navigates by itself too, so this one does not cut it short either.
+ */
 export async function followSignOutElsewhere(
   deps: FollowSignOutDeps = { runCleanups: () => runCleanups("signout"), purge: () => purgeDeviceState(), replace: (url) => window.location.replace(url) },
 ): Promise<void> {
+  if (current) return current.promise;
   try {
     await within(() => deps.runCleanups(), CLEANUP_BUDGET_MS);
     await within(() => deps.purge(), PURGE_TIMEOUT_MS);
   } finally {
-    deps.replace(SIGN_OUT_TARGET);
+    if (!current) deps.replace(SIGN_OUT_TARGET);
   }
 }
