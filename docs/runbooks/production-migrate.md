@@ -47,9 +47,9 @@ The read-only role does not exist on a new project, so the first run is differen
 2. Approve `production`. `migrate` first checks the database is a new, empty project (no table in `public`, no
    applied migration) and refuses otherwise; then it applies every migration.
 3. In the production SQL editor, run block 4 of `docs/runbooks/production-bootstrap.sql` (read-only role, its
-   migration-history grant and its backup-freshness grant), set the role's password, and store `PRODUCTION_DB_URL_RO`
-   (Session pooler, user `clinicos_drift_ro.<ref>`) in Environment `production-readonly` **and** in Environment
-   `production` (the `migrate` job reads the backup record with it, §5).
+   migration-history grant; the backup-freshness grant only once migration 000214 is applied), set the role's
+   password, and store `PRODUCTION_DB_URL_RO` (Session pooler, user `clinicos_drift_ro.<ref>`) in Environment
+   `production-readonly`.
 4. Every later run leaves `first_run` unticked.
 5. If the first run fails midway (some migrations applied), a re-run with `first_run` is refused (the database is no
    longer empty). Do step 3 (read-only role, `PRODUCTION_DB_URL_RO`), then run `migrate` without `first_run`: `plan`
@@ -60,10 +60,13 @@ The read-only role does not exist on a new project, so the first run is differen
 FT-02 asks for a fresh dump before every production migration. Production backups run in Google Cloud (D6,
 2026-12-21: Cloud Run job `clinicos-backup` in the separate backup project, archives in Cloud Storage `asia-south1`;
 `docs/runbooks/backup-restore.md` §12), twice a day at 02:00 and 14:00 IST. The `migrate` job cannot reach Google Cloud,
-so it checks the record the backup job writes into production: `scripts/prod/backup-gate.mjs` reads
-`ops.backup_freshness('production')` with the read-only role (`PRODUCTION_DB_URL_RO`, in Environment `production` too)
-and **stops the migration** unless the newest production backup is `ok` and started less than **2 hours** ago. The
-`plan` job shows the same verdict as a warning before you approve. Skipped on the first run (empty database).
+so it checks the record the backup job writes into production: `scripts/prod/backup-gate.mjs` reads the newest
+production row of `ops.backup_runs` in a read-only transaction with the owner URL the approved job already holds
+(`PRODUCTION_DB_URL`; the URL is never printed) and **stops the migration** unless that backup is `ok` and started less
+than **2 hours** ago. It reads the table itself, so it works before migration 000214 is applied. There is no bypass.
+The `plan` job shows the same verdict as a warning before you approve, read with the read-only role through
+`ops.backup_freshness` (000214); until 000214 is applied (and its grant run, bootstrap block 4) that warning says the
+function is missing, which is expected. Skipped on the first run (empty database).
 
 **How to get a fresh backup before a migration.** If the last scheduled run (02:00 or 14:00 IST) is less than 2 hours
 old, nothing to do. Otherwise, before you start the workflow (or after `plan` warns), open Cloud Shell in the backup
@@ -75,9 +78,7 @@ gcloud run jobs execute clinicos-backup --region asia-south1 --wait
 
 Then start (or re-run) the workflow and approve within 2 hours.
 
-**Order (C9):** the gate needs `ops.backup_freshness` (migration 000214). Production's first run (§4) must be made from
-a `main` that already contains 000214, otherwise the next run's gate cannot read the record and stops (exit 2). The gate
-trusts the `ops.backup_runs` row; only the backup job and the owner URL (reviewed `migrate` job) can write it. If the gate fails anyway, its message says why: no
+The gate trusts the `ops.backup_runs` row; only the backup job and the owner URL (reviewed `migrate` job) can write it. If the gate fails anyway, its message says why: no
 backup recorded, the newest one failed (see the alert e-mail and §12.3 of the backup runbook), or too old.
 
 ## 6. Reference data

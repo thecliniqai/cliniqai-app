@@ -130,12 +130,13 @@ jobs:
           else
             echo "not a first run: the plan job read the history with the read-only role"
           fi
-      # C9 (FT-02, decision D6): the newest production row of ops.backup_runs must be ok and younger than 2 h, read with
-      # the read-only role (PRODUCTION_DB_URL_RO, also set in Environment `production`) through ops.backup_freshness.
-      # The backup itself runs in Google Cloud, never here; skipped on the first run (empty database).
+      # C9 (FT-02, decision D6): the newest production row of ops.backup_runs must be ok and younger than 2 h, read in a
+      # read-only transaction with the owner URL this approved job already holds, straight from the table (no dependency
+      # on migration 000214, which may be among the migrations below). The backup itself runs in Google Cloud, never
+      # here; skipped on the first run (empty database). No bypass.
       - name: Fresh-backup gate (newest production backup ok and < 2 h old)
         env:
-          PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL_RO }}
+          PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
           SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}

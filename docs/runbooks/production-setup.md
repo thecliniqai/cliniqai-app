@@ -27,7 +27,7 @@ differences in `docs/runbooks/demo.md` §6.
 
 | Environment | Protection | Secrets | Variables |
 |---|---|---|---|
-| `production` | required reviewer: you; deployment branches: **`main` only**; "Prevent self-review" off (you are the only reviewer) | `PRODUCTION_DB_URL` (owner Session pooler URL), `PRODUCTION_SECRET_KEY` (`sb_secret_…`), `PRODUCTION_DB_URL_RO` (same value as below; the fresh-backup gate reads the backup record with it; after the first run) | `PRODUCTION_ORIGIN` = `https://app.thecliniqai.com` |
+| `production` | required reviewer: you; deployment branches: **`main` only**; "Prevent self-review" off (you are the only reviewer) | `PRODUCTION_DB_URL` (owner Session pooler URL; the fresh-backup gate also reads the backup record with it), `PRODUCTION_SECRET_KEY` (`sb_secret_…`) | `PRODUCTION_ORIGIN` = `https://app.thecliniqai.com` |
 | `production-readonly` | no reviewer; deployment branches: **`main` only** | `PRODUCTION_DB_URL_RO` (user `clinicos_drift_ro.<ref>`; after the first run, `production-migrate.md` §4) | none |
 
 Branch rules for `main` (Settings → Rules): require a pull request, block force pushes and deletion, only you can merge.

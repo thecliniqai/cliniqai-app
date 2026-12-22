@@ -217,7 +217,7 @@ run on a GitHub-hosted runner. They run inside a separate Google Cloud project u
 | Secret Manager (stored in `asia-south1` only) | backup project | `clinicos-prod-backup-db-url` (owner **Session pooler** URL, port 5432, IPv4), `clinicos-prod-storage-s3-key-id`, `clinicos-prod-storage-s3-secret` (production Storage S3 key). The two `age1…` **public** keys are a plain job variable; the private keys never reach Google Cloud |
 | `ops/backup/gcs-upload.mjs` | in the job | create-only upload (`ifGenerationMatch=0`), then GCS's MD5 and size must equal the local file |
 | `ops.backup_runs` | production database | one counts-only row per run (status, key, size, duration, digest, counts; no row data, no object names) |
-| `ops.backup_freshness(text)` (migration 000214) | production database | newest run's status and age, executable by `clinicos_drift_ro` only (bootstrap SQL block 4); read by the fresh-backup gate of `production.yml` |
+| `ops.backup_freshness(text)` (migration 000214) | production database | newest run's status and age, executable by `clinicos_drift_ro` only (bootstrap SQL block 4); read by the advisory check of `production.yml`'s `plan` job (the enforcing gate in `migrate` reads `ops.backup_runs` with the owner URL) |
 
 Setup is code: `ops/backup/production/setup.sh <step>` (the PO runs it in Cloud Shell; the steps and their order are
 in the script header). Claude never holds Google Cloud credentials and never runs it.
