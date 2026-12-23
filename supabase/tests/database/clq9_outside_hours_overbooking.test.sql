@@ -440,8 +440,10 @@ select is(pg_temp.val_as('105', format($q$select pg_temp.swallow(%L) || pg_temp.
   '-SLOT_TAKEN', 'the outside-hours visit holds its time: a second booking with only the off-duty override is SLOT_TAKEN');
 select is(pg_temp.val_as('105', format('select public.register_and_book(%L, %L, null, %L, %L, 15, true, gen_random_uuid()) ->> ''visit_id''',
             'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001002', pg_temp.uid('102'), pg_temp.at(pg_temp.d(0), '10:15')),
-          format('select string_agg(is_overbooked::text, '','' order by created_at) from public.visits where doctor_id = %L and scheduled_at = %L',
-                 pg_temp.uid('102'), pg_temp.at(pg_temp.d(0), '10:15'))),
+          -- Fixture 2003 first, then the new visit. Not by created_at: both rows are written in this one transaction, so both carry
+          -- the same now() and a tie would fall back to heap order, which changes when an insert reuses free space.
+          format('select string_agg(is_overbooked::text, '','' order by (id = %L) desc, id) from public.visits where doctor_id = %L and scheduled_at = %L',
+                 pg_temp.vid('2003'), pg_temp.uid('102'), pg_temp.at(pg_temp.d(0), '10:15'))),
   'true,false', 'p_overbook into a slot held only by an overbooked visit: nobody holds it (no ''taken'' conflict, 6.4), so the new visit takes the hold and is not flagged');
 select is(pg_temp.val_as('105', format('select public.register_and_book(%L, %L, null, %L, %L, 15, true, gen_random_uuid()) ->> ''visit_id''',
             'c1960000-0000-4000-8000-00000000000a', 'c1960000-0000-4000-8000-000000001002', pg_temp.uid('102'), pg_temp.at(pg_temp.d(4), '11:00')),
