@@ -466,7 +466,7 @@ test("@golden CLQ-34: the legend's i says which appointments drag, on hover, on 
   const info = legend.getByRole("button", { name: "About moving appointments" });
   await expect(info).toBeVisible();
   // Named, and described by the sentence for screen readers whether the bubble is open or not; the sentence is no longer on screen.
-  await expect(info).toHaveAccessibleDescription(sentence);
+  await expect(info).toHaveAccessibleDescription(/Booked and confirmed appointments can be dragged; the others are locked\./);
   const bubble = page.locator("[data-legend-info-text]");
   await expect(bubble).toHaveCount(0);
 
@@ -478,12 +478,16 @@ test("@golden CLQ-34: the legend's i says which appointments drag, on hover, on 
     await expect(bubble).toHaveText(sentence);
   } else {
     await info.hover();
-    await expect(bubble).toHaveText(sentence);
+    await expect(bubble).toContainText(sentence);
+    // CLQ-38: the keyboard move hint is no longer a line under the grid; it is in the bubble and in the description.
+    await expect(page.locator("[data-calendar-keys]")).toHaveCount(0);
+    await expect(bubble).toContainText("Keyboard: focus an appointment, press M to move");
+    await expect(info).toHaveAccessibleDescription(/press M to move.*Esc to cancel/);
     await page.mouse.move(0, 0);
     await expect(bubble).toHaveCount(0);
     // Keyboard: focus opens it, Escape closes it.
     await info.focus();
-    await expect(bubble).toHaveText(sentence);
+    await expect(bubble).toContainText(sentence);
     await expect(info).toBeFocused();
   }
   await expectAxeClean(page, "[data-schedule-head]", "the head with the legend's bubble open");

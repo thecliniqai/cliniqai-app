@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -8,9 +8,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
  * A small "i" at the end of the Schedule's status legend (CLQ-34, PO): a toggletip that shows `text` on hover, on keyboard focus and on a tap (a touch
  * screen has no hover; the design system's Tooltip is hidden on coarse pointers, CD-10, so this is the Popover). The button is named by `label` and
  * described by `text`, which stays in the page for screen readers whether the bubble is open or not. Escape, a tap elsewhere, leaving it or moving focus
- * away close it.
+ * away close it. `extra` is a second line (the keyboard move hint), described to screen readers with the sentence, hidden on touch screens.
  */
-export function LegendInfo({ label, text }: { label: string; text: string }) {
+export function LegendInfo({ label, text, extra }: { label: string; text: string; extra?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const textId = useId();
   // A tap focuses the button and then clicks it: the click must not close what the focus just opened.
@@ -42,6 +42,7 @@ export function LegendInfo({ label, text }: { label: string; text: string }) {
       </PopoverTrigger>
       <span id={textId} className="sr-only">
         {text}
+        {extra && <span className="pointer-coarse:hidden"> {extra}</span>}
       </span>
       <PopoverContent
         side="top"
@@ -53,6 +54,8 @@ export function LegendInfo({ label, text }: { label: string; text: string }) {
         onCloseAutoFocus={(event) => event.preventDefault()}
       >
         <p>{text}</p>
+        {/* CLQ-38: the keyboard move hint lives here too (a mouse or keyboard thing; a touch screen has no keys). */}
+        {extra && <p className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-1 text-caption text-fg-secondary pointer-coarse:hidden" data-legend-info-keys="">{extra}</p>}
       </PopoverContent>
     </Popover>
   );
