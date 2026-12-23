@@ -16,6 +16,8 @@ import {
   type ClinicPlan,
 } from "../../scripts/demo/generate";
 import { Rng } from "../../scripts/demo/rng";
+import { FREQUENCY_PRESETS, TIMING_PRESETS } from "@/lib/clinical/rx";
+import { parseDosePattern } from "@/features/prescriptions/pdf/dose";
 
 const SEED = "clinicos-demo-v1";
 const NOW = new Date("2026-12-14T04:30:00Z"); // 10:00 IST, a Monday
@@ -111,6 +113,23 @@ describe("demo generator: the dataset", () => {
       expect(h.day < l.day).toBe(true);
       expect(h.followUp).toEqual({ date: l.day, status: "scheduled" });
     }
+  });
+
+  it("stores each medicine line as the app reads it: the frequency in dosage, the food relation in timing, the rest as the note (CLQ-40)", () => {
+    const lines = generateDemoPlans(CLINICS, SEED, NOW).flatMap((plan) =>
+      [...plan.history, ...plan.live].flatMap((v) => v.consult?.medicines ?? []),
+    );
+    expect(lines.length).toBeGreaterThan(100);
+    for (const m of lines) {
+      // The dose builder reads `dosage` as the frequency: a pattern, SOS or a "how often" phrase, never a unit dose ("1 capsule", "1 sachet in 1 L water").
+      expect(m.dosage, m.medicine_name).not.toMatch(/\b(?:tablet|capsule|sachet|ml|puffs?|apply)\b/i);
+      expect(parseDosePattern(m.dosage) !== null || (FREQUENCY_PRESETS as readonly string[]).includes(m.dosage) || /^(?:once|twice|thrice|sip)\b/i.test(m.dosage), m.dosage).toBe(true);
+      // `timing` is the food relation the builder offers, or nothing; never a frequency.
+      expect(m.timing === null || (TIMING_PRESETS as readonly string[]).includes(m.timing), `${m.medicine_name}: ${m.timing}`).toBe(true);
+    }
+    const ors = lines.find((m) => m.medicine_name === "ORS sachet");
+    expect(ors?.special_instructions).toMatch(/^1 sachet in 1 L water/);
+    expect(ors?.dosage).not.toMatch(/sachet/);
   });
 
   it("the clinic date is the IST date", () => {

@@ -724,7 +724,8 @@ export function ConsultWorkspace({
       phone: patient.phone,
       uhid: patient.uhid,
       age: identity.age,
-      allergies: patient.allergies,
+      // CLQ-40: the rail reads the same allergy state as the strip, so a save from the editor shows in both without a reload.
+      allergies,
       chronic_conditions: patient.chronic_conditions,
     },
     vitals,

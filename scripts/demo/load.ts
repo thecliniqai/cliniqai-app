@@ -566,7 +566,7 @@ async function runLiveVisit(ctx: Ctx, v: LiveVisit, now: Date): Promise<void> {
     p_tenant_id: tenantId, p_visit_id: visitId, p_patch: patch, p_expected_version: await draftVersion(ctx, visitId), p_client_request_id: randomUUID(),
   });
   await rpc(doctor, "change_prescription", {
-    p_tenant_id: tenantId, p_visit_id: visitId, p_changes: { add: c.medicines.map((m) => ({ ...m, special_instructions: null })) }, p_client_request_id: randomUUID(),
+    p_tenant_id: tenantId, p_visit_id: visitId, p_changes: { add: c.medicines }, p_client_request_id: randomUUID(),
   });
   const { error: dxErr } = await doctor.from("consultation_diagnoses").insert({
     tenant_id: tenantId, visit_id: visitId, patient_id: ctx.patientIds.get(v.patientKey), diagnosis_name: c.diagnosis, is_custom: true, is_chronic: c.isChronic,

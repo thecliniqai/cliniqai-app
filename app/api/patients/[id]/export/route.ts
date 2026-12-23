@@ -6,6 +6,7 @@ import { generateDpdpMedicalSummaryPdf } from "@/features/dpdp/pdf/generator";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { getTenantTimeZone } from "@/lib/datetime/server";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -76,7 +77,7 @@ async function handleGet(req: NextRequest, { params }: RouteContext) {
   if (format === "pdf") {
     let pdfBuffer: Buffer;
     try {
-      pdfBuffer = await generateDpdpMedicalSummaryPdf(bundle);
+      pdfBuffer = await generateDpdpMedicalSummaryPdf(bundle, await getTenantTimeZone(ctx.db, ctx.tenantId));
     } catch (err) {
       log.error({ event: "dpdp.export_pdf_render.failed", code: errorTag(err), requestId: await getRequestId() });
       return NextResponse.json({ error: "Export failed. Please try again." }, { status: 500 });

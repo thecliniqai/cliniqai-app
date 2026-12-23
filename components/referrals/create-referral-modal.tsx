@@ -17,6 +17,7 @@ import { Referral, ReferralType, ReferralUrgency, LetterheadMode } from "@/lib/d
 import { reportClientError } from "@/lib/log/client";
 import { isViewLinkFresh } from "@/lib/storage/view-link";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 export interface CreateReferralModalProps {
   patientId: string;
@@ -233,9 +234,7 @@ export function CreateReferralModal({
                     Referred To
                   </div>
                   <div className="text-sm font-bold text-fg">
-                    {createdResult.referral.referred_to_name.startsWith("Dr.")
-                      ? createdResult.referral.referred_to_name
-                      : `Dr. ${createdResult.referral.referred_to_name}`}
+                    {formatDoctorName(createdResult.referral.referred_to_name)}
                   </div>
                   <div className="text-xs text-fg-secondary mt-0.5">
                     {createdResult.referral.referred_to_specialty

@@ -91,7 +91,7 @@ export async function createReferral(
     // 3. Fetch doctor credentials from memberships
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: doctorMember } = await (supabase.from("memberships") as any)
-      .select("qualifications, medical_council_reg_no")
+      .select("full_name, qualifications, medical_council_reg_no")
       .eq("tenant_id", session.tenantId)
       .eq("user_id", session.userId)
       .maybeSingle();
@@ -238,6 +238,7 @@ export async function createReferral(
         letterhead_mode: referral.letterhead_mode,
         urgency: referral.urgency,
         sent_at: referral.sent_at,
+        timezone: clinic?.timezone ?? null,
         clinic: {
           name: clinic?.name || "Clinic",
           address: clinic?.address || null,
@@ -246,7 +247,8 @@ export async function createReferral(
           registration_number: clinic?.registration_number || null,
         },
         referring_doctor: {
-          name: "Consulting Physician",
+          // CLQ-40: the referring doctor's own name (the letter read "Dr. Consulting Physician" for everyone).
+          name: doctorMember?.full_name?.trim() || "Consulting Physician",
           qualifications: doctorMember?.qualifications || null,
           medical_council_reg_no: doctorMember?.medical_council_reg_no || null,
         },

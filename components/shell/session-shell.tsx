@@ -47,7 +47,7 @@ export function SessionShell({
       <AppShell
         model={model}
         clinicName={bootstrap ? clinicLabel(bootstrap.clinic.name) : fallback.clinicName}
-        user={{ email, roles }}
+        user={{ email, name: bootstrap?.profile.full_name ?? null, roles }}
         swEnabled={swEnabled}
         shellClinic={shellClinic}
         clinics={clinics}

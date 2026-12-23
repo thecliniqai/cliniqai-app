@@ -3,6 +3,7 @@ import { formatClinicTime } from "@/lib/datetime/format";
 import { formatINR, toPaise } from "@/lib/money";
 import { effectiveMargins, PAPER } from "@/features/prescriptions/pdf/layout";
 import type { ReceiptPdfPayload } from "./receipt-document";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 /**
  * The words of a receipt (V2-10 10-05, P2-10, D-9, D-12), built once from the payload and drawn by both the PDF (`receipt-document.tsx`) and the print view
@@ -78,7 +79,7 @@ export function buildReceiptContent(payload: ReceiptPdfPayload): ReceiptContent 
   const right: Array<[string, string]> = [["Invoice No", payload.invoice_number]];
   if (payload.patient.uhid) right.push(["UHID", payload.patient.uhid]);
   if (payload.doctor?.name) {
-    const name = /^dr\.?\s/i.test(payload.doctor.name) ? payload.doctor.name : `Dr. ${payload.doctor.name}`;
+    const name = formatDoctorName(payload.doctor.name);
     right.push(["Doctor", payload.doctor.qualifications ? `${name} (${payload.doctor.qualifications})` : name]);
   }
 

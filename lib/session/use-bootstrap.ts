@@ -7,6 +7,7 @@ import { clinicHeaders, ClinicChangedError, isClinicChanged, onClinicChanged } f
 import { emptyVersions } from "@/lib/live/domains";
 import { useLiveCore } from "@/lib/live/provider";
 import { queryDomains, queryKeys } from "@/lib/query/keys";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 /**
  * The session bootstrap on the client (V2-09e 09E-13, R-13): one query per clinic (`[tenantId, "bootstrap"]`), in memory only, cleared with the rest of the
@@ -72,7 +73,7 @@ export interface DoctorChoice {
 }
 
 export const doctorLabel = (name: string, specialty: string | null) => {
-  const named = /^dr\.?\s/i.test(name) ? name : `Dr. ${name}`;
+  const named = formatDoctorName(name);
   return specialty ? `${named} (${specialty.replace(/_/g, " ")})` : named;
 };
 

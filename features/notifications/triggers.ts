@@ -5,6 +5,7 @@ import { NotificationCategory, NotificationRecipientRole } from "@/lib/db/types"
 import { errorTag, log } from "@/lib/log";
 import { formatINR, toPaise } from "@/lib/money";
 import { getRequestId } from "@/lib/log/request-id";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 /**
  * Where a notification is written: the acting tenant and its client. A request path passes its `ServiceContext`;
@@ -204,7 +205,7 @@ export async function notifyWaitlistSlotFreed(target: NotificationTarget, input:
       category: "queue",
       eventType: "waitlist_slot_freed",
       title: "Waitlist Slot Freed",
-      message: `Slot with Dr. ${input.doctorName} at ${input.slotTime} is now free. ${input.freedCount} waitlisted patient(s) eligible.`,
+      message: `Slot with ${formatDoctorName(input.doctorName)} at ${input.slotTime} is now free. ${input.freedCount} waitlisted patient(s) eligible.`,
       linkUrl: `/schedule`,
       metadata: { slot_time: input.slotTime, freed_count: input.freedCount },
     }

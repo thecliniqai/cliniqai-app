@@ -77,6 +77,11 @@ describe("doctor name fitted to every approved template text", () => {
     expect(withDoctorPrefix("Drew Synth")).toBe("Dr. Drew Synth");
   });
 
+  it("CLQ-40: a name stored with 'Doctor ' prints one Dr. too", () => {
+    expect(withDoctorPrefix("Doctor Aditi Rao")).toBe("Dr. Aditi Rao");
+    expect(render("prescription_ready", { ...NAMES, doctor_name: "Dr. Doctor Aditi Rao" })).toContain("from Dr. Aditi Rao at");
+  });
+
   it("the unnamed fallback 'Doctor' is not prefixed where the text has no 'Dr.'", () => {
     expect(withDoctorPrefix("Doctor")).toBe("Doctor");
     expect(render("appointment_reminder", { ...NAMES, appointment_time: "10:30 am", doctor_name: "Doctor" })).toContain("with Doctor.");

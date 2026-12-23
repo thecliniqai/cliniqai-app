@@ -127,7 +127,8 @@ test("Realtime refused: the badge says Reconnecting and the board still updates,
   await openToday(page);
   await expect(page.locator("[data-today-board]").filter({ visible: true })).toBeVisible();
   await started;
-  await expect(liveStatus(page)).toHaveAttribute("data-live-status", "reconnecting");
+  // CLQ-40: "Reconnecting" shows once the first connection has had its grace (INITIAL_CONNECT_GRACE_MS, 5 s).
+  await expect(liveStatus(page)).toHaveAttribute("data-live-status", "reconnecting", { timeout: 15_000 });
 
   const walkIn = await seedWaitingToday(todayName("Polled"));
   await showLane(page, "Waiting");

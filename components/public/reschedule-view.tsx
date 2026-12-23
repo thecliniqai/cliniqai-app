@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
 import { DEFAULT_CLINIC_TZ, nextNDays } from "@/lib/datetime";
 import { ClinicHeader, DetailList, PublicCard, PublicPage, PublicStateCard, type PublicTone } from "./public-page";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 /**
  * The reschedule page's client part (V2-11 11-05; rebuilt from the v1 page on the V2-06 parts, 320 px first). The route
@@ -208,7 +209,7 @@ export function RescheduleView({ token }: { token: string }) {
             <p className="text-center">We have updated your consultation time.</p>
             <DetailList
               items={[
-                { label: "Doctor", value: `Dr. ${appointment.doctor_name}` },
+                { label: "Doctor", value: formatDoctorName(appointment.doctor_name) },
                 { label: "New time", value: formatDateTime(confirmedNewTime), testId: "new-time" },
                 { label: "Clinic", value: appointment.clinic.name },
               ]}
@@ -226,7 +227,7 @@ export function RescheduleView({ token }: { token: string }) {
         <p className="mt-1 flex items-center gap-1.5 text-body-sm text-fg-secondary">
           <User aria-hidden="true" className="size-4 shrink-0 text-fg-icon" />
           <span className="min-w-0 break-words">
-            Dr. {appointment.doctor_name} ({appointment.doctor_specialty})
+            {formatDoctorName(appointment.doctor_name)} ({appointment.doctor_specialty})
           </span>
         </p>
       </ClinicHeader>

@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { WebhookSubscriptionItem } from "@/features/webhooks/actions";
+import { clinicDateTimeText } from "@/lib/datetime/format";
+import { useClinicTimeZone } from "@/lib/datetime/client";
 
 export interface WebhookSubscriptionListProps {
   subscriptions: WebhookSubscriptionItem[];
@@ -37,6 +39,7 @@ export function WebhookSubscriptionList({
   onRotateSecret,
   rotatingId = null,
 }: WebhookSubscriptionListProps) {
+  const timeZone = useClinicTimeZone();
   const [pingingId, setPingingId] = useState<string | null>(null);
   const [pingResults, setPingResults] = useState<Record<string, { queued: boolean; error?: string }>>({});
 
@@ -160,7 +163,7 @@ export function WebhookSubscriptionList({
                         {sub.previousSecretValidUntil ? (
                           <span className="text-xs text-fg-secondary">
                             Previous secret valid until{" "}
-                            {new Date(sub.previousSecretValidUntil).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" })}
+                            {clinicDateTimeText(sub.previousSecretValidUntil, timeZone)}
                           </span>
                         ) : null}
                       </div>

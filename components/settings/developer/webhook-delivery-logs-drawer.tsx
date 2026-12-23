@@ -7,6 +7,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { DialogTitle } from "@/components/ui/dialog";
+import { clinicTimeWithSecondsText } from "@/lib/datetime/format";
+import { useClinicTimeZone } from "@/lib/datetime/client";
 
 export interface WebhookDeliveryLogsDrawerProps {
   open: boolean;
@@ -25,6 +27,7 @@ export function WebhookDeliveryLogsDrawer({
   logs,
   isLoading = false,
 }: WebhookDeliveryLogsDrawerProps) {
+  const timeZone = useClinicTimeZone();
   const [filter, setFilter] = useState<FilterType>("all");
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
 
@@ -160,11 +163,7 @@ export function WebhookDeliveryLogsDrawer({
                           {log.eventType}
                         </span>
                         <span className="text-caption text-fg-subtle tabular-nums">
-                          {new Date(log.createdAt).toLocaleTimeString("en-IN", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            second: "2-digit",
-                          })}
+                          {clinicTimeWithSecondsText(log.createdAt, timeZone)}
                         </span>
                       </div>
                     </div>

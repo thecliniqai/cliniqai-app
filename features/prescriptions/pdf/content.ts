@@ -4,6 +4,7 @@ import { formatAge } from "@/lib/ui/age";
 import { parseDosePattern, type DosePattern } from "./dose";
 import { readRxLogo, type RxLogo } from "./logo";
 import type { PrescriptionPdfPayload, RxPaperSize } from "./types";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 /**
  * The words of a printed prescription (V2-09c 09C-04, R-12; DESIGN_SYSTEM §7.6 "Print: the same order and wording as on screen"; CLQ-33 redesign). Pure and
@@ -221,7 +222,7 @@ function signatureImageOf(payload: PrescriptionPdfPayload): RxLogo | null {
 }
 
 function signatureOf(payload: PrescriptionPdfPayload, output: RxOutput, tz: string): RxSignature {
-  const doctor = `Dr. ${payload.doctor.name}`;
+  const doctor = formatDoctorName(payload.doctor.name);
   const reg = payload.doctor.medical_council_reg_no ? `Reg. No. ${payload.doctor.medical_council_reg_no}` : null;
   const signedAtIso = payload.signed_at && !Number.isNaN(Date.parse(payload.signed_at)) ? payload.signed_at : null;
   if (!isSignedPayload(payload) || !signedAtIso) {
@@ -324,7 +325,7 @@ export function buildRxContent(payload: PrescriptionPdfPayload, options: { outpu
           address: c.address ?? null,
           contact,
           statutory: statutory.length > 0 ? statutory.join(" · ") : null,
-          doctorName: `Dr. ${payload.doctor.name}`,
+          doctorName: formatDoctorName(payload.doctor.name),
           doctorQualifications: payload.doctor.qualifications || null,
           doctorReg: payload.doctor.medical_council_reg_no ? `Reg. No. ${payload.doctor.medical_council_reg_no}` : null,
         },

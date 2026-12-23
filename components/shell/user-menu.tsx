@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
 import { InstallMenuItem } from "@/components/shell/install-entry";
 import { useUpdateCheck } from "@/components/shell/use-update-check";
-import { initialsOf } from "@/components/shell/shell-user";
+import { shellUserInitials } from "@/components/shell/shell-user";
 import { ClinicSwitchItems, type ClinicOption } from "@/components/shell/clinic-switcher";
 import { formatRoleList } from "@/features/staff/formatters";
 import { hasAnyRole } from "@/lib/permissions";
@@ -16,6 +16,8 @@ import type { UserRole } from "@/lib/db/types";
 
 export interface UserMenuProps {
   userEmail: string;
+  /** CLQ-40: the full name, for the avatar's initials (the sidebar's); the email's when absent. */
+  userName?: string | null;
   /** CLQ-19: every role held, shown in the fixed order (D10). */
   roles: readonly UserRole[];
   tenantName: string;
@@ -69,7 +71,7 @@ function SignOutForm({
   );
 }
 
-export function UserMenu({ userEmail, roles, tenantName, clinics = [], activeClinicId = "" }: UserMenuProps) {
+export function UserMenu({ userEmail, userName = null, roles, tenantName, clinics = [], activeClinicId = "" }: UserMenuProps) {
   const [signingOut, setSigningOut] = useState<"local" | "global" | "switch" | null>(null);
   // V2-11 11-05 (PWA_STRATEGY :473): "Check for updates" on every width (the More sheet has it on a phone too); the menu closes, the toast answers.
   const updates = useUpdateCheck();
@@ -98,7 +100,7 @@ export function UserMenu({ userEmail, roles, tenantName, clinics = [], activeCli
         aria-hidden="true"
         className="flex size-7 items-center justify-center rounded-pill bg-surface-muted text-caption font-semibold text-fg"
       >
-        {initialsOf(userEmail)}
+        {shellUserInitials({ email: userEmail, name: userName })}
       </span>
     </button>
   );

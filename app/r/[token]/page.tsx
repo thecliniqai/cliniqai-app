@@ -10,7 +10,7 @@ import {
   type PrescriptionVerification,
 } from "@/features/sharing/public-links";
 import { resolveSharedObject } from "@/features/sharing/system";
-import { isYmd, zonedDateTimeToUtcIso } from "@/lib/datetime";
+import { DEFAULT_CLINIC_TZ, clinicDateText, isYmd, ymdLabel, zonedDateTimeToUtcIso } from "@/lib/datetime";
 import { ClinicHeader, DetailList, PublicCard, PublicPage, PublicStateCard, linkButtonClassName } from "@/components/public/public-page";
 
 /**
@@ -116,7 +116,10 @@ export default async function PublicDocumentViewerPage({ params }: PublicDocumen
   const mimeType = doc.mime_type || "application/pdf";
   const patientName = doc.patient_name || "Patient";
   const reportDateStr = doc.report_date
-    ? new Date(doc.report_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+    ? // CLQ-40: a calendar date prints as itself; an instant is read in the clinic default zone (IST), never the server's.
+      isYmd(doc.report_date)
+      ? ymdLabel(doc.report_date)
+      : clinicDateText(doc.report_date, DEFAULT_CLINIC_TZ)
     : null;
 
   // Short-lived signed URL for the object behind this token (tenant-prefix checked); else the download route. A prescription is signed only after its
