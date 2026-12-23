@@ -7,8 +7,11 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  browserDepsForTests,
   followSignOutElsewhere,
   hardSignOut,
+  isSigningOut,
+  resetDocumentLeavingForTests,
   PARTIAL_SIGN_OUT_TARGET,
   readServerOutcome,
   SUPABASE_AUTH_COOKIE,
@@ -18,6 +21,7 @@ import {
 } from "@/lib/auth/hard-sign-out";
 import { registerCleanup, runCleanups } from "@/lib/pwa/cleanup";
 import { purgeDeviceState } from "@/lib/pwa/purge";
+import { onLocked, resetLockForTests } from "@/lib/pwa/lock";
 
 /** A tab's sessionStorage stand-in that records every write and clear, in order. */
 class RecordingStorage {
@@ -102,6 +106,26 @@ const revoked = async (_input: RequestInfo | URL, init?: RequestInit) =>
 const notRevoked = async (_input: RequestInfo | URL, init?: RequestInit) =>
   Response.json({ scope: new URLSearchParams(String(init?.body)).get("scope"), revoked: false }, { status: 502 });
 const never = () => new Promise<Response>(() => {});
+
+const offlineFetch = async (): Promise<Response> => {
+  throw new TypeError("Failed to fetch");
+};
+
+/** One document's "left after a sign-out" flag, shared by every call made from it (as the browser deps share theirs). */
+function leavingFlag() {
+  let leftFor: string | null = null;
+  const marks: string[] = [];
+  return {
+    marks,
+    deps: {
+      documentLeaving: () => leftFor,
+      markDocumentLeaving: (url: string) => {
+        marks.push(url);
+        leftFor = url;
+      },
+    },
+  };
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -373,41 +397,58 @@ describe("hardSignOut", () => {
 
   it("CLQ-43 (flaky offline sign-out, CI 51381712403): once a run has left for /login, a late call from the unloading page sends nothing", async () => {
     // One document: the flag is shared by every call made from it, as the browser deps share theirs.
-    let leaving = false;
+    const flag = leavingFlag();
     const order: string[] = [];
-    const flag = {
-      documentLeaving: () => leaving,
-      markDocumentLeaving: () => {
-        order.push("leaving");
-        leaving = true;
-      },
-    };
     // Offline: the POST fails, the local fallback signs out and the cookies are expired; then the page leaves.
-    const offline = async () => {
-      throw new TypeError("Failed to fetch");
-    };
-    const first = deps(offline, { ...flag, replace: (url) => void order.push(`replace ${url}`) });
+    const first = deps(offlineFetch, { ...flag.deps, replace: (url) => void order.push(`replace ${url}`) });
     await hardSignOut("user", first.d);
-    expect(order).toEqual(["leaving", "replace /login"]);
+    expect(flag.marks).toEqual(["/login"]);
+    expect(order).toEqual(["replace /login"]);
 
-    // The session check that fires before the next page commits finds no cookie: "expired". No second POST, cleanup or purge:
-    // only the navigation is asked again (WebKit offline keeps the page; back online, its 401 check must still reach /login).
-    const late = deps(revoked, flag);
+    // The session check that fires before the next page commits finds no cookie: "expired". No second POST or cleanup: the
+    // local purge again (no request) and the same navigation (WebKit offline keeps the page; back online it must still leave).
+    const late = deps(revoked, flag.deps);
     await hardSignOut("expired", late.d);
-    expect(late.calls).toEqual(["replace /login"]);
-    const lateRecovery = deps(revoked, flag);
+    expect(late.calls).toEqual(["purge", "replace /login"]);
+    const lateRecovery = deps(revoked, flag.deps);
     await hardSignOut("recovery", lateRecovery.d);
-    expect(lateRecovery.calls).toEqual([]);
+    expect(lateRecovery.calls).toEqual(["purge"]);
+  });
+
+  it("CLQ-43 review: a late call keeps the partial target the run left for (the user still sees that only this device signed out)", async () => {
+    const flag = leavingFlag();
+    await hardSignOut("everywhere", deps(notRevoked, flag.deps).d);
+    expect(flag.marks).toEqual([PARTIAL_SIGN_OUT_TARGET]);
+    const late = deps(revoked, flag.deps);
+    await hardSignOut("expired", late.d);
+    expect(late.calls).toEqual(["purge", `replace ${PARTIAL_SIGN_OUT_TARGET}`]);
   });
 
   it("CLQ-43: a 'recovery' run never navigates, so it does not mark the document as leaving", async () => {
-    let leaving = false;
-    const flag = { documentLeaving: () => leaving, markDocumentLeaving: () => void (leaving = true) };
-    await hardSignOut("recovery", deps(revoked, flag).d);
-    expect(leaving).toBe(false);
-    const next = deps(revoked, flag);
+    const flag = leavingFlag();
+    await hardSignOut("recovery", deps(revoked, flag.deps).d);
+    expect(flag.marks).toEqual([]);
+    const next = deps(revoked, flag.deps);
     await hardSignOut("user", next.d);
     expect(next.calls.filter((c) => c.startsWith("fetch"))).toHaveLength(1);
+  });
+
+  it("CLQ-43 review: the browser deps set the page's flag; isSigningOut stays true after the run, so the lock redirect does not navigate", async () => {
+    resetDocumentLeavingForTests();
+    resetLockForTests();
+    const browser = browserDepsForTests();
+    expect(browser.documentLeaving?.()).toBeNull();
+    expect(isSigningOut()).toBe(false);
+    // The run's own marker (window-free: the pageshow listener is skipped in Node).
+    browser.markDocumentLeaving?.(PARTIAL_SIGN_OUT_TARGET);
+    expect(browserDepsForTests().documentLeaving?.()).toBe(PARTIAL_SIGN_OUT_TARGET);
+    expect(isSigningOut()).toBe(true);
+    const lock = { conceal: vi.fn(), runCleanups: vi.fn(async () => {}), replace: vi.fn() };
+    await onLocked("/billing/locked", lock);
+    expect(lock.replace).not.toHaveBeenCalled();
+    expect(lock.conceal).not.toHaveBeenCalled();
+    resetDocumentLeavingForTests();
+    expect(isSigningOut()).toBe(false);
   });
 
   it("A L-3: 'everywhere' arriving before the server call is sent escalates the run to scope=global", async () => {
@@ -489,6 +530,25 @@ describe("M-TABS: a tab that hears another tab's sign-out", () => {
       replace: (url) => void calls.push(`replace ${url}`),
     });
     expect(calls).toEqual(["cleanups", "purge", "replace /login"]);
+  });
+
+  it("CLQ-43 review: a tab that followed another tab's sign-out marks itself as leaving: a late sign-out of it sends no POST", async () => {
+    const flag = leavingFlag();
+    const calls: string[] = [];
+    await followSignOutElsewhere({
+      runCleanups: async () => void calls.push("cleanups"),
+      purge: async () => {
+        calls.push("purge");
+        return { failed: [] };
+      },
+      replace: (url) => void calls.push(`replace ${url}`),
+      markDocumentLeaving: flag.deps.markDocumentLeaving,
+    });
+    expect(calls).toEqual(["cleanups", "purge", "replace /login"]);
+    expect(flag.marks).toEqual(["/login"]);
+    const late = deps(revoked, flag.deps);
+    await hardSignOut("expired", late.d);
+    expect(late.calls).toEqual(["purge", "replace /login"]);
   });
 
   it("leaves even when the purge never settles", async () => {
