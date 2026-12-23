@@ -1,6 +1,6 @@
 -- clq32_doctor_signatures.test.sql — CLQ-32 PR 1, migration 000212 (doctor signature storage and capture).
 --
--- 1. Doctor only (D6): stage / start capture / activate / remove / print setting refuse the owner, the admin and a nurse.
+-- 1. Doctor only (D6): stage / start capture / activate / remove / print setting refuse a non-practising owner, the admin and a nurse.
 -- 2. RLS: another doctor, the owner and the admin read nothing of doctor A's signature, pending image, settings or tokens, and
 --    cannot write them; the doctor reads their own.
 -- 3. A pending image is never active: staging (desktop) or a phone upload only fills the pending slot; activation needs a live
@@ -24,7 +24,8 @@ insert into auth.users (id, email) values
   ('c3200000-0000-4000-8000-000000000103', 'c32-doctor-a@example.test'),
   ('c3200000-0000-4000-8000-000000000104', 'c32-doctor-b@example.test'),
   ('c3200000-0000-4000-8000-000000000105', 'c32-nurse@example.test');
-insert into public.tenants (id, name) values ('c3200000-0000-4000-8000-00000000000a', 'Synthetic CLQ-32 Clinic');
+-- The owner here does not practise (CLQ-37: a practising owner is a doctor; that case is in tests/signatures/owner-doctor-signature-db.spec.ts).
+insert into public.tenants (id, name, owner_is_practicing_doctor) values ('c3200000-0000-4000-8000-00000000000a', 'Synthetic CLQ-32 Clinic', false);
 update public.tenant_subscriptions s
    set status = 'trialing', trial_start = now(), trial_end = now() + interval '14 days',
        access_ends_at = now() + interval '15 days', trial_consumed = true,
