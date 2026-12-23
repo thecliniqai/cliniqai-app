@@ -15,6 +15,7 @@ import { addDaysYmd } from "@/lib/datetime";
 import { formatClinicDateWithWeekday, formatMonthYear } from "@/lib/datetime/format";
 import { visitStatus } from "@/lib/visit-status";
 import { cn } from "@/lib/utils";
+import { Kbd } from "@/components/ui/kbd";
 import { LegendInfo } from "./legend-info";
 import { calendarHref, inPlace, useScheduleNavigate } from "./navigate";
 
@@ -215,7 +216,18 @@ export function ScheduleHead(props: ScheduleHeadProps) {
             })}
             {data.canEdit && (
               <li className="inline-flex items-center">
-                <LegendInfo label="About moving appointments" text="Booked and confirmed appointments can be dragged; the others are locked." />
+                <LegendInfo
+                  label="About moving appointments"
+                  text="Booked and confirmed appointments can be dragged; the others are locked."
+                  extra={
+                    wide && (view === "day" || view === "week") ? (
+                      <>
+                        Keyboard: focus an appointment, press <Kbd decorative={false}>M</Kbd> to move, <Kbd decorative={false}>↑</Kbd> <Kbd decorative={false}>↓</Kbd> 15 min (<Kbd decorative={false}>Shift</Kbd> the length), <Kbd decorative={false}>←</Kbd> <Kbd decorative={false}>→</Kbd>{" "}
+                        {layout === "combined" ? "day" : "doctor or day"}, <Kbd decorative={false}>Enter</Kbd> to confirm, <Kbd decorative={false}>Esc</Kbd> to cancel.
+                      </>
+                    ) : undefined
+                  }
+                />
               </li>
             )}
           </ul>

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import Link from "next/link";
 import { Check, ChevronDown, ChevronUp, Clock, Lock, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { notify } from "@/components/ui/toast";
 import { STATUS_CHIP_TONE } from "@/components/clinical/status-chip";
@@ -584,13 +583,6 @@ export function CalendarGrid(props: CalendarGridProps) {
           </div>
         </div>
       </div>
-      {canEdit && (
-        <p className="hidden items-center gap-1.5 border-t border-border bg-surface-soft px-3 py-1.5 text-caption text-fg-secondary lg:flex pointer-coarse:hidden" data-calendar-keys="">
-          Keyboard: focus an appointment, press <Kbd>M</Kbd> to move, <Kbd>↑</Kbd>
-          <Kbd>↓</Kbd> 15 min (<Kbd>Shift</Kbd> the length), <Kbd>←</Kbd>
-          <Kbd>→</Kbd> {layout === "combined" ? "day" : "doctor or day"}, <Kbd>Enter</Kbd> to confirm, <Kbd>Esc</Kbd> to cancel.
-        </p>
-      )}
       {onOpenAppointment && draft?.via === "keyboard" && (
         <MoveBar
           draft={draft}
