@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { limitPublicTokenRequest } from "@/lib/rate-limit/public";
 import { DOCUMENT_LINK_KINDS, isPlausibleToken, resolveShareToken } from "@/features/sharing/public-links";
-import { renderSharedReceiptPdf, resolveSharedObject } from "@/features/sharing/system";
+import { readSharedPdfForPreview, renderSharedReceiptPdf, resolveSharedObject } from "@/features/sharing/system";
+import { renderPdfFirstPagePng } from "@/lib/pdf/rasterize";
 import { SHARED_RX_PENDING_MESSAGE, SHARED_RX_UNVERIFIED_MESSAGE } from "@/features/sharing/public-links";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -18,6 +19,47 @@ function notFound() {
   return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
 }
 
+const PREVIEW_NO_STORE = "private, no-cache, no-store, must-revalidate";
+
+function previewRefused(status: 404 | 409 | 503) {
+  const headers: Record<string, string> = { "Cache-Control": PREVIEW_NO_STORE };
+  if (status === 503) headers["Retry-After"] = "30";
+  return new NextResponse(null, { status, headers });
+}
+
+/**
+ * CLQ-43: `?preview=page1`, page 1 of the shared PDF as a PNG for the `/r/<token>` page (phones never drew the PDF in an iframe). Behind the same gate
+ * as the download (the rate limit above, `resolve_share_token` for the document kinds, then the shared object's checks: the token's tenant prefix, the
+ * clinic's access, a prescription's recorded hash). Every refusal is a bodiless 404 (the page already says which state the link is in), except "being
+ * prepared" (503) and "failed its integrity check" (409), as the download answers. Never cached, never logged, no ids in the answer.
+ */
+async function previewResponse(token: string): Promise<Response> {
+  if (!isPlausibleToken(token)) return previewRefused(404);
+  const resolved = await resolveShareToken(token, DOCUMENT_LINK_KINDS);
+  if (resolved.status !== "ok") return previewRefused(404);
+  const doc = resolved.document;
+  const isPdf =
+    doc.resource_type === "invoice" || doc.mime_type === "application/pdf" || (doc.original_filename ?? "").toLowerCase().endsWith(".pdf");
+  if (!isPdf) return previewRefused(404);
+
+  const shared = await readSharedPdfForPreview(token, DOCUMENT_LINK_KINDS);
+  if (!shared) return previewRefused(404);
+  if (shared.status !== "ok") return previewRefused(shared.status === "pending" ? 503 : 409);
+
+  const png = await renderPdfFirstPagePng(shared.bytes);
+  if (!png) return previewRefused(404);
+  return new Response(new Uint8Array(png), {
+    status: 200,
+    headers: {
+      "Content-Type": "image/png",
+      "Content-Disposition": 'inline; filename="preview.png"',
+      "Cache-Control": PREVIEW_NO_STORE,
+      // Only this app's own page shows it: another site cannot embed a patient's document image.
+      "Cross-Origin-Resource-Policy": "same-origin",
+    },
+  });
+}
+
 async function handleGet(request: NextRequest, context: { params: Promise<{ token: string }> }) {
   // V2-12A 12A-02 (D-14): 30 hits a minute per client address across the public token routes and pages; 429 before the token is read.
   const limited = await limitPublicTokenRequest(request);
@@ -26,6 +68,7 @@ async function handleGet(request: NextRequest, context: { params: Promise<{ toke
     const { token } = await context.params;
     const { searchParams } = new URL(request.url);
     const download = searchParams.get("download") === "true";
+    if (searchParams.get("preview") === "page1") return await previewResponse(token);
 
     if (!isPlausibleToken(token)) {
       return NextResponse.json({ error: "Invalid or missing token parameter." }, { status: 400 });
