@@ -53,7 +53,11 @@ BEGIN
     -- CLQ-43: the owner's own name, as typed at signup (`user_metadata.full_name`; `name` from an OAuth provider), is saved on the membership,
     -- which the shell, the doctor directory and the documents read. Trimmed and capped as the signup form caps it (120); none = NULL (the shell
     -- then shows the email). The caller's own metadata only: auth.users of v_user_id = auth.uid().
-    SELECT nullif(left(btrim(coalesce(u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name', '')), 120), '')
+    -- Metadata is the caller's to edit (auth.updateUser): control and bidi/format characters (newlines, U+202E, zero-width) are
+    -- dropped before it can reach the sidebar or a printed letter; runs of whitespace become one space.
+    SELECT nullif(left(btrim(regexp_replace(regexp_replace(
+             coalesce(u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name', ''),
+             '\s+', ' ', 'g'), '[[:cntrl:]\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]', '', 'g')), 120), '')
       INTO v_full_name
       FROM auth.users u WHERE u.id = v_user_id;
 

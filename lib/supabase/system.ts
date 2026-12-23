@@ -37,6 +37,8 @@ export const REASON_OWNER = {
   "jobs.run": "app/api/jobs/run",
   "share.sign": "features/sharing/system",
   "share.receipt_pdf": "features/sharing/system",
+  // CLQ-43: the `/r/<token>` page-1 preview reads the object the link would sign (the same checks), for the server-side rasteriser.
+  "share.preview": "features/sharing/system",
   "share.reschedule_notify": "features/sharing/system",
   "billing.record_payment_system": "features/billing/system",
   // V2-04 04-03c (R-43, proposed ADR-0005 A3): the Send Email hook's shared webhook-id record, after the signature check.

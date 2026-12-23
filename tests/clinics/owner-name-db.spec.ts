@@ -52,6 +52,11 @@ describe("create_clinic_with_owner saves the owner's name (CLQ-43)", () => {
     expect(fullName).toBe("A".repeat(120));
   });
 
+  it("drops control and bidi characters a caller can put in their own metadata, keeping word breaks", async () => {
+    const { fullName } = await ownerCreatesClinic({ full_name: "Synthetic\u202E Owner\nMehta\u200B\u0007\t" });
+    expect(fullName).toBe("Synthetic Owner Mehta");
+  });
+
   it("leaves the name empty without one (the shell then shows the email)", async () => {
     expect((await ownerCreatesClinic(undefined)).fullName).toBeNull();
     expect((await ownerCreatesClinic({ full_name: "   " })).fullName).toBeNull();

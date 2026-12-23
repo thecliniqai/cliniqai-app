@@ -44,6 +44,7 @@ const WEBKIT_UNKNOWN_VIEWPORT_KEY = 'Viewport argument key "interactive-widget" 
 let clinic: ShareClinic;
 let pdfToken: string;
 let revokedPdfToken: string;
+let invoiceToken: string;
 let pdfTitle: string;
 
 test.beforeAll(async () => {
@@ -91,6 +92,36 @@ test.beforeAll(async () => {
       } as never)
       .throwOnError();
   }
+
+  // A receipt: the link renders the invoice's receipt on demand (never stored), and the preview draws its page 1.
+  const { data: visit } = await admin
+    .from("visits")
+    .insert({ tenant_id: clinic.tenantId, patient_id: patientId, doctor_id: clinic.ownerId, origin_type: "walk_in", created_by: clinic.ownerId })
+    .select("id")
+    .single()
+    .throwOnError();
+  const { data: invoice } = await admin
+    .from("invoices")
+    .insert({
+      tenant_id: clinic.tenantId,
+      visit_id: (visit as { id: string }).id,
+      patient_id: patientId,
+      invoice_number: `SYN-PRV-${docId.slice(0, 8)}`,
+      status: "issued",
+    })
+    .select("id")
+    .single()
+    .throwOnError();
+  const invoiceId = (invoice as { id: string }).id;
+  await admin
+    .from("invoice_items")
+    .insert({ tenant_id: clinic.tenantId, invoice_id: invoiceId, item_type: "consultation", description: "Synthetic consultation", unit_price: 300, quantity: 1 } as never)
+    .throwOnError();
+  invoiceToken = newToken();
+  await admin
+    .from("document_share_tokens")
+    .insert({ tenant_id: clinic.tenantId, resource_type: "invoice", resource_id: invoiceId, token_hash: sha256(invoiceToken), created_by: clinic.ownerId } as never)
+    .throwOnError();
 });
 
 test("@golden a shared PDF shows page 1 as a decoded image with the download button, on phones too", async ({ page, consoleErrors }, testInfo) => {
@@ -113,7 +144,7 @@ test("@golden a shared PDF shows page 1 as a decoded image with the download but
   expect(consoleErrors.filter((e) => e !== WEBKIT_UNKNOWN_VIEWPORT_KEY)).toEqual([]);
 });
 
-test("the preview keeps the link's gate: image/png, no-store, same-origin, no cookie; revoked, unknown and image tokens get a bare 404", async ({ request }) => {
+test("the preview keeps the link's gate: image/png, no-store, same-origin, no cookie; a receipt draws; revoked, unknown and image tokens get a bare 404", async ({ request }) => {
   const ok = await request.get(`/api/r/${pdfToken}?preview=page1`);
   expect(ok.status()).toBe(200);
   const headers = ok.headers();
@@ -131,6 +162,15 @@ test("the preview keeps the link's gate: image/png, no-store, same-origin, no co
     expect((await res.body()).length).toBe(0);
     expect(res.headers()["cache-control"]).toContain("no-store");
   }
+  // A receipt (rendered on demand from the invoice, then drawn): a real PNG behind the same headers.
+  const receipt = await request.get(`/api/r/${invoiceToken}?preview=page1`);
+  expect(receipt.status()).toBe(200);
+  expect(receipt.headers()["content-type"]).toBe("image/png");
+  expect(receipt.headers()["cache-control"]).toContain("no-store");
+  const receiptPng = await receipt.body();
+  expect(receiptPng.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  expect(receiptPng.readUInt32BE(16)).toBe(1000); // IHDR width: the server's preview width
+
   // A prescription whose signed version is not archived yet: "being prepared", as its download answers.
   const pending = await request.get(`/api/r/${clinic.tokens.prescription}?preview=page1`);
   expect(pending.status()).toBe(503);

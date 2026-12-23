@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { limitPublicTokenRequest } from "@/lib/rate-limit/public";
-import { DOCUMENT_LINK_KINDS, isPlausibleToken, resolveShareToken } from "@/features/sharing/public-links";
+import { DOCUMENT_LINK_KINDS, isPlausibleToken, isSharedPdf, resolveShareToken } from "@/features/sharing/public-links";
 import { readSharedPdfForPreview, renderSharedReceiptPdf, resolveSharedObject } from "@/features/sharing/system";
-import { renderPdfFirstPagePng } from "@/lib/pdf/rasterize";
+import { MAX_PREVIEW_PDF_BYTES, PREVIEW_BUSY, renderPdfFirstPagePng } from "@/lib/pdf/rasterize";
 import { SHARED_RX_PENDING_MESSAGE, SHARED_RX_UNVERIFIED_MESSAGE } from "@/features/sharing/public-links";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -34,30 +34,38 @@ function previewRefused(status: 404 | 409 | 503) {
  * prepared" (503) and "failed its integrity check" (409), as the download answers. Never cached, never logged, no ids in the answer.
  */
 async function previewResponse(token: string): Promise<Response> {
-  if (!isPlausibleToken(token)) return previewRefused(404);
-  const resolved = await resolveShareToken(token, DOCUMENT_LINK_KINDS);
-  if (resolved.status !== "ok") return previewRefused(404);
-  const doc = resolved.document;
-  const isPdf =
-    doc.resource_type === "invoice" || doc.mime_type === "application/pdf" || (doc.original_filename ?? "").toLowerCase().endsWith(".pdf");
-  if (!isPdf) return previewRefused(404);
+  // Its own catch: a failure here is a bare no-store refusal, never the route's JSON 500.
+  try {
+    if (!isPlausibleToken(token)) return previewRefused(404);
+    const resolved = await resolveShareToken(token, DOCUMENT_LINK_KINDS);
+    if (resolved.status !== "ok") return previewRefused(404);
+    const doc = resolved.document;
+    if (!isSharedPdf(doc)) return previewRefused(404);
+    // An upload over the preview cap is refused before it is downloaded (the bucket allows larger files than the renderer reads).
+    if (typeof doc.file_size_bytes === "number" && doc.file_size_bytes > MAX_PREVIEW_PDF_BYTES) return previewRefused(404);
 
-  const shared = await readSharedPdfForPreview(token, DOCUMENT_LINK_KINDS);
-  if (!shared) return previewRefused(404);
-  if (shared.status !== "ok") return previewRefused(shared.status === "pending" ? 503 : 409);
+    const shared = await readSharedPdfForPreview(token, DOCUMENT_LINK_KINDS);
+    if (!shared) return previewRefused(404);
+    if (shared.status !== "ok") return previewRefused(shared.status === "pending" ? 503 : 409);
 
-  const png = await renderPdfFirstPagePng(shared.bytes);
-  if (!png) return previewRefused(404);
-  return new Response(new Uint8Array(png), {
-    status: 200,
-    headers: {
-      "Content-Type": "image/png",
-      "Content-Disposition": 'inline; filename="preview.png"',
-      "Cache-Control": PREVIEW_NO_STORE,
-      // Only this app's own page shows it: another site cannot embed a patient's document image.
-      "Cross-Origin-Resource-Policy": "same-origin",
-    },
-  });
+    const png = await renderPdfFirstPagePng(shared.bytes);
+    // This instance is already drawing its maximum of previews: try again shortly (the page then shows its notice and the Download button).
+    if (png === PREVIEW_BUSY) return previewRefused(503);
+    if (!png) return previewRefused(404);
+    return new Response(new Uint8Array(png), {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Disposition": 'inline; filename="preview.png"',
+        "Cache-Control": PREVIEW_NO_STORE,
+        // Only this app's own page shows it: another site cannot embed a patient's document image.
+        "Cross-Origin-Resource-Policy": "same-origin",
+      },
+    });
+  } catch (err: unknown) {
+    log.error({ event: "sharing.document_preview.failed", code: errorTag(err), requestId: await getRequestId() });
+    return previewRefused(404);
+  }
 }
 
 async function handleGet(request: NextRequest, context: { params: Promise<{ token: string }> }) {

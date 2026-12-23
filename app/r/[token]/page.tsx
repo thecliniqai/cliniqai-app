@@ -4,6 +4,7 @@ import {
   CLINIC_UNAVAILABLE_MESSAGE,
   DOCUMENT_LINK_KINDS,
   isPlausibleToken,
+  isSharedPdf,
   resolveShareToken,
   SHARED_RX_PENDING_MESSAGE,
   SHARED_RX_UNVERIFIED_MESSAGE,
@@ -131,7 +132,8 @@ export default async function PublicDocumentViewerPage({ params }: PublicDocumen
     shared?.status === "pending" ? SHARED_RX_PENDING_MESSAGE : shared?.status === "unverified" ? SHARED_RX_UNVERIFIED_MESSAGE : null;
 
   const clinic = { name: doc.clinic?.name || "Clinic", phone: doc.clinic?.phone ?? null, address: doc.clinic?.address ?? null };
-  const isPdf = mimeType === "application/pdf" || originalFilename.toLowerCase().endsWith(".pdf");
+  // CLQ-43: the same rule as the preview route, so a box is shown only where the route can draw one.
+  const isPdf = isSharedPdf(doc);
   const isImage = mimeType.startsWith("image/");
 
   return (

@@ -20,7 +20,7 @@ export function PdfPagePreview({ src, alt }: { src: string; alt: string }) {
 
   if (failed) {
     return (
-      <div className="space-y-2 p-6 text-center" data-testid="share-document-preview-unavailable">
+      <div role="status" className="space-y-2 p-6 text-center" data-testid="share-document-preview-unavailable">
         <FileText aria-hidden="true" className="mx-auto size-10 text-fg-icon" />
         <p className="text-body-sm text-fg-secondary">The preview is not available. Open the PDF with the button below.</p>
       </div>
@@ -33,9 +33,12 @@ export function PdfPagePreview({ src, alt }: { src: string; alt: string }) {
       src={src}
       alt={alt}
       decoding="async"
+      // A4 at the server's 1000 px width: the box keeps its size while the image loads (no layout jump).
+      width={1000}
+      height={1414}
       onError={() => setFailed(true)}
       data-testid="share-document-preview"
-      className="h-auto max-h-[70vh] w-auto max-w-full bg-white object-contain shadow-sm"
+      className="h-auto max-h-[70vh] w-auto max-w-full object-contain shadow-sm"
     />
   );
 }

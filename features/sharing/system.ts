@@ -131,7 +131,12 @@ type VerifiedObject =
   | { status: "pending" | "unverified"; resourceType: DocumentShareResourceType }
   | { status: "invoice" };
 
-async function verifiedSharedObject(db: SystemDb, token: string, kinds: DocumentShareResourceType[]): Promise<VerifiedObject | null> {
+async function verifiedSharedObject(
+  db: SystemDb,
+  token: string,
+  kinds: DocumentShareResourceType[],
+  opts: { auditIntegrityFailure: boolean } = { auditIntegrityFailure: true }
+): Promise<VerifiedObject | null> {
   const target = await shareTokenObject(db, token, kinds);
   if (!target || !BUCKETS.has(target.bucket)) return null;
   // CLQ-26 (D-12: a receipt is rendered on demand, never stored as the truth): an invoice link never signs the stored receipt copy. That copy can be
@@ -158,7 +163,8 @@ async function verifiedSharedObject(db: SystemDb, token: string, kinds: Document
     }
     if (sha256Hex(bytes) !== target.sha256) {
       log.error({ event: "sharing.rx_integrity_failed", code: "HASH_MISMATCH", requestId: await getRequestId(), tenantId: target.tenant_id });
-      await auditSharedIntegrityFailure(db, target);
+      // The page's own sign step audits the incident; its preview image (fetched by the same page view) does not write a second row.
+      if (opts.auditIntegrityFailure) await auditSharedIntegrityFailure(db, target);
       return { status: "unverified", resourceType: target.resource_type };
     }
     return { status: "ok", target: checked, provider, bytes };
@@ -190,8 +196,8 @@ export async function resolveSharedObject(token: string, kinds: DocumentShareRes
 }
 
 /**
- * CLQ-43: the PDF bytes behind a valid token, for the public page's page-1 preview (`/api/r/<token>/preview`). The same checks as the signed link
- * ({@link verifiedSharedObject}: the token, the clinic's access, the tenant prefix, a prescription's hash), then the object is read, never signed; an
+ * CLQ-43: the PDF bytes behind a valid token, for the public page's page-1 preview (`/api/r/<token>?preview=page1`). The same checks as the signed link
+ * ({@link verifiedSharedObject}: the token, the clinic's access, the tenant prefix, a prescription's hash; a mismatch answers `unverified`, audited by the page's sign step), then the object is read, never signed; an
  * invoice token gets its receipt rendered on demand (as its download). `pending` / `unverified` as for the link; null when there is nothing to show.
  * The bytes go to the rasteriser only: never logged, never stored.
  */
@@ -199,9 +205,9 @@ export async function readSharedPdfForPreview(
   token: string,
   kinds: DocumentShareResourceType[]
 ): Promise<{ status: "ok"; bytes: Buffer } | { status: "pending" | "unverified" } | null> {
-  // The signed link's own client reason and checks: the preview reads exactly what the link would sign, nothing more.
-  const db = getSystemDb("share.sign");
-  const verified = await verifiedSharedObject(db, token, kinds);
+  // The signed link's own checks: the preview reads exactly what the link would sign, nothing more.
+  const db = getSystemDb("share.preview");
+  const verified = await verifiedSharedObject(db, token, kinds, { auditIntegrityFailure: false });
   if (!verified) return null;
   if (verified.status === "invoice") {
     // The receipt is rendered for the token's tenant and invoice only, as the link's download renders it.

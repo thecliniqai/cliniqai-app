@@ -79,6 +79,16 @@ export type ShareTokenResolution =
 /** V2-05 05-10a (SUB-02): the neutral text of every public page of a clinic that is not `full`. */
 export const CLINIC_UNAVAILABLE_MESSAGE = "This clinic's online services are unavailable.";
 
+/**
+ * CLQ-43: whether a shared document is a PDF (the `/r/<token>` page shows its page-1 preview, `/api/r/<token>?preview=page1` draws it). One rule for both:
+ * an invoice is always a rendered PDF; otherwise the stored type, or a `.pdf` name when no type is stored.
+ */
+export function isSharedPdf(doc: Pick<ResolvedShareDocument, "resource_type" | "mime_type" | "original_filename">): boolean {
+  if (doc.resource_type === "invoice") return true;
+  if (doc.mime_type) return doc.mime_type === "application/pdf";
+  return (doc.original_filename || "document.pdf").toLowerCase().endsWith(".pdf");
+}
+
 /** Token shape accepted before any database call (64-hex today; a little slack, never unbounded). */
 export function isPlausibleToken(token: unknown): token is string {
   return typeof token === "string" && token.length >= 32 && token.length <= 128 && /^[A-Za-z0-9_-]+$/.test(token);

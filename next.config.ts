@@ -37,6 +37,7 @@ const nextConfig: NextConfig = {
     // CLQ-43: what pdf.js reads from disk while drawing a preview (its worker code, the standard fonts React-PDF does not embed, CMaps, the image-decoder
     // wasm and ICC profiles of scanned reports) and the canvas's native binary; none of it is imported statically, so the tracer cannot see it.
     "/api/r/*": [
+      "./lib/pdf/rasterize-worker.mjs",
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
       "./node_modules/pdfjs-dist/standard_fonts/**",
       "./node_modules/pdfjs-dist/cmaps/**",
