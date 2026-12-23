@@ -4,6 +4,7 @@ import {
   CLINIC_UNAVAILABLE_MESSAGE,
   DOCUMENT_LINK_KINDS,
   isPlausibleToken,
+  isSharedPdf,
   resolveShareToken,
   SHARED_RX_PENDING_MESSAGE,
   SHARED_RX_UNVERIFIED_MESSAGE,
@@ -12,6 +13,7 @@ import {
 import { resolveSharedObject } from "@/features/sharing/system";
 import { DEFAULT_CLINIC_TZ, clinicDateText, isYmd, ymdLabel, zonedDateTimeToUtcIso } from "@/lib/datetime";
 import { ClinicHeader, DetailList, PublicCard, PublicPage, PublicStateCard, linkButtonClassName } from "@/components/public/public-page";
+import { PdfPagePreview } from "@/components/public/pdf-page-preview";
 
 /**
  * `/r/<token>`: a shared document (prescription, receipt, referral, patient document). Rebuilt on the V2-06 parts in V2-11 11-05 (M4.7, 320 px
@@ -130,7 +132,8 @@ export default async function PublicDocumentViewerPage({ params }: PublicDocumen
     shared?.status === "pending" ? SHARED_RX_PENDING_MESSAGE : shared?.status === "unverified" ? SHARED_RX_UNVERIFIED_MESSAGE : null;
 
   const clinic = { name: doc.clinic?.name || "Clinic", phone: doc.clinic?.phone ?? null, address: doc.clinic?.address ?? null };
-  const isPdf = mimeType === "application/pdf" || originalFilename.toLowerCase().endsWith(".pdf");
+  // CLQ-43: the same rule as the preview route, so a box is shown only where the route can draw one.
+  const isPdf = isSharedPdf(doc);
   const isImage = mimeType.startsWith("image/");
 
   return (
@@ -171,7 +174,8 @@ export default async function PublicDocumentViewerPage({ params }: PublicDocumen
             // eslint-disable-next-line @next/next/no-img-element
             <img src={signedUrl} alt={docTitle} className="max-h-[400px] w-full object-contain" />
           ) : isPdf ? (
-            <iframe src={`${signedUrl}#toolbar=0`} title={docTitle} className="h-[320px] w-full border-0" />
+            // CLQ-43: page 1 drawn on the server behind the token's own gate (`/api/r/<token>?preview=page1`); phones never drew the PDF in an iframe.
+            <PdfPagePreview src={`/api/r/${token}?preview=page1`} alt={`${docTitle}, page 1`} />
           ) : (
             <div className="space-y-2 p-6 text-center">
               <FileText aria-hidden="true" className="mx-auto size-10 text-fg-icon" />

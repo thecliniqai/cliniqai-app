@@ -128,3 +128,13 @@ export function ageEntryFor(dobYmd: string, todayYmd: string): { text: string; u
   if (!age) return null;
   return age.years >= 2 ? { text: String(age.years), unit: "y" } : { text: String(age.totalMonths), unit: "m" };
 }
+
+/**
+ * CLQ-43: a patient's age for display. The date of birth wins (the age today in clinic zone `tz`: `42 y`, `8 m`, `12 d`); the stored age is only the
+ * fallback for a record without one (registration may store a date of birth and leave `age` empty). `null` when neither is usable.
+ */
+export function patientAgeText(dobYmd: string | null | undefined, storedAge: number | null | undefined, tz: string, now: Date | number = Date.now()): string | null {
+  const fromDob = dobYmd ? formatAgeToday(dobYmd, tz, now) : null;
+  if (fromDob) return fromDob;
+  return typeof storedAge === "number" && Number.isFinite(storedAge) && storedAge >= 0 ? `${storedAge} y` : null;
+}

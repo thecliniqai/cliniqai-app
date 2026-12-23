@@ -28,10 +28,25 @@ const TEST_CLOCK = (TEST_CLOCK_TIERS as readonly string[]).includes(process.env.
 const nextConfig: NextConfig = {
   // V2-14 14-02 (ZAP 10037): no `X-Powered-By: Next.js`.
   poweredByHeader: false,
-  serverExternalPackages: ["@react-pdf/renderer"],
+  // CLQ-43: pdf.js and its canvas (the `/r/<token>` page-1 preview, lib/pdf/rasterize.ts) load their worker, fonts and native binary at run time.
+  serverExternalPackages: ["@react-pdf/renderer", "pdfjs-dist", "@napi-rs/canvas"],
   // V2-10 10-05 (F-1): the receipt PDF's embedded font files are read from disk at render time (`lib/pdf/fonts.ts`); every server bundle may render a
   // receipt (the receipt route, Sign & Bill's post-commit receipt, the shared-receipt link), so they are traced into all of them. CLQ-33: the prescription's Noto Sans (.ttf) likewise.
-  outputFileTracingIncludes: { "/**/*": ["./lib/pdf/fonts/*.woff", "./lib/pdf/fonts/*.ttf"] },
+  outputFileTracingIncludes: {
+    "/**/*": ["./lib/pdf/fonts/*.woff", "./lib/pdf/fonts/*.ttf"],
+    // CLQ-43: what pdf.js reads from disk while drawing a preview (its worker code, the standard fonts React-PDF does not embed, CMaps, the image-decoder
+    // wasm and ICC profiles of scanned reports) and the canvas's native binary; none of it is imported statically, so the tracer cannot see it.
+    "/api/r/*": [
+      "./lib/pdf/rasterize-worker.mjs",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/pdfjs-dist/standard_fonts/**",
+      "./node_modules/pdfjs-dist/cmaps/**",
+      "./node_modules/pdfjs-dist/wasm/**",
+      "./node_modules/pdfjs-dist/iccs/**",
+      "./node_modules/@napi-rs/canvas/**",
+      "./node_modules/@napi-rs/canvas-linux-x64-gnu/**",
+    ],
+  },
   deploymentId: DEPLOYMENT_ID,
   // With a deploymentId Next uses one constant BUILD_ID for every build; null keeps Next's random id per build, which
   // the e2e lane's stale-build guard compares (`.next/BUILD_ID` vs `e2e-build-stamp.json`, RL-16).

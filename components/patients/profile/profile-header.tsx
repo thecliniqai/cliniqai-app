@@ -11,6 +11,8 @@ import { TabLinks } from "@/components/ui/tabs";
 import { notify } from "@/components/ui/toast";
 import { AllergyChip } from "@/components/clinical/allergy-banner";
 import { hasPerm } from "@/lib/permissions";
+import { useClinicTimeZone } from "@/lib/datetime/client";
+import { patientAgeText } from "@/lib/ui/age";
 import { formatTenDigitsDisplay } from "@/lib/utils/phone";
 import { useProfile } from "./profile-context";
 import { EditPatientSheet } from "./edit-patient-sheet";
@@ -30,6 +32,7 @@ function countText(n: number | null, capped = false): string {
 export function ProfileHeader() {
   const { profile, roles } = useProfile();
   const pathname = usePathname();
+  const timeZone = useClinicTimeZone();
   const p = profile.patient;
   const base = `/patients/${p.id}`;
   const [editOpen, setEditOpen] = useState(false);
@@ -38,7 +41,7 @@ export function ProfileHeader() {
   const canRefer = hasPerm(roles, "consultations:edit") && !p.erased;
 
   const facts = [
-    p.age !== null ? `${p.age} yrs` : null,
+    patientAgeText(p.dateOfBirth, p.age, timeZone),
     p.sex ? p.sex.charAt(0).toUpperCase() + p.sex.slice(1) : null,
     p.phone ? formatTenDigitsDisplay(p.phone) || p.phone : null,
   ].filter(Boolean);
