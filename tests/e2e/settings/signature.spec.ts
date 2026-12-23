@@ -6,7 +6,8 @@
  *   3. QR handoff (desktop): "Sign on my phone" → the token URL opened in a second, signed-out browser context shows only
  *      "Signature for Dr. <first name>" → Upload → "Signature sent"; the desktop preview appears (polling) → confirm with the password.
  *      The same link is then refused ("already used"); an expired link is refused (page and API).
- *   4. The owner (not a doctor) has no "My signature" card, and the token API refuses an unknown token.
+ *   4. The owner of a clinic whose owner does not practise has no "My signature" card, and the doctor-only commands refuse them.
+ *   5. CLQ-37: the owner of a clinic whose owner IS the practising doctor (the default) has the card and keeps their own signature.
  * Synthetic data only. 0 retries.
  */
 import AxeBuilder from "@axe-core/playwright";
@@ -270,6 +271,8 @@ test("CLQ-32 an expired link is refused on the page and by the API; an unknown t
 test("CLQ-32 the owner cannot set a doctor's signature: no card, and the doctor-only command refuses them (D6)", async ({ page, isMobile }) => {
   test.skip(isMobile, "the role rule is the same on every device");
   const { owner, doctor } = await clinicWithDoctor("Owner");
+  // CLQ-37: an owner who practises is a doctor of the clinic (next test); this clinic's owner does not.
+  psql(`update public.tenants set owner_is_practicing_doctor = false where id = '${owner.tenantId}'`);
   await signIn(page, owner.userEmail);
   await page.goto("/profile");
   await expect(page.getByRole("heading", { name: /profile/i }).first()).toBeVisible({ timeout: 20_000 });
@@ -282,4 +285,20 @@ test("CLQ-32 the owner cannot set a doctor's signature: no card, and the doctor-
   const read = await owner.client.from("doctor_signature_pending").select("user_id");
   expect(read.data ?? [], "the owner reads no doctor's pending image").toEqual([]);
   expect(psql(`select count(*) from public.doctor_signature_pending where user_id = '${doctor.userId}'`)).toEqual(["0"]);
+});
+
+test("CLQ-37 an owner who is the clinic's practising doctor has My signature and keeps their own signature", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the role rule is the same on every device; phones draw (CLQ-32 phone test)");
+  const { owner, doctor } = await clinicWithDoctor("Owner Doctor");
+  expect(psql(`select coalesce(owner_is_practicing_doctor, true) from public.tenants where id = '${owner.tenantId}'`), "the default: the owner practises").toEqual(["t"]);
+  await signInStale(page, owner.userEmail);
+  await openProfile(page);
+  await expect(page.locator("[data-signature-none]")).toBeVisible();
+  await axeClean(page, "[data-my-signature]", "axe My signature (owner)");
+
+  await page.locator("[data-signature-file]").setInputFiles({ name: "signature.jpg", mimeType: "image/jpeg", buffer: await signaturePhoto(page) });
+  await expect(page.locator("[data-signature-preview]")).toBeVisible({ timeout: 20_000 });
+  await confirmWithPassword(page);
+  expect(activeSignature(owner.tenantId, owner.userId)[0], "the owner's own v1, object stored, activation audited").toMatch(/^1\|upload\|\d+x\d+\|1\|1$/);
+  expect(activeSignature(doctor.tenantId, doctor.userId), "the doctor's signature is untouched").toEqual([]);
 });
