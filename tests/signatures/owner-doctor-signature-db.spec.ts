@@ -18,7 +18,7 @@ import { createClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { publicEnv } from "@/lib/env";
 import { isSignatureDoctor } from "@/features/signatures/eligibility";
-import { ctxFor } from "../helpers/context";
+import { ctxFor, mockCtx } from "../helpers/context";
 import type { TestDb } from "../helpers/db";
 import { psql } from "../helpers/sql";
 import { addMemberToTenant, seedTenantWithOwner, type SeededTenant } from "../helpers/tenants";
@@ -136,8 +136,18 @@ describe("CLQ-37: the practising owner keeps their own signature", () => {
   it("owner + setting NULL counts as on (the directory's coalesce)", async () => {
     setPractising(owner.tenantId, null);
     try {
-      const staged = await owner.client.rpc("stage_doctor_signature", { p_png: png(20, 8, 2).toString("base64"), p_source: "draw" });
+      const bytes = png(20, 8, 2);
+      const staged = await owner.client.rpc("stage_doctor_signature", { p_png: bytes.toString("base64"), p_source: "draw" });
       expect(staged.error).toBeNull();
+      const { version } = staged.data as { version: number };
+      const upload = await owner.client.storage
+        .from(BUCKET)
+        .upload(`${owner.tenantId}/${owner.userId}/sig_v${version}.png`, bytes, { contentType: "image/png", upsert: false });
+      expect(upload.error, "the storage INSERT policy admits the owner when the setting is NULL").toBeNull();
+      const capture = await owner.client.rpc("start_signature_capture");
+      expect(capture.error).toBeNull();
+      const info = await anonClient().rpc("signature_capture_info", { p_token: (capture.data as { token: string }).token });
+      expect((info.data as { status: string }).status).toBe("ok");
       expect(await isSignatureDoctor(ctxFor(owner))).toBe(true);
     } finally {
       setPractising(owner.tenantId, true);
@@ -190,10 +200,17 @@ describe("CLQ-37: the practising owner keeps their own signature", () => {
     expect(capture.error?.message).toBe("SIGNATURE_DOCTOR_ONLY");
     const print = await admin.client.rpc("set_doctor_signature_print", { p_enabled: true });
     expect(print.error?.message).toBe("SIGNATURE_DOCTOR_ONLY");
+    // A pending row at the reserved version (planted: no admin command can stage one), so only the role term can refuse the upload.
+    const bytes = png(20, 8, 6);
+    psql(
+      `insert into public.doctor_signature_pending (tenant_id, user_id, png, sha256, width, height, source, version) values ` +
+        `('${admin.tenantId}', '${admin.userId}', decode('${bytes.toString("hex")}', 'hex'), '${createHash("sha256").update(bytes).digest("hex")}', 20, 8, 'upload', 1)`,
+    );
     const upload = await admin.client.storage
       .from(BUCKET)
-      .upload(`${admin.tenantId}/${admin.userId}/sig_v1.png`, png(20, 8, 6), { contentType: "image/png", upsert: false });
-    expect(upload.error).not.toBeNull();
+      .upload(`${admin.tenantId}/${admin.userId}/sig_v1.png`, bytes, { contentType: "image/png", upsert: false });
+    expect(upload.error, "the storage INSERT policy refuses the admin role").not.toBeNull();
+    expect(psql(`select count(*) from storage.objects where bucket_id = '${BUCKET}' and name = '${admin.tenantId}/${admin.userId}/sig_v1.png'`)).toEqual(["0"]);
     expect(await isSignatureDoctor(ctxFor(admin))).toBe(false);
   });
 
@@ -232,5 +249,25 @@ describe("CLQ-37: the practising owner keeps their own signature", () => {
     expect(activate.error?.message, "activation acts only for the caller").toMatch(/^SIGNATURE_(PENDING_CHANGED|OBJECT_INVALID)$/);
     expect(psql(`select count(*) from public.doctor_signature_pending where user_id = '${doctor.userId}' and sha256 = '${sha256}'`)).toEqual(["1"]);
     expect(psql(`select count(*) from storage.objects where bucket_id = '${BUCKET}' and name = '${doctorPath}'`)).toEqual(["0"]);
+  });
+});
+
+describe("CLQ-37: isSignatureDoctor fails closed", () => {
+  const failing = {
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "boom", code: "XX000" } }) }) }) }),
+  };
+  const missing = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) };
+  it("an owner whose clinic flag cannot be read is not offered a signature", async () => {
+    expect(await isSignatureDoctor(mockCtx(failing, { role: "owner" }))).toBe(false);
+    expect(await isSignatureDoctor(mockCtx(missing, { role: "owner" }))).toBe(false);
+  });
+  it("a doctor is decided without any read; a receptionist is refused without any read", async () => {
+    const never = {
+      from: () => {
+        throw new Error("no read expected");
+      },
+    };
+    expect(await isSignatureDoctor(mockCtx(never, { role: "doctor" }))).toBe(true);
+    expect(await isSignatureDoctor(mockCtx(never, { role: "receptionist" }))).toBe(false);
   });
 });

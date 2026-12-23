@@ -19,7 +19,7 @@ import { byteaToBytes, SIGNATURE_BUCKET } from "./shared";
  * membership from the session, then refuses anyone who is not a doctor of the active clinic (the doctor role, or CLQ-37 the owner while
  * the clinic says the owner practises: `isSignatureDoctor`; an owner or admin cannot
  * set another member's signature: no action takes a user or clinic, and the database commands act only for `auth.uid()`). The
- * database repeats the doctor-only rule (`SIGNATURE_DOCTOR_ONLY`, migration 000212).
+ * database repeats the doctor-only rule (`SIGNATURE_DOCTOR_ONLY`, migration 000212; the practising-owner term, 000215).
  *
  * - stage: a processed upload or drawing (base64 PNG, re-checked here and in the database) into the pending slot. Never active.
  * - start capture: a one-time token for "Sign on my phone"; the answer carries the link and its QR code (SVG, `qrcode`, no network).
