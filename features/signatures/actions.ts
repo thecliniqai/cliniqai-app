@@ -7,16 +7,17 @@ import { z } from "zod";
 import { resolveServiceContext, type ServiceContext } from "@/lib/auth/context";
 import { recentAuthRefusalAfterDb, requireRecentAuth } from "@/lib/auth/recent-auth";
 import { serverEnv } from "@/lib/env-server";
-import { hasRole } from "@/lib/permissions";
 import { errorTag, log } from "@/lib/log";
 import { markAction } from "@/lib/observability/db-timing";
 import { base64ToBytes, bytesToBase64, signaturePngMessage } from "./png";
 import { verifySignaturePng } from "./png-server";
+import { isSignatureDoctor } from "./eligibility";
 import { byteaToBytes, SIGNATURE_BUCKET } from "./shared";
 
 /**
  * CLQ-32 PR 1: the doctor's own signature (plan "Signature storage", "Sign on my phone"; PO D2, D3, D4, D6). Every action resolves the
- * membership from the session, then refuses anyone who does not hold the doctor role in the active clinic (an owner or admin cannot
+ * membership from the session, then refuses anyone who is not a doctor of the active clinic (the doctor role, or CLQ-37 the owner while
+ * the clinic says the owner practises: `isSignatureDoctor`; an owner or admin cannot
  * set another member's signature: no action takes a user or clinic, and the database commands act only for `auth.uid()`). The
  * database repeats the doctor-only rule (`SIGNATURE_DOCTOR_ONLY`, migration 000212).
  *
@@ -39,7 +40,7 @@ type DoctorContext = { ok: true; ctx: ServiceContext } | SignatureFailure;
 async function doctorContext(): Promise<DoctorContext> {
   const resolved = await resolveServiceContext();
   if (!resolved.ok) return { ok: false, message: resolved.reason === "forbidden" ? DOCTOR_ONLY : resolved.error };
-  if (!hasRole(resolved.ctx.roles, "doctor")) return { ok: false, message: DOCTOR_ONLY };
+  if (!(await isSignatureDoctor(resolved.ctx))) return { ok: false, message: DOCTOR_ONLY };
   return { ok: true, ctx: resolved.ctx };
 }
 
@@ -179,7 +180,7 @@ export async function activateSignatureAction(input: unknown): Promise<ActivateS
     return recent.reason === "RECENT_AUTH_REQUIRED" ? { ok: false, message: recent.error, code: "recent_auth_required" } : { ok: false, message: recent.error };
   }
   const { ctx } = resolved;
-  if (!hasRole(ctx.roles, "doctor")) return { ok: false, message: DOCTOR_ONLY };
+  if (!(await isSignatureDoctor(ctx))) return { ok: false, message: DOCTOR_ONLY };
   const parsed = activateSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: FAILED };
 
