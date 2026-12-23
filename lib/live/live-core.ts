@@ -80,8 +80,13 @@ export interface LiveCore {
    * data was read after the channel was listening): only such a screen takes a join check that was owed.
    */
   registerScreen(fromDocumentLoad?: boolean): () => void;
-  /** The Realtime channel's own state (SUBSCRIBED or not). */
-  channel(subscribed: boolean): void;
+  /**
+   * The Realtime channel's own state (SUBSCRIBED or not). `failed` (CLQ-40): the channel reported a refusal or a drop (CHANNEL_ERROR, TIMED_OUT,
+   * CLOSED), as opposed to "not joined yet" or a close of our own.
+   */
+  channel(subscribed: boolean, failed?: boolean): void;
+  /** CLQ-40: the channel reported a refusal or a drop since it was last SUBSCRIBED (the badge then says so without its first-connect grace). */
+  channelFailed(): boolean;
   /** A signal arrived on the channel. */
   signal(domain: LiveDomain, version: number): void;
   /** A signal of a shape this build does not know: the safe answer is to ask. */
@@ -127,6 +132,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
   const learnedAt = new Map<string, number>();
   let screens = 0;
   let subscribed = false;
+  let channelFailed = false;
   let everSubscribed = false;
   /**
    * PR 2 review N1: the channel joined while no live screen (and no active, non-passive query) existed yet, so the join asked nothing. The first screen to
@@ -286,8 +292,10 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
         syncHeartbeat();
       };
     },
-    channel(isSubscribed) {
+    channel(isSubscribed, failed = false) {
       if (stopped) return;
+      if (isSubscribed) channelFailed = false;
+      else if (failed) channelFailed = true;
       const was = subscribed;
       subscribed = isSubscribed;
       if (isSubscribed !== was) {
@@ -386,6 +394,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     basisOf: (id) => basis.get(id),
     seenVersions: () => ({ ...seen }),
     hasConfirmed: () => lastConfirmed !== null,
+    channelFailed: () => channelFailed,
     badge() {
       const age = lastConfirmed === null ? null : deps.now() - lastConfirmed;
       if (subscribed && !deaf && age !== null && age <= LIVE_FRESH_MS) return { live: true };

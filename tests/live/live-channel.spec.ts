@@ -260,3 +260,27 @@ describe("live channel: a SUBSCRIBED channel that delivers nothing (10-P5)", () 
     expect(removes).toBe(3);
   });
 });
+
+describe("live channel: a refused or dropped channel is reported as such (CLQ-40)", () => {
+  it.each(["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"])("%s marks the channel failed until it is SUBSCRIBED again; not joined yet is not a failure", async (status) => {
+    const h = harness();
+    h.channel.open();
+    await flush();
+    // Joining, nothing reported yet: a slow first connect, not a failure (the badge keeps its first-connect grace).
+    expect(h.core.channelFailed()).toBe(false);
+    h.current().status!(status);
+    await flush();
+    expect(h.core.channelFailed()).toBe(true);
+    expect(h.core.badge().live).toBe(false);
+    h.current().status!("SUBSCRIBED");
+    await flush();
+    expect(h.core.channelFailed()).toBe(false);
+  });
+
+  it("our own close is not a failure", async () => {
+    const h = await joined();
+    h.channel.close();
+    await flush();
+    expect(h.core.channelFailed()).toBe(false);
+  });
+});

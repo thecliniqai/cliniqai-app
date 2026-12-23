@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 /**
  * CLQ-40: how long "not live" must last before the badge says so. A page load connects the channel after the first paint, so the badge waits up to
  * {@link INITIAL_CONNECT_GRACE_MS} for the first confirmation (no "Reconnecting" flash beside a Live that comes a moment later); after a confirmed Live, a
- * drop must last {@link DROP_GRACE_MS} (a channel rejoin is usually quicker than that).
+ * drop must last {@link DROP_GRACE_MS} (a channel rejoin is usually quicker than that). A channel that reports a refusal or an error before it was ever
+ * Live (CHANNEL_ERROR, TIMED_OUT, CLOSED) is not "slow": the badge says Reconnecting at once.
  */
 export const INITIAL_CONNECT_GRACE_MS = 5_000;
 export const DROP_GRACE_MS = 2_000;
@@ -34,6 +35,7 @@ export function LiveBadge({ className }: { className?: string }) {
     setPrevNotLive(notLive);
     setGraceOver(false);
   }
+  const refused = !badge.live && badge.failed;
   const grace = everLive ? DROP_GRACE_MS : INITIAL_CONNECT_GRACE_MS;
   useEffect(() => {
     if (!notLive) return;
@@ -41,7 +43,7 @@ export function LiveBadge({ className }: { className?: string }) {
     return () => clearTimeout(timer);
   }, [notLive, grace]);
 
-  if (notLive && !graceOver) {
+  if (notLive && !graceOver && !(refused && !everLive)) {
     if (everLive) return <BadgeText live className={className} />;
     return (
       <p

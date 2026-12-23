@@ -228,8 +228,7 @@ test("refused socket: Reconnecting with the age, the heartbeat keeps A current, 
     });
   });
   try {
-    // CLQ-40: "Reconnecting" shows once the first connection has had its grace (INITIAL_CONNECT_GRACE_MS, 5 s).
-    await expect(badge(p.a)).toHaveAttribute("data-live-status", "reconnecting", { timeout: 15_000 });
+    await expect(badge(p.a)).toHaveAttribute("data-live-status", "reconnecting");
     await expect(badge(p.a)).toHaveText("Reconnecting");
     const stateReads = countStateRequests(p.a);
 
