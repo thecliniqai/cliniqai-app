@@ -1,7 +1,7 @@
 # Runbook: production setup (Supabase, Vercel, GitHub)
 
 Environments plan C8; PO decisions of 2026-12-21 (D3 MSG91 from day one, D4 reuse the verified Resend domain, D5 own
-Supabase organisation, D6 backups to Google Cloud Storage asia-south1, no AWS; the backup job C9 is not built yet). Done once by the PO; Claude checks names, refs and read-only
+Supabase organisation, D6 backups to Google Cloud Storage asia-south1 in a separate GCP project, no AWS: §6). Done once by the PO; Claude checks names, refs and read-only
 endpoints only. Never paste a value into chat, a ticket or the repository. Demo is set up the same way with the
 differences in `docs/runbooks/demo.md` §6.
 
@@ -27,7 +27,7 @@ differences in `docs/runbooks/demo.md` §6.
 
 | Environment | Protection | Secrets | Variables |
 |---|---|---|---|
-| `production` | required reviewer: you; deployment branches: **`main` only**; "Prevent self-review" off (you are the only reviewer) | `PRODUCTION_DB_URL` (owner Session pooler URL), `PRODUCTION_SECRET_KEY` (`sb_secret_…`) | `PRODUCTION_ORIGIN` = `https://app.thecliniqai.com` |
+| `production` | required reviewer: you; deployment branches: **`main` only**; "Prevent self-review" off (you are the only reviewer) | `PRODUCTION_DB_URL` (owner Session pooler URL; the fresh-backup gate also reads the backup record with it), `PRODUCTION_SECRET_KEY` (`sb_secret_…`) | `PRODUCTION_ORIGIN` = `https://app.thecliniqai.com` |
 | `production-readonly` | no reviewer; deployment branches: **`main` only** | `PRODUCTION_DB_URL_RO` (user `clinicos_drift_ro.<ref>`; after the first run, `production-migrate.md` §4) | none |
 
 Branch rules for `main` (Settings → Rules): require a pull request, block force pushes and deletion, only you can merge.
@@ -84,9 +84,19 @@ also refuses `APP_ENV=production` from any branch but `main`. Claude reads the b
 ## 5. Readiness
 
 `node scripts/prod/check-readiness.mjs --origin https://app.thecliniqai.com` must print READY before any real patient:
-security.txt filled, the fresh-backup gate built (C9; it fails today by design), the bootstrap SQL still placeholders
-only, `/api/health` on `bom1` with a release, `/api/ready` ready with the schema current. Then the G6 checklist
+security.txt filled, the fresh-backup gate built and wired into `production.yml` (C9), the bootstrap SQL still
+placeholders only, `/api/health` on `bom1` with a release, `/api/ready` ready with the schema current. Then the G6 checklist
 (`scripts/prod/g6-checklist.mjs`).
+
+## 6. Production backups (Google Cloud, C9)
+
+Before the first real patient (G6), in a **separate** Google Cloud project used only for backups (D6), from Cloud
+Shell in a fresh clone of this repository at `main`: `PROJECT_ID=<backup project> ops/backup/production/setup.sh <step>`
+for `apis`, `bucket`, `accounts`, `secrets` (hidden prompts: the owner **Session pooler** URL of production, port 5432,
+and the production Storage S3 key id and secret from Supabase → Storage → S3 Connection), `build`, `deploy` (two
+**new** age key pairs: only their `age1…` public lines), `schedule`, `alerts` (the ops inbox). Then two scheduled runs
+`ok`, `drill-fail` (the alert e-mail arrives), and the G6 restore drill (`docs/runbooks/backup-restore.md` §12.5).
+Full design, alerts and restore: `docs/runbooks/backup-restore.md` §12.
 
 ## Verify block (paste back; ids and counts only)
 
@@ -96,4 +106,5 @@ GitHub environments production / production-readonly with branch main only: yes/
 first migrate run id: <run id>; applied migrations: <count>
 reference-data run id: <run id>
 check-readiness failing checks: <ids>
+backup project: two ops.backup_runs rows ok (counts only): yes/no; drill-fail alert e-mail received: yes/no
 ```

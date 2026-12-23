@@ -1,5 +1,9 @@
 # FT-02 backup on AWS (`ap-south-1`): go-live option (not wired)
 
+> **SUPERSEDED (PO decision D6, 2026-12-21): no AWS.** Production backups go to Google Cloud Storage `asia-south1` in a
+> separate GCP project, written by a Cloud Run job (environments plan C9): `ops/backup/production/` and
+> [`docs/runbooks/backup-restore.md`](../runbooks/backup-restore.md) §12. This page is kept as history only.
+
 > **Status: design only, not deployed, not in CI.** PO decision 2026-11-13: staging backups go to Cloudflare R2 through
 > the GitHub Actions workflow `.github/workflows/backup.yml` (runbook `docs/runbooks/backup-restore.md`); AWS Mumbai
 > is decided at go-live (V2-15, production FT-02). This page keeps the AWS design written in V2-04 04-05a so go-live

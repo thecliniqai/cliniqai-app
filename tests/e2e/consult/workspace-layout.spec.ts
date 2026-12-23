@@ -101,6 +101,10 @@ test("@golden 360 px: the section strip follows the scroll and a tap moves focus
 for (const width of [360, 820, 1280]) {
   test(`@golden ${width} px: Alt+1 to Alt+5 move focus to the section headings, in a text field too`, async ({ page }) => {
     await openConsult(page, width);
+    // The page's own background work is over before the keys are pressed: after first paint the tab downloads the reference catalogues and hands the
+    // medicine catalogue to its index worker (the Rx field says `device` once that is built). In CI a press that landed in that window hung the page
+    // for the rest of the test (the trace of run 51080156472 stops 4 presses in, as the last medicine shard arrives).
+    await expect(page.locator('#prescription [data-rx-search][data-search-source="device"]')).toBeAttached({ timeout: 20_000 });
     for (const [index, section] of SECTIONS.entries()) {
       await page.keyboard.press(`Alt+Digit${index + 1}`);
       await expect(page.locator(`#${section.id}-title`), `Alt+${index + 1}`).toBeFocused();

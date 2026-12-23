@@ -22,7 +22,7 @@ import { seedTenantWithOwner, seededUserPassword, type SeededTenant } from "../.
 import { countKongCalls } from "../support/kong-calls";
 import { istDate, istInstant, seedPatient, testTag } from "../support/m0-data";
 import { uiSignIn } from "../support/password-journeys";
-import { bookingSheet, chooseExistingPatient, conflictDialog, scheduleHydrated, slotsLoaded } from "../support/schedule-page";
+import { bookingSheet, chooseExistingPatient, conflictDialog, goToDate, isPhone, scheduleHydrated, slotsLoaded } from "../support/schedule-page";
 import { countRscRequests, dropBroadcastFrames } from "../support/today-page";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -141,6 +141,8 @@ test("the signal dropped (Realtime refused): the booking appears once the page's
 });
 
 test("B-9: the next day and the next week show with no read of their range; B-10: a date three weeks away is one read", async ({ page }) => {
+  // The phone Schedule (CLQ-34) moves by its week strip, not by Next day; it reads the same range query (phone.spec.ts).
+  test.skip(isPhone(page), "the day-by-day head is 768 px and up");
   const clinic = await ownClinic();
   // A Friday: the next day is in the same week, the day after it (Sunday → Monday) crosses into the prefetched next week.
   let date = weekday(3);
@@ -250,7 +252,7 @@ test("I-2: a week whose read fails says so and Try again shows it; a week asked 
   await page.route(`**/api/schedule/range?from=${farWeek}*`, (route) =>
     failing ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The schedule could not be loaded." }) }) : route.fallback(),
   );
-  await page.getByLabel("Go to date").fill(far);
+  await goToDate(page, far);
   const failed = page.locator('[data-schedule-unavailable="failed"]');
   await expect(failed, "a failed read is said, not an endless skeleton").toBeVisible({ timeout: 15_000 });
   await expect(failed).toContainText("The schedule could not be loaded");
@@ -262,7 +264,7 @@ test("I-2: a week whose read fails says so and Try again shows it; a week asked 
   const away = addDays(date, 70);
   const awayWeek = mondayOf(away);
   await context.setOffline(true);
-  await page.getByLabel("Go to date").fill(away);
+  await goToDate(page, away);
   await expect(page.locator('[data-schedule-unavailable="offline"]')).toContainText("You're offline", { timeout: 15_000 });
   await context.setOffline(false);
   await expect(page.locator(SCHEDULE)).toHaveAttribute("data-schedule-range", `${awayWeek}..${addDays(awayWeek, 6)}`, { timeout: 15_000 });

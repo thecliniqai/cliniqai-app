@@ -1,5 +1,9 @@
 # Runbook: monthly restore drill on an ephemeral AWS host
 
+> **SUPERSEDED (PO decision D6, 2026-12-21): no AWS.** Monthly drills with real data run on a throwaway Compute Engine
+> VM in the Google Cloud backup project, `asia-south1`: [`backup-restore.md`](backup-restore.md) §12.6. Kept as
+> history only; do not follow it.
+
 V2-15 plan 15-04, decision CTO-1 (later drills). From the first real clinic's data on, **no production dump touches a
 laptop**. The drill restores into a temporary, encrypted EC2 Docker host in AWS `ap-south-1`, inside the backup account,
 and destroys it afterwards. No RDS (cost and persistence). Monthly during UAT (V2-16); also before the paid launch.

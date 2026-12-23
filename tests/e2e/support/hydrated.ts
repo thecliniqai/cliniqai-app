@@ -1,16 +1,22 @@
 import type { Page } from "@playwright/test";
 
+const CONSULT_WORKSPACE = "[data-consult-workspace]";
+
 /**
  * Waits until React has hydrated the element matched by `selector` (it carries a `__reactProps$` key once its handlers are attached). A click or a key press
  * before that point is silently lost; WebKit (iphone-15) hydrates later than Chromium, which is how this was found (09B-02b).
+ *
+ * For the consult workspace (the default) it also waits for the keyboard shortcuts' ready marker: their `keydown` listener is attached in a passive effect,
+ * which can run after the props are set, so an Alt+digit pressed right after hydration was lost (the flaky Alt+1 to Alt+5 test on a phone).
  */
-export async function awaitHydrated(page: Page, selector = "[data-consult-workspace]"): Promise<void> {
+export async function awaitHydrated(page: Page, selector = CONSULT_WORKSPACE): Promise<void> {
   await page.waitForFunction(
-    (sel) => {
+    ({ sel, shortcuts }) => {
       const el = document.querySelector(sel);
-      return el !== null && Object.keys(el).some((k) => k.startsWith("__reactProps$"));
+      if (el === null || !Object.keys(el).some((k) => k.startsWith("__reactProps$"))) return false;
+      return !shortcuts || document.documentElement.dataset.consultShortcuts === "ready";
     },
-    selector,
+    { sel: selector, shortcuts: selector === CONSULT_WORKSPACE },
     { timeout: 15_000 },
   );
 }

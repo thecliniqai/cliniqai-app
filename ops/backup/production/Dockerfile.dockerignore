@@ -1,0 +1,11 @@
+# Build context of ops/backup/production/Dockerfile (BuildKit reads <Dockerfile>.dockerignore): everything is excluded
+# except the files the image copies, so no other file of the checkout (never a .env file) is sent to the builder.
+*
+!ops/bin/pins.env
+!ops/bin/psql-docker.sh
+!ops/bin/psql-restricted.sh
+!ops/bin/aws-docker.sh
+!ops/backup/backup.sh
+!ops/backup/gcs-upload.mjs
+!ops/backup/production/entrypoint.sh
+!scripts/staging/target-guard.mjs

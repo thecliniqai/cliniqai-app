@@ -100,7 +100,7 @@ const DAY_END = 24 * 60;
  * Lanes for one day's appointments: a greedy pass in start order; a group of overlapping ones shares a lane count. Overlap is judged on the DRAWN extent
  * (a block is at least one row tall, review M-3), so two back-to-back short visits under a longer row sit side by side instead of covering each other.
  */
-function layOut(appointments: ScheduleAppointment[], rowMinutes: number): GridAppointment[] {
+export function layOut(appointments: ScheduleAppointment[], rowMinutes: number): GridAppointment[] {
   const items = appointments
     .map((appointment) => {
       const start = minuteOf(appointment.time);

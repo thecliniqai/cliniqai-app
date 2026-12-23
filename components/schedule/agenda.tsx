@@ -2,15 +2,32 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { Ban } from "lucide-react";
 import { buttonClassName } from "@/components/ui/button";
-import { sortAgenda, type ScheduleData } from "@/features/schedule/schema";
+import { sortAgenda, type ScheduleBlockView, type ScheduleData } from "@/features/schedule/schema";
+import { formatClinicTime } from "@/lib/datetime/format";
 import { AppointmentCard } from "./appointment-card";
-import { BlockLine } from "./day-grid";
 
 /**
- * The agenda (V2-08 08-04b; the phone default): the day's appointments of the shown doctors in time order, one card each
- * with the doctor's name, the clinic's blocks above them. Empty days say so and offer "Book appointment".
+ * The agenda (V2-08 08-04b; since CLQ-34 only by address, `?view=agenda`, for older links): the day's appointments of the shown doctors in time order,
+ * one card each with the doctor's name, the clinic's blocks above them. Empty days say so and offer "Book appointment".
  */
+export function blockText(block: Pick<ScheduleBlockView, "allDay" | "time" | "endTime" | "reason">): string {
+  const when = block.allDay ? "All day" : `${formatClinicTime(block.time)} – ${formatClinicTime(block.endTime)}`;
+  return block.reason ? `${when} · ${block.reason}` : when;
+}
+
+function BlockLine({ block }: { block: ScheduleBlockView }) {
+  return (
+    <li data-schedule-block={block.id} className="flex items-start gap-2 rounded-md border border-dashed border-border-strong bg-surface-muted px-3 py-2 text-label text-fg-secondary">
+      <Ban aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-fg-icon" />
+      <span>
+        <span className="font-semibold text-fg">{block.doctorId === null ? "Clinic closed" : "Blocked"}</span> · {blockText(block)}
+      </span>
+    </li>
+  );
+}
+
 export function Agenda({ data }: { data: ScheduleData }) {
   const pathname = usePathname();
   const params = useSearchParams();

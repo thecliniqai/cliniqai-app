@@ -16,6 +16,18 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=pins.env
 source "$HERE/pins.env"
 
+# C9 (production backup in a Cloud Run job, which has no Docker): OPS_NATIVE_TOOLS=1 runs the image's own AWS CLI v2
+# (copied from the same pinned image, ops/backup/production/Dockerfile) with the same settings: path-style addressing,
+# no instance metadata, no pager. There it serves only the Supabase Storage source sync.
+if [[ "${OPS_NATIVE_TOOLS:-}" == "1" ]]; then
+  cfg="$(mktemp -d)"
+  trap 'rm -rf "$cfg"' EXIT
+  printf '[default]\ns3 =\n    addressing_style = path\n' > "$cfg/config"
+  rc=0
+  HOME="${HOME:-/tmp}" AWS_EC2_METADATA_DISABLED=true AWS_CONFIG_FILE="$cfg/config" AWS_PAGER="" aws "$@" || rc=$?
+  exit "$rc"
+fi
+
 args=()
 for a in "$@"; do
   a="${a/:\/\/127.0.0.1/://host.docker.internal}"
