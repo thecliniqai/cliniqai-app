@@ -65,7 +65,8 @@ export function createLiveChannel(opts: {
       else core.unknownSignal();
     });
     channel.subscribe((status) => {
-      if (channel === current) core.channel(status === "SUBSCRIBED");
+      // CLQ-40: a refusal or a drop is reported as such, so the badge says Reconnecting without waiting out its first-connect grace.
+      if (channel === current) core.channel(status === "SUBSCRIBED", status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED");
     });
   }
 

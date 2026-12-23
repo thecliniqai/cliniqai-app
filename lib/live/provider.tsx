@@ -85,8 +85,9 @@ async function readState(tenantId: string): Promise<ReturnType<typeof parseSnaps
 function badgeKey(core: LiveCore): string {
   const badge = core.badge();
   if (badge.live) return "live";
-  // Seconds in steps of 5 (the tick), so the words change when the tick does.
-  return badge.secondsAgo === null ? "reconnecting" : `reconnecting:${Math.floor(badge.secondsAgo / 5) * 5}`;
+  // Seconds in steps of 5 (the tick), so the words change when the tick does. CLQ-40: "!" marks a channel that reported a refusal or a drop.
+  const base = core.channelFailed() ? "reconnecting!" : "reconnecting";
+  return badge.secondsAgo === null ? base : `${base}:${Math.floor(badge.secondsAgo / 5) * 5}`;
 }
 
 function createStore(queryClient: QueryClient, tenantId: string): LiveStore {
@@ -231,7 +232,8 @@ export function useLiveCore(): LiveCore | null {
   return useContext(LiveContext)?.core ?? null;
 }
 
-export type BadgeView = { live: true } | { live: false; secondsAgo: number | null };
+/** `failed` (CLQ-40): the channel reported a refusal or a drop, not just "not joined yet". */
+export type BadgeView = { live: true } | { live: false; secondsAgo: number | null; failed: boolean };
 
 /** What the badge says: re-renders when its words change (a confirmation, a drop, the 5 s tick). Outside the provider: reconnecting, never confirmed. */
 export function useLiveBadge(): BadgeView {
@@ -243,8 +245,8 @@ export function useLiveBadge(): BadgeView {
   );
   return useMemo<BadgeView>(() => {
     if (key === "live") return { live: true };
-    const [, seconds] = key.split(":");
-    return { live: false, secondsAgo: seconds === undefined ? null : Number(seconds) };
+    const [state, seconds] = key.split(":");
+    return { live: false, secondsAgo: seconds === undefined ? null : Number(seconds), failed: state.endsWith("!") };
   }, [key]);
 }
 

@@ -1,6 +1,8 @@
 import React from "react";
 import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
 import type { DpdpExportBundle } from "../export";
+import { DEFAULT_CLINIC_TZ, isYmd, ymdLabel } from "@/lib/datetime";
+import { clinicDateTextOrDash, clinicDateTimeText } from "@/lib/datetime/format";
 
 const styles = StyleSheet.create({
   page: {
@@ -227,9 +229,11 @@ const styles = StyleSheet.create({
 
 interface MedicalSummaryDocProps {
   payload: DpdpExportBundle;
+  /** CLQ-40: the clinic's zone; every date and time is read in it, never in the server's (UTC). */
+  timeZone?: string;
 }
 
-export function MedicalSummaryDocument({ payload }: MedicalSummaryDocProps) {
+export function MedicalSummaryDocument({ payload, timeZone = DEFAULT_CLINIC_TZ }: MedicalSummaryDocProps) {
   const { export_metadata, patient, encounters, prescriptions, documents, consent_records } = payload;
   const address = (patient.address as Record<string, string>) || {};
   const emergency = (patient.emergency_contact as Record<string, string>) || {};
@@ -252,7 +256,7 @@ export function MedicalSummaryDocument({ payload }: MedicalSummaryDocProps) {
           <Text style={styles.clinicName}>{export_metadata.clinic_name}</Text>
           <Text style={styles.clinicMeta}>
             DPDP Data Fiduciary ID: {export_metadata.tenant_id} • Exported:{" "}
-            {new Date(export_metadata.exported_at).toLocaleString("en-IN")}
+            {clinicDateTimeText(String(export_metadata.exported_at ?? ""), timeZone)}
           </Text>
 
           {hasStatutory && (
@@ -372,7 +376,7 @@ export function MedicalSummaryDocument({ payload }: MedicalSummaryDocProps) {
               <View key={idx} style={styles.card}>
                 <View style={styles.cardHeader}>
                   <Text style={styles.cardTitle}>
-                    {new Date(String(enc.scheduled_at || enc.created_at)).toLocaleDateString("en-IN")}{" "}
+                    {clinicDateTextOrDash(enc.scheduled_at || enc.created_at, timeZone)}{" "}
                     - {String(enc.origin_type || "encounter").toUpperCase()} ({String(enc.status || "completed")})
                   </Text>
                   <Text style={{ fontSize: 7.5, color: "#64748B" }}>
@@ -434,7 +438,7 @@ export function MedicalSummaryDocument({ payload }: MedicalSummaryDocProps) {
 
             {prescriptions.flatMap((rx) => {
               const items = Array.isArray(rx.prescription_items) ? rx.prescription_items : [];
-              const dateStr = new Date(String(rx.created_at)).toLocaleDateString("en-IN");
+              const dateStr = clinicDateTextOrDash(rx.created_at, timeZone);
               const rxCode = String(rx.id).slice(0, 6);
 
               return items.map((item: any, itemIdx: number) => (
@@ -477,7 +481,7 @@ export function MedicalSummaryDocument({ payload }: MedicalSummaryDocProps) {
             {documents.slice(0, 10).map((doc: any, dIdx: number) => (
               <View key={dIdx} style={styles.tableRow}>
                 <Text style={[styles.td, { width: "25%" }]}>
-                  {doc.report_date || new Date(doc.created_at).toLocaleDateString("en-IN")}
+                  {typeof doc.report_date === "string" && isYmd(doc.report_date) ? ymdLabel(doc.report_date) : doc.report_date || clinicDateTextOrDash(doc.created_at, timeZone)}
                 </Text>
                 <Text style={[styles.td, { width: "35%" }]}>{doc.title}</Text>
                 <Text style={[styles.td, { width: "20%" }]}>{doc.document_type}</Text>
@@ -508,7 +512,7 @@ export function MedicalSummaryDocument({ payload }: MedicalSummaryDocProps) {
             {consent_records.map((c: any, cIdx: number) => (
               <View key={cIdx} style={styles.tableRow}>
                 <Text style={[styles.td, { width: "25%" }]}>
-                  {new Date(c.recorded_at).toLocaleString("en-IN")}
+                  {clinicDateTimeText(String(c.recorded_at ?? ""), timeZone)}
                 </Text>
                 <Text style={[styles.td, { width: "30%" }]}>{c.consent_type}</Text>
                 <Text

@@ -24,7 +24,7 @@ import {
 import { ReceiptModal } from "./receipt-modal";
 import { addDaysYmd, startOfMonthYmd, todayInTz } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
-import { formatCount } from "@/lib/datetime/format";
+import { clinicDayMonthText, clinicTimeText, formatCount } from "@/lib/datetime/format";
 
 export interface CollectionReportsViewProps {
   initialData: CollectionReportData;
@@ -381,15 +381,8 @@ export function CollectionReportsView({ initialData }: CollectionReportsViewProp
                 filteredPayments.map((p) => (
                   <tr key={p.id} className="hover:bg-hover/60 transition-colors">
                     <td className="py-3 px-4 tabular-nums text-caption text-fg-muted">
-                      {new Date(p.recorded_at).toLocaleDateString([], {
-                        month: "short",
-                        day: "numeric",
-                      })}{" "}
-                      •{" "}
-                      {new Date(p.recorded_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {/* CLQ-40: the clinic's zone (IST), not the server's or the browser's. */}
+                      {clinicDayMonthText(p.recorded_at, timeZone)} • {clinicTimeText(p.recorded_at, timeZone)}
                     </td>
                     <td className="py-3 px-4 tabular-nums font-medium text-fg">
                       {p.invoice_number}

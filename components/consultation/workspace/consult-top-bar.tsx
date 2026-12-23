@@ -7,6 +7,10 @@ import { TokenChip } from "@/components/clinical/token-chip";
  * state chips (status, signed, amending), the save state and the actions of the record state. It sits in the sticky header with the allergy strip, below the
  * shell's own bar, which carries the one Back control (06-09e M1, `design-review-09e.spec.ts`: the v1 in-page arrows are gone, so there is
  * exactly one Back and no second one here).
+ *
+ * CLQ-40: the row wraps whenever the identity would get less than its basis (176 px on a phone, 288 px from 768 px): on a tablet the actions (save state,
+ * Patient, Save Draft, Finish visit) then move to a second row instead of squeezing the name to a few letters. The name keeps its two-line clamp with an
+ * ellipsis.
  */
 export function ConsultTopBar({
   patient,
@@ -30,13 +34,13 @@ export function ConsultTopBar({
   return (
     <div
       data-consult-top-bar=""
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-surface px-4 py-2 md:flex-nowrap"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-surface px-4 py-2"
     >
       <PatientIdentityHeader
         variant="compact"
         nameHeading={1}
         patient={patient}
-        className="min-w-0 flex-1 basis-44"
+        className="min-w-0 flex-1 basis-44 md:basis-72"
         context={
           <>
             {token ? <TokenChip token={token} status={status} size="row" /> : null}

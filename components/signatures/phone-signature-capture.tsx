@@ -14,6 +14,7 @@ import {
   processSignatureFile,
   type ProcessedSignature,
 } from "@/features/signatures/image";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 /**
  * CLQ-32: the phone side of "Sign on my phone" (`/s/<token>`). "Signature for Dr. <first name>", then Sign (the full-screen pad) or
@@ -140,7 +141,7 @@ export function PhoneSignatureCapture({
         <div>
           <h1 className="text-title-2 text-fg" data-signature-for="">
             {firstName
-              ? `Signature for Dr. ${firstName}`
+              ? `Signature for ${formatDoctorName(firstName)}`
               : "Signature for the doctor"}
           </h1>
           <p className="mt-1 text-body-sm text-fg-secondary">
@@ -195,7 +196,7 @@ export function PhoneSignatureCapture({
         <SignaturePad
           open
           title={
-            firstName ? `Signature for Dr. ${firstName}` : "Your signature"
+            firstName ? `Signature for ${formatDoctorName(firstName)}` : "Your signature"
           }
           doneLabel="Upload"
           busy={busy}

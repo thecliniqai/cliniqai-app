@@ -12,7 +12,7 @@
  * - `formatDmy` / `parseDmy`: the `dd/mm/yyyy` entry form (never `mm/dd`)
  * - `formatCount(1240)` → `1,240`; Indian grouping `1,24,000`
  */
-import { isYmd } from "./index";
+import { clinicDateText, clockOf, isYmd } from "./index";
 
 /*
  * The names are the CLDR en-IN ones (what `Intl.DateTimeFormat("en-IN")` gives, "Sept" included), held as tables
@@ -91,6 +91,52 @@ export function formatClinicTime(hhmm: string): string {
   if (!match) throw new RangeError("Expected a wall-clock time in HH:mm form");
   const hour = Number(match[1]);
   return `${hour % 12 === 0 ? 12 : hour % 12}:${match[2]} ${hour < 12 ? "am" : "pm"}`;
+}
+
+/** What the instant helpers below print for a missing or unreadable instant (they never throw: a list or a PDF still renders). */
+export const NO_INSTANT = "—";
+
+function isInstant(instant: unknown): instant is Date | string | number {
+  if (instant instanceof Date) return !Number.isNaN(instant.getTime());
+  if (typeof instant === "number") return Number.isFinite(instant);
+  return typeof instant === "string" && !Number.isNaN(Date.parse(instant));
+}
+
+/** An instant's clinic date, `12 Nov 2026`; {@link NO_INSTANT} when there is none (CLQ-40: documents built from loosely typed rows). */
+export function clinicDateTextOrDash(instant: unknown, tz: string): string {
+  return isInstant(instant) ? clinicDateText(instant, tz) : NO_INSTANT;
+}
+
+/** An instant's wall-clock time with seconds in the clinic's zone, `3:40:05 pm` (logs, where the second matters). */
+export function clinicTimeWithSecondsText(instant: Date | string | number, tz: string): string {
+  if (!isInstant(instant)) return NO_INSTANT;
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(instant));
+  const get = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
+  const hour = get("hour");
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${two(get("minute"))}:${two(get("second"))} ${hour < 12 ? "am" : "pm"}`;
+}
+
+/**
+ * An instant's wall-clock time in the clinic's zone `tz`: `3:40 pm` (CLQ-40). Never `toLocaleTimeString`, which reads the zone of the process (UTC on the
+ * server) or of the browser, so a server-rendered list showed "10:10 AM" for a 3:40 pm IST payment.
+ */
+export function clinicTimeText(instant: Date | string | number, tz: string): string {
+  if (!isInstant(instant)) return NO_INSTANT;
+  const { hour, minute } = clockOf(instant, tz);
+  return formatClinicTime(`${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`);
+}
+
+/** An instant as date and time in the clinic's zone: `12 Nov 2026, 3:40 pm`. */
+export function clinicDateTimeText(instant: Date | string | number, tz: string): string {
+  if (!isInstant(instant)) return NO_INSTANT;
+  return `${clinicDateText(instant, tz)}, ${clinicTimeText(instant, tz)}`;
+}
+
+/** An instant's clinic date without the year: `12 Nov` (a list within one period). */
+export function clinicDayMonthText(instant: Date | string | number, tz: string): string {
+  if (!isInstant(instant)) return NO_INSTANT;
+  return clinicDateText(instant, tz).replace(/ \d{4}$/, "");
 }
 
 /** `2026-11-12` → `12/11/2026`. */

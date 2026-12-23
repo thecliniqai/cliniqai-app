@@ -8,6 +8,8 @@ import {
 } from "@/features/sharing/public-links";
 import { signSharedObject } from "@/features/sharing/system";
 import { ClinicHeader, DetailList, PublicCard, PublicPage, PublicStateCard, linkButtonClassName } from "@/components/public/public-page";
+import { DEFAULT_CLINIC_TZ } from "@/lib/datetime";
+import { clinicDateTimeText } from "@/lib/datetime/format";
 
 /**
  * `/reports/view?token=`: a shared patient document (P0-04, ADR-0005 D3: patient_document tokens only, bound to the token's tenant). Rebuilt on
@@ -86,13 +88,8 @@ export default async function PublicReportViewerPage({ searchParams }: ReportVie
 
   const isPdf = doc.mime_type === "application/pdf" || doc.original_filename.toLowerCase().endsWith(".pdf");
   const isImage = doc.mime_type.startsWith("image/");
-  const formattedExpiry = new Date(doc.expires_at).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  // CLQ-40: in IST (the clinic default zone; a public page has no clinic session), never the server's UTC.
+  const formattedExpiry = clinicDateTimeText(doc.expires_at, DEFAULT_CLINIC_TZ);
 
   return (
     <PublicPage wide>

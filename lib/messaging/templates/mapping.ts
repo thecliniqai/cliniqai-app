@@ -9,6 +9,7 @@
  */
 // The JSON itself, not ./index (which re-exports this module): no import cycle.
 import templatesJson from "./whatsapp-templates.json";
+import { stripDoctorPrefix, UNNAMED_DOCTOR, withDoctorPrefix } from "@/lib/doctor-name";
 
 export interface TemplatePositionalConfig {
   body: string[];
@@ -197,30 +198,9 @@ export const extractDocumentToken = extractUrlToken;
 
 /**
  * A message's doctor name as the platform builds it (`private.doctor_display_name`, `doctorDisplayName`) already starts
- * with "Dr.". A leading "Dr." / "Dr " (repeated or not, any case) is matched as SQL matches it (`dr.%`, `dr %`), so a
- * name such as "Drew" is never cut.
+ * with "Dr."; the prefix rule is the shared one (`lib/doctor-name.ts`, CLQ-40), re-exported here for the message code.
  */
-const DOCTOR_PREFIX = /^\s*dr(?:\.\s*|\s+)/i;
-
-/** The name without any leading "Dr." prefix ("Dr. Dr. Aditi Rao" -> "Aditi Rao"); empty when nothing else is left. */
-export function stripDoctorPrefix(name: string): string {
-  let out = name.trim();
-  while (DOCTOR_PREFIX.test(out)) out = out.replace(DOCTOR_PREFIX, "").trim();
-  return out;
-}
-
-/**
- * The producers' fallbacks for a doctor without a name ("Doctor": `private.doctor_display_name`; "your doctor":
- * `private.produce_appointment_reminders`). Never prefixed, and replaced at send time when the real name is known.
- */
-export const UNNAMED_DOCTOR: ReadonlySet<string> = new Set(["doctor", "your doctor"]);
-
-/** The name with exactly one "Dr. " prefix; an unnamed fallback ("Doctor", "your doctor") is kept as it is. */
-export function withDoctorPrefix(name: string): string {
-  const bare = stripDoctorPrefix(name);
-  if (!bare || UNNAMED_DOCTOR.has(bare.toLowerCase())) return bare || name.trim();
-  return `Dr. ${bare}`;
-}
+export { stripDoctorPrefix, UNNAMED_DOCTOR, withDoctorPrefix };
 
 /**
  * Per template, the 1-based body positions the approved text already prefixes with "Dr. " (`Dr. {{2}}`), read from

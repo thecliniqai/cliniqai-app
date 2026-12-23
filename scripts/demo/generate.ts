@@ -59,7 +59,8 @@ export interface ConsultPlan {
   investigations: string[];
   diagnosis: string;
   isChronic: boolean;
-  medicines: { medicine_name: string; generic_name: string; dose_form: string; dosage: string; timing: string; duration: string }[];
+  /** Rows as `prescription_items` stores them: `dosage` is the frequency, `timing` the food relation, `special_instructions` the note (CLQ-40). */
+  medicines: { medicine_name: string; generic_name: string; dose_form: string; dosage: string; timing: string | null; duration: string; special_instructions: string | null }[];
   /** Follow-up advised: the clinic-local date. */
   followUpDate: string | null;
 }
@@ -258,7 +259,9 @@ function consultFor(rng: Rng, c: Condition, p: PatientPlan, day: string, today: 
     investigations: c.investigations && rng.chance(0.4) ? rng.sample(c.investigations, rng.int(1, Math.min(2, c.investigations.length))) : [],
     diagnosis: c.diagnosis,
     isChronic: !!c.chronic,
-    medicines: chosen.map((m) => ({ medicine_name: m.name, generic_name: m.generic, dose_form: m.form, dosage: m.dosage, timing: m.timing, duration: m.duration })),
+    medicines: chosen.map((m) => ({
+      medicine_name: m.name, generic_name: m.generic, dose_form: m.form, dosage: m.frequency, timing: m.timing, duration: m.duration, special_instructions: m.instruction,
+    })),
     followUpDate: followUp,
   };
 }

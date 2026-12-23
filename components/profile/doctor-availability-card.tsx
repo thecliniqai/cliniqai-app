@@ -30,6 +30,8 @@ import {
   Ban,
   CalendarOff,
 } from "lucide-react";
+import { clinicDayMonthText, clinicTimeText } from "@/lib/datetime/format";
+import { useClinicTimeZone } from "@/lib/datetime/client";
 
 export const DEFAULT_WEEKLY_SCHEDULE: DoctorWeeklySchedule = {
   monday: {
@@ -104,6 +106,7 @@ export function DoctorAvailabilityCard({
   standaloneSave = true,
 }: DoctorAvailabilityCardProps) {
   const [isPending, startTransition] = useTransition();
+  const timeZone = useClinicTimeZone();
 
   const [schedule, setSchedule] = useState<DoctorWeeklySchedule>(
     membership.availability_schedule || DEFAULT_WEEKLY_SCHEDULE
@@ -468,22 +471,11 @@ export function DoctorAvailabilityCard({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {blocks.map((b) => {
-                const sDate = new Date(b.start_time).toLocaleDateString("en-IN", {
-                  month: "short",
-                  day: "numeric",
-                });
-                const eDate = new Date(b.end_time).toLocaleDateString("en-IN", {
-                  month: "short",
-                  day: "numeric",
-                });
-                const sTime = new Date(b.start_time).toLocaleTimeString("en-IN", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
-                const eTime = new Date(b.end_time).toLocaleTimeString("en-IN", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
+                // CLQ-40: read in the clinic's zone, never the process's or the browser's.
+                const sDate = clinicDayMonthText(b.start_time, timeZone);
+                const eDate = clinicDayMonthText(b.end_time, timeZone);
+                const sTime = clinicTimeText(b.start_time, timeZone);
+                const eTime = clinicTimeText(b.end_time, timeZone);
 
                 return (
                   <div

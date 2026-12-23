@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ApiKeyItem } from "@/features/api-keys/actions";
+import { clinicDateText } from "@/lib/datetime";
+import { useClinicTimeZone } from "@/lib/datetime/client";
 
 export interface ApiKeyTableProps {
   keys: ApiKeyItem[];
@@ -15,16 +17,9 @@ export interface ApiKeyTableProps {
   isLoading?: boolean;
 }
 
-function formatDate(isoString: string): string {
-  try {
-    return new Date(isoString).toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return isoString;
-  }
+/** CLQ-40: the date in the clinic's zone, never the browser's. */
+function formatDate(isoString: string, timeZone: string): string {
+  return Number.isNaN(Date.parse(isoString)) ? isoString : clinicDateText(isoString, timeZone);
 }
 
 function formatRelativeTime(isoString: string | null): string {
@@ -49,6 +44,7 @@ export function ApiKeyTable({
   onRevokeKey,
   isLoading = false,
 }: ApiKeyTableProps) {
+  const timeZone = useClinicTimeZone();
   const activeKeys = keys.filter((k) => !k.revokedAt);
   const revokedKeys = keys.filter((k) => Boolean(k.revokedAt));
   const allKeys = [...activeKeys, ...revokedKeys];
@@ -155,11 +151,11 @@ export function ApiKeyTable({
                     </TableCell>
 
                     <TableCell className="text-sm text-fg-secondary tabular-nums">
-                      {formatDate(key.createdAt)}
+                      {formatDate(key.createdAt, timeZone)}
                     </TableCell>
 
                     <TableCell className="text-sm text-fg-secondary tabular-nums">
-                      {formatDate(key.expiresAt)}
+                      {formatDate(key.expiresAt, timeZone)}
                     </TableCell>
 
                     <TableCell className="text-sm text-fg-secondary tabular-nums">
