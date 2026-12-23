@@ -220,7 +220,7 @@ export function ScheduleHead(props: ScheduleHeadProps) {
                   label="About moving appointments"
                   text="Booked and confirmed appointments can be dragged; the others are locked."
                   extra={
-                    wide ? (
+                    wide && (view === "day" || view === "week") ? (
                       <>
                         Keyboard: focus an appointment, press <Kbd decorative={false}>M</Kbd> to move, <Kbd decorative={false}>↑</Kbd> <Kbd decorative={false}>↓</Kbd> 15 min (<Kbd decorative={false}>Shift</Kbd> the length), <Kbd decorative={false}>←</Kbd> <Kbd decorative={false}>→</Kbd>{" "}
                         {layout === "combined" ? "day" : "doctor or day"}, <Kbd decorative={false}>Enter</Kbd> to confirm, <Kbd decorative={false}>Esc</Kbd> to cancel.
