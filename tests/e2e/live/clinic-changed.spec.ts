@@ -55,10 +55,19 @@ test("a tab left open across a clinic switch never shows the new clinic's rows u
     if (r.url().includes("/api/today/board") || r.url().includes("/api/live/state")) boardStatuses.push(r.status());
   });
 
-  // Tab 1 switches to B (the device is now pinned to B).
+  // Tab 1 switches to B (the device is now pinned to B). Tab 1 is already on Today, so `waitForURL("/today")` alone would pass on the old
+  // document before the switch's server action had pinned the device: the wait is for tab 1's new document (its marker gone, fully loaded).
   await page.getByRole("button", { name: /^Account menu/ }).click();
+  await page.evaluate(() => {
+    (window as unknown as { __beforeSwitch: boolean }).__beforeSwitch = true;
+  });
   await page.getByRole("menuitem", { name: `Switch to ${b.tenantName}` }).click();
-  await page.waitForURL((url) => url.pathname === "/today", { timeout: 30_000 });
+  await page.waitForFunction(
+    () => !(window as unknown as { __beforeSwitch?: boolean }).__beforeSwitch && document.readyState === "complete",
+    undefined,
+    { timeout: 30_000 },
+  );
+  await page.waitForURL((url) => url.pathname === "/today");
 
   // A new visit in each clinic: A's signal reaches tab 2's channel; its board read is answered for B and refused.
   await seedWaiting(a, arrivalA);
