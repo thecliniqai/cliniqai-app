@@ -371,6 +371,45 @@ describe("hardSignOut", () => {
     expect(calls.filter((c) => c.startsWith("fetch"))).toHaveLength(1);
   });
 
+  it("CLQ-43 (flaky offline sign-out, CI 51381712403): once a run has left for /login, a late call from the unloading page sends nothing", async () => {
+    // One document: the flag is shared by every call made from it, as the browser deps share theirs.
+    let leaving = false;
+    const order: string[] = [];
+    const flag = {
+      documentLeaving: () => leaving,
+      markDocumentLeaving: () => {
+        order.push("leaving");
+        leaving = true;
+      },
+    };
+    // Offline: the POST fails, the local fallback signs out and the cookies are expired; then the page leaves.
+    const offline = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const first = deps(offline, { ...flag, replace: (url) => void order.push(`replace ${url}`) });
+    await hardSignOut("user", first.d);
+    expect(order).toEqual(["leaving", "replace /login"]);
+
+    // The session check that fires before the next page commits finds no cookie: "expired". No second POST, cleanup or purge:
+    // only the navigation is asked again (WebKit offline keeps the page; back online, its 401 check must still reach /login).
+    const late = deps(revoked, flag);
+    await hardSignOut("expired", late.d);
+    expect(late.calls).toEqual(["replace /login"]);
+    const lateRecovery = deps(revoked, flag);
+    await hardSignOut("recovery", lateRecovery.d);
+    expect(lateRecovery.calls).toEqual([]);
+  });
+
+  it("CLQ-43: a 'recovery' run never navigates, so it does not mark the document as leaving", async () => {
+    let leaving = false;
+    const flag = { documentLeaving: () => leaving, markDocumentLeaving: () => void (leaving = true) };
+    await hardSignOut("recovery", deps(revoked, flag).d);
+    expect(leaving).toBe(false);
+    const next = deps(revoked, flag);
+    await hardSignOut("user", next.d);
+    expect(next.calls.filter((c) => c.startsWith("fetch"))).toHaveLength(1);
+  });
+
   it("A L-3: 'everywhere' arriving before the server call is sent escalates the run to scope=global", async () => {
     let releaseCleanups!: () => void;
     const { d, bodies, calls } = deps(revoked, {
