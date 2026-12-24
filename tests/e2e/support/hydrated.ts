@@ -20,3 +20,11 @@ export async function awaitHydrated(page: Page, selector = CONSULT_WORKSPACE): P
     { timeout: 15_000 },
   );
 }
+
+/**
+ * Waits for the front desk's single-key shortcuts (W, B, N, ?) to listen: `FrontDeskSheets` attaches its `keydown` listener in a passive effect and then
+ * marks the root `data-front-desk-keys="ready"`. A key pressed before that is lost (CI run 51532520930: B pressed 10 ms after the Schedule hydrated).
+ */
+export async function frontDeskKeysReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.documentElement.dataset.frontDeskKeys === "ready", undefined, { timeout: 15_000 });
+}

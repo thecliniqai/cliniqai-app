@@ -19,26 +19,12 @@ import { ownClinic, visitStatusOf } from "../support/today-data";
 import { countBoardRequests, countStateRequests, dropBroadcastFrames, openToday, rowInLane, rowOf, showLane } from "../support/today-page";
 import { seededUserPassword } from "../../helpers/tenants";
 import { getAdminClient } from "../../helpers/supabase-admin";
+import { joinOnce } from "../support/realtime-tenant";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const HEARTBEAT_MS = 12_000;
 const badge = (page: Page) => page.locator("[data-live-status]");
-
-/** Joins a throwaway channel from the runner and leaves it: a join is what starts a stopped Realtime tenant (and its replication) again. */
-async function joinOnce(client: ReturnType<typeof getAdminClient>): Promise<void> {
-  const channel = client.channel(`e2e-join-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      channel.subscribe((status) => {
-        if (status === "SUBSCRIBED") resolve();
-        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") reject(new Error(`runner join: ${status}`));
-      });
-    });
-  } finally {
-    await client.removeChannel(channel);
-  }
-}
 
 interface Pair {
   a: Page;
