@@ -249,6 +249,18 @@ export interface RowRun<S> {
   idle?: "network" | "quiet";
 }
 
+/**
+ * A live screen (Today, Schedule: the ones with the live badge) is settled once its badge says Live: the channel joined and its join check
+ * (`GET /api/live/state`, one `clinic_live_state` call) answered. The join runs on the WebSocket, which `networkidle` does not wait for: in CI run
+ * 51545361101 one sample's join came 4.7 s after the load, after the click, and its check counted in the next screen's window (`in-app.R.schedule-day`:
+ * 2 calls against a ceiling of 1). A page without the badge has no join check to wait for.
+ */
+async function liveSettled(page: Page): Promise<void> {
+  const badge = page.locator("[data-live-status]");
+  if ((await badge.count()) === 0) return;
+  await expect(badge.first(), "the live screen's join check answered before the window opens").toHaveAttribute("data-live-status", "live", { timeout: 20_000 });
+}
+
 /** Warm-up, then N measured samples; records the row for the report and enforces calibration and the ceilings. */
 export async function runRow<S>(run: RowRun<S>): Promise<RowResult> {
   const row = budgetRow(run.id);
@@ -260,6 +272,7 @@ export async function runRow<S>(run: RowRun<S>): Promise<RowResult> {
     const state = await run.prepare();
     // Nothing from the preparation may still be on its way: Kong logs a call when it completes, so one still running at the start marker would count in the window.
     if (run.idle !== "quiet") await run.page.waitForLoadState("networkidle");
+    await liveSettled(run.page);
     if (LATENCY_MS > 0) await waitForQuiet(QUIET_MS);
     const sample = await measure(run.page, run.holds, () => run.act(state), run.idle);
     if (i < 0) continue; // the warm-up: first-hit costs (JWKS, a cold route) are not a per-step cost
