@@ -24,6 +24,7 @@ import { storageStatePath } from "../support/run-data";
 import { settleAnimations } from "../support/settle";
 import { seedBookedToday, seedWaitingToday, todayName, tokensOfVisit, visitStatusOf, vitalsOfVisit } from "../support/today-data";
 import { filterToday, openToday, rowInLane, rowOf, showLane } from "../support/today-page";
+import { frontDeskKeysReady } from "../support/hydrated";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const BLOCKING = new Set(["serious", "critical"]);
@@ -188,6 +189,7 @@ test.describe("keyboard", () => {
     const name = `E2E Synthetic Keyboard ${testTag()}`;
     const patient = await seedPatient(tenantA.id, tenantA.users.owner.id, name);
     await openToday(page);
+    await frontDeskKeysReady(page);
     await page.locator("body").click({ position: { x: 5, y: 5 } });
 
     await ux.press(page.locator("body"), "w", "W");
@@ -211,6 +213,7 @@ test.describe("keyboard", () => {
 
   test("? lists the shortcuts; the switch turns W off for the device and the choice is stored", async ({ page }) => {
     await openToday(page);
+    await frontDeskKeysReady(page);
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("?");
     const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });

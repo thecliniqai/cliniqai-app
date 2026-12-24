@@ -18,6 +18,7 @@ import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";
 import { freeBookingDate, istInstant, run, seedPatient, seedVisit, testTag, visitById, visitsOf } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";
+import { frontDeskKeysReady } from "../support/hydrated";
 import { appointmentOf, bookingSheet, conflictDialog, isPhone, moveSheet, openAppointment, openSchedule, setSlot, slotsLoaded } from "../support/schedule-page";
 import { settleAnimations } from "../support/settle";
 import { seedBookedToday } from "../support/today-data";
@@ -339,12 +340,9 @@ test("the patient record's Book Slot opens the booking sheet on that patient", a
 test("the B shortcut opens the booking sheet (shortcuts switched on for this device)", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("clinicos.pref.shortcuts", "on"));
   await openSchedule(page);
-  // The shortcuts are armed a tick after the screen hydrates (FrontDeskSheets reads the device preference in a timeout): a press before that is
-  // ignored, as it is for a user, so the press is repeated until the sheet opens (a press while it is open does nothing).
-  await expect(async () => {
-    await page.keyboard.press("b");
-    await expect(page.getByRole("dialog", { name: "Book appointment" })).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 10_000 });
+  await frontDeskKeysReady(page);
+  await page.keyboard.press("b");
+  await expect(page.getByRole("dialog", { name: "Book appointment" })).toBeVisible();
   await expect(page).toHaveURL(/book=1/);
 });
 
@@ -402,6 +400,7 @@ test("keyboard only: B, the name, Enter, Enter books the earliest free slot", as
   await page.addInitScript(() => localStorage.setItem("clinicos.pref.shortcuts", "on"));
   // The doctor the sheet opens on is the link's; the day is the Schedule's.
   await openSchedule(page, date, `doctor=${doctorId}`);
+  await frontDeskKeysReady(page);
   await ux.press(page.locator("body"), "b", "B (open the booking sheet)");
   const sheet = page.getByRole("dialog", { name: "Book appointment" });
   await expect(sheet).toBeVisible();
