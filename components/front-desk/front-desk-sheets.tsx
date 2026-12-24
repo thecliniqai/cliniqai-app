@@ -63,7 +63,10 @@ function Sheets({ canRegister, canWalkIn, canBook }: { canRegister: boolean; can
           targetIsEditable: Boolean(target?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")),
           dialogOpen: document.querySelector("[role=dialog], [role=alertdialog]") !== null,
         },
-        shortcutsOn,
+        // Read at the key press, not from `shortcutsOn` (set a timeout after mount): a press right after the screen appears used to be dropped while
+        // the state still held its first `false` (CI run 51532520930, B 10 ms after the Schedule hydrated). The help sheet writes the choice to the
+        // device preference before it reports it, so the stored value is always the current one.
+        readShortcutsEnabled(),
       );
       if (!action) return;
       if (action === "help") setHelpOpen(true);
@@ -74,8 +77,13 @@ function Sheets({ canRegister, canWalkIn, canBook }: { canRegister: boolean; can
       event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [query, pathname, router, shortcutsOn, canWalkIn, canBook, canRegister]);
+    // The keys are listened to from here on: `data-front-desk-keys` on the root says so (the keyboard specs wait for it instead of pressing early).
+    document.documentElement.dataset.frontDeskKeys = "ready";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      delete document.documentElement.dataset.frontDeskKeys;
+    };
+  }, [query, pathname, router, canWalkIn, canBook, canRegister]);
 
   const close = () => {
     const next = new URLSearchParams(params.toString());

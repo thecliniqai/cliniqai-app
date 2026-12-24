@@ -22,7 +22,7 @@ import http from "node:http";
 import https from "node:https";
 import { pathToFileURL } from "node:url";
 
-export const METADATA_TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-account/default/token";
+export const METADATA_TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token";
 export const GCS_UPLOAD_BASE = "https://storage.googleapis.com";
 /** GCS bucket names (no dots: the backup bucket never needs a domain-named bucket). */
 export const BUCKET = /^[a-z0-9][a-z0-9_-]{1,61}[a-z0-9]$/;

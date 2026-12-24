@@ -61,6 +61,9 @@ const UNSAFE_NEXT = ["//evil.example", "/\\evil.example", "https://evil.example/
 test("J-A3: unsafe next values land on the default page", async ({ page, context }) => {
   const receptionist = readRunData().tenantA.users.receptionist;
   for (const next of UNSAFE_NEXT) {
+    // Leave the signed-in page first. Left open, its shell sees the session vanish (`/api/session-status` answers 401 once the cookies are gone), signs
+    // the tab out and goes to /login itself, and that navigation aborts the next `goto` (CI run 51552474596, pixel-7: net::ERR_ABORTED).
+    await page.goto("about:blank");
     await context.clearCookies();
     await signIn(page, `/login?next=${encodeURIComponent(next)}`, receptionist.email, runPassword());
     await page.waitForURL((url) => url.pathname === LANDING.receptionist, { timeout: 30_000 });
