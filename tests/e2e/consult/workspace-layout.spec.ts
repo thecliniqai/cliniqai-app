@@ -336,3 +336,26 @@ test.describe("single-key shortcuts behind the per-device switch (R-7)", () => {
     await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
   });
 });
+
+// CLQ-40: at iPad widths the top bar squeezed the patient's name to a few letters ("Pı G| 7."): the actions now move to a second row instead, so the name
+// keeps a readable width (two lines at most, then an ellipsis) and every action stays on screen.
+for (const width of [768, 1024]) {
+  test(`${width} px: the top bar keeps the patient's name readable and its actions on screen`, async ({ page }) => {
+    await openConsult(page, width, 1000);
+    const bar = page.locator("[data-consult-top-bar]");
+    const name = bar.locator("[data-patient-name]");
+    await expect(name).toBeVisible();
+    await expect(name).toContainText("E2E Synthetic Layout");
+    expect(await widthOf(name)).toBeGreaterThanOrEqual(150);
+    // At most two lines, clamped (an ellipsis rather than a cut): the box is no taller than two lines of the name's own line height.
+    const lineHeight = await name.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect(Number.isFinite(lineHeight), "the name has a numeric line height").toBe(true);
+    const lines = Math.round((await name.evaluate((el) => el.getBoundingClientRect().height)) / lineHeight);
+    expect(lines).toBeLessThanOrEqual(2);
+    expect(await name.evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe("2");
+    for (const label of ["Patient", "Finish visit"]) {
+      expect(await inViewport(page, bar.getByRole("button", { name: label, exact: true })), label).toBe(true);
+    }
+    expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+}

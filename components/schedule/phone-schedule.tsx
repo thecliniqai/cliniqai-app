@@ -283,7 +283,8 @@ export function PhoneSchedule(props: PhoneScheduleProps) {
 
   return (
     <div data-schedule-phone={mode} className="-mx-4 -mt-4 flex flex-col">
-      <div ref={headRef} className="sticky top-0 z-20 flex flex-col gap-1 border-b border-border bg-surface px-4 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] pb-1" data-schedule-head="">
+      {/* CLQ-40: 12 px below the status bar (the safe area), not 8: the clinic line sat tight against the top edge. */}
+      <div ref={headRef} className="sticky top-0 z-20 flex flex-col gap-1 border-b border-border bg-surface px-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-1" data-schedule-head="">
         <div className="flex items-center gap-2">
           <BrandMark size={36} decorative className="shrink-0" />
           <div className="min-w-0 flex-1">

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { FOCUS_RING, TRANSITION } from "@/lib/ui/variants";
 import { NavIcon } from "./nav-icon";
 import { ClinicSwitcher, type ClinicOption } from "./clinic-switcher";
-import { initialsOf, type ShellUser } from "./shell-user";
+import { shellUserInitials, shellUserLabel, type ShellUser } from "./shell-user";
 import { formatRoleList } from "@/features/staff/formatters";
 
 /** A sidebar item (06-UI-SPEC §6): 32 px (44 on touch), radius-sm, icon 16, gap 10, body-sm 500; active = nav tokens + bar. */
@@ -90,10 +90,13 @@ export function Sidebar({
           aria-hidden="true"
           className="flex size-7 shrink-0 items-center justify-center rounded-pill bg-surface-muted text-caption font-semibold text-fg"
         >
-          {initialsOf(user.email)}
+          {shellUserInitials(user)}
         </span>
         <div className="min-w-0">
-          <p className="truncate text-body-sm text-fg">{user.email}</p>
+          {/* CLQ-40: the full name, else the email (the email stays in the tooltip). */}
+          <p data-shell-user-name="" className="truncate text-body-sm text-fg" title={user.email}>
+            {shellUserLabel(user)}
+          </p>
           <p data-shell-role="" className="text-label text-fg-muted">{formatRoleList(user.roles)}</p>
         </div>
       </div>

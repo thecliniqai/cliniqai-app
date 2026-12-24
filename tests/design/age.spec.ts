@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { ageInYears, todayInTz } from "@/lib/datetime";
 import { calculateAgeFromDob, calculateDobFromAge } from "@/features/patients/schema";
-import { ageEntryFor, ageParts, dobFromAge, formatAge, formatAgeToday, parseAgeAmount } from "@/lib/ui/age";
+import { ageEntryFor, ageParts, dobFromAge, formatAge, formatAgeToday, parseAgeAmount, patientAgeText } from "@/lib/ui/age";
 
 const IST = "Asia/Kolkata";
 
@@ -178,5 +178,31 @@ describe("parseAgeAmount", () => {
     ] as const) {
       expect(parseAgeAmount(text, unit), `${text} ${unit}`).toBeNull();
     }
+  });
+});
+
+describe("patientAgeText (CLQ-43: the record's Overview and header)", () => {
+  // 2026-12-23 06:00 UTC = 11:30 IST on 23 Dec.
+  const now = Date.UTC(2026, 11, 23, 6, 0);
+
+  it("reads the age from the date of birth when the stored age is empty", () => {
+    expect(patientAgeText("1984-03-10", null, "Asia/Kolkata", now)).toBe("42 y");
+    expect(patientAgeText("2026-04-23", null, "Asia/Kolkata", now)).toBe("8 m");
+  });
+
+  it("prefers the date of birth over a stale stored age", () => {
+    expect(patientAgeText("1984-03-10", 30, "Asia/Kolkata", now)).toBe("42 y");
+  });
+
+  it("falls back to the stored age only without a usable date of birth", () => {
+    expect(patientAgeText(null, 57, "Asia/Kolkata", now)).toBe("57 y");
+    expect(patientAgeText("not-a-date", 57, "Asia/Kolkata", now)).toBe("57 y");
+    expect(patientAgeText(null, null, "Asia/Kolkata", now)).toBeNull();
+    expect(patientAgeText(undefined, undefined, "Asia/Kolkata", now)).toBeNull();
+  });
+
+  it("counts a birthday that is today in the clinic's zone, not UTC's", () => {
+    // 23 Dec 20:00 UTC is already 24 Dec 01:30 in IST: a 24 Dec birthday has been reached in the clinic.
+    expect(patientAgeText("1990-12-24", null, "Asia/Kolkata", Date.UTC(2026, 11, 23, 20, 0))).toBe("36 y");
   });
 });

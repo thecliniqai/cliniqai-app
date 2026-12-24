@@ -41,6 +41,17 @@ async function openConsult(page: Page, label: string, allergies: string[] | null
 }
 
 const rxList = (page: Page) => page.getByRole("list", { name: "Prescribed medicines" }).getByRole("listitem");
+/**
+ * CLQ-40: the patient rail's ALLERGIES line, where the screen draws it: the column from 1180 px, else the Patient sheet (opened by the visible Patient
+ * button: the top bar's from 768 px, the Finish bar's below).
+ */
+async function railAllergies(page: Page) {
+  const column = page.locator("[data-patient-column]");
+  if (await column.isVisible()) return column.locator("[data-pc-allergies]");
+  await page.getByRole("button", { name: "Patient", exact: true }).filter({ visible: true }).first().click();
+  return page.getByRole("dialog", { name: "Patient" }).locator("[data-pc-allergies]");
+}
+
 const storedAllergies = async (patientId: string) => (await admin.from("patients").select("allergies").eq("id", patientId).single()).data?.allergies;
 
 test("@golden a known allergen is flagged before it is added, stored only with a reason, and the line shows it (acceptance 3)", async ({ page }) => {
@@ -146,6 +157,8 @@ test("a new patient shows 'Allergies not recorded'; Record now records 'No known
   await expect(strip).toContainText("No known allergies");
   await expect(page.locator("#prescription [data-rx-allergy-unrecorded]")).toHaveCount(0);
   expect(await storedAllergies(patientId)).toEqual([]);
+  // CLQ-40: the patient rail follows the save without a reload.
+  await expect(await railAllergies(page)).toHaveText("No known allergies");
 });
 
 test("the editor's substance typeahead codes an allergy; free text is kept and labelled 'checked by name only'", async ({ page }) => {
@@ -168,6 +181,11 @@ test("the editor's substance typeahead codes an allergy; free text is kept and l
   await expect(sheet).toBeHidden({ timeout: 10_000 });
   await expect(strip).toContainText(`${AL_SUBSTANCES.amox.name}, Latex gloves`);
   expect(await storedAllergies(patientId)).toEqual([AL_SUBSTANCES.amox.name, "Latex gloves"]);
+  // CLQ-40: the patient rail shows the saved list without a reload ("Not recorded" before the fix).
+  const rail = await railAllergies(page);
+  await expect(rail).toHaveText(`${AL_SUBSTANCES.amox.name}, Latex gloves`);
+  if (await page.getByRole("dialog", { name: "Patient" }).isVisible()) await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Patient" })).toBeHidden();
   // Edit reopens the sheet with the list; the coded entry is still labelled coded.
   await strip.getByRole("button", { name: /Edit/ }).click();
   await expect(sheet.getByRole("list", { name: "Allergies to save" }).getByRole("listitem").first()).toContainText("Checked against medicines");

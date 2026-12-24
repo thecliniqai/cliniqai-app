@@ -134,6 +134,15 @@ test("resume mid-flow: sign out after step 1, reload at step 3, a closed checkou
   await page.reload();
   await page.waitForURL((u) => u.pathname === "/today", { timeout: 30_000 });
   expect((await subscriptionOf(tenantId)).status).toBe("trialing");
+
+  // CLQ-43 (bug 5): onboarding saved the owner's signup name on the membership, and the shell shows it, never the email.
+  const { data: member } = await getAdminClient().from("memberships").select("full_name").eq("user_id", owner.userId).eq("tenant_id", tenantId).single();
+  expect((member as { full_name: string | null }).full_name).toBe("Synthetic Resume Owner");
+  if ((page.viewportSize()?.width ?? 0) >= 1280) {
+    const name = page.locator('[data-shell-nav="sidebar"] [data-shell-user-name]');
+    await expect(name).toHaveText("Synthetic Resume Owner");
+    await expect(name).not.toContainText("@");
+  }
 });
 
 test("step motion (E1) plays once on a client step change and never under reduced motion; reflow and targets on each step", async ({ page }, testInfo) => {

@@ -11,6 +11,7 @@ import { ADVICE, FOLLOW_UP_INTERVALS, INVESTIGATIONS, type FollowUpInterval } fr
 import { orderPlanTiles, usualFollowUp, usualPlanFor, type AssistContext } from "@/features/consultation/assist-ranking";
 import { formatClinicDateWithWeekday } from "@/lib/datetime/format";
 import { RemoveButton } from "./remove-button";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 /**
  * The Plan section of the consult (06-UI-SPEC §7: investigations, advice, follow-up, refer, attach). V2-09b 09B-03 (R-9, R-12): investigations, advice
@@ -294,7 +295,7 @@ export function PlanSection(props: PlanSectionProps) {
           <div className="space-y-2 rounded-md border border-accent-border bg-accent-subtle p-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-body-sm font-semibold text-fg">Referred to: Dr. {activeReferral.referred_to_name}</p>
+                <p className="text-body-sm font-semibold text-fg">Referred to: {formatDoctorName(activeReferral.referred_to_name)}</p>
                 <p className="text-label text-fg-secondary">
                   {activeReferral.referred_to_specialty ? `${activeReferral.referred_to_specialty} • ` : ""}
                   {activeReferral.referred_to_facility || "External Specialist"}

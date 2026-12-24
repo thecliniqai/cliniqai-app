@@ -7,6 +7,9 @@ import {
   StyleSheet,
 } from "@react-pdf/renderer";
 import { LetterheadMode, ReferralUrgency } from "@/lib/db/types";
+import { formatDoctorName } from "@/lib/doctor-name";
+import { resolveTimeZone } from "@/lib/datetime";
+import { clinicDateTextOrDash } from "@/lib/datetime/format";
 
 export interface ReferralPdfPayload {
   referral_id: string;
@@ -14,6 +17,8 @@ export interface ReferralPdfPayload {
   letterhead_mode: LetterheadMode;
   urgency: ReferralUrgency;
   sent_at: string;
+  /** CLQ-40: the clinic's zone for the letter's date (the server renders in UTC); the clinic default when absent. */
+  timezone?: string | null;
 
   clinic: {
     name: string;
@@ -38,10 +43,12 @@ export interface ReferralPdfPayload {
 
   patient: {
     full_name: string;
-    age?: number | null;
+    /** CLQ-43: the age as printed ("49 y", "8 m"; from the date of birth, else the stored age), never a raw number or the date. */
+    age?: string | null;
     sex?: string | null;
     phone?: string | null;
     uhid?: string | null;
+    /** CLQ-43: one line of text (`patientAddressText`), never the stored address object. */
     address?: string | null;
   };
 
@@ -402,6 +409,9 @@ export function ReferralLetterDocument({
       vitals.spo2 != null ||
       vitals.weight != null);
 
+  // "49 y MALE"; empty when neither is known (the letter printed "( )").
+  const patientFacts = [payload.patient.age, payload.patient.sex ? payload.patient.sex.toUpperCase() : null].filter(Boolean).join(" ");
+
   const urgencyStyle =
     payload.urgency === "urgent"
       ? styles.urgencyBadgeUrgent
@@ -439,7 +449,7 @@ export function ReferralLetterDocument({
             <View style={styles.doctorContainer}>
               <View>
                 <Text style={styles.doctorName}>
-                  From: Dr. {payload.referring_doctor.name}
+                  From: {formatDoctorName(payload.referring_doctor.name)}
                 </Text>
                 <Text style={styles.doctorMeta}>
                   {payload.referring_doctor.qualifications || "Consultant"}
@@ -449,7 +459,7 @@ export function ReferralLetterDocument({
                 </Text>
               </View>
               <Text style={styles.doctorMeta}>
-                Date: {new Date(payload.sent_at).toLocaleDateString()}
+                Date: {clinicDateTextOrDash(payload.sent_at, resolveTimeZone(payload.timezone))}
               </Text>
             </View>
           </View>
@@ -465,7 +475,7 @@ export function ReferralLetterDocument({
         <View style={styles.recipientBox}>
           <Text style={styles.recipientLabel}>Referred To:</Text>
           <Text style={styles.recipientName}>
-            Dr. {payload.recipient.name}
+            {formatDoctorName(payload.recipient.name)}
           </Text>
           {(payload.recipient.facility || payload.recipient.specialty) && (
             <Text style={styles.recipientMeta}>
@@ -484,9 +494,8 @@ export function ReferralLetterDocument({
         <View style={styles.patientBox}>
           <View style={styles.patientRow}>
             <Text style={styles.patientValue}>
-              Patient: {payload.patient.full_name}{" "}
-              {payload.patient.age ? `(${payload.patient.age}y` : "("}
-              {payload.patient.sex ? ` ${payload.patient.sex.toUpperCase()})` : ")"}
+              Patient: {payload.patient.full_name}
+              {patientFacts ? ` (${patientFacts})` : ""}
             </Text>
             <Text style={styles.patientValue}>
               Ref: {payload.referral_id.slice(0, 8).toUpperCase()}
@@ -607,7 +616,7 @@ export function ReferralLetterDocument({
         <View style={styles.signatureBlock} wrap={false}>
           <View style={styles.signatureBox}>
             <Text style={styles.signDocName}>
-              Dr. {payload.referring_doctor.name}
+              {formatDoctorName(payload.referring_doctor.name)}
             </Text>
             {payload.referring_doctor.medical_council_reg_no && (
               <Text style={styles.signDocMeta}>
@@ -615,7 +624,7 @@ export function ReferralLetterDocument({
               </Text>
             )}
             <Text style={styles.signDocMeta}>
-              Dated: {new Date(payload.sent_at).toLocaleDateString()}
+              Dated: {clinicDateTextOrDash(payload.sent_at, resolveTimeZone(payload.timezone))}
             </Text>
           </View>
         </View>

@@ -59,6 +59,7 @@ import { ROW_CHANGED_MESSAGE, versionArg } from "@/lib/errors/row-changed";
 import { clientErrorMessage } from "@/lib/errors/client-message";
 import { roundRupees, toPaise } from "@/lib/money";
 import { invoiceMoney } from "./invoice-money";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 // Billing use-cases. Tenant and actor come only from `ctx` (ADR-0005 D1); each use-case checks the permission its
 // server action checked before the move, and completeAndBillConsultation calls the consultation, invoice, payment and
@@ -1625,9 +1626,7 @@ export async function sendConsolidatedConsultationWhatsApp(
         .maybeSingle();
 
       if (docMem?.full_name) {
-        doctorName = docMem.full_name.startsWith("Dr.")
-          ? docMem.full_name
-          : `Dr. ${docMem.full_name}`;
+        doctorName = formatDoctorName(docMem.full_name);
       }
     }
 

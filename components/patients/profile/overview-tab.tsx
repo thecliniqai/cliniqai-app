@@ -19,6 +19,7 @@ import { clinicDateText } from "@/lib/datetime";
 import { useClinicTimeZone } from "@/lib/datetime/client";
 import { hasAnyRole, hasPerm } from "@/lib/permissions";
 import { useConfirmedCommand } from "@/lib/query/mutations";
+import { patientAgeText } from "@/lib/ui/age";
 import { formatTenDigitsDisplay } from "@/lib/utils/phone";
 import { useProfile } from "./profile-context";
 
@@ -93,7 +94,7 @@ export function OverviewTab() {
             <Detail label="Mobile">{p.phone ? <span className="tabular-nums">{formatTenDigitsDisplay(p.phone) || p.phone}</span> : NOT_RECORDED}</Detail>
             <Detail label="Sex">{p.sex ? <span className="capitalize">{p.sex}</span> : NOT_RECORDED}</Detail>
             <Detail label="Date of birth">{p.dateOfBirth ? clinicDateText(`${p.dateOfBirth}T12:00:00Z`, timeZone) : NOT_RECORDED}</Detail>
-            <Detail label="Age">{p.age !== null ? `${p.age} years` : NOT_RECORDED}</Detail>
+            <Detail label="Age">{patientAgeText(p.dateOfBirth, p.age, timeZone) ?? NOT_RECORDED}</Detail>
             <Detail label="ABHA">{p.abhaId ?? <span className="text-fg-muted">Not linked</span>}</Detail>
             <Detail label="Registered">{clinicDateText(p.createdAt, timeZone)}</Detail>
           </dl>

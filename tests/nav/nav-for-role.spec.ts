@@ -20,6 +20,7 @@ import { hasPerm, ROLE_PERMISSIONS, type Permission } from "@/lib/permissions";
 import {
   activeDestination,
   isFocusMode,
+  isFullWidthPage,
   isRootPath,
   navForRole,
   navForRoles,
@@ -203,6 +204,10 @@ describe("paths: active destination, titles, root, Back parent, focus mode", () 
   it("focus mode is the consult only", () => {
     expect(isFocusMode("/consultation/abc")).toBe(true);
     expect(isFocusMode("/consultation")).toBe(false);
+    expect(isFullWidthPage("/schedule")).toBe(true);
+    expect(isFullWidthPage("/schedule/missed-reminders")).toBe(false);
+    expect(isFullWidthPage("/settings/schedules")).toBe(false);
+    expect(isFullWidthPage("/today")).toBe(false);
     expect(isFocusMode("/patients/abc")).toBe(false);
   });
 });

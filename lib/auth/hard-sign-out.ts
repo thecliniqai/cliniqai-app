@@ -81,6 +81,30 @@ export interface HardSignOutDeps {
   replace: (url: string) => void;
   /** V2-11 11-07 (review A L-4): keeps the idle sign-out's email for the login page in this tab's sessionStorage (never the URL). */
   rememberLoginEmail?: (email: string) => void;
+  /**
+   * CLQ-43 (flaky offline sign-out, CI run 51381712403): whether this document has already left for `/login` after a sign-out, and the
+   * marker set just before it does. `location.replace` does not stop the page at once: until the next document commits, its timers and
+   * listeners still run (a session-status retry, the idle timer, a lock or a broadcast). A check that fires then finds the cookies gone,
+   * answers "expired", and a second `hardSignOut` would POST `/auth/signout` again from a page that is unloading. Once the document is
+   * leaving, a later call only purges again (local, idempotent, no request) and asks for the same navigation again (absent in a
+   * test = never leaving). The value is the URL the run left for (`/login` or `/login?signout=partial`), null while not leaving.
+   */
+  documentLeaving?: () => string | null;
+  markDocumentLeaving?: (url: string) => void;
+}
+
+/** The browser's "this document left after a sign-out" target (see {@link HardSignOutDeps.documentLeaving}); null = not leaving. */
+let browserDocumentLeaving: string | null = null;
+let pageshowListening = false;
+
+function listenForRestore(): void {
+  if (pageshowListening || typeof window === "undefined") return;
+  pageshowListening = true;
+  // Defensive only: a page left with `location.replace` is not kept in the back/forward cache, so this does not fire today. Were a
+  // page ever restored from it, it would be a live document again and must be able to sign out again.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) browserDocumentLeaving = null;
+  });
 }
 
 /** V2-11 11-07 (review A L-4): the sessionStorage key the login page reads (and removes) to prefill the email after an idle sign-out. */
@@ -126,7 +150,24 @@ function browserDeps(): HardSignOutDeps {
       }
     },
     replace: (url) => window.location.replace(url),
+    documentLeaving: () => browserDocumentLeaving,
+    markDocumentLeaving: markBrowserDocumentLeaving,
   };
+}
+
+function markBrowserDocumentLeaving(url: string): void {
+  listenForRestore();
+  browserDocumentLeaving = url;
+}
+
+/** For tests: this module's browser deps (`window`-free parts only are exercised in Node). */
+export function browserDepsForTests(): HardSignOutDeps {
+  return browserDeps();
+}
+
+/** For tests: a new page (a real page leaves for /login once the flag is set). */
+export function resetDocumentLeavingForTests(): void {
+  browserDocumentLeaving = null;
 }
 
 /**
@@ -284,7 +325,11 @@ async function run(state: RunState, deps: HardSignOutDeps): Promise<void> {
         reportClientError("auth.hard_sign_out_email", err);
       }
     }
-    if (state.reason !== "recovery") deps.replace(partial ? PARTIAL_SIGN_OUT_TARGET : state.target);
+    if (state.reason !== "recovery") {
+      const destination = partial ? PARTIAL_SIGN_OUT_TARGET : state.target;
+      deps.markDocumentLeaving?.(destination);
+      deps.replace(destination);
+    }
   }
 }
 
@@ -308,6 +353,12 @@ export function hardSignOut(
     if (reason === "everywhere") current.state.wantsGlobal = true;
     return current.promise;
   }
+  // This document already signed out and left for /login: nothing is left to sign out, so no second POST (nor cleanups)
+  // goes out. The local purge runs again (idempotent, no request) and the same navigation is asked again: a browser can refuse
+  // it (WebKit while offline under a service worker) and keep the page, which must still reach /login, e.g. when the `online`
+  // check answers 401. The URL is the one the run left for, so a pending `/login?signout=partial` keeps its notice.
+  const leftFor = deps.documentLeaving?.() ?? null;
+  if (leftFor !== null) return leaveAgain(reason, leftFor, deps);
   const target = reason === "idle" ? idleSignOutTarget() : SIGN_OUT_TARGET;
   const loginEmail = reason === "idle" && options.email ? options.email : null;
   const state: RunState = { reason, target, loginEmail, wantsGlobal: reason === "everywhere", sentScope: null, over: false };
@@ -318,11 +369,24 @@ export function hardSignOut(
   return promise;
 }
 
+async function leaveAgain(reason: SignOutReason, url: string, deps: Pick<HardSignOutDeps, "purge" | "replace">): Promise<void> {
+  try {
+    const purged = await within(() => deps.purge(), PURGE_TIMEOUT_MS);
+    if (purged instanceof Error) reportClientError("auth.hard_sign_out_purge", purged);
+  } catch (err) {
+    reportClientError("auth.hard_sign_out_purge", err);
+  } finally {
+    if (reason !== "recovery") deps.replace(url);
+  }
+}
+
 /** What a tab that hears another tab's sign-out runs (M-TABS): no server call, no announcement, no new cookies used. */
 export interface FollowSignOutDeps {
   runCleanups: () => Promise<void>;
   purge: () => Promise<{ failed: string[] }>;
   replace: (url: string) => void;
+  /** CLQ-43: as {@link HardSignOutDeps.markDocumentLeaving}: once this tab has left, a late sign-out of it sends no POST either. */
+  markDocumentLeaving?: (url: string) => void;
 }
 
 /**
@@ -336,7 +400,12 @@ export interface FollowSignOutDeps {
  * navigates by itself too, so this one does not cut it short either.
  */
 export async function followSignOutElsewhere(
-  deps: FollowSignOutDeps = { runCleanups: () => runCleanups("signout"), purge: () => purgeDeviceState(), replace: (url) => window.location.replace(url) },
+  deps: FollowSignOutDeps = {
+    runCleanups: () => runCleanups("signout"),
+    purge: () => purgeDeviceState(),
+    replace: (url) => window.location.replace(url),
+    markDocumentLeaving: markBrowserDocumentLeaving,
+  },
 ): Promise<void> {
   if (current) {
     // A "recovery" run (forgot-password, signup) signs out and purges but never navigates: leave once it has finished.
@@ -348,7 +417,10 @@ export async function followSignOutElsewhere(
     await within(() => deps.purge(), PURGE_TIMEOUT_MS);
   } finally {
     if (current) await leaveAfter(current, deps);
-    else deps.replace(SIGN_OUT_TARGET);
+    else {
+      deps.markDocumentLeaving?.(SIGN_OUT_TARGET);
+      deps.replace(SIGN_OUT_TARGET);
+    }
   }
 }
 
@@ -356,7 +428,10 @@ export async function followSignOutElsewhere(
 async function leaveAfter(run: { state: RunState; promise: Promise<void> }, deps: FollowSignOutDeps): Promise<void> {
   const navigates = run.state.reason !== "recovery";
   await run.promise.catch(() => undefined);
-  if (!navigates) deps.replace(SIGN_OUT_TARGET);
+  if (!navigates) {
+    deps.markDocumentLeaving?.(SIGN_OUT_TARGET);
+    deps.replace(SIGN_OUT_TARGET);
+  }
 }
 
 /**
@@ -364,5 +439,5 @@ async function leaveAfter(run: { state: RunState; promise: Promise<void> }, deps
  * it: leaving now would abort the open `POST /auth/signout`, and the run leaves for `/login` by itself.
  */
 export function isSigningOut(): boolean {
-  return current !== null;
+  return current !== null || browserDocumentLeaving !== null;
 }

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { resolveServiceContext } from "@/lib/auth/context";
-import { hasRole } from "@/lib/permissions";
+import { isSignatureDoctor } from "./eligibility";
 import { errorTag, log } from "@/lib/log";
 import { bytesToBase64 } from "./png";
 import { byteaToBytes, SIGNATURE_BUCKET } from "./shared";
@@ -10,7 +10,7 @@ import { byteaToBytes, SIGNATURE_BUCKET } from "./shared";
  * CLQ-32: what the profile's "My signature" card shows the signed-in doctor: their active signature (the image itself, read through
  * their own storage policy), a pending image waiting for "Use this signature", and "Print my signature too". Everything is read
  * with the doctor's own session under RLS (only their own rows and objects). `null` for anyone who is not a doctor of the active
- * clinic: the card is not shown.
+ * clinic (CLQ-37: the doctor role, or the owner while the clinic says the owner practises; `isSignatureDoctor`): the card is not shown.
  */
 export interface MySignatureState {
   active: { version: number; createdAt: string; source: string; dataUrl: string | null } | null;
@@ -20,8 +20,9 @@ export interface MySignatureState {
 
 export async function getMySignatureState(): Promise<MySignatureState | null> {
   const resolved = await resolveServiceContext();
-  if (!resolved.ok || !hasRole(resolved.ctx.roles, "doctor")) return null;
+  if (!resolved.ok) return null;
   const { ctx } = resolved;
+  if (!(await isSignatureDoctor(ctx))) return null;
   const [active, pending, settings] = await Promise.all([
     ctx.db
       .from("doctor_signatures")

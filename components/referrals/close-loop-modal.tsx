@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { closeReferralLoop } from "@/features/referrals/actions";
 import { ReferralItem } from "@/features/referrals/types";
 import { useClinicToday } from "@/lib/datetime/client";
+import { formatDoctorName } from "@/lib/doctor-name";
 
 export interface CloseLoopModalProps {
   referral: ReferralItem;
@@ -78,7 +79,7 @@ export function CloseLoopModal({
           {error && <Alert tone="danger">{error}</Alert>}
 
           <div className="rounded-md bg-accent-subtle p-3 text-body-sm text-accent-fg">
-            <div className="font-semibold">Referred to: Dr. {referral.referred_to_name}</div>
+            <div className="font-semibold">Referred to: {formatDoctorName(referral.referred_to_name)}</div>
             <div className="mt-0.5">
               {referral.referred_to_specialty ? `${referral.referred_to_specialty} · ` : ""}
               {referral.referred_to_facility || "External Specialist"}

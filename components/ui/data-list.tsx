@@ -94,7 +94,10 @@ export function DataList<Row>({
                     ))}
                   </div>
                   {meta.length > 0 && (
-                    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-label tabular-nums text-fg-muted">
+                    // CLQ-43: a <div>, never a <p>. A cell may hold block content (the referrals register's "Referred to" and "Reason" cells are
+                    // paragraphs); a <p> inside a <p> is invalid HTML, so the browser's parser closed the line early and the server markup no longer
+                    // matched React's tree (hydration error #418 on /referrals, at every width: this list is rendered, CSS-hidden, on desktop too).
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-label tabular-nums text-fg-muted">
                       {meta.map((column, i) => (
                         <React.Fragment key={column.id}>
                           {i > 0 && <span aria-hidden="true">·</span>}
@@ -104,7 +107,7 @@ export function DataList<Row>({
                           </span>
                         </React.Fragment>
                       ))}
-                    </p>
+                    </div>
                   )}
                 </div>
                 {actions && <div className="flex shrink-0 items-center gap-1">{actions(row)}</div>}

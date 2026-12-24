@@ -329,5 +329,10 @@ export function isFocusMode(pathname: string): boolean {
   return /^\/consultation\/[^/]+/.test(pathname);
 }
 
+/** CLQ-38: pages whose content (a wide calendar) uses the full width instead of the 7xl cap. Keep this list small and explicit. */
+export function isFullWidthPage(pathname: string): boolean {
+  return pathname === "/schedule" || pathname === "/schedule/";
+}
+
 /** Live views refetched on resume and on `online` (06-UI-SPEC §6 "Resume and refresh"). */
 export const LIVE_VIEWS: readonly string[] = ["/today", "/schedule"];

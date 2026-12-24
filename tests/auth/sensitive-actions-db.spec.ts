@@ -202,7 +202,7 @@ const CASES: Record<string, Call> = {
   "features/ai/scribe-action.ts#generateScribeDraft": () =>
     generateScribeDraft({ visitId: "00000000-0000-4000-8000-0000000000b1", shorthand: "Synthetic shorthand" }),
   "features/ai/opt-in-action.ts#setAiOptIn": () => setAiOptIn({ enabled: false }),
-  // CLQ-32 (D3): activating a new signature (the owner here is not a doctor: past the gate the action answers doctor-only, nothing written).
+  // CLQ-32 (D3): activating a new signature (CLQ-37: the owner here practises by default, so past the gate the action finds no pending image, nothing written).
   "features/signatures/actions.ts#activateSignatureAction": () => activateSignatureAction({ sha256: "0".repeat(64) }),
   // CLQ-33: the clinic logo (an input that is not an image: past the gate the action refuses it, nothing written; remove with no logo is a no-op).
   "features/clinics/logo-actions.ts#uploadClinicLogoAction": () => uploadClinicLogoAction({ data: "AAAA" }),

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Activity, Heart, Thermometer, Wind, Weight, Ruler, Edit2, Check } from "lucide-react";
 import { Vitals, vitalsSchema } from "@/features/consultation/schema";
+import { clinicTimeText } from "@/lib/datetime/format";
+import { useClinicTimeZone } from "@/lib/datetime/client";
 
 /**
  * The fields `vitalsSchema` refuses, with its message (09B-06a, review A-7). The draft saver holds such vitals back (they are not sent, the other fields
@@ -38,6 +40,7 @@ export function VitalsBlock({
   disabled = false,
 }: VitalsBlockProps) {
   const [isEditing, setIsEditing] = useState(false);
+  const timeZone = useClinicTimeZone();
   // V2-09a review B-1: a read-only record never shows the editor, even when it was open before the record was sealed (the workspace also remounts
   // this block when the record state changes, which resets the editing state).
   const editing = isEditing && !disabled;
@@ -126,7 +129,7 @@ export function VitalsBlock({
           {(recordedBy || recordedAt) && (
             <p className="text-xs text-fg-muted mt-0.5">
               Recorded by {recordedBy || "Staff"}{" "}
-              {recordedAt ? `at ${new Date(recordedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+              {recordedAt ? `at ${clinicTimeText(recordedAt, timeZone)}` : ""}
             </p>
           )}
         </div>

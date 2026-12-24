@@ -161,12 +161,40 @@ async function seedBookedToday(tenant: { tenantId: string; userId: string }, nam
 const scheduleShown = (page: Page) => page.locator("#main [data-schedule]");
 
 /**
+ * The shell's link to a destination in the nav the user sees at this width (the BottomBar on a phone, the Rail on a tablet, the Sidebar on a
+ * desktop). Every width renders all of them and hides the others with CSS, and the Sidebar comes first in the DOM: a bare `.first()` can
+ * resolve to the hidden Sidebar link (for instance while a new document's styles are still loading), and Playwright then keeps waiting on that
+ * element until the test times out.
+ */
+const navLink = (page: Page, name: string) => page.getByRole("link", { name, exact: true }).filter({ visible: true }).first();
+
+/**
+ * Switches to `clinicName` from the account menu and returns once Today of that clinic is up in a new, fully loaded document. The switch runs
+ * a server action and then a hard navigation to `/today`; when the user is already on Today, `waitForURL("/today")` and the board are both
+ * satisfied by the old document at once, so the wait is for a marker set on the old document to be gone.
+ */
+async function switchClinic(page: Page, clinicName: string): Promise<void> {
+  await accountMenu(page);
+  await page.evaluate(() => {
+    (window as unknown as { __beforeSwitch: boolean }).__beforeSwitch = true;
+  });
+  await page.getByRole("menuitem", { name: `Switch to ${clinicName}` }).click();
+  await page.waitForFunction(
+    () => !(window as unknown as { __beforeSwitch?: boolean }).__beforeSwitch && document.readyState === "complete",
+    undefined,
+    { timeout: 30_000 },
+  );
+  await page.waitForURL((url) => url.pathname === "/today");
+  await board(page).waitFor();
+}
+
+/**
  * Opens the shell's account menu. On a phone the Schedule has its own head in place of the shell's top bar (CLQ-34), so the user goes to Today first by
  * the in-app link (no new document: the data layer the Schedule filled is still there to be cleared).
  */
 async function accountMenu(page: Page): Promise<void> {
   if (isPhone(page) && new URL(page.url()).pathname === "/schedule") {
-    await page.getByRole("link", { name: "Today" }).first().click();
+    await navLink(page, "Today").click();
     await page.waitForURL((url) => url.pathname === "/today");
   }
   await page.getByRole("button", { name: /^Account menu/ }).click();
@@ -191,12 +219,9 @@ test("09E-12: the Schedule's ranges: after a clinic switch and after a sign-out,
   await expect.poll(() => records.some((r) => r.text.includes(nameA)), { message: "the Schedule showed clinic A's appointment" }).toBe(true);
 
   const switchedAt = Date.now();
-  await accountMenu(page);
-  await page.getByRole("menuitem", { name: `Switch to ${b.tenantName}` }).click();
-  await page.waitForURL((url) => url.pathname === "/today", { timeout: 30_000 });
-  await board(page).waitFor();
+  await switchClinic(page, b.tenantName);
   // An in-app move to the Schedule (no new document): what it shows comes from the cleared data layer and a fresh read.
-  await page.getByRole("link", { name: "Schedule" }).first().click();
+  await navLink(page, "Schedule").click();
   await page.waitForURL((url) => url.pathname === "/schedule");
   await scheduleShown(page).waitFor({ timeout: 30_000 });
   await page.goto("/schedule?view=agenda");
@@ -235,10 +260,7 @@ test("09E-13: the session bootstrap: after a clinic switch and after a sign-out,
   await expect.poll(() => shells.some((r) => r.text.includes(a.tenantName)), { message: "the shell showed clinic A" }).toBe(true);
 
   const switchedAt = Date.now();
-  await accountMenu(page);
-  await page.getByRole("menuitem", { name: `Switch to ${b.tenantName}` }).click();
-  await page.waitForURL((url) => url.pathname === "/today", { timeout: 30_000 });
-  await board(page).waitFor();
+  await switchClinic(page, b.tenantName);
   await expect.poll(() => shells.some((r) => r.origin > switchedAt && r.text.includes(b.tenantName))).toBe(true);
   expect(shells.filter((r) => r.origin > switchedAt && r.text.includes(a.tenantName)), "no document after the switch named clinic A as the open clinic").toEqual([]);
 

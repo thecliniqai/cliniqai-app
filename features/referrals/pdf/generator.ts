@@ -11,6 +11,7 @@ import {
 } from "./referral-letter-document";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
+import { getTenantTimeZone } from "@/lib/datetime/server";
 
 export interface GenerateReferralPdfResult {
   signedUrl: string;
@@ -52,8 +53,9 @@ export async function generateAndArchiveReferralPdf(
   }
 
   // 1. Render React-PDF document to binary buffer server-side
+  const timezone = payload.timezone ?? (await getTenantTimeZone(ctx.db, ctx.tenantId));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const doc = React.createElement(ReferralLetterDocument, { payload }) as any;
+  const doc = React.createElement(ReferralLetterDocument, { payload: { ...payload, timezone } }) as any;
   const instance = pdf(doc);
   const stream = await instance.toBuffer();
   const buffer = await streamToBuffer(stream);

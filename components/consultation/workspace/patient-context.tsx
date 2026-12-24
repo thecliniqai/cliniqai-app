@@ -83,7 +83,7 @@ export function PatientContext({ patient, vitals, flags, snapshot = null, encoun
 
       <section aria-labelledby="pc-allergies">
         <Caption id="pc-allergies">Allergies</Caption>
-        <p className={cn("text-body-sm", allergies && allergies.length > 0 ? "font-semibold text-danger-fg" : "text-fg-secondary")}>
+        <p data-pc-allergies="" className={cn("text-body-sm", allergies && allergies.length > 0 ? "font-semibold text-danger-fg" : "text-fg-secondary")}>
           {allergies && allergies.length > 0 ? allergies.join(", ") : allergies ? "No known allergies" : "Not recorded"}
         </p>
       </section>

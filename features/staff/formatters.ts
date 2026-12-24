@@ -3,6 +3,8 @@
  * Pure formatting functions safe for both client and server components.
  */
 
+import { formatDoctorName } from "@/lib/doctor-name";
+
 const ROLE_LABEL_ORDER = ["owner", "admin", "doctor", "nurse", "receptionist"] as const;
 
 /** CLQ-19 (D10): the role names as shown, in the fixed order. */
@@ -30,11 +32,7 @@ export function formatDoctorDisplayName(
   email?: string | null
 ): string {
   if (fullName && fullName.trim().length > 0) {
-    const trimmed = fullName.trim();
-    if (trimmed.toLowerCase().startsWith("dr.") || trimmed.toLowerCase().startsWith("dr ")) {
-      return trimmed;
-    }
-    return `Dr. ${trimmed}`;
+    return formatDoctorName(fullName);
   }
   if (email && email.includes("@")) {
     const prefix = email.split("@")[0];
@@ -58,9 +56,7 @@ export function formatStaffDisplayName(
   if (fullName && fullName.trim().length > 0) {
     const trimmed = fullName.trim();
     if (set.includes("doctor")) {
-      return trimmed.toLowerCase().startsWith("dr.") || trimmed.toLowerCase().startsWith("dr ")
-        ? trimmed
-        : `Dr. ${trimmed}`;
+      return formatDoctorName(trimmed);
     }
     return trimmed;
   }

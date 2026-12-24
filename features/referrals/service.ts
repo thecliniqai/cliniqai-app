@@ -19,6 +19,8 @@ import { messageBlockCopy } from "@/lib/messaging/block-reasons";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { resolveTimeZone, ymdOf } from "@/lib/datetime";
+import { patientAddressText } from "@/lib/ui/address";
+import { patientAgeText } from "@/lib/ui/age";
 import { clinicalNotesEmbed, withClinicalNotes } from "@/lib/db/clinical-notes";
 import { mapDbError } from "@/lib/db/errors";
 
@@ -66,7 +68,7 @@ export async function createReferral(
     // 1. Fetch patient details
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: patient, error: patientErr } = await (supabase.from("patients") as any)
-      .select("id, full_name, phone, age, sex, address, abha_id")
+      .select("id, full_name, phone, age, date_of_birth, sex, address, abha_id")
       .eq("id", input.patient_id)
       .eq("tenant_id", session.tenantId)
       .single();
@@ -91,7 +93,7 @@ export async function createReferral(
     // 3. Fetch doctor credentials from memberships
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: doctorMember } = await (supabase.from("memberships") as any)
-      .select("qualifications, medical_council_reg_no")
+      .select("full_name, qualifications, medical_council_reg_no")
       .eq("tenant_id", session.tenantId)
       .eq("user_id", session.userId)
       .maybeSingle();
@@ -238,6 +240,7 @@ export async function createReferral(
         letterhead_mode: referral.letterhead_mode,
         urgency: referral.urgency,
         sent_at: referral.sent_at,
+        timezone: clinic?.timezone ?? null,
         clinic: {
           name: clinic?.name || "Clinic",
           address: clinic?.address || null,
@@ -246,7 +249,8 @@ export async function createReferral(
           registration_number: clinic?.registration_number || null,
         },
         referring_doctor: {
-          name: "Consulting Physician",
+          // CLQ-40: the referring doctor's own name (the letter read "Dr. Consulting Physician" for everyone).
+          name: doctorMember?.full_name?.trim() || "Consulting Physician",
           qualifications: doctorMember?.qualifications || null,
           medical_council_reg_no: doctorMember?.medical_council_reg_no || null,
         },
@@ -258,11 +262,13 @@ export async function createReferral(
         },
         patient: {
           full_name: patient.full_name,
-          age: patient.age,
+          // CLQ-43: text only. `address` is the stored JSON object, which React-PDF refused as a child (TypeError: every letter of a patient
+          // with an address failed and the referral had no PDF); the age comes from the date of birth when there is one.
+          age: patientAgeText(patient.date_of_birth, patient.age, resolveTimeZone(clinic?.timezone)),
           sex: patient.sex,
           phone: patient.phone,
           uhid: patient.uhid,
-          address: patient.address,
+          address: patientAddressText(patient.address),
         },
         clinical: {
           reason_for_referral: referral.reason_for_referral,
