@@ -150,35 +150,32 @@ function dlrFailedCopy(reasonCode: string): string {
 }
 
 /**
- * 12A-03: a "STOP" / "stop reminders" reply. Routed only by `replyMsgId` (the queue row the patient answered) and only from the number
+ * 12A-03: a "STOP" / "stop reminders" reply. Routed only by the queue row the patient answered (`findRepliedMessage`) and only from the number
  * that message went to (AR-L1); the clinic's access level does not matter (a withdrawal is always honoured). The RPC sets
  * `whatsapp_opt_out` and appends a withdrawn `appointment_communications` record with evidence `patient_reply`; queued messages are then
- * cancelled when the sender claims them. No reply is queued (the patient just opted out). An unmatched STOP changes nothing.
+ * cancelled when the sender claims them. No reply is queued (the patient just opted out). A STOP that correlates to no row (or to a
+ * row sent to another number) is honoured by the sender's own number instead (fix/msg91-inbound-shape review), never dropped.
  */
 async function applyOptOutReply(supabase: SystemDb, event: Extract<Msg91WebhookEvent, { type: "inbound" }>): Promise<Outcome> {
-  if (!event.replyMsgId) {
-    // 12A-06a M-7: a plain "STOP" (not a reply to a message) is honoured by the sender's number: every patient whose own or
-    // guardian number it is and who was sent a WhatsApp message there is opted out (any clinic). No reply, no number in logs.
-    const sender = toIndianMobileE164FromInternational(event.from);
-    if (!sender) return "ignored";
-    const { data, error: rpcError } = await (supabase as unknown as {
-      rpc: (n: "record_patient_reply_opt_out_by_number", a: { p_system_actor: string; p_sender: string }) => Promise<{ data: unknown; error: unknown }>;
-    }).rpc("record_patient_reply_opt_out_by_number", { p_system_actor: "system:messaging_webhook", p_sender: sender });
-    if (rpcError) throw rpcError;
-    return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
+  if (event.replyMsgId || event.replyRequestId) {
+    const queued = await findRepliedMessage(supabase, event);
+    if (queued && isSameMobile(event.from, queued.recipient_phone)) {
+      const { data, error: rpcError } = await (supabase as unknown as {
+        rpc: (n: "record_patient_reply_opt_out", a: { p_system_actor: string; p_queue_id: string }) => Promise<{ data: unknown; error: unknown }>;
+      }).rpc("record_patient_reply_opt_out", { p_system_actor: "system:messaging_webhook", p_queue_id: queued.id });
+      if (rpcError) throw rpcError;
+      return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
+    }
+    // fix/msg91-inbound-shape (review): a STOP whose message cannot be correlated to a row sent to this number is not
+    // dropped: it falls through to the sender's-number opt-out below, which acts only on patients messaged at that number.
   }
-  // nosemgrep: admin-query-without-tenant -- provider correlation id (12A STOP reply); the RPC acts on the matched row's tenant
-  const { data: row, error } = await supabase
-    .from("communication_queue")
-    .select("id, recipient_phone")
-    .eq("external_message_id", event.replyMsgId)
-    .maybeSingle();
-  if (error) throw error;
-  const queued = row as { id?: string; recipient_phone?: string | null } | null;
-  if (!queued?.id || !isSameMobile(event.from, queued.recipient_phone)) return "ignored";
+  // 12A-06a M-7: a plain "STOP" (not a reply to a message) is honoured by the sender's number: every patient whose own or
+  // guardian number it is and who was sent a WhatsApp message there is opted out (any clinic). No reply, no number in logs.
+  const sender = toIndianMobileE164FromInternational(event.from);
+  if (!sender) return "ignored";
   const { data, error: rpcError } = await (supabase as unknown as {
-    rpc: (n: "record_patient_reply_opt_out", a: { p_system_actor: string; p_queue_id: string }) => Promise<{ data: unknown; error: unknown }>;
-  }).rpc("record_patient_reply_opt_out", { p_system_actor: "system:messaging_webhook", p_queue_id: queued.id });
+    rpc: (n: "record_patient_reply_opt_out_by_number", a: { p_system_actor: string; p_sender: string }) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc("record_patient_reply_opt_out_by_number", { p_system_actor: "system:messaging_webhook", p_sender: sender });
   if (rpcError) throw rpcError;
   return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
 }
@@ -233,27 +230,83 @@ async function applyDeliveryReport(
   return "processed";
 }
 
-/**
- * Resolves the visit a reply refers to. Only the `replyMsgId` correlation is used (P0-03, SEC-04/SEC-19):
- * `communication_queue.external_message_id` is matched with `.eq` (a bound value, never a PostgREST filter string),
- * and the visit is then read inside the queue row's tenant. There is no phone-number fallback, and (04-07a, review B
- * L-2) no metadata fallback: only the row's `appointment_id` column, which the enqueue RPC checked against the
- * patient, names the visit. The visit is returned in any status; the caller decides what a status allows.
- */
-async function resolveAppointmentByReply(supabase: any, replyMsgId: string | undefined, from: string) {
-  if (!replyMsgId) return null;
+/** The queue-row fields a reply's correlation reads. */
+interface RepliedMessage {
+  id: string;
+  tenant_id: string | null;
+  appointment_id: string | null;
+  recipient_phone: string | null;
+  template_id: string | null;
+}
 
+/**
+ * The one queue row with `external_message_id = id` (bound with `.eq`, never a PostgREST filter string), or null when
+ * none or more than one row carries it (an ambiguous id correlates nothing). A database error throws (M-INBOUND: the
+ * callback is processed again).
+ */
+async function queueRowByExternalId(
+  supabase: SystemDb,
+  id: string,
+  channel?: "whatsapp"
+): Promise<RepliedMessage | null> {
   // nosemgrep: admin-query-without-tenant -- provider correlation id; the tenant is read from the matched row
-  const { data: queueItem } = await supabase
+  let query = supabase
     .from("communication_queue")
     .select("id, tenant_id, appointment_id, recipient_phone, template_id")
-    .eq("external_message_id", replyMsgId)
-    .maybeSingle();
+    .eq("external_message_id", id);
+  if (channel) query = query.eq("channel", channel);
+  const { data, error } = await query.limit(2);
+  if (error) throw error;
+  const rows = (data ?? []) as RepliedMessage[];
+  return rows.length === 1 && rows[0].id ? rows[0] : null;
+}
+
+/**
+ * The queue row of OUR message an inbound reply answers (P0-03, SEC-04/SEC-19; fix/msg91-inbound-shape), shared by the
+ * bot actions and the STOP path:
+ * 1. by `replyMsgId` (the WAMID of the message answered), as before;
+ * 2. else by the inbound payload's `requestId` (MSG91 repeats the send-response id of the message answered, which is what
+ *    `external_message_id` stores; only its strict 32-hex shape reaches here). On this path the row must be a WhatsApp
+ *    message and, when the payload names a `templateName`, that name must be the row's `template_id` (the catalogue name
+ *    the MSG91 provider sends as the template name); otherwise nothing is correlated.
+ * The caller still checks the bot-reply target, the sender against `recipient_phone`, the tenant-scoped visit, the
+ * patient's status and the clinic's access.
+ */
+async function findRepliedMessage(
+  supabase: SystemDb,
+  event: Extract<Msg91WebhookEvent, { type: "inbound" }>
+): Promise<RepliedMessage | null> {
+  if (event.replyMsgId) {
+    const byWamid = await queueRowByExternalId(supabase, event.replyMsgId);
+    if (byWamid) return byWamid;
+  }
+  if (!event.replyRequestId) return null;
+  const byRequestId = await queueRowByExternalId(supabase, event.replyRequestId, "whatsapp");
+  if (!byRequestId) return null;
+  // A reply to one of the bot's own replies is returned whatever its templateName, so the caller ignores it (the loop
+  // breaker) rather than answering it as unmatched.
+  if (BOT_REPLY_TEMPLATE_IDS.has(byRequestId.template_id ?? "")) return byRequestId;
+  if (event.replyTemplateName && event.replyTemplateName !== byRequestId.template_id) return null;
+  return byRequestId;
+}
+
+/**
+ * Resolves the visit a reply refers to. Only the message correlation is used (`findRepliedMessage`; P0-03,
+ * SEC-04/SEC-19), and the visit is then read inside the queue row's tenant. There is no phone-number fallback, and
+ * (04-07a, review B L-2) no metadata fallback: only the row's `appointment_id` column, which the enqueue RPC checked
+ * against the patient, names the visit. The visit is returned in any status; the caller decides what a status allows.
+ */
+async function resolveAppointmentByReply(
+  supabase: SystemDb,
+  event: Extract<Msg91WebhookEvent, { type: "inbound" }>
+) {
+  const queueItem = await findRepliedMessage(supabase, event);
+  const from = event.from;
 
   if (!queueItem?.tenant_id) return null;
   // fix/msg91-webhook-loop (adversarial review 1): a message answering one of the bot's OWN replies (an auto-responder
   // quoting it) is never correlated, so a bot cannot drive another bot reply about the visit.
-  if (BOT_REPLY_TEMPLATE_IDS.has(queueItem.template_id)) return BOT_REPLY_TARGET;
+  if (BOT_REPLY_TEMPLATE_IDS.has(queueItem.template_id ?? "")) return BOT_REPLY_TARGET;
 
   // AR-L1: the reply must come from the number the message was sent to; otherwise it is treated as unmatched.
   if (!isSameMobile(from, queueItem.recipient_phone)) return null;
@@ -410,13 +463,13 @@ async function handleInboundAction(
   event: Extract<Msg91WebhookEvent, { type: "inbound" }>,
   key: string
 ): Promise<Outcome> {
-  const { from, action, replyMsgId } = event;
+  const { from, action } = event;
   if (action === "opt_out") return applyOptOutReply(supabase, event);
   const nowIso = new Date().toISOString();
   const sys: AppointmentSystemContext = { db: supabase, reason: "messaging_webhook" };
 
-  // 1. Resolve the appointment strictly via replyMsgId message correlation, from the number it was sent to (AR-L1)
-  const correlated = await resolveAppointmentByReply(supabase, replyMsgId, from);
+  // 1. Resolve the appointment strictly via message correlation, from the number it was sent to (AR-L1)
+  const correlated = await resolveAppointmentByReply(supabase, event);
   if (correlated === BOT_REPLY_TARGET) return "ignored";
   const matched = correlated;
   // V2-05 05-12 (ACC L-3, SUB-02): a clinic whose access level is not `full` takes no patient action: the reply is
