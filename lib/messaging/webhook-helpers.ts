@@ -21,6 +21,14 @@ export type Msg91WebhookEvent =
       body: string;
       buttonId?: string;
       replyMsgId?: string;
+      /**
+       * MSG91's `requestId` on an inbound reply: the send-response id of OUR message the patient answered, which is what
+       * `communication_queue.external_message_id` stores (`replyMsgId` is the WhatsApp WAMID, which no row stores). Set
+       * only when it has the strict MSG91 shape (32 hex characters).
+       */
+      replyRequestId?: string;
+      /** The template name of the message answered (`templateName`), when the payload names one. */
+      replyTemplateName?: string;
       /** The inbound message's own provider id, when the payload carries a usable one (04-03c dedupe key). */
       messageId?: string;
       /** The provider's time of the message (`ts` / `requestedAt`), unvalidated text; the window uses the earlier of it and now. */
@@ -66,6 +74,26 @@ export function verifyMsg91WebhookSecret(headers: Headers): boolean {
 
 /** A provider id usable in a dedupe key: printable, no spaces, bounded. */
 const PROVIDER_ID = /^[A-Za-z0-9_.:=+\/-]{1,128}$/;
+
+/** MSG91's send-response `request_id` (stored in `communication_queue.external_message_id`): 32 hex characters. */
+const MSG91_REQUEST_ID = /^[0-9a-fA-F]{32}$/;
+
+/**
+ * WhatsApp Cloud API message types a customer can send (the `type` of an entry of `messages`). A `reaction` is left out:
+ * an emoji on one of our messages is not a reply to act on.
+ */
+const CUSTOMER_MESSAGE_TYPES = new Set([
+  "text",
+  "button",
+  "interactive",
+  "image",
+  "video",
+  "audio",
+  "document",
+  "sticker",
+  "location",
+  "contacts",
+]);
 
 /**
  * V2-04 04-03c (P0-12 inbound idempotency, T-04-08): the key under which an MSG91 callback is processed at most once
@@ -229,6 +257,40 @@ function national(value: string): string {
   return d.length > 10 ? d.slice(-10) : d;
 }
 
+/** `messages` as MSG91 forwards it from WhatsApp: a JSON string of an array, or the array itself; anything else → []. */
+function whatsAppMessages(value: unknown): unknown[] {
+  let list: unknown = value;
+  if (typeof value === "string") {
+    if (!value.trim()) return [];
+    try {
+      list = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(list) ? list : [];
+}
+
+/**
+ * fix/msg91-inbound-shape (production, 2026-12-24): MSG91 forwards a quick-reply tap with no `direction` and no
+ * `eventName`. Such a callback is a customer message only when its WhatsApp `messages` list carries an entry that the
+ * customer wrote: its `from` is the payload's `customerNumber` (same digits), it is not our integrated number, and its
+ * `type` is a customer message type. A status callback has no such entry (WhatsApp reports statuses in `statuses`).
+ */
+function hasCustomerMessageEntry(parsed: Record<string, unknown>, ours: string): boolean {
+  const customer = digits(str(parsed.customerNumber) || str(parsed.customer_number));
+  if (!customer) return false;
+  const integrated = national(str(parsed.integratedNumber) || str(parsed.integrated_number));
+  return whatsAppMessages(parsed.messages).some((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const m = entry as Record<string, unknown>;
+    const from = digits(str(m.from));
+    if (!from || from !== customer) return false;
+    if ((ours && national(from) === ours) || (integrated && national(from) === integrated)) return false;
+    return typeof m.type === "string" && CUSTOMER_MESSAGE_TYPES.has(m.type.trim().toLowerCase());
+  });
+}
+
 export interface ParseMsg91Options {
   /** Our WhatsApp integrated number (`MSG91_INTEGRATED_NUMBER`); an inbound message to another number is ignored. */
   integratedNumber?: string;
@@ -247,6 +309,9 @@ export interface ParseMsg91Options {
  * 1. `direction` outbound (or any outbound status word without an inbound direction) → delivery report (`dlr`).
  * 2. `direction` inbound, with a sender, content and (when both are known) addressed to our integrated number →
  *    `inbound`. Our own bot copy coming back is ignored (`inbound_echo`).
+ * 2b. fix/msg91-inbound-shape (production 2026-12-24): no `direction` and no status word at all, but a WhatsApp
+ *    `messages` entry from `customerNumber` (not our number) of a customer message type → the same inbound path and
+ *    guards as 2. MSG91 sends a quick-reply tap this way.
  * 3. Anything else → `ignored` (never inbound: an unrecognised callback must not trigger a reply).
  */
 export function parseMsg91Payload(rawBody: string, options: ParseMsg91Options = {}): Msg91WebhookEvent {
@@ -296,14 +361,19 @@ export function parseMsg91Payload(rawBody: string, options: ParseMsg91Options = 
     };
   }
 
-  if (direction !== "inbound") return { type: "ignored", reason: "unknown_shape" };
+  const ours = national(options.integratedNumber ?? "");
+
+  // fix/msg91-inbound-shape: without a `direction` (absent or empty, never an unrecognised value) and without any status
+  // word, only a WhatsApp `messages` entry written by the customer identifies an inbound message.
+  const directionAbsent = parsed.direction === undefined || parsed.direction === null || str(parsed.direction).trim() === "";
+  const inboundByMessages = direction === "unknown" && directionAbsent && !word && hasCustomerMessageEntry(parsed, ours);
+  if (direction !== "inbound" && !inboundByMessages) return { type: "ignored", reason: "unknown_shape" };
 
   // Inbound customer message: positively identified only.
   const rawFrom = str(parsed.customerNumber) || str(parsed.customer_number) || str(parsed.from) || str(parsed.mobile) || str(parsed.sender);
   const from = rawFrom.replace(/[^\d+]/g, "");
   if (!digits(from)) return { type: "ignored", reason: "inbound_no_sender" };
 
-  const ours = national(options.integratedNumber ?? "");
   const to = national(str(parsed.integratedNumber) || str(parsed.integrated_number));
   if (ours && to && to !== ours) return { type: "ignored", reason: "inbound_wrong_number" };
   if ((ours && national(from) === ours) || (to && national(from) === to)) {
@@ -374,12 +444,19 @@ export function parseMsg91Payload(rawBody: string, options: ParseMsg91Options = 
       : rawMessageId;
   const messageId = typeof idText === "string" && PROVIDER_ID.test(idText) ? idText : undefined;
 
+  // fix/msg91-inbound-shape: MSG91's `requestId` on a reply names OUR message it answers (the queue row's
+  // external_message_id); used for correlation only in its strict shape. `templateName` is that message's template.
+  const rawRequestId = str(parsed.requestId).trim();
+  const rawTemplateName = str(parsed.templateName).trim();
+
   return {
     type: "inbound",
     from,
     body,
     buttonId,
     replyMsgId: typeof replyMsgId === "string" && replyMsgId ? replyMsgId : undefined,
+    replyRequestId: MSG91_REQUEST_ID.test(rawRequestId) ? rawRequestId : undefined,
+    replyTemplateName: rawTemplateName || undefined,
     messageId,
     sentAt: str(parsed.ts) || str(parsed.requestedAt) || undefined,
     action,
