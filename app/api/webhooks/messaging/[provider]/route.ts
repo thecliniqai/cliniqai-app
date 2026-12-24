@@ -153,25 +153,29 @@ function dlrFailedCopy(reasonCode: string): string {
  * 12A-03: a "STOP" / "stop reminders" reply. Routed only by the queue row the patient answered (`findRepliedMessage`) and only from the number
  * that message went to (AR-L1); the clinic's access level does not matter (a withdrawal is always honoured). The RPC sets
  * `whatsapp_opt_out` and appends a withdrawn `appointment_communications` record with evidence `patient_reply`; queued messages are then
- * cancelled when the sender claims them. No reply is queued (the patient just opted out). An unmatched STOP changes nothing.
+ * cancelled when the sender claims them. No reply is queued (the patient just opted out). A STOP that correlates to no row (or to a
+ * row sent to another number) is honoured by the sender's own number instead (fix/msg91-inbound-shape review), never dropped.
  */
 async function applyOptOutReply(supabase: SystemDb, event: Extract<Msg91WebhookEvent, { type: "inbound" }>): Promise<Outcome> {
-  if (!event.replyMsgId && !event.replyRequestId) {
-    // 12A-06a M-7: a plain "STOP" (not a reply to a message) is honoured by the sender's number: every patient whose own or
-    // guardian number it is and who was sent a WhatsApp message there is opted out (any clinic). No reply, no number in logs.
-    const sender = toIndianMobileE164FromInternational(event.from);
-    if (!sender) return "ignored";
-    const { data, error: rpcError } = await (supabase as unknown as {
-      rpc: (n: "record_patient_reply_opt_out_by_number", a: { p_system_actor: string; p_sender: string }) => Promise<{ data: unknown; error: unknown }>;
-    }).rpc("record_patient_reply_opt_out_by_number", { p_system_actor: "system:messaging_webhook", p_sender: sender });
-    if (rpcError) throw rpcError;
-    return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
+  if (event.replyMsgId || event.replyRequestId) {
+    const queued = await findRepliedMessage(supabase, event);
+    if (queued && isSameMobile(event.from, queued.recipient_phone)) {
+      const { data, error: rpcError } = await (supabase as unknown as {
+        rpc: (n: "record_patient_reply_opt_out", a: { p_system_actor: string; p_queue_id: string }) => Promise<{ data: unknown; error: unknown }>;
+      }).rpc("record_patient_reply_opt_out", { p_system_actor: "system:messaging_webhook", p_queue_id: queued.id });
+      if (rpcError) throw rpcError;
+      return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
+    }
+    // fix/msg91-inbound-shape (review): a STOP whose message cannot be correlated to a row sent to this number is not
+    // dropped: it falls through to the sender's-number opt-out below, which acts only on patients messaged at that number.
   }
-  const queued = await findRepliedMessage(supabase, event);
-  if (!queued || !isSameMobile(event.from, queued.recipient_phone)) return "ignored";
+  // 12A-06a M-7: a plain "STOP" (not a reply to a message) is honoured by the sender's number: every patient whose own or
+  // guardian number it is and who was sent a WhatsApp message there is opted out (any clinic). No reply, no number in logs.
+  const sender = toIndianMobileE164FromInternational(event.from);
+  if (!sender) return "ignored";
   const { data, error: rpcError } = await (supabase as unknown as {
-    rpc: (n: "record_patient_reply_opt_out", a: { p_system_actor: string; p_queue_id: string }) => Promise<{ data: unknown; error: unknown }>;
-  }).rpc("record_patient_reply_opt_out", { p_system_actor: "system:messaging_webhook", p_queue_id: queued.id });
+    rpc: (n: "record_patient_reply_opt_out_by_number", a: { p_system_actor: string; p_sender: string }) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc("record_patient_reply_opt_out_by_number", { p_system_actor: "system:messaging_webhook", p_sender: sender });
   if (rpcError) throw rpcError;
   return (data as { applied?: boolean } | null)?.applied ? "processed" : "ignored";
 }
@@ -279,6 +283,9 @@ async function findRepliedMessage(
   if (!event.replyRequestId) return null;
   const byRequestId = await queueRowByExternalId(supabase, event.replyRequestId, "whatsapp");
   if (!byRequestId) return null;
+  // A reply to one of the bot's own replies is returned whatever its templateName, so the caller ignores it (the loop
+  // breaker) rather than answering it as unmatched.
+  if (BOT_REPLY_TEMPLATE_IDS.has(byRequestId.template_id ?? "")) return byRequestId;
   if (event.replyTemplateName && event.replyTemplateName !== byRequestId.template_id) return null;
   return byRequestId;
 }

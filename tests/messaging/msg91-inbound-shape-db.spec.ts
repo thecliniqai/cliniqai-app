@@ -224,6 +224,10 @@ describe("parser: the production quick-reply shape (no direction, no eventName)"
     }
   );
 
+  it("replyRequestId is set only on a reply (replyMsgId present)", () => {
+    expect(parseMsg91Payload(production({ replyMsgId: "" }), opts)).toMatchObject({ type: "inbound", replyRequestId: undefined });
+  });
+
   it("replyRequestId is set only for the strict 32-hex request id", () => {
     for (const requestId of ["", "msg91-wa-1798094549", "caa59b0ee87a4dadb812c0efed1254b", "caa59b0ee87a4dadb812c0efed1254b2'", "x".repeat(32)]) {
       expect(parseMsg91Payload(production({ requestId }), opts)).toMatchObject({ type: "inbound", replyRequestId: undefined });
@@ -328,10 +332,7 @@ describe("route on the local stack: the production shape correlates by requestId
   it("STOP correlated by requestId opts the patient out; from another number it changes nothing", async () => {
     const c = await seedConversation("shape-stop");
     const requestId = await withRequestId(c);
-    const other = otherMobile(c.phone);
-    expect(await postMsg91(track(realReply({ customer: senderOf(other), requestId, button: "Stop" })))).toEqual(OK);
-    expect(optedOut(c.patientId)).toBe("f");
-    expect(await postMsg91(track(realReply({ customer: senderOf(c.phone), requestId, templateName: "appointment_reminder", text: "STOP" })))).toEqual(OK);
+    expect(await postMsg91(track(realReply({ customer: senderOf(otherMobile(c.phone)), requestId, button: "Stop" })))).toEqual(OK);
     expect(optedOut(c.patientId)).toBe("f");
     expect(await postMsg91(track(realReply({ customer: senderOf(c.phone), requestId, text: "STOP" })))).toEqual(OK);
     expect(optedOut(c.patientId)).toBe("t");
@@ -341,6 +342,29 @@ describe("route on the local stack: the production shape correlates by requestId
           `where patient_id = '${c.patientId}' and consent_type = 'appointment_communications'`
       )
     ).toEqual(["withdrawn|patient_reply"]);
+  });
+
+  it.each<[string, (c: Conversation, requestId: string) => Record<string, string>]>([
+    ["a templateName mismatch", (c, requestId) => realReply({ customer: senderOf(c.phone), requestId, templateName: "appointment_reminder", text: "STOP" })],
+    ["a requestId matching no row", (c) => realReply({ customer: senderOf(c.phone), requestId: hex32(), text: "STOP" })],
+    ["no reply context at all", (c, requestId) => ({ ...realReply({ customer: senderOf(c.phone), requestId, text: "STOP" }), replyMsgId: "" })],
+  ])("a STOP that correlates to no row (%s) is still honoured by the sender's own number, never dropped", async (_label, build) => {
+    const c = await seedConversation("shape-stop-fallback");
+    const requestId = await withRequestId(c);
+    expect(await postMsg91(track(build(c, requestId)))).toEqual(OK);
+    expect(optedOut(c.patientId)).toBe("t");
+  });
+
+  it("an unprompted text (no replyMsgId) is never correlated by requestId alone", async () => {
+    const c = await seedConversation("shape-noctx");
+    const requestId = await withRequestId(c);
+    const body = track({ ...realReply({ customer: senderOf(c.phone), requestId, text: "1" }), replyMsgId: "" });
+    expect(await postMsg91(body)).toEqual(OK);
+    expect(await visitStatus(c.visitId)).toBe("booked");
+    expect(await botReplies(c.visitId)).toEqual([]);
+    const replyKey = `bot:${keyFor(body)}:bot_not_found`;
+    unmatchedKeys.push(replyKey);
+    expect(replyJob(replyKey)).toMatchObject({ status: "pending" });
   });
 
   it("a reply whose requestId names one of the bot's own replies queues nothing", async () => {
@@ -358,9 +382,13 @@ describe("route on the local stack: the production shape correlates by requestId
       external_message_id: botRequestId,
     });
     if (error) throw new Error(`seed bot reply failed: ${error.code}`);
-    const body = track(realReply({ customer: senderOf(c.phone), requestId: botRequestId, templateName: "", text: "Auto-reply: away" }));
-    expect(await postMsg91(body)).toEqual(OK);
-    expect(await botReplies(c.visitId)).toEqual([]);
-    expect(replyJob(`bot:${keyFor(body)}:bot_not_found`)).toBeNull();
+    // Whatever templateName the payload names (none, or another template), the loop breaker ignores it.
+    for (const templateName of ["", "appointment_booked"]) {
+      resetUnmatchedThrottle();
+      const body = track(realReply({ customer: senderOf(c.phone), requestId: botRequestId, templateName, text: "Auto-reply: away" }));
+      expect(await postMsg91(body)).toEqual(OK);
+      expect(await botReplies(c.visitId)).toEqual([]);
+      expect(replyJob(`bot:${keyFor(body)}:bot_not_found`)).toBeNull();
+    }
   });
 });

@@ -455,7 +455,10 @@ export function parseMsg91Payload(rawBody: string, options: ParseMsg91Options = 
     body,
     buttonId,
     replyMsgId: typeof replyMsgId === "string" && replyMsgId ? replyMsgId : undefined,
-    replyRequestId: MSG91_REQUEST_ID.test(rawRequestId) ? rawRequestId : undefined,
+    // Review fix: only a reply (the payload names the message answered) may be correlated by requestId; an unprompted
+    // message's requestId is not known to name one of ours.
+    replyRequestId:
+      typeof replyMsgId === "string" && replyMsgId && MSG91_REQUEST_ID.test(rawRequestId) ? rawRequestId : undefined,
     replyTemplateName: rawTemplateName || undefined,
     messageId,
     sentAt: str(parsed.ts) || str(parsed.requestedAt) || undefined,
