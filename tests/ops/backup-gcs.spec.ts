@@ -23,7 +23,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { OBJECT_KEY, parseArgs, runUpload, uploadUrl, verifyObject } from "@/ops/backup/gcs-upload.mjs";
+import { METADATA_TOKEN_URL, OBJECT_KEY, parseArgs, runUpload, uploadUrl, verifyObject } from "@/ops/backup/gcs-upload.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const BACKUP = path.join(ROOT, "ops/backup/backup.sh");
@@ -153,6 +153,29 @@ describe("gcs-upload.mjs", () => {
       expect(seen.bytes!.equals(body)).toBe(true);
       expect(r.line).not.toContain(TOKEN);
     });
+  });
+
+  it("asks the metadata server's documented token path (service-accounts, plural) with the Metadata-Flavor header", async () => {
+    // A fake metadata server that answers only Google's documented path and header, like Cloud Run's does (404 otherwise).
+    const asked: { path?: string; flavor?: string } = {};
+    const meta = http.createServer((req, res) => {
+      Object.assign(asked, { path: req.url, flavor: req.headers["metadata-flavor"] });
+      const okPath = req.url === "/computeMetadata/v1/instance/service-accounts/default/token";
+      if (!okPath || req.headers["metadata-flavor"] !== "Google") return void res.writeHead(404).end("Not Found");
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: TOKEN, expires_in: 3599 }));
+    });
+    await new Promise<void>((r) => meta.listen(0, "127.0.0.1", r));
+    try {
+      const metaBase = `http://127.0.0.1:${(meta.address() as AddressInfo).port}`;
+      await withServer(() => [200, stored()], async (base, seen) => {
+        const r = await runUpload({ argv, tokenUrl: metaBase + new URL(METADATA_TOKEN_URL).pathname, uploadBase: base });
+        expect(asked).toEqual({ path: "/computeMetadata/v1/instance/service-accounts/default/token", flavor: "Google" });
+        expect(r.exitCode).toBe(0);
+        expect(seen.auth).toBe(`Bearer ${TOKEN}`);
+      });
+    } finally {
+      await new Promise((r) => meta.close(r));
+    }
   });
 
   it("an existing object (412) is never replaced and fails the run", async () => {
