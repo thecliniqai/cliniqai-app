@@ -190,11 +190,19 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
    `exit 0` and `0` lines of `not ok`.
 
    **An archive without `privileges.txt`** (staging before 2026-12-25; production until the backup image is rebuilt, §12.10):
-   make the source listing from a local stack at the release that took the backup, and compare with that:
+   make the source listing from a local stack at the release that took the backup, and compare with that. `npm ci` runs
+   package install scripts, so start the stack in a **new terminal** that has neither `PSQL_DB_URL` nor `ARCHIVE` set, in
+   a folder outside the decrypted archive:
 
    ```bash
-   git -C "$REPO" worktree add "$ARCHIVE/release" <commit of the release>
-   cd "$ARCHIVE/release" && npm ci && npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor && npx supabase db reset --local
+   # New terminal: no PSQL_DB_URL, no ARCHIVE.
+   REPO=<path of the repository>; RELEASE="$(mktemp -d)/release"
+   git -C "$REPO" worktree add "$RELEASE" <commit of the release>
+   cd "$RELEASE" && npm ci && npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor && npx supabase db reset --local
+   ```
+
+   ```bash
+   # Back in the restore terminal.
    cd "$ARCHIVE/restore"
    PSQL_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres "$REPO/ops/bin/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -At -f privileges.sql -o release_privileges.txt
    node "$REPO/ops/restore-drill/compare-privileges.mjs" --source release_privileges.txt --restored restored_privileges.txt
@@ -206,6 +214,9 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
    those archives lack: re-create that policy from the newest migration that defines it (without it there are no live
    updates) and compare again. The drill does the same check for such an archive by itself: it restores and checks
    everything else, records `privileges_equal: false` with `archive has no privileges.txt`, and ends as failed.
+
+   A new project whose `public` schema already holds a function or type (for example from a dashboard option) passes the
+   guard but shows it as `+` in the comparison: remove it before restoring, or accept that named line after a review.
 3. Objects: `aws s3 sync storage/<bucket> s3://<bucket> --endpoint-url https://<new-ref>.storage.supabase.co/storage/v1/s3`
    per bucket (buckets already exist from `storage.buckets` in `data.sql`).
 4. Re-create the schedules (04-07c, M-RESTORE): `cron.job` is not in the dump and the restored migration history
