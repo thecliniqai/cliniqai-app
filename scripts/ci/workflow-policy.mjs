@@ -141,7 +141,8 @@
  *   first-run-empty-database    a production or demo job that migrates first runs the exact `--expect-empty` step;
  *   migration-command           `db push` (flags between the words or not) and `migration up` count as migrations; each
  *                               must be the exact step that takes its URL from the target guard's `--print-db-url`;
- *                               `--include-all` is refused in every workflow;
+ *                               `--include-all` is refused in every workflow, and `db reset`, `migration down`, `migration
+ *                               repair` and `migration squash` in every Environment job;
  *   environment-concurrency     the group is the literal `production` or `demo`, or staging's default-branch form, and no
  *                               job of those workflows has a `concurrency:` of its own;
  *   release-confirm             also covers the paid live eval (Environment `ai-eval`, word `live-eval`);
@@ -426,7 +427,10 @@ const MIGRATES = new RegExp(String.raw`\bdb${FLAGS}\s+push\b|\bmigrations?${FLAG
 /** A script with line continuations joined and quotes and backslashes removed, as the shell would split it into words. */
 const plainWords = (script) => script.replace(/\\\r?\n/g, " ").replace(/["'\\]/g, "");
 /** True when a script applies migrations with the Supabase CLI: `db push` or `migration up`, flags between the words or not. */
-const migrates = (script) => plainWords(script).split("\n").some((line) => MIGRATES.test(line));
+// The whole script, not line by line: a folded `run: >-` block is one command written over several lines.
+const migrates = (script) => MIGRATES.test(plainWords(script));
+/** CLI commands that wipe a database or rewrite its migration history; never next to an Environment's credentials. */
+const REWRITES = new RegExp(String.raw`\bdb${FLAGS}\s+reset\b|\bmigrations?${FLAGS}\s+(?:down|repair|squash)\b`);
 
 /** The expression inside an `if:` value (a `${{ … }}` wrapper removed). */
 // C4 review (L1): an `if:` with more than one `${{`, or text around a wrapper, renders as a (truthy) string; it is read as
@@ -1093,6 +1097,9 @@ export function checkWorkflow(file, text) {
       if (!(family in FAMILY_ENV) || !matches(step, migrationGuard(family))) {
         fail(step.line, "migration-command", `job \`${job.id}\` runs a migration command that is not the exact \`db push --db-url\` step of its environment (URL and password from target-guard.mjs, then --dry-run or --yes)`);
       }
+    }
+    for (const step of job.environment ? steps.filter((s) => REWRITES.test(plainWords(runOf(s)))) : []) {
+      fail(step.line, "migration-command", `job \`${job.id}\` (Environment \`${job.environment}\`) runs \`db reset\`, \`migration down\`, \`migration repair\` or \`migration squash\`; a hosted database is only ever migrated forward`);
     }
     for (const step of steps.filter((s) => /--include-all\b/.test(plainWords(runOf(s))))) {
       fail(step.line, "migration-command", `job \`${job.id}\` uses \`--include-all\`, which applies migrations older than the newest applied one`);

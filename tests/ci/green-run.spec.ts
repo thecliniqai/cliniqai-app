@@ -10,7 +10,7 @@ const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const REPO = "clinicos/clinicOS";
 const TOKEN = "LEAK-token";
-const vars = { GITHUB_SHA: SHA, GITHUB_REPOSITORY: REPO, GH_TOKEN: TOKEN };
+const vars = { GITHUB_SHA: SHA, GITHUB_REPOSITORY: REPO, GH_TOKEN: TOKEN, GITHUB_RUN_ATTEMPT: "1" };
 const run = (file: string, event: string, extra = {}) => ({
   id: 7,
   head_sha: SHA,
@@ -73,6 +73,15 @@ describe("green full run", () => {
     expect((await findGreenRun({ vars, fetchImpl: nightlyOnly })).exitCode).toBe(2);
     const odd = (async () => Response.json({ message: "ok" })) as unknown as typeof fetch;
     expect((await findGreenRun({ vars, fetchImpl: odd })).exitCode).toBe(2);
+  });
+
+  it("refuses a re-run before any request, even with a green run to show", async () => {
+    for (const attempt of ["2", "", undefined]) {
+      const a = api({ "ci.yml": [run("ci.yml", "workflow_dispatch")] });
+      const r = await findGreenRun({ vars: { ...vars, GITHUB_RUN_ATTEMPT: attempt }, fetchImpl: a.fetchImpl });
+      expect(r).toEqual({ exitCode: 2, lines: ["green-run: REFUSED: this is a re-run; start a new run with task plan"] });
+      expect(a.urls).toEqual([]);
+    }
   });
 
   it("refuses a missing token, commit or repository before any request, and never prints the token", async () => {

@@ -1187,11 +1187,27 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
       ];
       for (const [label, edit] of weak) expect(ruleSet(name, inJob(text, "migrate", edit)), `${name}: ${label}`).toEqual(["migration-command"]);
     }
+    // One command folded over two lines (`run: >-`).
+    for (const run of ["npx supabase db\n          push --yes", "npx supabase migration\n          up"]) {
+      const folded = (t: string) => t.replace("      - name: npm ci (no install scripts", `      - name: extra\n        run: >-\n          ${run}\n      - name: npm ci (no install scripts`);
+      expect(ruleSet("staging.yml", inJob(staging, "migrate", folded)), run).toEqual(["migration-command"]);
+      expect(ruleSet("staging.yml", inJob(staging, "seed", folded)), run).toEqual(["migration-command", "staging-plan-before-migrate"]);
+    }
     // --include-all alone, in a variable, in any workflow.
     const nightly = workflow("nightly.yml");
     const text = nightly.replace('          case "$LANE" in\n', '          FLAGS="--include-all"\n          case "$LANE" in\n');
     expect(text).not.toBe(nightly);
     expect(ruleSet("nightly.yml", text)).toEqual(["migration-command"]);
+  });
+
+  it("no Environment job wipes a database or rewrites its history; ci.yml still resets its own local stack", () => {
+    for (const run of ["npx supabase db reset --db-url x", "npx supabase migration down --last 1", "npx supabase migration --workdir . repair 000001 --status applied", "npx supabase migration squash", "npx supabase db \\\n            reset"]) {
+      for (const [name, text, job] of [["production.yml", prod, "migrate"], ["demo.yml", demo, "reset"], ["staging.yml", staging, "seed"], ["backup.yml", workflow("backup.yml"), "backup"]] as const) {
+        expect(ruleSet(name, inJob(text, job, addStep(run))), `${name} ${run}`).toEqual(["migration-command"]);
+      }
+    }
+    expect(workflow("ci.yml")).toContain("npx supabase db reset --local");
+    expect(ruleSet("ci.yml", workflow("ci.yml"))).toEqual([]);
   });
 
   it("the scheduled reset keeps the PO's switch", () => {

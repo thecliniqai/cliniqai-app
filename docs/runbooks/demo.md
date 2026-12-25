@@ -209,9 +209,16 @@ the plan lists 0 pending migrations.
 clinics were already deleted: start task `seed-first-run` instead (it also removes demo logins the reset left behind).
 Neither needs a migration first.
 
+This repair works only when demo **already runs** a release that contains it (the change "ci: release hardening after
+PR #111"). With an older release, leftover logins can make both tasks refuse. The way out then: `migrate` demo to a commit of
+`main` that contains it, promote that build, then `seed-first-run`.
+
+**After a rollback of the demo app** (promoting an older build in Vercel), every reset stops, the daily one too: the
+database is newer than that build. Resets work again once a build at least as new as the database is promoted.
+
 **Never re-run a write job; start a new run.** "Re-run jobs" repeats the old run: its old commit, its old workflow file and
 the plan it read then. Do not use it for `migrate`, `seed-first-run`, `reset` or `reference-data`, not even after a
-failure half-way. Start again with task `plan`.
+failure half-way: the workflow refuses a re-run. Start again with task `plan`.
 
 **Before the repository goes private: delete the existing Demo and Production workflow runs** (Actions → Demo, then Production →
 the run's `…` menu → Delete workflow run). Re-running an old run uses the old file without the new checks, and nobody has to
@@ -241,12 +248,13 @@ If a release needs a new demo setting, add it to §4 in the same change.
    ticked (`docs/runbooks/production-migrate.md` §4 works the
    same way: `migrate` refuses unless the database is empty). Then create the read-only role (block 4 of
    `docs/runbooks/production-bootstrap.sql`, in the **demo** SQL editor) and store `DEMO_DB_URL_RO`. The first run
-   skips the release wait. If it fails midway, create the role, store `DEMO_DB_URL_RO` and re-run `migrate` without
-   `first_run`.
+   skips the release wait. If it fails midway, create the role, store `DEMO_DB_URL_RO` and start a new run without
+   `first_run`: task `plan`, then `migrate`.
 5. Vault and hooks as for production (`docs/runbooks/production-setup.md` §4 steps 1-3, with the demo origin and
    `--print demo`); task `reference-data` (with `confirm`).
 6. Promote the build in Vercel first (`https://demo.<domain>/api/ready` must answer `ready`), then task `seed-first-run`
-   (with `confirm`), check §5 step 5, then set the repository variable `DEMO_RESET_ENABLED` = `true`.
+   (with `confirm`), check §5 step 5, then set the repository variable `DEMO_RESET_ENABLED` = `true`. Set it only when demo
+   is migrated to, and runs, a release that contains the half-way repair (§5).
    For the password manager, write the same logins on a trusted machine without touching any database:
    `DEMO_PASSWORD_SECRET=<the secret> npx tsx scripts/seed-demo.ts --credentials-only --demo-project-ref=<ref>`.
    Share the logins with marketing through the password manager only.
@@ -257,8 +265,8 @@ If a release needs a new demo setting, add it to §4 in the same change.
 `DEMO_RESET_ENABLED` is `true`. The job checks out `main` and then **the commit demo is running** (`release` in the demo's
 `/api/health`, which must be a commit of `main`): `main` moves with every merge, and a reset with code newer than demo's
 schema could delete the clinics and fail to rebuild them. Without `DEMO_ORIGIN`, a valid release and a current schema
-(`/api/ready`), or with a database newer than that release, it stops before the reset. It needs no `confirm` and no green run: it repeats code demo already runs. The daily writes also keep
-the free project from pausing, on top of the per-minute `jobs-kick` pg_cron call.
+(`/api/ready`), or with a database newer than that release, it stops before the reset. It
+needs no `confirm` and no green run: it repeats code demo already runs. The daily writes also keep the free project from pausing, on top of the per-minute `jobs-kick` pg_cron call.
 
 After each reset `scripts/demo/quota-check.mjs` reads the database size with the read-only role and fails the run at
 70 % of the Free plan's 500 MB (warning at 60 %). Demo has email off, so the in-app quota email cannot reach anyone:
