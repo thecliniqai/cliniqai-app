@@ -186,7 +186,7 @@ function main() {
     const summaryDir = env.GITHUB_STEP_SUMMARY ? path.dirname(env.GITHUB_STEP_SUMMARY) : undefined;
     const dockerBin = findBinary("docker");
     if (!dockerBin) {
-      console.error("playwright-image: docker CLI not found on PATH (the e2e helpers run docker exec/logs inside the container)");
+      console.error("playwright-image: no real docker binary on PATH, only a wrapper script or nothing (the e2e helpers run docker exec/logs inside the container)");
       process.exit(2);
     }
     let dockerGid;

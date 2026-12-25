@@ -32,6 +32,10 @@
  *                               (`github.head_ref`, `github.event.*`, `inputs.*`, `steps.*.outputs.*`, `secrets.*`);
  *                               in a staging workflow no `${{ … }}` at all in `run:` (values reach the shell through
  *                               `env:` only);
+ *   managed-runner-scope        (2026-12-25) a job runs on the literal `ubuntu-24.04` or on exactly
+ *                               `${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}` (a third-party managed runner). A job on the
+ *                               managed runner has no `environment:`, is not in a staging workflow, reads no secret (its
+ *                               own or the workflow level's) and has no `write` permission;
  *   no-secrets-dump             no `toJSON(secrets)` and no `secrets: inherit`;
  *   staging-plan-before-migrate (V2-04 04-00, review A L-5) in `staging.yml`, the `migrate` job `needs: plan`, and the
  *                               `plan` job exists and runs in Environment `staging-readonly` (no reviewer, read-only
@@ -132,6 +136,8 @@ const STAGING_TRIGGERS = new Set(["push", "schedule", "workflow_dispatch"]);
 /** 04-05a (R-48): the reviewer-free Environment for the scheduled backup and the only workflow file allowed to use it. */
 const BACKUP_ENVIRONMENT = "staging-backup";
 const BACKUP_FILES = new Set(["backup.yml"]);
+const GITHUB_RUNNER = "ubuntu-24.04";
+const MANAGED_RUNNER = "${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}";
 const PINNED_ACTION = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}$/;
 const PINNED_DOCKER = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
 // C4: production and demo secrets follow the same scope rules as staging ones.
@@ -634,6 +640,26 @@ export function checkWorkflow(file, text) {
     } else if (!job.environment) {
       fail(ref.line, "staging-secret-needs-environment", `job \`${job.id}\` uses secrets.${ref.name} without declaring \`environment:\``);
     }
+  }
+
+  // 2026-12-25: a third-party runner never sees a credential.
+  for (const job of jobs) {
+    const runsOn = entryOf(job.node, "runs-on");
+    if (!runsOn) continue; // a reusable-workflow call: the called file's own jobs are checked
+    const label = scalarOf(runsOn.value);
+    if (label === GITHUB_RUNNER) continue;
+    if (label !== MANAGED_RUNNER) {
+      fail(runsOn.line, "managed-runner-scope", `job \`${job.id}\` runs on \`${label ?? "(not a plain label)"}\`; use \`${GITHUB_RUNNER}\` or \`${MANAGED_RUNNER}\``);
+      continue;
+    }
+    const where = `job \`${job.id}\` runs on the managed runner`;
+    if (job.environment || isStaging) fail(runsOn.line, "managed-runner-scope", `${where} but is privileged (an \`environment:\` or a staging workflow); use \`${GITHUB_RUNNER}\``);
+    scan.forEach((line, i) => {
+      const outside = !jobs.some((j) => i >= j.start && i < j.end);
+      if ((outside || (i >= job.start && i < job.end)) && /\$\{\{[^}]*\bsecrets\b/i.test(line)) fail(i, "managed-runner-scope", `${where} and may not read a secret`);
+    });
+    const grants = [permissions?.value, entryOf(job.node, "permissions")?.value].flatMap((n) => (n?.kind === "map" ? n.entries.map((e) => scalarOf(e.value)) : [scalarOf(n)]));
+    if (grants.some((g) => g === "write" || g === "write-all")) fail(runsOn.line, "managed-runner-scope", `${where} and may not have a \`write\` permission`);
   }
 
   // 04-05a (R-48): the reviewer-free backup Environment belongs to backup.yml alone.
