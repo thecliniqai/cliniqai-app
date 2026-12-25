@@ -284,6 +284,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the G3 index checks each reference image at the catalogue's referenceCommit
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -300,6 +301,10 @@ jobs:
           -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
       - name: e2e build
         run: npm run e2e:build
+      # The repository holds the G3 set of 2026-11-15 as evidence, screens since renamed included. Without this the index
+      # reads those files as this run's: a renamed screen fails it and a capture that is missing today passes it.
+      - name: Start from an empty G3 set
+        run: rm -rf .planning/phases/06-design-system-pwa-shell/evidence/06-08/screens
       - name: Design lane (four widths, G3 set included)
         run: node scripts/ci/playwright-image.mjs run -- npm run e2e:design
       - name: G3 index (fails on a missing capture)
