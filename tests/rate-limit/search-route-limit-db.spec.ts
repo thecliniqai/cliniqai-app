@@ -42,6 +42,12 @@ describe("GET /api/patients/search rate limit (search.patients, 120 per user per
     expect(Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 60).toBe(true);
     expect(limited.headers.get("cache-control")).toBe("private, no-store");
     expect(await limited.json()).toEqual({ error: "Too many requests. Wait a minute and try again.", code: "RATE_LIMITED" });
+    // Going on is refused as well, never answered by a search that ran beside the limit.
+    for (let i = 122; i <= 125; i++) {
+      const again = await search();
+      expect(again.status, `search ${i}`).toBe(429);
+      expect(await again.json()).not.toHaveProperty("patients");
+    }
 
     mockState.client = receptionist.client;
     expect((await search()).status).toBe(200);
