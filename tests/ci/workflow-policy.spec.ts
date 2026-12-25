@@ -737,7 +737,7 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     const e2eJobs = (name: string) =>
       [...jobsOf(workflow(name))].filter(([, lines]) => lines.some((l) => l.includes(IMAGE_RUN))).map(([job]) => job);
     expect(e2eJobs("ci.yml").sort()).toEqual(["e2e-latency", "e2e-shard", "e2e-smoke"]);
-    expect(e2eJobs("nightly.yml").sort()).toEqual(["design", "e2e-nightly", "latency", "lhci", "sw-update"]);
+    expect(e2eJobs("nightly.yml").sort()).toEqual(["design", "e2e-nightly-shard", "latency", "lhci", "m0-baseline", "sw-update"]);
   });
 
   it("no workflow file installs Playwright browsers or their OS packages anywhere", () => {
@@ -765,7 +765,50 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     expect(smoke).toContain("assert-playwright-report.mjs playwright-report/results.json --smoke");
     const nightly = jobsOf(workflow("nightly.yml"));
     expect(nightly.get("ci-full")!.join("\n")).toContain("uses: ./.github/workflows/ci.yml");
-    expect(nightly.get("report-failure")!.join("\n")).toMatch(/needs: \[ci-full, /);
+    const reporter = nightly.get("report-failure")!.join("\n");
+    expect(reporter).toMatch(/needs: \[already-green, ci-full, /);
+    // Every job of the workflow reaches the reporter (the shards through their gate), and a job stopped at its time limit counts.
+    const needs = reporter.match(/needs: \[([^\]]*)\]/)![1].split(",").map((n) => n.trim());
+    expect([...nightly.keys()].filter((job) => job !== "report-failure" && job !== "e2e-nightly-shard").sort()).toEqual([...needs].sort());
+    expect(reporter).toContain("contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')");
+  });
+
+  it("the nightly device lane is sharded like the PR lane, and its gate fails unless every shard passed", () => {
+    const nightly = jobsOf(workflow("nightly.yml"));
+    const shard = nightly.get("e2e-nightly-shard")!.join("\n");
+    expect(shard).toContain("shard: [1, 2, 3, 4, 5, 6]");
+    expect(shard).toContain('npm run e2e:nightly -- --shard="$SHARD/6" --reporter=list,blob');
+    // ci-full merges every `blob-report-*` artifact of the same run: the nightly shards must not match it.
+    expect(shard).toContain("name: nightly-blob-${{ matrix.shard }}");
+    const gate = nightly.get("e2e-nightly")!.join("\n");
+    expect(gate).toContain("needs: [already-green, e2e-nightly-shard]");
+    expect(gate).toContain("pattern: nightly-blob-*");
+    expect(gate).toContain("SHARDS: ${{ needs.e2e-nightly-shard.result }}");
+    expect(gate).toContain("assert-playwright-report.mjs playwright-report/results.json --nightly");
+  });
+
+  it("nightly: every job with a local stack, and the job that merges their reports, runs on HEAVY_RUNNER; no other job does", () => {
+    const heavy = "runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}";
+    const jobs = jobsOf(workflow("nightly.yml"));
+    const onHeavy = [...jobs].filter(([, lines]) => lines.join("\n").includes(heavy)).map(([job]) => job);
+    const withStack = [...jobs].filter(([, lines]) => lines.join("\n").includes("supabase start")).map(([job]) => job);
+    expect(onHeavy.sort()).toEqual([...withStack, "e2e-nightly"].sort());
+  });
+
+  it("nightly: a skipped night skips all but the two cheap jobs and never reports; the lookup failing, or a run by hand, runs everything", () => {
+    const jobs = jobsOf(workflow("nightly.yml"));
+    const conditionOf = (job: string) => jobs.get(job)!.join("\n").match(/^ {4}if: \$\{\{ (.*) \}\}$/m)![1];
+    const always = ["already-green", "audit-full", "staging-migrate-stall", "m0-baseline", "report-failure"];
+    for (const job of jobs.keys()) {
+      if (always.includes(job)) expect(conditionOf(job), job).not.toContain("skip");
+      // `!= 'true'`: an empty output (the lookup job failed or was cut off) runs the job; `!cancelled()` lets it start after that failure.
+      else expect(conditionOf(job), job).toBe("!cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly'");
+    }
+    const lookup = jobs.get("already-green")!.join("\n");
+    expect(lookup).not.toMatch(/: write\b/);
+    // The reporter reacts to failures and time limits only: a skipped job's result is neither. Nothing here closes an issue.
+    expect(conditionOf("report-failure")).toBe("!cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))");
+    expect(workflow("nightly.yml")).not.toMatch(/issue close|state=closed/);
   });
 
   it("catches the regressions: a --with-deps install, an apt-get step, install-deps, a bare Playwright run", () => {
@@ -1195,7 +1238,7 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
     }
     // --include-all alone, in a variable, in any workflow.
     const nightly = workflow("nightly.yml");
-    const text = nightly.replace('          case "$LANE" in\n', '          FLAGS="--include-all"\n          case "$LANE" in\n');
+    const text = nightly.replace('          body="Nightly run failed', '          FLAGS="--include-all"\n          body="Nightly run failed');
     expect(text).not.toBe(nightly);
     expect(ruleSet("nightly.yml", text)).toEqual(["migration-command"]);
   });
@@ -1231,10 +1274,10 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
     const ci = workflow("ci.yml");
     expect(ruleSet("ci.yml", ci.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  actions: write\n"))).toEqual(["managed-runner-scope", "no-actions-write"]);
     const nightly = workflow("nightly.yml");
-    const text = nightly.replace("      issues: write\n", "      issues: write\n      actions: write\n");
+    const text = nightly.replace(/ {6}actions: read [^\n]*\n {6}issues: write\n/, "      issues: write\n      actions: write\n");
     expect(text).not.toBe(nightly);
     expect(ruleSet("nightly.yml", text)).toEqual(["no-actions-write"]);
-    const quoted = nightly.replace("      issues: write\n", '      issues: write\n      "actions": "write"\n');
+    const quoted = nightly.replace(/ {6}actions: read [^\n]*\n {6}issues: write\n/, '      issues: write\n      "actions": "write"\n');
     expect(ruleSet("nightly.yml", quoted)).toEqual(["no-actions-write"]);
   });
 

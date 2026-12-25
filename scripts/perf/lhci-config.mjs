@@ -7,7 +7,11 @@
  * - `buildLhciConfig` merges `lighthouserc.base.json` with one run group: loopback URLs only (anything else throws),
  *   Playwright's Chromium, Chrome's host resolver mapping every name except localhost/127.0.0.1 to NOTFOUND (nothing
  *   leaves the machine, Chrome's own background requests included), filesystem upload only, every assertion `warn`
- *   (report-only), and for a signed-in group the role's `Cookie` header in `settings.extraHeaders`.
+ *   (report-only). `port` is the debugging port of the Chromium the spec started ({@link chromeArgs}) with the role's
+ *   cookies in its cookie store; Lighthouse attaches to it. The session never goes through `settings.extraHeaders`:
+ *   Chrome sends such a `Cookie` header only while the cookie store is empty for the host, so the app's own Set-Cookie
+ *   (`/api/session-status` issues the `clinic_ctx` cookie on load) replaced the whole header, every later request was
+ *   signed out, and the page left for /login before or after the measurement ended, by timing (nightly `lhci`).
  * - The repository and its CI artifacts are public. Lighthouse copies `extraHeaders` into every report
  *   (`configSettings.extraHeaders`, also inside the HTML report's embedded JSON). `scrubReport*` removes that key,
  *   replaces every `Cookie` / `Set-Cookie` / `Authorization` value with `[REDACTED]`, replaces any remaining occurrence
@@ -117,11 +121,44 @@ export function secretsOf(cookieHeader) {
 }
 
 /**
- * One LHCI config for a run group.
- * @param {{ urls: string[], chromePath: string, outputDir: string, base: any, cookieHeader?: string,
- *   noSandbox?: boolean }} group
+ * The command line of the Chromium the spec starts for one measured page (a fresh profile each): chrome-launcher's
+ * defaults that keep the browser quiet, the loopback-only resolver, and a debugging port of Chrome's own choice
+ * (written to `<userDataDir>/DevToolsActivePort`).
+ * @param {{ userDataDir: string, noSandbox?: boolean }} options
+ * @returns {string[]}
  */
-export function buildLhciConfig({ urls, chromePath, outputDir, base, cookieHeader = "", noSandbox = false }) {
+export function chromeArgs({ userDataDir, noSandbox = false }) {
+  return [
+    "--headless=new",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${userDataDir}`,
+    `--host-resolver-rules=${HOST_RESOLVER_RULES}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-sync",
+    "--metrics-recording-only",
+    "--mute-audio",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
+    "--disable-hang-monitor",
+    "--password-store=basic",
+    "--use-mock-keychain",
+    ...(noSandbox ? ["--no-sandbox"] : []),
+    "about:blank",
+  ];
+}
+
+/**
+ * One LHCI config for a run group.
+ * @param {{ urls: string[], chromePath: string, outputDir: string, base: any, port?: number, noSandbox?: boolean }} group
+ */
+export function buildLhciConfig({ urls, chromePath, outputDir, base, port, noSandbox = false }) {
   if (!base?.ci) throw new Error("lhci-config: base config (lighthouserc.base.json) is required");
   if (!Array.isArray(urls) || urls.length === 0) throw new Error("lhci-config: no URLs");
   if (!chromePath) throw new Error("lhci-config: chromePath is required (Playwright's Chromium)");
@@ -139,7 +176,7 @@ export function buildLhciConfig({ urls, chromePath, outputDir, base, cookieHeade
   if (noSandbox) chromeFlags.push("--no-sandbox");
   const settings = { ...(baseCi.collect?.settings ?? {}), chromeFlags: chromeFlags.join(" ") };
   delete settings.extraHeaders;
-  if (cookieHeader) settings.extraHeaders = { Cookie: cookieHeader };
+  if (port !== undefined) settings.port = port;
 
   return {
     ci: {

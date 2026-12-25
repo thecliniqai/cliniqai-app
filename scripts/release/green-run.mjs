@@ -5,8 +5,10 @@
  *
  * Passes only when GitHub has a successful run for exactly `GITHUB_SHA` that is one of:
  *   - `.github/workflows/ci.yml` started by `workflow_dispatch` (every dispatched run is a full run, classify-changes.mjs);
- *   - `.github/workflows/nightly.yml` started by `schedule` (it calls ci.yml). A DISPATCHED nightly does not count: its
- *     `m0-baseline` lane skips every CI job and still ends green.
+ *   - `.github/workflows/nightly.yml` started by `schedule` (it calls ci.yml), when its own jobs prove it: a night on an
+ *     already green commit skips every lane and still ends green, so the latest attempt of `ci-full / test`,
+ *     `ci-full / e2e` and `e2e-nightly` must each be a real success (scripts/ci/nightly-full-run.mjs). Every candidate is
+ *     looked at. A DISPATCHED nightly does not count: its `m0-baseline` lane skips every CI job too.
  * A pull request's run never counts: it can be a smoke or docs-only run, and it tested a merge commit.
  *
  * Every field is checked again on the answer, not only in the query. Any API error, timeout or unexpected answer is a
@@ -18,6 +20,7 @@
  * Exit 0 = a green full run exists, 1 = none, 2 = refused (environment or API).
  */
 import { pathToFileURL } from "node:url";
+import { ranEveryLane } from "../ci/nightly-full-run.mjs";
 
 const API = "https://api.github.com";
 const TIMEOUT_MS = 20_000;
@@ -29,7 +32,13 @@ export const FULL_RUNS = Object.freeze([
   Object.freeze({ file: "nightly.yml", event: "schedule" }),
 ]);
 
-/** True when `run` (an Actions API workflow run) is a completed, successful run of `kind` for `sha` in `repository`. */
+/** An answer this check cannot use; its message holds no outside text. */
+class ApiProblem extends Error {}
+
+/**
+ * True when `run` (an Actions API workflow run) is a completed, successful run of `kind` for `sha` in `repository`. For a
+ * nightly that is not proof yet: its jobs decide.
+ */
 export function isGreenFullRun(run, { file, event }, sha, repository) {
   return (
     run?.head_sha === sha &&
@@ -56,23 +65,27 @@ export async function findGreenRun({ vars = process.env, fetchImpl = globalThis.
   if (token === "") return refuse("GH_TOKEN is not set");
   // A re-run repeats the old commit, the old workflow file and the old plan.
   if (vars.GITHUB_RUN_ATTEMPT !== "1") return refuse("this is a re-run; start a new run with task plan");
+  const getJson = async (path) => {
+    const res = await fetchImpl(`${API}/repos/${repository}${path}`, {
+      headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.status !== 200) throw new ApiProblem(`the GitHub API answered ${res.status}`);
+    return res.json();
+  };
   for (const kind of FULL_RUNS) {
-    const url = `${API}/repos/${repository}/actions/workflows/${kind.file}/runs?head_sha=${sha}&event=${kind.event}&status=success&per_page=100`;
-    let body;
     try {
-      const res = await fetchImpl(url, {
-        headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
-        redirect: "error",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (res.status !== 200) return refuse(`the GitHub API answered ${res.status} for ${kind.file}`);
-      body = await res.json();
+      const body = await getJson(`/actions/workflows/${kind.file}/runs?head_sha=${sha}&event=${kind.event}&status=success&per_page=100`);
+      if (!Array.isArray(body?.workflow_runs)) throw new ApiProblem("the GitHub API answer holds no run list");
+      for (const run of body.workflow_runs.filter((r) => isGreenFullRun(r, kind, sha, repository))) {
+        if (kind.file === "nightly.yml" && !(await ranEveryLane(getJson, run.id))) continue;
+        return { exitCode: 0, lines: [`green-run: PASS ${sha}: ${kind.file} run ${Number(run.id)} (${kind.event}) passed every lane`] };
+      }
     } catch (e) {
-      return refuse(`the GitHub API request for ${kind.file} failed (${e instanceof Error ? e.name : "error"})`);
+      // Only our own text is printed: a network error's message could carry anything.
+      return refuse(`${kind.file}: ${e instanceof ApiProblem ? e.message : `the GitHub API request failed (${e instanceof Error ? e.name : "error"})`}`);
     }
-    if (!Array.isArray(body?.workflow_runs)) return refuse(`the GitHub API answer for ${kind.file} holds no run list`);
-    const run = body.workflow_runs.find((r) => isGreenFullRun(r, kind, sha, repository));
-    if (run) return { exitCode: 0, lines: [`green-run: PASS ${sha}: ${kind.file} run ${Number(run.id)} (${kind.event}) passed every lane`] };
   }
   return {
     exitCode: 1,

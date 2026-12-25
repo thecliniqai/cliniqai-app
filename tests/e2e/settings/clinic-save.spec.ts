@@ -32,6 +32,8 @@ async function openSettings(page: Page) {
 }
 
 async function axeClean(page: Page) {
+  // From the top of the page: scrolled, whichever field happens to lie half under the sticky top bar at this height counts as a small target.
+  await page.evaluate(() => window.scrollTo(0, 0));
   const axe = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }

@@ -1,0 +1,2468 @@
+{
+  "runTag": "94681740",
+  "latencyMs": 300,
+  "samples": 5,
+  "note": "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls",
+  "rows": [
+    {
+      "id": "full.D.today",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Doctor: Today, full load",
+      "owner": "09E-06",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 8,
+          "server": 8,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 8,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1079,
+            "responseEnd": 1029
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 8,
+          "server": 8,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 8,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1066,
+            "responseEnd": 1022
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 8,
+          "server": 8,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 8,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1076,
+            "responseEnd": 1028
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 8,
+          "server": 8,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 8,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 305,
+          "marks": {
+            "data": 1087,
+            "responseEnd": 1036
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 8,
+          "server": 8,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 8,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1079,
+            "responseEnd": 1029
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 8,
+        "max": 8
+      },
+      "depth": {
+        "median": 5,
+        "max": 5
+      },
+      "ms": {
+        "median": 1079,
+        "max": 1087
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 7,
+        "maxDepth": 4,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.today"
+      }
+    },
+    {
+      "id": "full.O.collections",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Owner: Collections register, full load",
+      "owner": "10-05",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 644,
+            "responseEnd": 669
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 661,
+            "responseEnd": 669
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 898,
+            "responseEnd": 682
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 305,
+          "marks": {
+            "data": 914,
+            "responseEnd": 676
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 667,
+            "responseEnd": 681
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/billing_collections": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 667,
+        "max": 914
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.O.collections"
+      }
+    },
+    {
+      "id": "full.O.profile-security",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Owner: Profile, sign-in and security, full load",
+      "owner": "11-04",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 663,
+            "responseEnd": 696
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 655,
+            "responseEnd": 683
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 647,
+            "responseEnd": 685
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 655,
+            "responseEnd": 675
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 838,
+            "responseEnd": 672
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/my_account_security": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 655,
+        "max": 838
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/11-profile-registers-settings/evidence/11-04/lane-rows-300ms.json#full.O.profile-security"
+      }
+    },
+    {
+      "id": "full.O.settings-clinic",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Owner: Settings, clinic, full load",
+      "owner": "09E-06",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 11,
+          "server": 11,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 11,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenants": 1,
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 305,
+          "marks": {
+            "data": 978,
+            "responseEnd": 697
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenants": 1,
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 11,
+          "server": 11,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 11,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 923,
+            "responseEnd": 705
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 11,
+          "server": 11,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 11,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 895,
+            "responseEnd": 687
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 11,
+          "server": 11,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 11,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "data": 974,
+            "responseEnd": 694
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 11,
+          "server": 11,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 5,
+          "recordedServer": 11,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 305,
+          "marks": {
+            "data": 930,
+            "responseEnd": 673
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 11,
+        "max": 11
+      },
+      "depth": {
+        "median": 5,
+        "max": 5
+      },
+      "ms": {
+        "median": 930,
+        "max": 978
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 6,
+        "maxDepth": 4,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.O.settings-clinic"
+      }
+    },
+    {
+      "id": "full.O.team",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Owner: Settings, team, full load",
+      "owner": "11-03",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "data": 625,
+            "responseEnd": 670
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 647,
+            "responseEnd": 673
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 717,
+            "responseEnd": 693
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 648,
+            "responseEnd": 677
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 646,
+            "responseEnd": 678
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/team_page": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/my_billing_overview": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 647,
+        "max": 717
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/11-profile-registers-settings/evidence/11-03/lane-rows-300ms.json#full.O.team"
+      }
+    },
+    {
+      "id": "full.P.share-link",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Public: a shared document link (/r/<token>), full load",
+      "owner": "11-05",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 6,
+          "server": 5,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "recordedServer": 5,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1825,
+            "responseEnd": 1609
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 6,
+          "server": 5,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "recordedServer": 5,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1820,
+            "responseEnd": 1592
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 6,
+          "server": 5,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "recordedServer": 5,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1800,
+            "responseEnd": 1590
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 6,
+          "server": 5,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "recordedServer": 5,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 311,
+          "marks": {
+            "data": 1827,
+            "responseEnd": 1603
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        },
+        {
+          "calls": 6,
+          "server": 5,
+          "browser": 1,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "recordedServer": 5,
+          "recordedBrowser": 1,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1802,
+            "responseEnd": 1570
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/resolve_share_token": 1,
+            "POST /rest/v1/rpc/share_token_object": 1,
+            "POST /rest/v1/rpc/tenant_access_for_system": 1,
+            "POST /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          },
+          "browserByPath": {
+            "GET /storage/v1/object/sign/clinic-records/tenants/:id/patients/:id/labs/:id.png": 1
+          }
+        }
+      ],
+      "calls": {
+        "median": 6,
+        "max": 6
+      },
+      "depth": {
+        "median": 6,
+        "max": 6
+      },
+      "ms": {
+        "median": 1820,
+        "max": 1827
+      },
+      "targetMs": 1500,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 5,
+        "maxDepth": 5,
+        "source": ".planning/phases/11-profile-registers-settings/evidence/11-05/lane-rows-300ms.json#full.P.share-link"
+      }
+    },
+    {
+      "id": "full.R.schedule-day",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Receptionist: Schedule, day, full load",
+      "owner": "09E-12",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1666,
+            "responseEnd": 587
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1659,
+            "responseEnd": 595
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1623,
+            "responseEnd": 592
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1618,
+            "responseEnd": 578
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1676,
+            "responseEnd": 587
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 1659,
+        "max": 1676
+      },
+      "targetMs": 1500,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.schedule-day"
+      }
+    },
+    {
+      "id": "full.R.schedule-week",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Receptionist: Schedule, week, full load",
+      "owner": "09E-12",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1684,
+            "responseEnd": 593
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "data": 1671,
+            "responseEnd": 605
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1720,
+            "responseEnd": 612
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1753,
+            "responseEnd": 614
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 1693,
+            "responseEnd": 569
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 1693,
+        "max": 1753
+      },
+      "targetMs": 1500,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.schedule-week"
+      }
+    },
+    {
+      "id": "full.R.today",
+      "kind": "page-full",
+      "budget": "B-3",
+      "label": "Receptionist: Today, full load",
+      "owner": "09E-06",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 677,
+            "responseEnd": 399
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 660,
+            "responseEnd": 412
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 931,
+            "responseEnd": 417
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 708,
+            "responseEnd": 519
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 5,
+          "server": 5,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 4,
+          "recordedServer": 5,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 658,
+            "responseEnd": 395
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 5,
+        "max": 5
+      },
+      "depth": {
+        "median": 4,
+        "max": 4
+      },
+      "ms": {
+        "median": 677,
+        "max": 931
+      },
+      "targetMs": 1500,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.today"
+      }
+    },
+    {
+      "id": "in-app.O.settings-clinic",
+      "kind": "page-in-app",
+      "budget": "B-1",
+      "label": "Owner: Settings, clinic (nav link)",
+      "owner": "09E-06",
+      "main": "data",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 7,
+          "server": 7,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 7,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "skeleton": 44.5,
+            "data": 737.1
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 7,
+          "server": 7,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 7,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "skeleton": 38.8,
+            "data": 725.6
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 7,
+          "server": 7,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 7,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "skeleton": 36.8,
+            "data": 745.8
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 7,
+          "server": 7,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 7,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "skeleton": 40.6,
+            "data": 741.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 1,
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 7,
+          "server": 7,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "recordedServer": 7,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "shortestMs": 305,
+          "marks": {
+            "skeleton": 38.1,
+            "data": 728.7
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/enabled_specialties": 1,
+            "GET /rest/v1/tenant_messaging_config": 1,
+            "GET /rest/v1/memberships": 1,
+            "GET /rest/v1/tenants": 1,
+            "HEAD /rest/v1/communication_queue": 2,
+            "GET /rest/v1/schedule_blocks": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 7,
+        "max": 7
+      },
+      "depth": {
+        "median": 3,
+        "max": 3
+      },
+      "ms": {
+        "median": 737.1,
+        "max": 745.8
+      },
+      "targetMs": 1000,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 3,
+        "maxDepth": 2,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.O.settings-clinic"
+      }
+    },
+    {
+      "id": "search.R.patients",
+      "kind": "typeahead",
+      "budget": "B-5",
+      "label": "Receptionist: patient search on the Patients register (?q= in the URL)",
+      "owner": "11-01",
+      "main": "option",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 315,
+          "marks": {
+            "gone": 566.6,
+            "option": 566.8
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 317,
+          "marks": {
+            "gone": 556.5,
+            "option": 556.5
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 315,
+          "marks": {
+            "gone": 551.4,
+            "option": 551.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 317,
+          "marks": {
+            "gone": 552.2,
+            "option": 552.2
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "shortestMs": 315,
+          "marks": {
+            "gone": 553.1,
+            "option": 553.2
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/patients_page": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 1,
+        "max": 1
+      },
+      "depth": {
+        "median": 1,
+        "max": 1
+      },
+      "ms": {
+        "median": 553.2,
+        "max": 566.8
+      },
+      "targetMs": 700,
+      "verdict": "within target",
+      "ceiling": {
+        "maxCalls": 2,
+        "maxDepth": 1,
+        "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#search.R.patients"
+      }
+    },
+    {
+      "id": "type.R.patient-register",
+      "kind": "typeahead",
+      "budget": "B-5",
+      "label": "Receptionist: patient search in the booking sheet",
+      "owner": "measured, not changed",
+      "main": "option",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "gone": 3.6,
+            "option": 860.6
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "gone": 3.7,
+            "option": 847.4
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "gone": 4.6,
+            "option": 854.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "gone": 4.1,
+            "option": 859.1
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "gone": 4.6,
+            "option": 845.6
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 2,
+        "max": 2
+      },
+      "depth": {
+        "median": 2,
+        "max": 2
+      },
+      "ms": {
+        "median": 854.9,
+        "max": 860.6
+      },
+      "targetMs": 700,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#type.R.patient-register"
+      }
+    },
+    {
+      "id": "type.R.patient-today",
+      "kind": "typeahead",
+      "budget": "B-5",
+      "label": "Receptionist: patient search on Today (walk-in)",
+      "owner": "measured, not changed",
+      "main": "option",
+      "latencyMs": 300,
+      "samples": [
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "gone": 4,
+            "option": 871.4
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "gone": 3.9,
+            "option": 849
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 309,
+          "marks": {
+            "gone": 4.3,
+            "option": 851
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "gone": 3.7,
+            "option": 863.6
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "gone": 4.1,
+            "option": 846.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        }
+      ],
+      "calls": {
+        "median": 2,
+        "max": 2
+      },
+      "depth": {
+        "median": 2,
+        "max": 2
+      },
+      "ms": {
+        "median": 851,
+        "max": 871.4
+      },
+      "targetMs": 700,
+      "verdict": "over target",
+      "ceiling": {
+        "maxCalls": 1,
+        "maxDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#type.R.patient-today"
+      }
+    }
+  ]
+}

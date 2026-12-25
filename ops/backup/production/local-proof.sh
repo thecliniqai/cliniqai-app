@@ -66,7 +66,7 @@ KEY="$(aws_local s3 ls "s3://$BUCKET/$PREFIX" | awk '{print $4}' | tail -n 1)"
 [[ -n "$KEY" ]] || { echo "local-proof: FAIL no archive uploaded" >&2; exit 1; }
 aws_local s3 cp "s3://$BUCKET/$PREFIX$KEY" /out/archive.tar.age > /dev/null
 run_img --entrypoint sh "$IMG" -c 'cd /out && mkdir x && age -d -i k2 archive.tar.age | tar -xf - -C x'
-for f in roles.sql schema.sql data.sql history_schema.sql history_data.sql storage_policies.sql manifest.json; do
+for f in roles.sql schema.sql data.sql history_schema.sql history_data.sql storage_policies.sql privileges.txt manifest.json; do
   [[ -s "$WORK/x/$f" ]] || { echo "local-proof: FAIL $f missing or empty in the archive" >&2; exit 1; }
 done
 row="$(psql_local -c "select status from ops.backup_runs where object_key = '$PREFIX$KEY'")"
@@ -76,4 +76,4 @@ row="$(psql_local -c "select status from ops.backup_runs where object_key = '$PR
 (cd "$REPO" && npx supabase db dump --local --role-only -f "$WORK/docker-roles.sql" > /dev/null 2>&1)
 cmp -s "$WORK/docker-schema.sql" "$WORK/x/schema.sql" || { echo "local-proof: FAIL schema.sql differs from the Docker path" >&2; exit 1; }
 cmp -s "$WORK/docker-roles.sql" "$WORK/x/roles.sql" || { echo "local-proof: FAIL roles.sql differs from the Docker path" >&2; exit 1; }
-echo "local-proof: PASS archive $PREFIX$KEY decrypted; 7 parts present; ops.backup_runs ok; roles.sql and schema.sql identical to the Docker path"
+echo "local-proof: PASS archive $PREFIX$KEY decrypted; 8 parts present; ops.backup_runs ok; roles.sql and schema.sql identical to the Docker path"
