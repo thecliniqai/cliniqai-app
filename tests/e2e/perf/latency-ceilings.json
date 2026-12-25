@@ -5,17 +5,17 @@
     "bg.session-status": {
       "maxCalls": 3,
       "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#bg.session-status"
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#bg.session-status"
     },
     "full.D.consult-draft": {
-      "maxCalls": 5,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.consult-draft"
+      "maxCalls": 4,
+      "maxDepth": 2,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.consult-draft"
     },
     "full.D.consult-sealed": {
-      "maxCalls": 22,
-      "maxDepth": 10,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.consult-sealed"
+      "maxCalls": 21,
+      "maxDepth": 6,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.consult-sealed"
     },
     "full.D.patient": {
       "maxCalls": 4,
@@ -24,23 +24,33 @@
     },
     "full.D.today": {
       "maxCalls": 7,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.today"
+      "maxDepth": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.today"
     },
-    "full.O.settings-clinic": {
-      "maxCalls": 6,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.O.settings-clinic"
+    "full.O.collections": {
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.O.collections"
     },
     "full.O.profile-security": {
       "maxCalls": 4,
       "maxDepth": 3,
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-04/lane-rows-300ms.json#full.O.profile-security"
     },
+    "full.O.settings-clinic": {
+      "maxCalls": 6,
+      "maxDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.O.settings-clinic"
+    },
     "full.O.team": {
       "maxCalls": 4,
       "maxDepth": 3,
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-03/lane-rows-300ms.json#full.O.team"
+    },
+    "full.P.share-link": {
+      "maxCalls": 5,
+      "maxDepth": 5,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-05/lane-rows-300ms.json#full.P.share-link"
     },
     "full.R.billing-reports": {
       "maxCalls": 4,
@@ -52,6 +62,11 @@
       "maxDepth": 3,
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.R.patient"
     },
+    "full.R.patient-visits": {
+      "maxCalls": 5,
+      "maxDepth": 3,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.R.patient-visits"
+    },
     "full.R.patients": {
       "maxCalls": 4,
       "maxDepth": 3,
@@ -60,17 +75,17 @@
     "full.R.schedule-day": {
       "maxCalls": 4,
       "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.schedule-day"
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.schedule-day"
     },
     "full.R.schedule-week": {
       "maxCalls": 4,
       "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.schedule-week"
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.schedule-week"
     },
     "full.R.today": {
       "maxCalls": 4,
       "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.today"
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.today"
     },
     "full.R.visits": {
       "maxCalls": 4,
@@ -80,37 +95,58 @@
     "in-app.D.consult-draft": {
       "maxCalls": 1,
       "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.consult-draft"
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.consult-draft"
     },
     "in-app.D.consult-sealed": {
       "maxCalls": 18,
-      "maxDepth": 10,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.consult-sealed"
+      "maxDepth": 6,
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.consult-sealed"
     },
     "in-app.D.patient": {
       "maxCalls": 1,
       "maxDepth": 1,
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.D.patient"
     },
+    "in-app.D.referrals": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.D.referrals"
+    },
     "in-app.D.today": {
       "maxCalls": 4,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.today"
+      "maxDepth": 2,
+      "maxWaitedCalls": 3,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.today"
     },
     "in-app.O.billing-reports": {
       "maxCalls": 1,
       "maxDepth": 1,
       "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.billing-reports"
     },
-    "in-app.O.settings-clinic": {
-      "maxCalls": 3,
-      "maxDepth": 2,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.O.settings-clinic"
+    "in-app.O.collections": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections"
+    },
+    "in-app.O.collections-next-page": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections-next-page"
     },
     "in-app.O.profile-security": {
       "maxCalls": 1,
       "maxDepth": 1,
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-04/lane-rows-300ms.json#in-app.O.profile-security"
+    },
+    "in-app.O.settings-clinic": {
+      "maxCalls": 3,
+      "maxDepth": 2,
+      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.O.settings-clinic"
     },
     "in-app.O.team": {
       "maxCalls": 1,
@@ -122,15 +158,27 @@
       "maxDepth": 1,
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.R.patient"
     },
+    "in-app.R.patient-visits": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.R.patient-visits"
+    },
     "in-app.R.patients": {
       "maxCalls": 1,
       "maxDepth": 1,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.patients"
     },
+    "in-app.R.patients-next": {
+      "maxCalls": 1,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.R.patients-next"
+    },
     "in-app.R.schedule-day": {
       "maxCalls": 1,
       "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.schedule-day"
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.R.schedule-day"
     },
     "in-app.R.schedule-week": {
       "maxCalls": 0,
@@ -140,7 +188,9 @@
     "in-app.R.today": {
       "maxCalls": 1,
       "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.today"
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.R.today"
     },
     "in-app.R.visits": {
       "maxCalls": 1,
@@ -160,7 +210,14 @@
     "open.D.sign-and-bill": {
       "maxCalls": 2,
       "maxDepth": 2,
-      "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#open.D.sign-and-bill"
+      "maxWaitedCalls": 2,
+      "maxWaitedDepth": 2,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#open.D.sign-and-bill"
+    },
+    "open.R.receipt": {
+      "maxCalls": 2,
+      "maxDepth": 2,
+      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#open.R.receipt"
     },
     "save.D.add-diagnosis": {
       "maxCalls": 4,
@@ -190,17 +247,41 @@
     "save.D.sign-and-bill": {
       "maxCalls": 57,
       "maxDepth": 33,
-      "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#save.D.sign-and-bill"
+      "maxWaitedCalls": 5,
+      "maxWaitedDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-and-bill"
+    },
+    "save.D.sign-and-bill-whatsapp": {
+      "maxWaitedCalls": 15,
+      "maxWaitedDepth": 8,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-and-bill-whatsapp"
     },
     "save.D.sign-finish": {
       "maxCalls": 58,
       "maxDepth": 34,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.D.sign-finish"
+      "maxWaitedCalls": 5,
+      "maxWaitedDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-finish"
     },
     "save.D.start-consult": {
       "maxCalls": 4,
       "maxDepth": 2,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.D.start-consult"
+    },
+    "save.O.refund": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.O.refund"
+    },
+    "save.O.suspend": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-03/lane-rows-300ms.json#save.O.suspend"
+    },
+    "save.R.add-item": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-03/lane-rows-300ms.json#save.R.add-item"
     },
     "save.R.book": {
       "maxCalls": 4,
@@ -211,6 +292,11 @@
       "maxCalls": 2,
       "maxDepth": 2,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.R.cancel"
+    },
+    "save.R.cancel-invoice": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.R.cancel-invoice"
     },
     "save.R.check-in": {
       "maxCalls": 1,
@@ -227,10 +313,20 @@
       "maxDepth": 4,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.R.register-book"
     },
+    "save.R.remove-item": {
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/10-billing-collections/evidence/10-03/lane-rows-300ms.json#save.R.remove-item"
+    },
     "save.R.reschedule": {
       "maxCalls": 4,
       "maxDepth": 4,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.R.reschedule"
+    },
+    "search.R.patients": {
+      "maxCalls": 2,
+      "maxDepth": 1,
+      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#search.R.patients"
     },
     "type.D.diagnosis": {
       "maxCalls": 0,
@@ -256,81 +352,6 @@
       "maxCalls": 1,
       "maxDepth": 1,
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#type.R.patient-today"
-    },
-    "save.R.add-item": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/10-billing-collections/evidence/10-03/lane-rows-300ms.json#save.R.add-item"
-    },
-    "save.R.remove-item": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/10-billing-collections/evidence/10-03/lane-rows-300ms.json#save.R.remove-item"
-    },
-    "save.O.refund": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.O.refund"
-    },
-    "save.R.cancel-invoice": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/10-billing-collections/evidence/10-04/lane-rows-300ms.json#save.R.cancel-invoice"
-    },
-    "in-app.O.collections": {
-      "maxCalls": 1,
-      "maxDepth": 1,
-      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections"
-    },
-    "in-app.O.collections-next-page": {
-      "maxCalls": 1,
-      "maxDepth": 1,
-      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections-next-page"
-    },
-    "full.O.collections": {
-      "maxCalls": 4,
-      "maxDepth": 3,
-      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.O.collections"
-    },
-    "open.R.receipt": {
-      "maxCalls": 2,
-      "maxDepth": 2,
-      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#open.R.receipt"
-    },
-    "in-app.R.patients-next": {
-      "maxCalls": 1,
-      "maxDepth": 1,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.R.patients-next"
-    },
-    "in-app.D.referrals": {
-      "maxCalls": 1,
-      "maxDepth": 1,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.D.referrals"
-    },
-    "search.R.patients": {
-      "maxCalls": 2,
-      "maxDepth": 1,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#search.R.patients"
-    },
-    "full.R.patient-visits": {
-      "maxCalls": 5,
-      "maxDepth": 3,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.R.patient-visits"
-    },
-    "in-app.R.patient-visits": {
-      "maxCalls": 1,
-      "maxDepth": 1,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#in-app.R.patient-visits"
-    },
-    "save.O.suspend": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-03/lane-rows-300ms.json#save.O.suspend"
-    },
-    "full.P.share-link": {
-      "maxCalls": 5,
-      "maxDepth": 5,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-05/lane-rows-300ms.json#full.P.share-link"
     }
   }
 }

@@ -5,6 +5,7 @@
  * - `maxCalls` and `maxDepth` BLOCK (deterministic): a sample whose Supabase calls exceed `maxCalls`, or whose round-trip depth exceeds `maxDepth`,
  *   fails. They start at the measured baseline (`latency-ceilings.json`, written from the baseline lane's JSON by `scripts/perf/latency-ceilings.mjs`;
  *   never typed) and each plan lowers its rows in the commit that meets the target. Raising one is a PO question.
+ * - `maxWaitedCalls` and `maxWaitedDepth` BLOCK too: the calls the person waited for (see {@link CeilingSource}), for the core screens and Finish visit.
  * - `targetMs` and `maxMs` are REPORTED, never enforced: wall clock on shared runners would flake (decision 8).
  * - `owner` is the plan that brings the row to its target; `budget` is the B-n tag of the plan's budget table.
  *
@@ -25,8 +26,15 @@ export type BudgetKind =
   | "later";
 
 export interface CeilingSource {
-  maxCalls: number;
-  maxDepth: number;
+  /** Absent for a row whose work after the answer races with the screen's own reads, so its totals differ from run to run (only the waited ones block). */
+  maxCalls?: number;
+  maxDepth?: number;
+  /**
+   * What the person may wait for: the calls that end before the row's main mark, and their depth. Also blocking. It is what keeps work the server does after
+   * its answer out of the wait: `maxCalls` counts both and cannot tell a document made after "Finish visit" from one the doctor waited for.
+   */
+  maxWaitedCalls?: number;
+  maxWaitedDepth?: number;
   /** Where the numbers come from: the baseline summary's entry (`summary.json` path#row id). Never typed. */
   source: string;
 }
@@ -82,7 +90,7 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   // V2-11 11-01 (D-1): the registers, one read each (public.patients_page / visits_page / referrals_page); a next page is one read by its keyset cursor.
   { id: "in-app.R.patients-next", kind: "page-in-app", budget: "B-1", label: "Receptionist: Patients, the next page (keyset cursor in the URL)", ...ONE_SECOND, owner: "11-01" },
   { id: "in-app.D.referrals", kind: "page-in-app", budget: "B-1", label: "Doctor: Referrals (nav link)", ...ONE_SECOND, owner: "11-01" },
-  { id: "in-app.D.today", kind: "page-in-app", budget: "B-1", label: "Doctor: Today, doctor mode (nav link)", ...ONE_SECOND, owner: "09E-06" },
+  { id: "in-app.D.today", kind: "page-in-app", budget: "B-1", label: "Doctor: Today, doctor mode (nav link)", ...ONE_SECOND, owner: "09E-06", pr: true },
   { id: "in-app.D.consult-draft", kind: "page-in-app", budget: "B-1", label: "Doctor: a consult in draft (Open consult)", ...ONE_SECOND, owner: "09E-05", pr: true },
   { id: "in-app.D.consult-sealed", kind: "page-in-app", budget: "B-1", label: "Doctor: a sealed consult (Visits row link)", ...ONE_SECOND, owner: "09E-05" },
   { id: "in-app.D.patient", kind: "page-in-app", budget: "B-1", label: "Doctor: a patient (Patients row link)", ...ONE_SECOND, owner: "09E-06" },
@@ -150,7 +158,8 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "open.D.sign-and-bill", kind: "open", budget: "B-1", label: "Doctor: open Sign & Bill (its one context read, the clinic's fee on screen)", ...ONE_SECOND, owner: "10-02", pr: true },
   // V2-10 10-05 (P2-10): the receipt sheet's one read (the payload the PDF is drawn from), from a collections register row.
   { id: "open.R.receipt", kind: "open", budget: "B-1", label: "Receptionist: open a receipt from the collections register (its one read, the receipt on screen)", ...ONE_SECOND, owner: "10-05" },
-  { id: "save.D.sign-and-bill", kind: "save", maxRsc: 1, budget: "B-8", label: "Doctor: Sign & Bill at the clinic's fee, with the visit version", targetMs: 1_000, maxMs: 1_400, owner: "10-02" },
+  { id: "save.D.sign-and-bill", kind: "save", maxRsc: 1, budget: "B-8", label: "Doctor: Sign & Bill at the clinic's fee, with the visit version", targetMs: 1_000, maxMs: 1_400, owner: "10-02", pr: true },
+  { id: "save.D.sign-and-bill-whatsapp", kind: "save", maxRsc: 1, budget: "B-8", label: "Doctor: Sign & Bill with the WhatsApp message ticked", targetMs: 1_000, maxMs: 1_400, owner: "core-screen-speed", pr: true },
 
   // B-11: a change made in another browser
   { id: "live.R.check-in-elsewhere", kind: "live", budget: "B-11", label: "Receptionist: a check-in made in a second browser moves the row", targetMs: 2_000, maxMs: 3_000, owner: "09E-04" },
@@ -202,8 +211,8 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   // Owned by later plans; listed so the table is complete (measured when the plan lands)
   { id: "later.schedule-adjacent", kind: "later", budget: "B-9", label: "Schedule: an adjacent day or week, prefetched", targetMs: 100, maxMs: 150, owner: "09E-12" },
   { id: "later.schedule-range", kind: "later", budget: "B-10", label: "Schedule: any other range up to 42 days", targetMs: 600, maxMs: 800, owner: "09E-12" },
-  { id: "later.live-dropped-signal", kind: "later", budget: "B-12", label: "A change with the signal dropped, recovered by the heartbeat", targetMs: 15_000, owner: "09E-04" },
-  { id: "later.heartbeat", kind: "later", budget: "B-13", label: "Heartbeat: 1 call per 12 s while a live screen is visible, 0 while hidden", owner: "09E-04" },
+  { id: "later.live-dropped-signal", kind: "later", budget: "B-12", label: "A change with the signal dropped, recovered by the heartbeat", targetMs: 65_000, owner: "09E-04" },
+  { id: "later.heartbeat", kind: "later", budget: "B-13", label: "Heartbeat while a live screen is visible: 1 call per 60 s on a healthy channel, per 12 s otherwise; 0 while hidden", owner: "09E-04" },
   { id: "later.first-load-js", kind: "later", budget: "B-15", label: "First-load JS of /today and /consultation/[id]", owner: "09E-03" },
 ];
 
