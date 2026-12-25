@@ -2,7 +2,7 @@
 /**
  * Wait for a staging release (V2-03 03-08; rulings R-26, R-19).
  *
- * The staging app deploys through the Vercel Git integration on `feature/v2`; `staging.yml` applies the migrations
+ * The staging app deploys through the Vercel Git integration on `main` (`feature/v2` until the PO switches it); `staging.yml` applies the migrations
  * and then proves the two halves meet:
  *   1. polls `GET <origin>/api/health` until its `release` (the deployed commit, `VERCEL_GIT_COMMIT_SHA`, 03-01) equals
  *      the workflow's commit, for at most `--timeout-ms` (default 10 minutes). V2-04 04-00 (review A L-6): a release

@@ -184,17 +184,25 @@ lists every demo Auth setting), keep `platform_settings.public_signup_open = fal
 
 ## 5. Upgrade the demo to a release
 
-Demo, like production, runs `main`: a release reaches demo when the PO merges the PR `feature/v2` → `main` (after a green
-staging week, D8: Claude opens that PR, the PO merges and approves).
+Demo, like production, runs a commit of `main` that the PO picks: merges into `main` update staging only, and nothing
+reaches demo until the PO does these steps (after a green staging week, D8). The commit needs a **green full run**: the
+scheduled Nightly, or Actions → CI → Run workflow → `main`.
 
-1. In Vercel the demo project builds the new `main` commit; with auto-assign of the custom domain off, the old build
+1. In Vercel the demo project builds every new `main` commit; with auto-assign of the custom domain off, the old build
    keeps serving `demo.thecliniqai.com`.
-2. GitHub → Actions → **Demo** → Run workflow → branch `main`, task `migrate`. Read the `plan` job's list (Environment
-   `demo-readonly`), approve Environment `demo`. `migrate` applies the migrations (target guard `--env demo`).
+2. GitHub → Actions → **Demo** → Run workflow → branch `main`, task `plan` (the default; it changes nothing). The run's
+   Summary shows the commit, the pending migrations and the value to type. Then run task `migrate` with that value in
+   **confirm** (approve Environment `demo` if GitHub asks). It refuses if `main` moved on (plan again) or the commit has no
+   green full run.
 3. While `migrate` waits (up to an hour), promote the build of that commit in Vercel. The job passes when
    `/api/health` reports it and `/api/ready` says the schema is current.
-4. Run workflow again with task `reset` (approval), or wait for the 06:00 reset, so the data matches the new schema.
+4. Run workflow again with task `reset` and the commit in **confirm**, or wait for the 06:00 reset, so the data matches the new schema.
 5. Sign in as one login per clinic and look at Today, a patient's history and the billing register.
+
+`reset` deletes and rebuilds the clinics with the code of the release **demo is running**, not the newest `main`
+(`scripts/demo/use-release.mjs`), and only when `/api/ready` says demo's schema is current. The `confirm` value is still the
+commit the plan prints (the newest `main`). `reference-data` and `seed-first-run` use the newest code, so they refuse
+unless the plan lists 0 pending migrations.
 
 If a release needs a new demo setting, add it to §4 in the same change.
 
@@ -212,18 +220,19 @@ If a release needs a new demo setting, add it to §4 in the same change.
 
 | Environment | Protection | Secrets | Variables |
 | --- | --- | --- | --- |
-| `demo` | required reviewer: the PO; deployment branches: `main` only | `DEMO_DB_URL` (owner Session pooler URL), `DEMO_SECRET_KEY`, `DEMO_PASSWORD_SECRET` (`openssl rand -hex 32`), `DEMO_DB_URL_RO` | `DEMO_ORIGIN` (`https://demo.thecliniqai.com`), `DEMO_PUBLISHABLE_KEY` |
+| `demo` | required reviewer: the PO (public repository only); deployment branches: `main` only | `DEMO_DB_URL` (owner Session pooler URL), `DEMO_SECRET_KEY`, `DEMO_PASSWORD_SECRET` (`openssl rand -hex 32`), `DEMO_DB_URL_RO` | `DEMO_ORIGIN` (`https://demo.thecliniqai.com`), `DEMO_PUBLISHABLE_KEY` |
 | `demo-readonly` | no reviewer; deployment branches: `main` only | `DEMO_DB_URL_RO` (user `clinicos_drift_ro.<ref>`) | none |
-| `demo-reset` | **no** reviewer (the 06:00 schedule cannot wait for a click); deployment branches: `feature/v2` only (schedules run on the default branch) | `DEMO_SECRET_KEY`, `DEMO_PASSWORD_SECRET`, `DEMO_DB_URL_RO` (never the owner URL) | `DEMO_PUBLISHABLE_KEY` |
+| `demo-reset` (create it, with its branch rule, before the first use) | **no** reviewer (the 06:00 schedule cannot wait for a click); deployment branches: `main` (and `feature/v2` until `staging.md` §14 is done; schedules run on the default branch) | `DEMO_SECRET_KEY`, `DEMO_PASSWORD_SECRET`, `DEMO_DB_URL_RO` (never the owner URL) | `DEMO_ORIGIN`, `DEMO_PUBLISHABLE_KEY` |
 
-4. First migration: Run workflow, task `migrate`, `first_run` ticked (`docs/runbooks/production-migrate.md` §4 works the
+4. First migration: Run workflow, task `plan`, then task `migrate` with the value in `confirm`, both with `first_run`
+   ticked (`docs/runbooks/production-migrate.md` §4 works the
    same way: `migrate` refuses unless the database is empty). Then create the read-only role (block 4 of
    `docs/runbooks/production-bootstrap.sql`, in the **demo** SQL editor) and store `DEMO_DB_URL_RO`. The first run
    skips the release wait. If it fails midway, create the role, store `DEMO_DB_URL_RO` and re-run `migrate` without
    `first_run`.
 5. Vault and hooks as for production (`docs/runbooks/production-setup.md` §4 steps 1-3, with the demo origin and
-   `--print demo`); task `reference-data` (approval).
-6. Task `seed-first-run` (approval), check §5 step 5, then set the repository variable `DEMO_RESET_ENABLED` = `true`.
+   `--print demo`); task `reference-data` (with `confirm`).
+6. Task `seed-first-run` (with `confirm`), check §5 step 5, then set the repository variable `DEMO_RESET_ENABLED` = `true`.
    For the password manager, write the same logins on a trusted machine without touching any database:
    `DEMO_PASSWORD_SECRET=<the secret> npx tsx scripts/seed-demo.ts --credentials-only --demo-project-ref=<ref>`.
    Share the logins with marketing through the password manager only.
@@ -231,8 +240,10 @@ If a release needs a new demo setting, add it to §4 in the same change.
 ## 7. The daily reset and its alert
 
 `demo.yml` job `scheduled-reset` runs at 06:00 IST (`30 0 * * *` UTC) in Environment `demo-reset` while
-`DEMO_RESET_ENABLED` is `true`. Schedules run on the default branch, so the job checks out **`main`**: the reset runs the
-same code as the demo app, against the schema `main` migrated (never newer `feature/v2` code). The daily writes also keep
+`DEMO_RESET_ENABLED` is `true`. The job checks out `main` and then **the commit demo is running** (`release` in the demo's
+`/api/health`, which must be a commit of `main`): `main` moves with every merge, and a reset with code newer than demo's
+schema could delete the clinics and fail to rebuild them. Without `DEMO_ORIGIN`, a valid release and a current schema
+(`/api/ready`) it stops before the reset. It needs no `confirm` and no green run: it repeats code demo already runs. The daily writes also keep
 the free project from pausing, on top of the per-minute `jobs-kick` pg_cron call.
 
 After each reset `scripts/demo/quota-check.mjs` reads the database size with the read-only role and fails the run at
@@ -241,27 +252,25 @@ instead a failed scheduled run opens (or comments on) the GitHub issue **"Demo r
 which GitHub emails to watchers. On a failure: open the run, read the failing step, fix the cause (a foreign clinic in
 the database, a guard refusal, the size), then Run workflow → task `reset`.
 
-**Keep `feature/v2` as the repository's default branch.** Schedules run on the default branch and `scheduled-reset`
-requires `refs/heads/feature/v2` (and Environment `demo-reset` allows only that branch). If the default branch ever
-changes, every scheduled run is skipped silently (a skipped job raises no alert): change `demo.yml` and `demo-reset`
-in the same step.
+**The default branch must be `main` or `feature/v2`.** Schedules run on the default branch and `scheduled-reset` accepts
+only those two; Environment `demo-reset` must allow the one in use (`staging.md` §14). With any other default branch every
+scheduled run is skipped silently (a skipped job raises no alert).
 
-Runs share one concurrency group (`demo`), so a reset never overlaps a migration or a seed. GitHub keeps one pending run
-per group: a run you dispatch while another demo run is going and the 06:00 schedule fires may be replaced (shown
-"cancelled"); re-run it. A cancelled scheduled run does not open the alert issue.
+Runs share one concurrency group (`demo`), so a reset never overlaps a migration or a seed. They wait in a queue
+(`queue: max`), so a later run never replaces a waiting one. A cancelled scheduled run does not open the alert issue.
 
 The quota check reads only the database size (the read-only role has no grant on `ops.quota_snapshot()`); Storage use
 on demo is not watched (the demo stores no uploads).
 
-**Known limit (security review, for a PO decision).** The scheduled job's YAML comes from `feature/v2` (only its
-scripts come from `main`), and `demo-reset` has no reviewer, so a change merged into `feature/v2` could make that job
+**Known limit (security review, for a PO decision).** The scheduled job's YAML comes from the default branch (its
+scripts from the release demo runs), and `demo-reset` has no reviewer, so a change merged there could make that job
 send `DEMO_SECRET_KEY` and `DEMO_PASSWORD_SECRET` elsewhere. The impact is the demo project only (synthetic data; the
-logins). Removing it means moving the daily reset off GitHub (a cron route on the demo deployment, which runs `main`,
+logins). Removing it means moving the daily reset off GitHub (a cron route on the demo deployment,
 or `pg_cron` in the demo database). Until then, `DEMO_RESET_ENABLED` can stay unset and the PO resets by hand (task
-`reset`, approval).
+`reset`).
 
 The target guard refuses a `DEMO_DB_URL_RO` (or any `*_RO`) that does not connect as `clinicos_drift_ro`, and the seed
 refuses on a runner any ref but `main`, except this scheduled reset.
 
 The policy check refuses `demo-reset` in any other workflow, in a job not bound to the schedule, with a checkout of
-anything but `refs/heads/main`, or with a write database URL.
+anything but `refs/heads/main`, or with a write database URL; and any reset without the release step.

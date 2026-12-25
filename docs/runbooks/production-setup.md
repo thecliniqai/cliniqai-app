@@ -31,7 +31,8 @@ differences in `docs/runbooks/demo.md` §6.
 | `production-readonly` | no reviewer; deployment branches: **`main` only** | `PRODUCTION_DB_URL_RO` (user `clinicos_drift_ro.<ref>`; after the first run, `production-migrate.md` §4) | none |
 
 Branch rules for `main` (Settings → Rules): require a pull request, block force pushes and deletion, only you can merge.
-Keep `feature/v2` as the repository's **default branch**: the demo's daily reset is scheduled there (`demo.md` §7).
+The repository's **default branch** is `main` (`feature/v2` until `staging.md` §14 is done): the schedules, the demo's
+daily reset among them, run there (`demo.md` §7).
 
 ## 3. Vercel project
 
@@ -75,7 +76,7 @@ also refuses `APP_ENV=production` from any branch but `main`. Claude reads the b
    `SEND_EMAIL_HOOK_SECRET`, redeploy. Customize Access Token → Postgres `private.session_age_token_hook` (only after
    the migration, or every sign-in fails).
 4. **Realtime**: public access off (as on staging).
-5. **Reference data**: `production.yml` task `reference-data` (approval).
+5. **Reference data**: `production.yml` task `reference-data`, with the commit in `confirm` (`production-migrate.md` §6).
 6. **Platform admin and plan price**: `docs/runbooks/platform-admin-bootstrap.md` with
    `docs/runbooks/production-bootstrap.sql` (fill the placeholders in the SQL editor only).
 7. **Domain**: remove `app.thecliniqai.com` from the old v1 Vercel project, add it to `clinicos-production`, update the

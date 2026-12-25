@@ -2,19 +2,24 @@
 #
 # The demo app (demo.thecliniqai.com, APP_ENV=demo: no WhatsApp, no email, noindex) builds `main`, like production. The
 # PO starts this workflow from main (Actions > Demo > Run workflow):
-#   migrate         plan (read-only role) -> PO approves Environment `demo` -> migrations applied -> wait until the PO
-#                   has promoted the build of this commit and /api/ready reports the schema current;
+#   plan            (default) read only: the commit, the pending migrations and the exact value to type into `confirm`;
+#   migrate         plan -> migrations applied -> wait until the PO has promoted the build of this commit and /api/ready
+#                   reports the schema current;
 #   seed-first-run  the first seed of the new demo database (three synthetic clinics; refused once demo clinics exist);
-#   reset           rebuild the demo clinics for today, on demand (approved), then the size check;
+#   reset           rebuild the demo clinics for today, on demand, with the code of the release demo runs
+#                   (scripts/demo/use-release.mjs), then the size check;
 #   reference-data  load the medicine catalogue and OPD diagnoses.
+# Every task but plan needs the typed commit SHA (`confirm`) and a green FULL run of that commit
+# (scripts/release/green-run.mjs); seed-first-run and reference-data also need 0 pending migrations. These checks are in
+# the workflow because required reviewers do not exist on a private repository of a GitHub Team organisation.
 # Every day at 06:00 IST the schedule resets the demo without a reviewer in Environment `demo-reset`. Schedules run on
-# the default branch (feature/v2), so that job checks out `main`: the reset runs main's code against demo's (main)
-# schema, never newer feature/v2 code. It runs only while the repository variable DEMO_RESET_ENABLED is `true` (set it
+# the default branch (feature/v2, then main), so that job checks out `main` and then the commit demo is running (its
+# /api/health `release`): every merge lands on main, and code newer than demo's schema must not rebuild demo. It runs only while the repository variable DEMO_RESET_ENABLED is `true` (set it
 # after the first seed). A failed scheduled run opens the "Demo reset failing" issue (demo-alert.yml).
 #
 # Rules for this file (scripts/ci/workflow-policy.mjs, `static` job): main jobs start by hand only, begin with the
-# case-sensitive main check and run in `demo` (required reviewer = the PO, branch main) or `demo-readonly` (no
-# reviewer, `_RO` secrets only); the schedule job runs in `demo-reset` (no reviewer, branch feature/v2, checkout
+# case-sensitive main check and run in `demo` (branch main; required reviewer = the PO while the repository is public) or `demo-readonly` (no
+# reviewer, `_RO` secrets only); the schedule job runs in `demo-reset` (no reviewer, branch main or feature/v2, checkout
 # `ref: refs/heads/main`, no write database URL). DEMO_* secrets only, each in the one step that needs it; read-only token; no
 # cache; `npm ci --ignore-scripts`; SHA-pinned actions; no `${{ }}` in `run:`. Every database URL passes
 # scripts/staging/target-guard.mjs `--env demo` (the demo project, not staging's or production's ref).
@@ -29,10 +34,15 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "migrate = apply supabase/migrations, then wait for the promoted release; seed-first-run = first seed of the empty demo database; reset = rebuild the demo clinics now; reference-data = medicine catalogue and OPD diagnoses"
+        description: "plan = read only: the commit, the pending migrations and the value to type below; migrate = apply supabase/migrations, then wait for the promoted release; seed-first-run = first seed of the empty demo database; reset = rebuild the demo clinics now; reference-data = medicine catalogue and OPD diagnoses"
         type: choice
-        options: [migrate, seed-first-run, reset, reference-data]
-        default: migrate
+        options: [plan, migrate, seed-first-run, reset, reference-data]
+        default: plan
+      confirm:
+        description: "every task but plan: the full commit SHA that task plan printed"
+        type: string
+        required: false
+        default: ""
       first_run:
         description: "migrate only: the very first migration of the new, empty demo project (migrate refuses unless the database is empty)"
         type: boolean
@@ -42,9 +52,11 @@ permissions:
   contents: read
 
 concurrency:
-  # One demo change at a time (a seed never overlaps a reset or a migration); a running job is never cancelled.
+  # One demo change at a time (a seed never overlaps a reset or a migration); nothing running or waiting is cancelled.
   group: demo
   cancel-in-progress: false
+  # GitHub's default keeps one waiting run and drops it when another arrives; a queued migration must never be dropped.
+  queue: max
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -53,10 +65,12 @@ env:
 jobs:
   plan:
     name: plan
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'migrate' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: demo-readonly
+    outputs:
+      pending: ${{ steps.plan.outputs.pending }}
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
       - name: Exact ref check (main, case-sensitive)
@@ -68,6 +82,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Pending migrations (read-only history vs supabase/migrations; every file on a first run)
+        id: plan
         env:
           DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL_RO }}
           SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
@@ -89,10 +104,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     environment: demo
+    permissions:
+      actions: read
+      contents: read
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
       - name: Exact ref check (main, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "wrong ref: demo jobs run from main only" >&2; exit 1; }'
+      # The typed confirmation (release-confirm): the full commit SHA the plan printed, compared before any secret.
+      - name: Typed confirmation (the commit the plan printed)
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "refused: type the full commit SHA the plan printed into confirm; if main moved on, plan again" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -100,6 +123,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - name: Green full run for this commit (dispatched CI or scheduled Nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/green-run.mjs
       - name: npm ci (no install scripts; the Supabase CLI comes from its platform package)
         run: npm ci --ignore-scripts
       - name: Target guard (the demo project only; masks the database password)
@@ -157,28 +184,45 @@ jobs:
           if [ "$FIRST_RUN" = "true" ]; then echo "first run: release wait skipped; promote the build, then check /api/ready by hand"; exit 0; fi
           node scripts/staging/wait-for-release.mjs "$DEMO_ORIGIN" "$RELEASE_SHA" --timeout-ms 3600000
 
-  # seed-first-run and the on-demand reset (both approved in `demo`), then the size check.
-  seed:
-    name: seed
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.task == 'seed-first-run' || inputs.task == 'reset') }}
+  # The first seed of the empty demo database, then the size check. Needs a schema with nothing pending.
+  seed-first-run:
+    name: seed-first-run
+    needs: plan
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'seed-first-run' }}
     runs-on: ubuntu-24.04
     # The full seed bills ~6,000 history visits on the smallest compute: about an hour (30 min cut run 50838783616).
     timeout-minutes: 120
     environment: demo
+    permissions:
+      actions: read
+      contents: read
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
       - name: Exact ref check (main, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "wrong ref: demo jobs run from main only" >&2; exit 1; }'
+      # The typed confirmation (release-confirm): the full commit SHA the plan printed, compared before any secret.
+      - name: Typed confirmation (the commit the plan printed)
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "refused: type the full commit SHA the plan printed into confirm; if main moved on, plan again" >&2; exit 1; }'
+      - name: The schema is current (0 pending migrations)
+        env:
+          PENDING: ${{ needs.plan.outputs.pending }}
+        run: '[ "$PENDING" = "0" ] || { echo "refused: the plan lists pending migrations; run task migrate first" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - name: Green full run for this commit (dispatched CI or scheduled Nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/green-run.mjs
       - name: npm ci (no install scripts)
         run: npm ci --ignore-scripts
       # The credentials file is written on the runner only (~/.clinicos-demo) and discarded with it; nothing is uploaded.
-      - name: Demo clinics (first seed or reset)
+      - name: Demo clinics (first seed)
         env:
           APP_ENV: demo
           MESSAGING_PROVIDER: sink
@@ -190,13 +234,68 @@ jobs:
           DEMO_PASSWORD_SECRET: ${{ secrets.DEMO_PASSWORD_SECRET }}
           SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
-          TASK: ${{ inputs.task }}
+        run: npx tsx scripts/seed-demo.ts --first-run --demo-project-ref="$DEMO_PROJECT_REF"
+      - name: Demo database size (fails at 70 % of the Free plan)
+        env:
+          DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL_RO }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
         run: |
-          if [ "$TASK" = "seed-first-run" ]; then
-            npx tsx scripts/seed-demo.ts --first-run --demo-project-ref="$DEMO_PROJECT_REF"
-          else
-            npx tsx scripts/seed-demo.ts --reset --demo-project-ref="$DEMO_PROJECT_REF"
-          fi
+          node scripts/staging/target-guard.mjs --env demo --var DEMO_DB_URL_RO --mask
+          node scripts/demo/quota-check.mjs
+
+  # Deletes and rebuilds the clinics, so it runs the code of the release demo is on, never the newest main.
+  reset:
+    name: reset
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'reset' }}
+    runs-on: ubuntu-24.04
+    # The full seed bills ~6,000 history visits on the smallest compute: about an hour (30 min cut run 50838783616).
+    timeout-minutes: 120
+    environment: demo
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
+      - name: Exact ref check (main, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "wrong ref: demo jobs run from main only" >&2; exit 1; }'
+      # The typed confirmation (release-confirm): the full commit SHA the plan printed, compared before any secret.
+      - name: Typed confirmation (the commit the plan printed)
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "refused: type the full commit SHA the plan printed into confirm; if main moved on, plan again" >&2; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Green full run for this commit (dispatched CI or scheduled Nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/green-run.mjs
+      - name: Use the release demo is running
+        env:
+          DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}
+        run: node scripts/demo/use-release.mjs
+      - name: npm ci (no install scripts)
+        run: npm ci --ignore-scripts
+      # The credentials file is written on the runner only (~/.clinicos-demo) and discarded with it; nothing is uploaded.
+      - name: Demo clinics (reset on demand)
+        env:
+          APP_ENV: demo
+          MESSAGING_PROVIDER: sink
+          EMAIL_PROVIDER: disabled
+          DEMO_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
+          DEMO_SUPABASE_URL: https://${{ vars.SUPABASE_PROJECT_REF_DEMO }}.supabase.co
+          DEMO_PUBLISHABLE_KEY: ${{ vars.DEMO_PUBLISHABLE_KEY }}
+          DEMO_SECRET_KEY: ${{ secrets.DEMO_SECRET_KEY }}
+          DEMO_PASSWORD_SECRET: ${{ secrets.DEMO_PASSWORD_SECRET }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: npx tsx scripts/seed-demo.ts --reset --demo-project-ref="$DEMO_PROJECT_REF"
       - name: Demo database size (fails at 70 % of the Free plan)
         env:
           DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL_RO }}
@@ -209,20 +308,37 @@ jobs:
 
   reference-data:
     name: reference-data
+    needs: plan
     if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'reference-data' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: demo
+    permissions:
+      actions: read
+      contents: read
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
       - name: Exact ref check (main, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "wrong ref: demo jobs run from main only" >&2; exit 1; }'
+      # The typed confirmation (release-confirm): the full commit SHA the plan printed, compared before any secret.
+      - name: Typed confirmation (the commit the plan printed)
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "refused: type the full commit SHA the plan printed into confirm; if main moved on, plan again" >&2; exit 1; }'
+      - name: The schema is current (0 pending migrations)
+        env:
+          PENDING: ${{ needs.plan.outputs.pending }}
+        run: '[ "$PENDING" = "0" ] || { echo "refused: the plan lists pending migrations; run task migrate first" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - name: Green full run for this commit (dispatched CI or scheduled Nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/green-run.mjs
       - name: npm ci (no install scripts)
         run: npm ci --ignore-scripts
       - name: Medicine catalogue and OPD diagnoses (idempotent)
@@ -234,26 +350,31 @@ jobs:
         run: npx tsx scripts/reference-data.ts --env demo
 
   # The daily reset: no reviewer (a schedule cannot wait for a click), so Environment `demo-reset` holds only the demo
-  # secret key, the password secret and the read-only URL. It runs main's code (checkout ref: main). seed-demo.ts refuses
+  # secret key, the password secret and the read-only URL. It runs the release demo is on (a commit of main). seed-demo.ts refuses
   # a database without demo clinics (no --first-run here), so it can never seed a fresh or a foreign project.
   scheduled-reset:
     name: scheduled-reset
-    if: ${{ github.ref == 'refs/heads/feature/v2' && github.event_name == 'schedule' && vars.DEMO_RESET_ENABLED == 'true' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') && github.event_name == 'schedule' && vars.DEMO_RESET_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     # The full seed bills ~6,000 history visits on the smallest compute: about an hour (30 min cut run 50838783616).
     timeout-minutes: 120
     environment: demo-reset
     steps:
       # Schedules run on the default branch; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2 schedule, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: the scheduled demo reset runs on the default branch only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2 schedule, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: the scheduled demo reset runs on the default branch only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: refs/heads/main
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - name: Use the release demo is running
+        env:
+          DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}
+        run: node scripts/demo/use-release.mjs
       - name: npm ci (no install scripts)
         run: npm ci --ignore-scripts
       - name: Demo clinics (reset for today)

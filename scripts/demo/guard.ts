@@ -152,11 +152,15 @@ export function demoTargetDecision(args: DemoArgs, env: Env): GuardDecision {
   if (!(env.DEMO_PUBLISHABLE_KEY ?? "").startsWith("sb_publishable_")) problems.push("DEMO_PUBLISHABLE_KEY must be the demo project's publishable key (sb_publishable_...)");
   problems.push(...liveProviderProblems(env, "demo"));
   // Environments plan C4 review (L5): on a GitHub runner the hosted demo is written from main only, or by the daily
-  // scheduled reset (which runs on the default branch feature/v2 and checks out main), never a first seed from it.
+  // scheduled reset (which runs on the default branch, main or feature/v2, and checks out demo's own release), never a first
+  // seed from a schedule.
   if (env.GITHUB_ACTIONS === "true") {
     const gitRef = env.GITHUB_REF ?? "";
-    const scheduledReset = gitRef === "refs/heads/feature/v2" && env.GITHUB_EVENT_NAME === "schedule" && args.reset && !args.firstRun;
-    if (gitRef !== "refs/heads/main" && !scheduledReset) problems.push(`a hosted demo run on a runner needs GITHUB_REF refs/heads/main (or the scheduled reset on feature/v2); this job runs from ${gitRef || "an unknown ref"}`);
+    const allowed =
+      env.GITHUB_EVENT_NAME === "schedule"
+        ? (gitRef === "refs/heads/main" || gitRef === "refs/heads/feature/v2") && args.reset && !args.firstRun
+        : gitRef === "refs/heads/main";
+    if (!allowed) problems.push(`a hosted demo run on a runner needs GITHUB_REF refs/heads/main (a schedule may only reset, from the default branch); this job runs from ${gitRef || "an unknown ref"}`);
   }
   return { target: problems.length ? null : "demo", problems };
 }

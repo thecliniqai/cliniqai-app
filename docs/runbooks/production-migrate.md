@@ -1,34 +1,44 @@
 # Runbook: production migrations and releases
 
-Environments plan C5; PO decisions of 2026-12-21. The PO does every step here. Agents never dispatch `production.yml`,
+Environments plan C5; PO decisions of 2026-12-21 and 2026-12-25. The PO does every step here. Agents never dispatch `production.yml`,
 never approve it, and never touch the production project.
 
 ## 1. The release model
 
-| Branch | Deploys | How |
-|---|---|---|
-| `feature/v2` | staging | automatically on every merge (Vercel `clinicos-staging`; `staging.yml` migrates after your approval) |
-| `main` | production and demo | a PR `feature/v2` → `main` that you merge; then you start `production.yml` / `demo.yml` by hand |
+One long-lived branch, `main` (`docs/runbooks/staging.md` §14 has the move from `feature/v2`):
 
-`main` changes only through a PR from `feature/v2` that you merge (never a direct push, never a force-push; the v1
-baseline stays at tag `v1.0-mvp-baseline`). The Vercel project `clinicos-production` has production branch `main` and
+| Environment | Changes |
+|---|---|
+| staging | on every merge into `main` (Vercel `clinicos-staging`; `staging.yml` migrates, after your approval while the repository is public) |
+| production and demo | only when you start `production.yml` / `demo.yml` from `main` by hand and promote that commit's build |
+
+`main` changes only through a PR (never a direct push, never a force-push; the v1 baseline stays at tag
+`v1.0-mvp-baseline`). The Vercel project `clinicos-production` has production branch `main` and
 **auto-assign of the custom domain off**: a merge builds the new version, but `app.thecliniqai.com` keeps serving the
 old build until you promote the new one, after the migration (§3). Migrations first, then the app.
 
 ## 2. Before a release
 
-1. Staging has run the release: the merge commit on `feature/v2` is green in CI and `staging.yml` migrated it.
+1. Staging has run the release: `/api/health` on staging reports the commit you release and `staging.yml` migrated it. The
+   workflow always takes the newest commit of `main`, so merge nothing more until the release is done.
 2. Every migration in the release follows expand → migrate → contract (`docs/runbooks/staging.md` §6). A contract
    migration (drop or rename) ships only in a release after the one that stopped using the object.
-3. Open the PR `feature/v2` → `main`, check its file list, merge it.
+3. That commit has a **green full run**: a normal PR runs only the smoke lane, and there is no release PR any more. Either
+   last night's scheduled **Nightly** ran on this commit and is green, or start one: Actions → **CI** → Run workflow →
+   `main`, and wait until it is green (about half an hour). `migrate` and `reference-data` refuse without it.
 
 ## 3. Run the migration
 
-1. GitHub → Actions → **Production** → Run workflow → branch **main**, task `migrate` (`first_run` only once, §4).
-2. Job `plan` (Environment `production-readonly`, no reviewer) lists the pending migration files in its log and job
-   summary, and shows the fresh-backup check (§5) as a warning if a backup is needed first. Read them. Exit 1 means history drift (an applied version without a file, or a file older than the newest
-   applied one): stop and ask Claude.
-3. Job `migrate` waits for your approval of Environment `production`. Approve only if the list is what you expect.
+1. **Plan.** GitHub → Actions → **Production** → Run workflow → branch **main**, task `plan` (the default). It changes
+   nothing. Open the run's **Summary** page: it shows the commit, the pending migration files with their count, and the
+   value to type in step 3. The fresh-backup check (§5) warns if a backup is needed first.
+2. **Read it.** The files must be the ones you expect. A red plan means history drift (an applied version without a file,
+   two files with one number, or a file older than the newest applied one): stop and ask Claude.
+3. **Migrate.** Run workflow again → branch **main**, task `migrate`, and paste the value into **confirm** (the full commit
+   SHA). While the repository is public, GitHub also asks you to approve Environment `production`. The run plans again and
+   refuses if:
+   - `confirm` is not the commit it runs on (somebody merged since your plan: start again at step 1);
+   - that commit has no green full run (§2 step 3).
 4. `migrate` checks the target (`scripts/staging/target-guard.mjs --env production`: the production ref, not staging's
    or demo's, from `main` only), runs the **fresh-backup gate** (§5: stops unless the newest production backup is ok
    and less than 2 hours old), runs `supabase db push --dry-run`, then applies the migrations.
@@ -43,8 +53,9 @@ old build until you promote the new one, after the migration (§3). Migrations f
 
 The read-only role does not exist on a new project, so the first run is different:
 
-1. Run workflow with task `migrate` and **`first_run` ticked**. `plan` lists every file without connecting.
-2. Approve `production`. `migrate` first checks the database is a new, empty project (no table in `public`, no
+1. Run workflow with task `plan` and **`first_run` ticked**: it lists every file without connecting and shows the value
+   to type.
+2. Run workflow with task `migrate`, `first_run` ticked and the value in `confirm`. `migrate` first checks the database is a new, empty project (no table in `public`, no
    applied migration) and refuses otherwise; then it applies every migration.
 3. In the production SQL editor, run block 4 of `docs/runbooks/production-bootstrap.sql` (read-only role, its
    migration-history grant; the backup-freshness grant only once migration 000214 is applied), set the role's
@@ -76,7 +87,7 @@ project and run one line; it waits until the backup is done (a few minutes):
 gcloud run jobs execute clinicos-backup --region asia-south1 --wait
 ```
 
-Then start (or re-run) the workflow and approve within 2 hours.
+Then start the workflow (§3) within 2 hours.
 
 The gate trusts the `ops.backup_runs` row; only the backup job and the owner URL (reviewed `migrate` job) can write it. If the gate fails anyway, its message says why: no
 backup recorded, the newest one failed (see the alert e-mail and §12.3 of the backup runbook), or too old.
@@ -84,7 +95,8 @@ backup recorded, the newest one failed (see the alert e-mail and §12.3 of the b
 ## 6. Reference data
 
 The medicine catalogue (CDCI) and the OPD diagnosis list are not migrations. After the first migration, run workflow
-task `reference-data` (Environment `production`, approval). `scripts/reference-data.ts` builds the API URL from
+task `reference-data` with the commit in `confirm` (§3 steps 1 to 3). It refuses unless the plan lists **0 pending**
+migrations, because it loads with the newest code. `scripts/reference-data.ts` builds the API URL from
 `SUPABASE_PROJECT_REF_PRODUCTION`, refuses another environment's ref or a non-secret key, never reads `.env`, and is
 idempotent (safe to re-run after a catalogue update).
 
@@ -97,8 +109,13 @@ proved fresh before the migration).
 
 ## 8. What protects the production database
 
-- Environment `production`: required reviewer (you), deployment branch `main` only. `production-readonly`: no reviewer,
-  branch `main` only, read-only credential only (`_RO`).
+- Every write task needs the typed commit SHA and a green full run of that commit (`scripts/release/green-run.mjs`: a
+  dispatched CI run or a scheduled Nightly; an error of the GitHub API is a refusal). The policy check refuses a workflow
+  without these steps, or a production migration without the backup gate. This replaces the reviewer: on a private
+  repository, GitHub Team has no required reviewers.
+- Environment `production`: deployment branch `main` only (and required reviewer you, while the repository is public).
+  `production-readonly`: branch `main` only, read-only credential only (`_RO`).
+- Runs wait in a queue (`queue: max`): a later run never drops a waiting migration.
 - Every job starts with a case-sensitive `main` check and requires a manual dispatch; the policy check
   (`scripts/ci/workflow-policy.mjs`) refuses a production job from feature/v2, a staging or demo secret in a production
   job, a production secret anywhere else, a checkout of another ref, a PR trigger, a `write` token, a cache, or install
@@ -106,5 +123,5 @@ proved fresh before the migration).
 - The target guard refuses a URL of another project (by host or pooler user), a production ref equal to the staging or
   demo ref, loopback and IP targets, re-targeting query parameters, and any branch but `main` on a runner.
 - The app refuses to build with `APP_ENV=production` from any branch but `main` (`lib/env.ts`, C2).
-- This repository is public, so its Actions logs are public: no step prints a value; the guard masks the database
+- While this repository is public, its Actions logs are public: no step prints a value; the guard masks the database
   password; the CLI gets it only as `PGPASSWORD`.

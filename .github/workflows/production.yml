@@ -1,16 +1,20 @@
 # Production lane (environments plan C5; PO decisions 2026-12-21). Runbook: docs/runbooks/production-migrate.md.
 #
-# Release model: feature/v2 auto-deploys staging; `main` is the production branch. A release reaches main only through a
-# PR from feature/v2 that the PO merges. The Vercel production project builds main, but its custom domain is assigned by
-# hand (auto-assign off): the PO starts this workflow from main (Actions > Production > Run workflow), reads the `plan`
-# job's list, approves Environment `production`, and `migrate` applies the migrations and then waits until the PO has
-# promoted the build of this commit and `/api/ready` reports the schema current. Migration first, then the app.
+# Release model (PO 2026-12-25): every merge into `main` updates staging only; production runs whatever commit of `main` the
+# PO starts here. The Vercel production project builds main, but its custom domain is assigned by
+# hand (auto-assign off). The PO starts this workflow from main (Actions > Production > Run workflow) twice: task `plan`
+# (the default, read only) prints the commit, the pending migrations and the exact value to type; then task `migrate` with
+# that value in `confirm` applies the migrations and waits until the PO has promoted the build of this commit and
+# `/api/ready` reports the schema current. Migration first, then the app. Every write task also needs a green FULL run of
+# the commit (scripts/release/green-run.mjs); reference-data needs 0 pending migrations. These checks are in the workflow
+# because required reviewers do not exist on a private repository of a GitHub Team organisation.
 #
 # Rules for this file (checked by scripts/ci/workflow-policy.mjs in the `static` job):
 # - only `workflow_dispatch` (never a push, PR, schedule or another run); every job's `if:` starts with
 #   `github.ref == 'refs/heads/main'` and requires the dispatch, and its first step re-checks the ref case-sensitively;
 # - `plan` runs in `production-readonly` (no reviewer; read-only role, `_RO` secrets only); `migrate` and
-#   `reference-data` run in `production` (required reviewer = the PO; deployment branch main only);
+#   `reference-data` run in `production` (deployment branch main only; required reviewer = the PO while the repository is
+#   public);
 # - production secrets only (`PRODUCTION_*`), each in the `env` of the single step that needs it; read-only token; no
 #   cache; `npm ci --ignore-scripts`; checkout without persisted credentials and without `ref:`; SHA-pinned actions; no
 #   `${{ }}` in `run:`;
@@ -23,10 +27,15 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "migrate = apply supabase/migrations, then wait for the promoted release; reference-data = load the medicine catalogue and OPD diagnoses"
+        description: "plan = read only: the commit, the pending migrations and the value to type below; migrate = apply supabase/migrations, then wait for the promoted release; reference-data = load the medicine catalogue and OPD diagnoses"
         type: choice
-        options: [migrate, reference-data]
-        default: migrate
+        options: [plan, migrate, reference-data]
+        default: plan
+      confirm:
+        description: "every task but plan: the full commit SHA that task plan printed"
+        type: string
+        required: false
+        default: ""
       first_run:
         description: "migrate only: the very first migration of the new, empty production project (the read-only role does not exist yet; migrate refuses unless the database is empty)"
         type: boolean
@@ -36,23 +45,27 @@ permissions:
   contents: read
 
 concurrency:
-  # One production change at a time; a running migration is never cancelled.
+  # One production change at a time; nothing running or waiting is cancelled.
   group: production
   cancel-in-progress: false
+  # GitHub's default keeps one waiting run and drops it when another arrives; a queued migration must never be dropped.
+  queue: max
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
   CI: "true"
 
 jobs:
-  # What `migrate` would apply, from the read-only role, before the PO approves `production`. On the first run there is
+  # Every task runs this first: the commit, what `migrate` would apply (read-only role) and the value to type. On the first run there is
   # no read-only role yet: every file is listed without a connection and `migrate` checks the database is empty.
   plan:
     name: plan
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'migrate' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production-readonly
+    outputs:
+      pending: ${{ steps.plan.outputs.pending }}
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
       - name: Exact ref check (main, case-sensitive)
@@ -64,6 +77,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Pending migrations (read-only history vs supabase/migrations; every file on a first run)
+        id: plan
         env:
           PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL_RO }}
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
@@ -96,10 +110,18 @@ jobs:
     # The release wait below allows the PO an hour to promote the build after the migration.
     timeout-minutes: 100
     environment: production
+    permissions:
+      actions: read
+      contents: read
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
       - name: Exact ref check (main, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "wrong ref: production jobs run from main only" >&2; exit 1; }'
+      # The typed confirmation (release-confirm): the full commit SHA the plan printed, compared before any secret.
+      - name: Typed confirmation (the commit the plan printed)
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "refused: type the full commit SHA the plan printed into confirm; if main moved on, plan again" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -108,6 +130,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - name: Green full run for this commit (dispatched CI or scheduled Nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/green-run.mjs
       - name: npm ci (no install scripts; the Supabase CLI comes from its platform package)
         run: npm ci --ignore-scripts
       - name: Target guard (the production project only; masks the database password)
@@ -179,20 +205,37 @@ jobs:
 
   reference-data:
     name: reference-data
+    needs: plan
     if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'reference-data' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: production
+    permissions:
+      actions: read
+      contents: read
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).
       - name: Exact ref check (main, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "wrong ref: production jobs run from main only" >&2; exit 1; }'
+      # The typed confirmation (release-confirm): the full commit SHA the plan printed, compared before any secret.
+      - name: Typed confirmation (the commit the plan printed)
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "refused: type the full commit SHA the plan printed into confirm; if main moved on, plan again" >&2; exit 1; }'
+      - name: The schema is current (0 pending migrations)
+        env:
+          PENDING: ${{ needs.plan.outputs.pending }}
+        run: '[ "$PENDING" = "0" ] || { echo "refused: the plan lists pending migrations; run task migrate first" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - name: Green full run for this commit (dispatched CI or scheduled Nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/green-run.mjs
       - name: npm ci (no install scripts)
         run: npm ci --ignore-scripts
       # scripts/reference-data.ts builds the API URL from the production ref, refuses another environment's ref, a key

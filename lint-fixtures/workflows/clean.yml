@@ -7,14 +7,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: fixture
+  cancel-in-progress: false
 jobs:
   deploy:
-    if: ${{ github.ref == 'refs/heads/feature/v2' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') && github.ref_name == github.event.repository.default_branch }}
     runs-on: ubuntu-24.04
     environment: staging
     steps:
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

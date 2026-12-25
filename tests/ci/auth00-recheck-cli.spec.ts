@@ -1,6 +1,6 @@
 /**
  * AUTH-00 re-check kit command line (V2-03 03-12c; R-9, threat T-03-09): the staging target refuses before any
- * request unless it is the approved `staging.yml` run on feature/v2 against the staging project with hosted keys; the
+ * request unless it is the approved `staging.yml` run on main or feature/v2 against the staging project with hosted keys; the
  * local target refuses anything but the CLI stack; the database URL is split into `PG*` variables (never a command
  * line). No value is echoed. Nothing here reaches a hosted project (refusals happen before any request).
  */
@@ -42,12 +42,15 @@ function cli(args: string[], env: Record<string, string | undefined>) {
 describe("stagingRecheckProblems", () => {
   it("accepts the approved staging run", () => {
     expect(stagingRecheckProblems(STAGING_ENV)).toEqual([]);
+    expect(stagingRecheckProblems({ ...STAGING_ENV, GITHUB_REF: "refs/heads/main" })).toEqual([]);
     expect(stagingRecheckProblems({ ...STAGING_ENV, PO_CAPTCHA_BROWSER_CHECK: "passed", PO_AUTH_LOG_RETENTION: "1 day" })).toEqual([]);
   });
 
   it.each([
     ["outside GitHub Actions", { GITHUB_ACTIONS: undefined }, "runs only in GitHub Actions"],
-    ["another branch", { GITHUB_REF: "refs/heads/v2/phase-03-platform-hygiene" }, "GITHUB_REF must be refs/heads/feature/v2"],
+    ["another branch", { GITHUB_REF: "refs/heads/v2/phase-03-platform-hygiene" }, "GITHUB_REF must be refs/heads/main or refs/heads/feature/v2"],
+    ["a mixed-case branch", { GITHUB_REF: "refs/heads/Main" }, "GITHUB_REF must be"],
+    ["no ref", { GITHUB_REF: undefined }, "GITHUB_REF must be"],
     ["APP_ENV unset", { APP_ENV: undefined }, 'APP_ENV must be "staging"'],
     ["the local API URL", { STAGING_SUPABASE_URL: "http://127.0.0.1:54321" }, "STAGING_SUPABASE_URL:"],
     ["another project's API", { STAGING_SUPABASE_URL: `https://${OTHER_REF}.supabase.co` }, "STAGING_SUPABASE_URL:"],
