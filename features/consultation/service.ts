@@ -1,6 +1,7 @@
 import "server-only";
 
-import { assertPerm } from "@/lib/permissions";
+import { runAfterResponse } from "@/lib/after-response";
+import { assertPerm, hasPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import {
   saveDraftCommandSchema,
@@ -495,8 +496,8 @@ export async function completeAndSignConsultation(
   if (!outcome.ok) return commandFailure(outcome.error);
 
   // After the commit (R-4). A replay means the first call's response may have been lost after the commit, so the archive is made then too when it is
-  // missing (V2-07 07-04a F-7); the archive is idempotent (V2-09a R-12), so a first call and a replay take the same step.
-  await archiveSealedPrescriptionPdf(ctx, visitId);
+  // missing (V2-07 07-04a F-7); the archive is idempotent (V2-09a R-12), so a first call and a replay take the same step. The doctor does not wait for it.
+  await runAfterResponse("consultation.archive_rx", () => archiveSealedPrescriptionPdf(ctx, visitId));
 
   return { success: true, visitId, replayed: outcome.value.replayed };
 }
@@ -520,6 +521,49 @@ export async function archiveSealedPrescriptionPdf(
   } catch (pdfErr) {
     log.warn({ event: "consultation.rx_pdf_archive.failed", code: errorTag(pdfErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
   }
+}
+
+/** How far back {@link archiveMissingPrescriptionPdfs} looks, and how old a signature must be (a sign-off's own archive runs first). */
+const MISSING_ARCHIVE_DAYS = 30;
+const MISSING_ARCHIVE_MIN_AGE_MS = 60_000;
+const MISSING_ARCHIVE_BATCH = 3;
+/** One instance does not try the same visit again within this time (an archive that cannot be made is not rendered on every check). */
+const MISSING_ARCHIVE_RETRY_MS = 30 * 60_000;
+const lastArchiveTry = new Map<string, number>();
+
+/**
+ * Repairs the archives a stopped server left out (the archive runs after the answer, {@link runAfterResponse}): the calling doctor's own signed visits of
+ * the last {@link MISSING_ARCHIVE_DAYS} days whose prescription has no archived PDF, oldest first, a few at a time. Only the signer may archive (ruling
+ * R-A, enforced by the database), so it runs on the signer's own session, from the check every open app makes on load and every 5 minutes
+ * (`/api/session-status`), after that check's answer. Idempotent: it calls the one archive function. Returns how many visits it tried.
+ */
+export async function archiveMissingPrescriptionPdfs(ctx: ServiceContext, now: number = Date.now()): Promise<number> {
+  if (!hasPerm(ctx.roles, "consultations:edit")) return 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (ctx.db.from("visits") as any)
+    .select("id, prescriptions!inner(id)")
+    .eq("tenant_id", ctx.tenantId)
+    .eq("signed_by", ctx.userId)
+    .eq("status", "completed")
+    .gte("signed_at", new Date(now - MISSING_ARCHIVE_DAYS * 86_400_000).toISOString())
+    .lte("signed_at", new Date(now - MISSING_ARCHIVE_MIN_AGE_MS).toISOString())
+    .not("prescriptions.signed_at", "is", null)
+    .is("prescriptions.pdf_sha256", null)
+    .is("prescriptions.pdf_storage_path", null)
+    .order("signed_at", { ascending: true })
+    .limit(20);
+  if (error || !Array.isArray(data)) {
+    log.warn({ event: "consultation.rx_pdf_repair.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return 0;
+  }
+  for (const [id, at] of lastArchiveTry) if (now - at >= MISSING_ARCHIVE_RETRY_MS) lastArchiveTry.delete(id);
+  const due = (data as { id: string }[]).filter((v) => !lastArchiveTry.has(v.id)).slice(0, MISSING_ARCHIVE_BATCH);
+  for (const visit of due) {
+    lastArchiveTry.set(visit.id, now);
+    await archiveSealedPrescriptionPdf(ctx, visit.id);
+  }
+  if (due.length > 0) log.info({ event: "consultation.rx_pdf_repair", count: due.length, requestId: await getRequestId(), tenantId: ctx.tenantId });
+  return due.length;
 }
 
 export type ReopenVisitForAmendmentResult =
@@ -612,7 +656,8 @@ export async function finalizeVisitAmendment(
   const { version, replayed } = outcome.value;
   // Archive the amended version (v2, v3), after the commit; the header holds no PDF pair until then (finalize cleared it). A replay may mean the first call's
   // response was lost after the commit: the archive is idempotent, so the same step covers it (F-7). The reason printed on the PDF is the header's own.
-  await archiveSealedPrescriptionPdf(ctx, visitId, { version });
+  // After the answer: until it exists every reader but the signer gets the regenerated copy, and a patient's link says it is being prepared.
+  await runAfterResponse("consultation.archive_rx", () => archiveSealedPrescriptionPdf(ctx, visitId, { version }));
 
   return { success: true, visitId, version, replayed };
 }

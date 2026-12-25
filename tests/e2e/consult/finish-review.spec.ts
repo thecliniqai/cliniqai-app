@@ -158,6 +158,10 @@ test("a ticked WhatsApp box queues exactly one consolidated message; a sign whos
   const cut = await commitThenAbort(page, { first: 1, matches: (r) => (r.postData() ?? "").includes("payment_collected") });
   await dialog.getByRole("button", { name: /Sign & Route to Reception/ }).click();
   await expect(page.getByRole("heading", { name: "Consultation Finalized & Signed" })).toBeVisible({ timeout: 40_000 });
+  // The message is in the queue, not with the patient yet: the screen says exactly that.
+  const success = page.getByRole("dialog");
+  await expect(success.getByText("WhatsApp queued")).toHaveCount(2);
+  await expect(success.getByText(/sent/i)).toHaveCount(0);
   // The success screen's own reads (the PDF for Share PDF, the page's refresh) are in flight now: the route handler is removed only after they are done,
   // or Playwright reports "Route is already handled" for the request that was passing through it (seen once in the full lane).
   await settleAfterSign(page);
@@ -181,7 +185,7 @@ test("a patient who opted out of WhatsApp, or has no phone number, has the box d
   await dialog.getByRole("button", { name: /Sign & Route to Reception/ }).click();
   await expect(page.getByRole("heading", { name: "Consultation Finalized & Signed" })).toBeVisible({ timeout: 30_000 });
   expect(await consolidated(optedOut.visitId)).toHaveLength(0);
-  // 09C-06a (A-19): the success screen offers no WhatsApp send either: both sends are disabled with the reason, and nothing ever says "Sent".
+  // 09C-06a (A-19): the success screen offers no WhatsApp send either: both sends are disabled with the reason, and nothing says a message is queued or sent.
   const success = page.getByRole("dialog");
   const unavailable = success.locator("[data-whatsapp-unavailable]");
   await expect(unavailable).toHaveCount(2);
@@ -189,7 +193,7 @@ test("a patient who opted out of WhatsApp, or has no phone number, has the box d
     await expect(unavailable.nth(i).getByRole("button", { name: "WhatsApp" })).toBeDisabled();
     await expect(unavailable.nth(i)).toContainText("This patient has asked not to be messaged on WhatsApp.");
   }
-  await expect(success.getByText("WhatsApp Sent")).toHaveCount(0);
+  await expect(success.getByText(/WhatsApp (sent|queued)/i)).toHaveCount(0);
   await settleAfterSign(page);
 
   await retireOwnDoctor(doctor!);

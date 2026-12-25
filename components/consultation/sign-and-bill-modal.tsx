@@ -152,7 +152,7 @@ export function SignAndBillModal({
     invoiceNumber?: string | null;
     paymentRecorded: boolean;
     alreadyBilled?: boolean;
-    whatsAppSent?: boolean;
+    whatsAppQueued?: boolean;
     whatsAppError?: string | null;
   } | null>(null);
   const receiptState = completedResult ? signAndBillReceiptState(completedResult) : null;
@@ -326,11 +326,11 @@ export function SignAndBillModal({
           invoiceNumber: res.invoiceNumber,
           paymentRecorded: res.paymentRecorded,
           alreadyBilled: res.alreadyBilled,
-          whatsAppSent: res.whatsAppSent,
+          whatsAppQueued: res.whatsAppQueued,
           whatsAppError: res.whatsAppError,
         });
 
-        if (res.whatsAppSent) {
+        if (res.whatsAppQueued) {
           setRxWaStatus("success");
           setInvWaStatus("success");
         } else if (res.whatsAppError) {
@@ -438,7 +438,7 @@ export function SignAndBillModal({
                     ) : rxWaStatus === "success" ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-fg border border-success-border/30">
                         <CheckCircle2 className="w-3.5 h-3.5 text-success-fg" />
-                        <span>WhatsApp Sent</span>
+                        <span>WhatsApp queued</span>
                       </span>
                     ) : (
                       <button
@@ -523,7 +523,7 @@ export function SignAndBillModal({
                     ) : invWaStatus === "success" ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-fg border border-success-border/30">
                         <CheckCircle2 className="w-3.5 h-3.5 text-success-fg" />
-                        <span>WhatsApp Sent</span>
+                        <span>WhatsApp queued</span>
                       </span>
                     ) : (
                       <button
