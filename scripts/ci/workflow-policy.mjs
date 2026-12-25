@@ -50,9 +50,13 @@
  *   staging-readonly-secrets-ro (V2-04 04-06, ruling R-28, T-04-15) a job in Environment `staging-readonly` references
  *                               only secrets whose names end in `_RO` (the Environment's read-only credentials), so a
  *                               write credential never reaches the reviewer-free read-only Environment;
- *   staging-feature-v2-only     (04-06) every job in a `staging*` Environment has a job-level `if:` that starts with
- *                               `github.ref == 'refs/heads/feature/v2'` and adds only `&&` conditions (no top-level
- *                               `||` that could run it from another ref), on top of the Environments' branch rules;
+ *   staging-branch-only         (04-06; both branches since 2026-12-25) every job in a `staging*` Environment has a
+ *                               job-level `if:` that starts with exactly `(github.ref == 'refs/heads/main' || github.ref ==
+ *                               'refs/heads/feature/v2')` and adds only `&&` conditions (no top-level `||` that could
+ *                               run it from another ref), on top of the Environments' branch rules;
+ *   staging-active-branch       (2026-12-25) a job in the reviewed `staging` Environment (migrate, seed, re-check) also
+ *                               requires `github.ref_name == github.event.repository.default_branch`: while two branches
+ *                               may start it, only the default one changes staging, so no release is migrated twice;
  *   ops-report-read-only        (04-06, R-28) every job of `ops-report.yml` runs in Environment `staging-readonly`
  *                               (the report reads counts with the read-only role; never the reviewed `staging` one).
  *   environment-literal         (V2-04 04-07c, review C M-1) a job's `environment:` (scalar or `name:`) is a literal
@@ -68,7 +72,8 @@
  *   staging-exact-ref-step      (04-07c, review C L-3) GitHub expressions compare strings case-insensitively, so the
  *                               `if:` above also admits a branch `Feature/V2`. The first step of every job in a
  *                               `staging*` Environment is the case-sensitive shell check
- *                               `[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "…" >&2; exit 1; }` with no
+ *                               `[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] ||
+ *                               { echo "…" >&2; exit 1; }` with no
  *                               `if:`, `shell:`, `env:` or `continue-on-error:` of its own (it runs before any step that holds
  *                               a secret);
  *   workflow-run-pinned         (04-07c, review C L-2) a workflow triggered by `workflow_run` (which matches the
@@ -79,14 +84,14 @@
  *                               listing only `schedule` / `workflow_dispatch`, and no top-level `||`.
  *
  *
- * Environments plan C4 (PO decision 2026-12-21: feature/v2 auto-deploys staging; `main` is the production branch;
- * demo and production deploy from main, each started by hand behind a reviewer-gated Environment):
+ * Environments plan C4 (PO decisions 2026-12-21 and 2026-12-25: every merge into `main` updates staging only; demo and
+ * production deploy from main, each started by hand behind a reviewer-gated Environment):
  *   environment branch          every Environment belongs to one branch: `staging`, `staging-readonly`, `staging-backup`,
- *                               `ai-eval` and `demo-reset` to feature/v2 (rules `staging-feature-v2-only` and
+ *                               `ai-eval` and `demo-reset` to main or feature/v2 (rules `staging-branch-only` and
  *                               `staging-exact-ref-step` above); `production`, `production-readonly`, `demo` and
  *                               `demo-readonly` to main, with the same two checks against `refs/heads/main`
- *                               (`main-only`, `main-exact-ref-step`). So staging is never touched from main, and
- *                               production and demo never from feature/v2;
+ *                               (`main-only`, `main-exact-ref-step`). So production and demo never run from
+ *                               feature/v2;
  *   main-dispatch-only          a job in a main Environment requires `github.event_name == 'workflow_dispatch'` among the
  *                               top-level `&&` conjuncts of its `if:` (started by hand, never by a push or a schedule);
  *   demo-reset-scope            the reviewer-free `demo-reset` Environment is used only by `demo.yml`, only by a job whose
@@ -168,12 +173,19 @@ const READONLY_SECRET_NAME = /_RO$/;
 const ANY_SECRET = /secrets\.([A-Za-z0-9_]+)|secrets\[\s*['"]([A-Za-z0-9_]+)['"]\s*\]/gi;
 /** 04-06: the ops report workflow runs only in the read-only Environment. */
 const READONLY_ONLY_FILES = new Set(["ops-report.yml", "ops-report.yaml"]);
-/** 04-06: a staging job's `if:` must start with this conjunct (feature/v2 only). */
-const FEATURE_V2_GUARD = /^github\.ref\s*==\s*'refs\/heads\/feature\/v2'\s*(?:&&([\s\S]*))?$/;
+/**
+ * 04-06 + PO 2026-12-25: a staging job's `if:` must start with exactly this conjunct: main or feature/v2, in this order.
+ * Once feature/v2 is deleted, staging jobs use MAIN_GUARD and MAIN_EXACT_REF_STEP instead.
+ */
+const STAGING_REF_CONDITION = "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2')";
+const STAGING_GUARD = /^\(github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/feature\/v2'\)\s*(?:&&([\s\S]*))?$/;
+/** PO 2026-12-25: with two staging branches, only the default branch may use the reviewed `staging` Environment. */
+const STAGING_ENVIRONMENT = "staging";
+const ACTIVE_BRANCH_CONJUNCT = /^github\.ref_name == github\.event\.repository\.default_branch$/;
 /** 04-07c (M-1): the repository's GitHub Environments, the only names a job may use (lower case, literal). */
 // V2-12B 12B-04: `ai-eval` holds the PO's budget-capped eval key (ai-eval.yml only; PO action 12B-P3 creates it with the PO as reviewer).
 // C4 (environments plan, PO decision 2026-12-21): production and demo deploy from main; `demo-reset` (no reviewer) runs
-// the scheduled daily demo reset, which runs on the default branch (feature/v2) and checks out main.
+// the scheduled daily demo reset, which runs on the default branch and checks out main.
 const KNOWN_ENVIRONMENTS = new Set([
   "staging",
   "staging-readonly",
@@ -185,7 +197,7 @@ const KNOWN_ENVIRONMENTS = new Set([
   "demo-readonly",
   "demo-reset",
 ]);
-/** C4: the Environments whose jobs run from main only; every other Environment runs from feature/v2 only. */
+/** C4: the Environments whose jobs run from main only; every other Environment runs from main or feature/v2. */
 const MAIN_ENVIRONMENTS = new Set(["production", "production-readonly", "demo", "demo-readonly"]);
 /** C4: the family of each Environment (one family per workflow; secret names per family). */
 const ENVIRONMENT_FAMILY = new Map([
@@ -208,7 +220,7 @@ const SCHEDULE_CONJUNCT = /^github\.event_name\s*==\s*'schedule'$/;
 /** 04-07c (M-1): `secrets` read by a literal name only. */
 const LITERAL_SECRET_AT = /^secrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*'[A-Za-z_][A-Za-z0-9_]*'\s*\]|\[\s*"[A-Za-z_][A-Za-z0-9_]*"\s*\])/i;
 /** 04-07c (L-3): the case-sensitive ref check every staging job runs first. */
-const EXACT_REF_STEP = /^\[ "\$GITHUB_REF" = "refs\/heads\/feature\/v2" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/;
+const STAGING_EXACT_REF_STEP = /^\[ "\$GITHUB_REF" = "refs\/heads\/main" \] \|\| \[ "\$GITHUB_REF" = "refs\/heads\/feature\/v2" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/;
 /** 04-07c (L-2): the conjuncts a `workflow_run` job's `if:` must hold. */
 const WORKFLOW_RUN_CONJUNCTS = [
   { label: "github.event.workflow_run.path == '.github/workflows/<file>'", re: /^github\.event\.workflow_run\.path\s*==\s*'\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml'$/ },
@@ -308,15 +320,12 @@ export function mainGuardProblem(condition) {
   return undefined;
 }
 
-/** Problems with a staging job's `if:` (undefined = none): it must limit the job to feature/v2. */
-export function featureV2GuardProblem(condition) {
+/** Problems with a staging job's `if:` (undefined = none): it must limit the job to main or feature/v2. */
+export function stagingGuardProblem(condition) {
   if (condition === undefined || condition.trim() === "") return "has no job-level `if:`";
-  let expr = condition.trim();
-  const wrapped = /^\$\{\{([\s\S]*)\}\}$/.exec(expr);
-  if (wrapped) expr = wrapped[1].trim();
-  const m = FEATURE_V2_GUARD.exec(expr);
-  if (!m) return "has an `if:` that does not start with `github.ref == 'refs/heads/feature/v2'`";
-  if (m[1] !== undefined && hasTopLevelOr(m[1])) return "adds a top-level `||` after the feature/v2 check (it would also run from other refs)";
+  const m = STAGING_GUARD.exec(unwrapExpression(condition));
+  if (!m) return `has an \`if:\` that does not start with \`${STAGING_REF_CONDITION}\``;
+  if (m[1] !== undefined && hasTopLevelOr(m[1])) return "adds a top-level `||` after the branch check (it would also run from other refs)";
   return undefined;
 }
 
@@ -628,7 +637,7 @@ export function checkWorkflow(file, text) {
 
   if (isStaging) {
     for (const t of triggers.filter((t) => !STAGING_TRIGGERS.has(t))) {
-      fail(onLine, "staging-no-pr-trigger", `staging workflow triggers on \`${t}\`; staging runs only from feature/v2 (push, schedule, dispatch)`);
+      fail(onLine, "staging-no-pr-trigger", `staging workflow triggers on \`${t}\`; staging runs only from main or feature/v2 (push, schedule, dispatch)`);
     }
   }
   permissionProblems(permissions?.value, "the workflow", isStaging, permissions?.line ?? 0, fail);
@@ -669,7 +678,7 @@ export function checkWorkflow(file, text) {
     }
   }
 
-  // 04-06 (R-28, T-04-15): read-only Environment, read-only secrets; staging jobs from feature/v2 only; the ops report
+  // 04-06 (R-28, T-04-15): read-only Environment, read-only secrets; staging jobs from main or feature/v2; the ops report
   // in the read-only Environment only.
   scan.forEach((line, i) => {
     const job = jobs.find((j) => i >= j.start && i < j.end);
@@ -710,18 +719,21 @@ export function checkWorkflow(file, text) {
     fail(jobs.find((j) => j.environment)?.envLine ?? 0, "environment-family", `the workflow uses Environments of ${[...families].sort().join(" and ")}; one workflow serves one environment family`);
   }
   for (const job of jobs) {
-    // Every Environment job (a computed name is refused above and still checked here, against feature/v2).
+    // Every Environment job (a computed name is refused above and still checked here, as a staging job).
     if (!job.environment) continue;
     const onMain = MAIN_ENVIRONMENTS.has(job.environment);
     const ifEntry = entryOf(job.node, "if");
     const condition = ifEntry ? scalarOf(ifEntry.value) : undefined;
     const ifLine = ifEntry ? ifEntry.line : job.start;
-    const problem = onMain ? mainGuardProblem(condition) : featureV2GuardProblem(condition);
-    if (problem) fail(ifLine, onMain ? "main-only" : "staging-feature-v2-only", `${onMain ? "main" : "staging"} job \`${job.id}\` ${problem}`);
+    const problem = onMain ? mainGuardProblem(condition) : stagingGuardProblem(condition);
+    if (problem) fail(ifLine, onMain ? "main-only" : "staging-branch-only", `${onMain ? "main" : "staging"} job \`${job.id}\` ${problem}`);
     const conjuncts = condition === undefined ? [] : topLevelConjuncts(unwrapExpression(condition));
     // C4: production and demo are started by hand only; the reviewer-free demo reset only by its schedule.
     if (onMain && !conjuncts.some((c) => DISPATCH_CONJUNCT.test(c))) {
       fail(ifLine, "main-dispatch-only", `main job \`${job.id}\` must require \`github.event_name == 'workflow_dispatch'\` in its \`if:\` (production and demo are started by hand)`);
+    }
+    if (job.environment === STAGING_ENVIRONMENT && !conjuncts.some((c) => ACTIVE_BRANCH_CONJUNCT.test(c))) {
+      fail(ifLine, "staging-active-branch", `job \`${job.id}\` in Environment \`${STAGING_ENVIRONMENT}\` must require \`github.ref_name == github.event.repository.default_branch\` in its \`if:\` (one release is never migrated from both branches)`);
     }
     // 04-07c (L-3): the `if:` compares case-insensitively; the first step re-checks the ref case-sensitively.
     const stepsNode = entryOf(job.node, "steps")?.value;
@@ -729,13 +741,13 @@ export function checkWorkflow(file, text) {
     const firstRun = first ? scalarOf(entryOf(first.value, "run")?.value) : undefined;
     const extraKeys = first ? ["if", "shell", "continue-on-error", "uses", "env"].filter((k) => entryOf(first.value, k)) : [];
     const stepRule = onMain ? "main-exact-ref-step" : "staging-exact-ref-step";
-    const branch = onMain ? "main" : "feature/v2";
-    if (firstRun === undefined || !(onMain ? MAIN_EXACT_REF_STEP : EXACT_REF_STEP).test(firstRun.trim())) {
-      fail(first ? first.line : job.start, stepRule, `${onMain ? "main" : "staging"} job \`${job.id}\` must start with the step \`[ "$GITHUB_REF" = "refs/heads/${branch}" ] || { echo "wrong ref" >&2; exit 1; }\` (GitHub's \`==\` ignores case; bash \`=\` does not)`);
+    const refTest = onMain ? '[ "$GITHUB_REF" = "refs/heads/main" ]' : '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ]';
+    if (firstRun === undefined || !(onMain ? MAIN_EXACT_REF_STEP : STAGING_EXACT_REF_STEP).test(firstRun.trim())) {
+      fail(first ? first.line : job.start, stepRule, `${onMain ? "main" : "staging"} job \`${job.id}\` must start with the step \`${refTest} || { echo "wrong ref" >&2; exit 1; }\` (GitHub's \`==\` ignores case; bash \`=\` does not)`);
     } else if (extraKeys.length) {
       fail(first.line, stepRule, `the exact-ref step of ${onMain ? "main" : "staging"} job \`${job.id}\` sets \`${extraKeys.join("`, `")}\`; it must run unconditionally in the default shell`);
     }
-    // C4: which commit a privileged job runs. demo-reset checks out main (its schedule runs on feature/v2); every other
+    // C4: which commit a privileged job runs. demo-reset checks out main (its schedule runs on the default branch); every other
     // Environment job runs the commit its branch rule admitted (no `ref:`).
     const isReset = job.environment === DEMO_RESET_ENVIRONMENT;
     for (const step of stepsNode?.kind === "seq" ? stepsNode.items : []) {

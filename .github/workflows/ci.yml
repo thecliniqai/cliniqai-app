@@ -9,7 +9,7 @@
 # (scripts/ci/classify-changes.mjs): on a docs-only PR the heavy jobs are skipped and `test`, `e2e` and `build` pass with
 # "skipped: docs-only change"; static and security always run. Tiered (PO 2026-12-25): a normal PR runs `e2e-smoke`
 # instead of `e2e-shard`, `e2e-latency` and `zap`, and skips `test-db` when no database path changed; risky paths, the
-# `full-e2e` label, a PR into `main`, nightly.yml (workflow_call) and workflow_dispatch run every lane. A DRAFT with a risky
+# `full-e2e` label, the PR feature/v2 -> `main`, nightly.yml (workflow_call) and workflow_dispatch run every lane. A DRAFT with a risky
 # path runs the smoke lane and its `e2e` check stays red until the PR is marked ready, which runs the full lane once.
 #
 # Heavy jobs (a local Supabase stack) run on the runner named by the repository variable HEAVY_RUNNER (a managed 4 vCPU,
@@ -25,12 +25,12 @@
 name: CI
 
 on:
-  # All base branches, so stacked phase PRs (into v2/** branches, OA-2) and PRs into feature/v2 both run.
+  # All base branches, so stacked phase PRs (into v2/** branches, OA-2) and PRs into main both run.
   # `labeled`: the `full-e2e` label starts a full run.
   pull_request:
     types: [opened, synchronize, reopened, labeled, ready_for_review]
   # Tiered checks (PO 2026-12-25): no run on the push of a merge; nightly.yml calls this workflow on the branch head
-  # (every lane), and a release PR into `main` runs every lane.
+  # (every lane), and the PR from feature/v2 into `main` runs every lane.
   workflow_call:
   workflow_dispatch:
 
@@ -63,17 +63,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # the diff needs the PR base and the merge base
-      # Docs-only needs BOTH diffs to be docs-only: against the PR base, and against a freshly fetched origin/feature/v2
-      # (a PR's base can be switched to feature/v2 without a new run; review 2026-12-11). A fetch or git error is a full run.
+      # Docs-only needs BOTH diffs to be docs-only: against the PR base, and against the freshly fetched default
+      # branch (a PR's base can be switched to it without a new run; review 2026-12-11). A fetch or git error is a full run.
       - name: Classify the change (docs-only or full run)
         id: classify
         run: >-
-          node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch feature/v2
-          --base-ref "$BASE_REF" --full-label "$FULL_LABEL" --draft "$DRAFT"
+          node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch "$DEFAULT_BRANCH"
+          --base-ref "$BASE_REF" --head-ref "$HEAD_REF" --full-label "$FULL_LABEL" --draft "$DRAFT"
           --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-e2e') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -90,10 +92,13 @@ jobs:
       - name: No env files besides the template and the local-stack test defaults
         run: node scripts/ci/assert-no-env-files.mjs
       # V2-03 03-03 (B2, R-4): applied migrations are immutable; new ones continue the zero-padded sequence.
-      # 03-13b: `--base auto` = the PR base, or on a push the commit before the push (so a push to feature/v2 is
-      # checked too); `--against` fails when a new migration's number is taken on (or not above) feature/v2.
-      - name: Migration immutability (vs the PR base or the pre-push commit; no number collision with feature/v2)
-        run: node scripts/ci/migration-immutability.mjs --base auto --against origin/feature/v2
+      # 03-13b: `--base auto` = the PR base, or on a push the commit before the push (so a push is
+      # checked too); `--against` fails when a new migration's number is taken on (or not above) the default branch. A
+      # schedule event carries no repository data, but it runs on the default branch itself.
+      - name: Migration immutability (vs the PR base or the pre-push commit; no number collision with the default branch)
+        run: node scripts/ci/migration-immutability.mjs --base auto --against "origin/$DEFAULT_BRANCH"
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc

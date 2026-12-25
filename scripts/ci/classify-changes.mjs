@@ -18,15 +18,15 @@
  *   - any `*.md` file (CLAUDE.md, README.md, …) that is not under a code or tooling directory (CODE_DIRS below: a `.md` under
  *     app/, features/, lib/, components/, supabase/, tests/, scripts/, .github/ and the other listed trees is NOT docs-only).
  *
- * Base switch (review 2026-12-11): a PR's base can be edited (B → feature/v2) without a new run, so a docs-only verdict
- * against B alone would let B's untested code merge. With `--against-branch feature/v2` the classifier fetches that
- * branch and requires the diff from merge-base(origin/feature/v2, HEAD) to HEAD to be docs-only too; a fetch or git
+ * Base switch (review 2026-12-11): a PR's base can be edited (B → the default branch) without a new run, so a docs-only verdict
+ * against B alone would let B's untested code merge. With `--against-branch <default branch>` the classifier fetches that
+ * branch and requires the diff from merge-base(origin/<default branch>, HEAD) to HEAD to be docs-only too; a fetch or git
  * error is a full run. SECURITY-SENSITIVE: changes to this file get the adversarial review (TEST_STRATEGY §8).
  *
  * Usage: node scripts/ci/classify-changes.mjs --event <name> [--base <sha>] [--against-branch <branch>] [--output <file>]
  *        [--summary <file>]
  *        node scripts/ci/classify-changes.mjs --paths <file>     (one path per line; prints the verdict, for local checks)
- *        [--base-ref <branch>] [--full-label true|false] [--draft true|false]
+ *        [--base-ref <branch>] [--head-ref <branch>] [--full-label true|false] [--draft true|false]
  * Writes `docs_only=true|false`, `e2e_lane=smoke|full` and `db_job=true|false` to `--output` (GITHUB_OUTPUT). Exit 0 always for a verdict; 2 = usage error.
  */
 import { execFileSync } from "node:child_process";
@@ -73,7 +73,7 @@ export const DOC_EXTENSIONS = new Set([".md", ".png", ".jpg", ".jpeg", ".gif", "
 
 /**
  * Tiered PR checks (PO 2026-12-25): a pull request runs the smoke browser lane unless one of these paths changes; then
- * it runs the full lane, as does the `full-e2e` label, a PR into `main`, and every event that is not a pull request
+ * it runs the full lane, as does the `full-e2e` label, the PR from `feature/v2` into `main`, and every event that is not a pull request
  * (the nightly run). Sign-in, sessions, permissions, tenancy, billing, platform admin, privacy, schema, the shared
  * shell, dependencies, and the test and CI machinery itself.
  */
@@ -97,6 +97,9 @@ export const FULL_E2E_PATHS = [
   /^(zap|scripts\/security)\//,
 ];
 
+/** Until it is deleted (PO 2026-12-25): a pull request from this branch into `main` is a whole release and runs every lane. */
+export const RELEASE_HEAD = "feature/v2";
+
 /** The database job (pgTAP, types, drift, lints, canary) runs when one of these changes, and always outside a PR. */
 export const DB_PATHS = [
   /^supabase\//,
@@ -114,14 +117,16 @@ export const DB_PATHS = [
 /**
  * Which lanes a run needs. While a pull request is a DRAFT, a full-lane change runs the smoke lane and reports `pending`:
  * the `e2e` gate then fails, so the full lane runs once, when the pull request is marked ready, and never goes missing.
- * Fail-closed: an unknown or empty diff, or any event but a pull request, runs everything.
- * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, label?: boolean, baseRef?: string, draft?: boolean }} input
+ * Fail-closed: an unknown or empty diff, a pull request into `main` whose head branch is not known, or any event but a
+ * pull request, runs everything.
+ * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, label?: boolean, baseRef?: string, headRef?: string, draft?: boolean }} input
  * @returns {{ e2e: "smoke" | "full", db: boolean, pending: boolean, reason: string }}
  */
-export function lanes({ event, paths, againstPaths, label = false, baseRef = "", draft = false }) {
+export function lanes({ event, paths, againstPaths, label = false, baseRef = "", headRef = "", draft = false }) {
   const full = (reason) => ({ e2e: /** @type {const} */ ("full"), db: true, pending: false, reason });
   if (event !== "pull_request") return full(`event \`${event}\` runs every lane`);
-  if (baseRef === "main") return full("a pull request into `main` runs every lane");
+  if (baseRef === "main" && headRef === "") return full("the head branch of a pull request into `main` is not known: every lane");
+  if (baseRef === "main" && headRef === RELEASE_HEAD) return full(`the pull request from \`${RELEASE_HEAD}\` into \`main\` runs every lane`);
   if (!Array.isArray(paths) || paths.length === 0) return full("the changed files are not known: every lane");
   if (againstPaths === null) return full("the diff against the protected branch is not known: every lane");
   const all = [...new Set([...paths, ...(againstPaths ?? [])])];
@@ -132,7 +137,7 @@ export function lanes({ event, paths, againstPaths, label = false, baseRef = "",
     if (draft) return { e2e: "smoke", db, pending: true, reason: `${why}; draft: the full lane runs when the pull request is marked ready` };
     return { e2e: "full", db, pending: false, reason: why };
   }
-  return { e2e: "smoke", db, pending: false, reason: "no full-lane path changed: smoke journeys (the full lane runs nightly and before a release)" };
+  return { e2e: "smoke", db, pending: false, reason: "no full-lane path changed: smoke journeys (the full lane runs nightly)" };
 }
 
 function extensionOf(path) {
@@ -225,11 +230,12 @@ function main() {
   let lane;
   const label = arg("--full-label") === "true";
   const baseRef = arg("--base-ref") ?? "";
+  const headRef = arg("--head-ref") ?? "";
   const draft = arg("--draft") === "true";
   if (pathsFile !== undefined) {
     const paths = readFileSync(pathsFile, "utf8").split("\n").map((l) => l.trim()).filter((l) => l !== "");
     verdict = classify({ event: "pull_request", paths });
-    lane = lanes({ event: "pull_request", paths, label, baseRef, draft });
+    lane = lanes({ event: "pull_request", paths, label, baseRef, headRef, draft });
   } else {
     const event = arg("--event");
     if (!event) {
@@ -244,7 +250,7 @@ function main() {
       ...(against !== undefined ? { againstPaths: isPr ? pathsAgainstBranch(against) : [], againstLabel: `origin/${against}` } : {}),
     };
     verdict = classify(input);
-    lane = lanes({ ...input, label, baseRef, draft });
+    lane = lanes({ ...input, label, baseRef, headRef, draft });
   }
 
   const lines = [

@@ -1,6 +1,6 @@
 # Demo reset alert (environments plan C6/F). Same pattern as backup-alert.yml.
 #
-# When a scheduled run of demo.yml ("Demo") on feature/v2 (the daily 06:00 IST reset, or its size check at 70 % of the
+# When a scheduled run of demo.yml ("Demo") on main or feature/v2 (the daily 06:00 IST reset, or its size check at 70 % of the
 # Free plan) ends in anything but success, opens the bot's "Demo reset failing" issue or comments on it with the run
 # link; GitHub emails the issue to watchers (the PO's ops inbox). Demo has email off, so this is the only alert path.
 # demo.yml keeps a read-only token; this separate workflow holds the one write scope it needs (`issues: write`), no
@@ -8,7 +8,7 @@
 # and conclusion. Dispatched runs (from main, watched by the PO who started them) raise no issue.
 #
 # `workflow_run` matches the triggering workflow by its `name:`, which any workflow can copy, so the job also requires
-# this repository's `.github/workflows/demo.yml`, on feature/v2, from a schedule (workflow-policy `workflow-run-pinned`),
+# this repository's `.github/workflows/demo.yml`, on main or feature/v2, from a schedule (workflow-policy `workflow-run-pinned`),
 # and the step re-checks path, branch, repository and event case-sensitively.
 name: Demo reset alert
 
@@ -27,7 +27,7 @@ jobs:
       ${{ github.event.workflow_run.path == '.github/workflows/demo.yml'
       && github.event.workflow_run.head_repository.full_name == github.repository
       && contains(fromJSON('["schedule"]'), github.event.workflow_run.event)
-      && github.event.workflow_run.head_branch == 'feature/v2'
+      && (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.head_branch == 'feature/v2')
       && github.event.workflow_run.conclusion != 'success'
       && github.event.workflow_run.conclusion != 'skipped'
       && github.event.workflow_run.conclusion != 'cancelled' }}
@@ -53,9 +53,9 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Open or update the Demo reset failing issue
         run: |
-          # Case-sensitive re-check of the job's `if:`: only this repository's demo.yml, scheduled, on feature/v2.
-          if [ "$WF_PATH" != ".github/workflows/demo.yml" ] || [ "$HEAD_BRANCH" != "feature/v2" ] || [ "$HEAD_REPO" != "$GH_REPO" ]; then
-            echo "not a feature/v2 run of this repository's demo.yml" >&2
+          # Case-sensitive re-check of the job's `if:`: only this repository's demo.yml, scheduled, on main or feature/v2.
+          if [ "$WF_PATH" != ".github/workflows/demo.yml" ] || { [ "$HEAD_BRANCH" != "main" ] && [ "$HEAD_BRANCH" != "feature/v2" ]; } || [ "$HEAD_REPO" != "$GH_REPO" ]; then
+            echo "not a main or feature/v2 run of this repository's demo.yml" >&2
             exit 1
           fi
           case "$RUN_EVENT" in

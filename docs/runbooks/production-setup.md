@@ -31,7 +31,8 @@ differences in `docs/runbooks/demo.md` §6.
 | `production-readonly` | no reviewer; deployment branches: **`main` only** | `PRODUCTION_DB_URL_RO` (user `clinicos_drift_ro.<ref>`; after the first run, `production-migrate.md` §4) | none |
 
 Branch rules for `main` (Settings → Rules): require a pull request, block force pushes and deletion, only you can merge.
-Keep `feature/v2` as the repository's **default branch**: the demo's daily reset is scheduled there (`demo.md` §7).
+The repository's **default branch** is `main` (`feature/v2` until `staging.md` §14 is done): the schedules, the demo's
+daily reset among them, run there (`demo.md` §7).
 
 ## 3. Vercel project
 

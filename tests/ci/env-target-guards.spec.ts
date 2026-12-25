@@ -1,8 +1,8 @@
 /**
- * Environments plan C3 (PO decision 2026-12-21: feature/v2 -> staging; main -> demo and production): the generalised
+ * Environments plan C3 (PO decisions 2026-12-21 and 2026-12-25: main or feature/v2 -> staging; main -> demo and production): the generalised
  * target guard and migration plan refuse a target that is another environment's project, and on a GitHub runner a job
- * whose branch belongs to another environment (staging never from main, production and demo never from feature/v2; the
- * scheduled demo reset may only check or mask a URL from feature/v2, never print one for a migration). Synthetic refs and
+ * whose branch belongs to another environment (production and demo never from feature/v2 or a schedule; the
+ * scheduled demo reset may only check or mask a URL, never print one for a migration). Synthetic refs and
  * passwords only; no connection is made (psql is a fake).
  */
 import { spawnSync } from "node:child_process";
@@ -33,6 +33,7 @@ function guard(args: string[], env: Record<string, string | undefined>) {
 describe("target-guard: one guard, three environments", () => {
   it.each([
     ["staging", "STAGING_DB_URL", STAGING, FEATURE],
+    ["staging", "STAGING_DB_URL", STAGING, MAIN],
     ["production", "PRODUCTION_DB_URL", PRODUCTION, MAIN],
     ["demo", "DEMO_DB_URL", DEMO, MAIN],
   ])("%s accepts its own project from its own branch and prints the password-free URL", (env, urlVar, ref, gitRef) => {
@@ -49,7 +50,8 @@ describe("target-guard: one guard, three environments", () => {
   });
 
   it.each([
-    ["staging", "STAGING_DB_URL", STAGING, MAIN],
+    ["staging", "STAGING_DB_URL", STAGING, "refs/heads/v2/some-branch"],
+    ["staging", "STAGING_DB_URL", STAGING, "refs/heads/Feature/V2"],
     ["production", "PRODUCTION_DB_URL", PRODUCTION, FEATURE],
     ["demo", "DEMO_DB_URL", DEMO, FEATURE],
     ["production", "PRODUCTION_DB_URL", PRODUCTION, "refs/heads/Main"],
@@ -65,13 +67,13 @@ describe("target-guard: one guard, three environments", () => {
       });
       expect(r.status, mode.join(" ")).toBe(1);
       expect(r.stdout.replace(/^::add-mask::.*\n/gm, "")).toBe("");
-      expect(r.stderr).toContain(`${env} jobs run from ${env === "staging" ? FEATURE : MAIN} only`);
+      expect(r.stderr).toContain(`${env} jobs run from ${env === "staging" ? `${MAIN} or ${FEATURE}` : MAIN} only`);
       expect(r.stderr).not.toContain(PW);
     }
   });
 
-  it("the scheduled demo reset (feature/v2, schedule) may check or mask the demo URL but never print it for a CLI", () => {
-    const base = { ...REFS, GITHUB_ACTIONS: "true", GITHUB_REF: FEATURE, DEMO_DB_URL_RO: pooler("clinicos_drift_ro", DEMO) };
+  it.each([MAIN, FEATURE])("the scheduled demo reset (default branch %s) may check or mask the demo URL but never print it for a CLI", (gitRef) => {
+    const base = { ...REFS, GITHUB_ACTIONS: "true", GITHUB_REF: gitRef, DEMO_DB_URL_RO: pooler("clinicos_drift_ro", DEMO) };
     expect(guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", "--mask"], { ...base, GITHUB_EVENT_NAME: "schedule" }).status).toBe(0);
     for (const mode of [["--print-pgpassword"], ["--print-db-url", "--no-password"]]) {
       const r = guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", ...mode], { ...base, GITHUB_EVENT_NAME: "schedule" });
@@ -79,9 +81,11 @@ describe("target-guard: one guard, three environments", () => {
       expect(r.stdout).toBe("");
     }
     // A dispatched run from feature/v2 is not the schedule: refused even for --mask.
-    expect(guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", "--mask"], { ...base, GITHUB_EVENT_NAME: "workflow_dispatch" }).status).toBe(1);
+    expect(guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", "--mask"], { ...base, GITHUB_REF: FEATURE, GITHUB_EVENT_NAME: "workflow_dispatch" }).status).toBe(1);
     // The schedule exception is demo's alone.
-    expect(gitRefProblem("production", { GITHUB_ACTIONS: "true", GITHUB_REF: FEATURE, GITHUB_EVENT_NAME: "schedule" })).toMatch(/production jobs run from refs\/heads\/main only/);
+    expect(gitRefProblem("production", { GITHUB_ACTIONS: "true", GITHUB_REF: gitRef, GITHUB_EVENT_NAME: "schedule" })).toMatch(
+      gitRef === MAIN ? /production jobs are started by hand, never by a schedule/ : /production jobs run from refs\/heads\/main only/,
+    );
   });
 
   it.each([

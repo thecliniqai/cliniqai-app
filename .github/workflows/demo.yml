@@ -8,13 +8,13 @@
 #   reset           rebuild the demo clinics for today, on demand (approved), then the size check;
 #   reference-data  load the medicine catalogue and OPD diagnoses.
 # Every day at 06:00 IST the schedule resets the demo without a reviewer in Environment `demo-reset`. Schedules run on
-# the default branch (feature/v2), so that job checks out `main`: the reset runs main's code against demo's (main)
-# schema, never newer feature/v2 code. It runs only while the repository variable DEMO_RESET_ENABLED is `true` (set it
+# the default branch (feature/v2, then main), so that job checks out `main` and then the commit demo is running (its
+# /api/health `release`): every merge lands on main, and code newer than demo's schema must not rebuild demo. It runs only while the repository variable DEMO_RESET_ENABLED is `true` (set it
 # after the first seed). A failed scheduled run opens the "Demo reset failing" issue (demo-alert.yml).
 #
 # Rules for this file (scripts/ci/workflow-policy.mjs, `static` job): main jobs start by hand only, begin with the
 # case-sensitive main check and run in `demo` (required reviewer = the PO, branch main) or `demo-readonly` (no
-# reviewer, `_RO` secrets only); the schedule job runs in `demo-reset` (no reviewer, branch feature/v2, checkout
+# reviewer, `_RO` secrets only); the schedule job runs in `demo-reset` (no reviewer, branch main or feature/v2, checkout
 # `ref: refs/heads/main`, no write database URL). DEMO_* secrets only, each in the one step that needs it; read-only token; no
 # cache; `npm ci --ignore-scripts`; SHA-pinned actions; no `${{ }}` in `run:`. Every database URL passes
 # scripts/staging/target-guard.mjs `--env demo` (the demo project, not staging's or production's ref).
@@ -234,23 +234,36 @@ jobs:
         run: npx tsx scripts/reference-data.ts --env demo
 
   # The daily reset: no reviewer (a schedule cannot wait for a click), so Environment `demo-reset` holds only the demo
-  # secret key, the password secret and the read-only URL. It runs main's code (checkout ref: main). seed-demo.ts refuses
+  # secret key, the password secret and the read-only URL. It runs the release demo is on (a commit of main). seed-demo.ts refuses
   # a database without demo clinics (no --first-run here), so it can never seed a fresh or a foreign project.
   scheduled-reset:
     name: scheduled-reset
-    if: ${{ github.ref == 'refs/heads/feature/v2' && github.event_name == 'schedule' && vars.DEMO_RESET_ENABLED == 'true' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') && github.event_name == 'schedule' && vars.DEMO_RESET_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     # The full seed bills ~6,000 history visits on the smallest compute: about an hour (30 min cut run 50838783616).
     timeout-minutes: 120
     environment: demo-reset
     steps:
       # Schedules run on the default branch; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2 schedule, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: the scheduled demo reset runs on the default branch only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2 schedule, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: the scheduled demo reset runs on the default branch only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: refs/heads/main
+          fetch-depth: 0
+      # Demo changes only when the PO migrates and promotes it, while main moves with every merge. The reset deletes and
+      # rebuilds the clinics, so it must use the code demo's schema fits: the promoted release, proven to be on main.
+      - name: Use the release demo is running
+        env:
+          DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}
+        run: |
+          case "$DEMO_ORIGIN" in https://*) ;; *) echo "DEMO_ORIGIN is not set to an https origin in Environment demo-reset" >&2; exit 1 ;; esac
+          release="$(curl --fail --silent --show-error --max-time 30 --retry 3 "$DEMO_ORIGIN/api/health" | jq -r '.release // ""')"
+          [[ "$release" =~ ^[0-9a-f]{40}$ ]] || { echo "demo /api/health gave no release commit" >&2; exit 1; }
+          git merge-base --is-ancestor "$release" HEAD || { echo "the demo release is not a commit of main" >&2; exit 1; }
+          git checkout --quiet --detach "$release"
+          echo "resetting demo with its own release $release"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc

@@ -1,12 +1,11 @@
 # V2-12A 12A-01 (P1-19): weekly npm updates, minor and patch grouped into one PR, each major on its own PR;
-# GitHub Actions monthly. PRs target feature/v2 (the v2 integration branch); every PR runs the full CI.
+# GitHub Actions monthly. PRs target the default branch (no `target-branch`); every PR runs the full CI.
 # V2-14 SEC-14-018: a cooldown, so a release is only proposed once it has been public for a few days (a hijacked
 # publish is usually caught and yanked within hours). Security updates are not delayed by it.
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    target-branch: "feature/v2"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -23,7 +22,6 @@ updates:
     labels: ["dependencies"]
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "feature/v2"
     schedule:
       interval: "monthly"
     cooldown:

@@ -1,26 +1,30 @@
 # Runbook: production migrations and releases
 
-Environments plan C5; PO decisions of 2026-12-21. The PO does every step here. Agents never dispatch `production.yml`,
+Environments plan C5; PO decisions of 2026-12-21 and 2026-12-25. The PO does every step here. Agents never dispatch `production.yml`,
 never approve it, and never touch the production project.
 
 ## 1. The release model
 
-| Branch | Deploys | How |
-|---|---|---|
-| `feature/v2` | staging | automatically on every merge (Vercel `clinicos-staging`; `staging.yml` migrates after your approval) |
-| `main` | production and demo | a PR `feature/v2` → `main` that you merge; then you start `production.yml` / `demo.yml` by hand |
+One long-lived branch, `main` (`docs/runbooks/staging.md` §14 has the move from `feature/v2`):
 
-`main` changes only through a PR from `feature/v2` that you merge (never a direct push, never a force-push; the v1
-baseline stays at tag `v1.0-mvp-baseline`). The Vercel project `clinicos-production` has production branch `main` and
+| Environment | Changes |
+|---|---|
+| staging | on every merge into `main` (Vercel `clinicos-staging`; `staging.yml` migrates after your approval) |
+| production and demo | only when you start `production.yml` / `demo.yml` from `main` by hand and promote that commit's build |
+
+`main` changes only through a PR (never a direct push, never a force-push; the v1 baseline stays at tag
+`v1.0-mvp-baseline`). The Vercel project `clinicos-production` has production branch `main` and
 **auto-assign of the custom domain off**: a merge builds the new version, but `app.thecliniqai.com` keeps serving the
 old build until you promote the new one, after the migration (§3). Migrations first, then the app.
 
 ## 2. Before a release
 
-1. Staging has run the release: the merge commit on `feature/v2` is green in CI and `staging.yml` migrated it.
+1. Staging has run the release: `/api/health` on staging reports the commit you release and `staging.yml` migrated it. The
+   workflow always takes the newest commit of `main`, so merge nothing more until the release is done.
 2. Every migration in the release follows expand → migrate → contract (`docs/runbooks/staging.md` §6). A contract
    migration (drop or rename) ships only in a release after the one that stopped using the object.
-3. Open the PR `feature/v2` → `main`, check its file list, merge it.
+3. The last **Nightly** run on that commit is green: a normal PR runs the smoke lane, so Nightly (or Actions → CI → Run
+   workflow → `main`) is the full check of a release. There is no release PR any more.
 
 ## 3. Run the migration
 

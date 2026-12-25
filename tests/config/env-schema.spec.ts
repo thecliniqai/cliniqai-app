@@ -986,11 +986,13 @@ describe("env schema: deploy tiers only in a Vercel production deployment (03-13
     expect(parseEnv(profile).VERCEL_ENV).toBeUndefined();
   });
 
-  it("staging refuses any branch but feature/v2; production accepts main (C2 binds it there)", () => {
-    expect(issuesOf({ ...STAGING, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "LEAK-attacker-branch" })).toEqual([
-      "VERCEL_GIT_COMMIT_REF: must be feature/v2 when APP_ENV=staging (staging deploys only that branch)",
-    ]);
-    expect(parseEnv({ ...STAGING, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "feature/v2" }).APP_ENV).toBe("staging");
+  it("staging accepts exactly main and feature/v2; production accepts main (C2 binds it there)", () => {
+    for (const ref of ["LEAK-attacker-branch", "Main", "feature/V2", "main ", "refs/heads/main", "v2/main", "feature/v2-x"]) {
+      expect(issuesOf({ ...STAGING, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: ref }), ref).toEqual(["VERCEL_GIT_COMMIT_REF: must be main or feature/v2 when APP_ENV=staging (staging deploys no other branch)"]);
+    }
+    for (const ref of ["main", "feature/v2"]) {
+      expect(parseEnv({ ...STAGING, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: ref }).APP_ENV, ref).toBe("staging");
+    }
     expect(parseEnv({ ...PRODUCTION, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" }).APP_ENV).toBe("production");
   });
 
@@ -1379,15 +1381,12 @@ describe("env schema: the demo deployment (C1) and the production branch pin (C2
     expectRejected({ ...DEMO, SUPABASE_SECRET_KEY: undefined }, "SUPABASE_SECRET_KEY");
   });
 
-  it("demo deploys only main; staging keeps feature/v2", () => {
+  it("demo deploys only main, never the second staging branch", () => {
     for (const ref of ["feature/v2", "LEAK-other-branch"]) {
       expect(issuesOf({ ...DEMO, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: ref })).toEqual([
         "VERCEL_GIT_COMMIT_REF: must be main when APP_ENV=demo (demo deploys only that branch)",
       ]);
     }
-    expect(issuesOf({ ...STAGING, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" })).toEqual([
-      "VERCEL_GIT_COMMIT_REF: must be feature/v2 when APP_ENV=staging (staging deploys only that branch)",
-    ]);
   });
 
   it("production deploys only main (C2)", () => {

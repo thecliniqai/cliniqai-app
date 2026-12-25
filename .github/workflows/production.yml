@@ -1,7 +1,7 @@
 # Production lane (environments plan C5; PO decisions 2026-12-21). Runbook: docs/runbooks/production-migrate.md.
 #
-# Release model: feature/v2 auto-deploys staging; `main` is the production branch. A release reaches main only through a
-# PR from feature/v2 that the PO merges. The Vercel production project builds main, but its custom domain is assigned by
+# Release model (PO 2026-12-25): every merge into `main` updates staging only; production runs whatever commit of `main` the
+# PO starts here. The Vercel production project builds main, but its custom domain is assigned by
 # hand (auto-assign off): the PO starts this workflow from main (Actions > Production > Run workflow), reads the `plan`
 # job's list, approves Environment `production`, and `migrate` applies the migrations and then waits until the PO has
 # promoted the build of this commit and `/api/ready` reports the schema current. Migration first, then the app.

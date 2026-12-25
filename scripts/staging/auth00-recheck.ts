@@ -11,7 +11,7 @@
  *
  * `--target staging` runs ONLY inside `.github/workflows/staging.yml` job `auth00-recheck` (Environment `staging`,
  * the PO approves each run; agents never run or dispatch it, R-9). It refuses (exit 1, before any request) unless:
- *   - `GITHUB_ACTIONS=true` and `GITHUB_REF=refs/heads/feature/v2`, and `APP_ENV=staging`;
+ *   - `GITHUB_ACTIONS=true` and `GITHUB_REF` is `refs/heads/main` or `refs/heads/feature/v2`, and `APP_ENV=staging`;
  *   - `STAGING_SUPABASE_URL` is `https://<SUPABASE_PROJECT_REF_STAGING>.supabase.co` and `STAGING_DB_URL` is that
  *     project's database (scripts/staging/target-guard.mjs);
  *   - `STAGING_SECRET_KEY` is an `sb_secret_…` key and `STAGING_PUBLISHABLE_KEY` an `sb_publishable_…` key;
@@ -37,7 +37,7 @@ import {
   type RecheckConfig,
   type Target,
 } from "./auth00-recheck-lib";
-import { REF_VAR, stagingTargetProblems } from "./target-guard.mjs";
+import { ENV_GIT_REFS, REF_VAR, stagingTargetProblems } from "./target-guard.mjs";
 
 const TAG = "[auth00-recheck]";
 const ROOT = path.resolve(__dirname, "../..");
@@ -52,7 +52,7 @@ const RETENTION_TEXT = /^[A-Za-z0-9 .,:()_-]{1,60}$/;
 export function stagingRecheckProblems(env: Env): string[] {
   const problems: string[] = [];
   if (env.GITHUB_ACTIONS !== "true") problems.push("runs only in GitHub Actions (staging.yml job auth00-recheck)");
-  if (env.GITHUB_REF !== "refs/heads/feature/v2") problems.push("GITHUB_REF must be refs/heads/feature/v2");
+  if (!(ENV_GIT_REFS.staging as readonly string[]).includes(env.GITHUB_REF ?? "")) problems.push(`GITHUB_REF must be ${ENV_GIT_REFS.staging.join(" or ")}`);
   if (env.APP_ENV !== "staging") problems.push('APP_ENV must be "staging"');
   for (const p of stagingTargetProblems({ url: env.STAGING_SUPABASE_URL, ref: env[REF_VAR], kind: "api" })) {
     problems.push(`STAGING_SUPABASE_URL: ${p}`);
