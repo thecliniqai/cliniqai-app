@@ -170,9 +170,11 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
     fs.copyFileSync(path.join(workDir, ".lighthouseci/assertion-results.json"), path.join(OUT_DIR, "assertion-results.json"));
     await testInfo.attach("lhci-assert.txt", { body: assertOutput, contentType: "text/plain" });
   } finally {
-    // The Chromium profiles hold the session cookies, and .lighthouseci/ holds the unscrubbed results.
-    fs.rmSync(workDir, { recursive: true, force: true });
+    // The scrub first: OUT_DIR is what gets published, and a failed delete below must not skip it.
     if (fs.existsSync(OUT_DIR)) scrubReportDir(OUT_DIR, secrets);
+    // The Chromium profiles hold the session cookies, and .lighthouseci/ holds the unscrubbed results. Retried: Chromium's
+    // helper processes can still write into the profile for a moment after the browser is gone.
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   // No session value survives anywhere in the published output.

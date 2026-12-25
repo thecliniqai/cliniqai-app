@@ -26,6 +26,14 @@ if (!summaryArg) {
   console.error("usage: latency-ceilings.mjs <summary.json> [--write] [--allow-raise] [--only <row,row> [--reason <text>]]");
   process.exit(2);
 }
+if (args.includes("--reason") && (!only || !reason?.trim() || reason.startsWith("--"))) {
+  console.error('latency-ceilings: --reason needs a text (and --only): why the ceiling rose, e.g. --reason "+1 call: ..."');
+  process.exit(2);
+}
+if (args.includes("--only") && (!only?.[0] || only[0].startsWith("--"))) {
+  console.error("latency-ceilings: --only needs row ids");
+  process.exit(2);
+}
 const write = args.includes("--write");
 const allowRaise = args.includes("--allow-raise");
 const target = path.join(root, "tests/e2e/perf/latency-ceilings.json");
@@ -50,7 +58,7 @@ for (const row of summary.rows) {
   const maxDepth = Math.max(...row.samples.map((s) => s.depth ?? 0));
   const before = current.rows[row.id];
   const rises = Boolean(before) && (maxCalls > before.maxCalls || maxDepth > before.maxDepth);
-  if (rises && !allowRaise && !(only && reason)) {
+  if (rises && (only ? !reason : !allowRaise)) {
     problems.push(`${row.id}: calls ${before.maxCalls} -> ${maxCalls}, depth ${before.maxDepth} -> ${maxDepth} (a raise)`);
     continue;
   }
