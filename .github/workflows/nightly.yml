@@ -1,5 +1,7 @@
 # Nightly lane (V2-02 plan 02-01 step 7; TEST_STRATEGY §8; PWA_STRATEGY §9.1). Schedules run only from the default
 # branch, so this fires once the default branch is feature/v2 (ruling RL-3, applied by the orchestrator).
+# Jobs that start a local Supabase stack run on the repository variable HEAVY_RUNNER, or on ubuntu-24.04 when it is unset
+# (as in ci.yml; workflow-policy.mjs `managed-runner-scope`).
 # Same rules as ci.yml: no secrets, read-only token (issues: write only on the reporter job), SHA-pinned actions.
 name: Nightly
 
@@ -26,10 +28,41 @@ env:
   CI: "true"
 
 jobs:
+  # Cost (PO 2026-12-25): a scheduled night on a commit that already has a green scheduled nightly runs only the two cheap
+  # jobs whose answer changes without a commit (audit-full, staging-migrate-stall); the rest is skipped, which is neither a
+  # failure nor a comment on the issue. Fails open: every other job runs unless `skip` is exactly `true`, also when this job
+  # itself fails. A run started by hand always runs everything.
+  already-green:
+    name: already-green
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EVENT: ${{ github.event_name }}
+      HEAD_SHA: ${{ github.sha }}
+      RUN_ID: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/nightly-already-green.mjs
+          sparse-checkout-cone-mode: false
+      - name: Does this commit already have a green scheduled nightly?
+        id: check
+        run: node scripts/ci/nightly-already-green.mjs
+
   # Tiered PR checks (PO 2026-12-25): every CI lane on the branch head (the PR runs only the smoke browser lane).
   ci-full:
     name: ci-full
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
     uses: ./.github/workflows/ci.yml
 
   # Full device matrix (02-03a, `e2e:nightly`: smoke + @golden on the PWA_STRATEGY §9.1 nightly projects). One runner needed
@@ -37,8 +70,9 @@ jobs:
   # like ci.yml's e2e-shard: six runners, each with its own stack and build; `e2e-nightly` merges the reports and is the verdict.
   e2e-nightly-shard:
     name: e2e-nightly-shard ${{ matrix.shard }}/6
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -83,9 +117,10 @@ jobs:
 
   e2e-nightly:
     name: e2e-nightly
-    needs: e2e-nightly-shard
-    if: ${{ !cancelled() && (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: [already-green, e2e-nightly-shard]
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    # Same runner as the shards: the blob reports hold absolute paths, and the checkout path differs between providers.
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,7 +163,7 @@ jobs:
   m0-baseline:
     name: m0-baseline
     if: ${{ inputs.lane == 'm0-baseline' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -182,8 +217,9 @@ jobs:
   # repository and its artifacts are public). Fails only on a tool error, never on a score; V2-15 makes it blocking.
   lhci:
     name: lhci
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,8 +268,9 @@ jobs:
   # a rise over the baseline ceilings; milliseconds (medians of 5) go to the job summary and to the artifact, never blocking.
   latency:
     name: latency
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 80 # measured 51 (75 rows, a warm-up and five samples each at 300 ms per call); grows with every row
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -277,8 +314,9 @@ jobs:
   # their label file. The set is synthetic (the run's seed) and carries no session material: uploaded as an artifact.
   design:
     name: design
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -328,8 +366,9 @@ jobs:
   # lane (two builds); nightly catches a regression of the build-stamped worker and the per-build shell cache.
   sw-update:
     name: sw-update
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -371,8 +410,9 @@ jobs:
   # `zap` job in ci.yml stays the signed-out baseline (report in the PR lane; not a required check).
   zap-auth:
     name: zap-auth
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -448,8 +488,9 @@ jobs:
   # data only on a GitHub runner (PO-23(h)); no secret, no AWS. A failure opens/updates the "Nightly failing" issue.
   backup-roundtrip:
     name: backup-roundtrip
-    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
-    runs-on: ubuntu-24.04
+    needs: already-green
+    if: ${{ !cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -516,7 +557,7 @@ jobs:
   # result is `cancelled`, which `failure()` alone does not see.
   report-failure:
     name: report-failure
-    needs: [ci-full, e2e-nightly, m0-baseline, lhci, latency, design, sw-update, zap-auth, audit-full, backup-roundtrip, staging-migrate-stall]
+    needs: [already-green, ci-full, e2e-nightly, m0-baseline, lhci, latency, design, sw-update, zap-auth, audit-full, backup-roundtrip, staging-migrate-stall]
     if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -734,7 +734,7 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     const nightly = jobsOf(workflow("nightly.yml"));
     expect(nightly.get("ci-full")!.join("\n")).toContain("uses: ./.github/workflows/ci.yml");
     const reporter = nightly.get("report-failure")!.join("\n");
-    expect(reporter).toMatch(/needs: \[ci-full, /);
+    expect(reporter).toMatch(/needs: \[already-green, ci-full, /);
     // Every job of the workflow reaches the reporter (the shards through their gate), and a job stopped at its time limit counts.
     const needs = reporter.match(/needs: \[([^\]]*)\]/)![1].split(",").map((n) => n.trim());
     expect([...nightly.keys()].filter((job) => job !== "report-failure" && job !== "e2e-nightly-shard").sort()).toEqual([...needs].sort());
@@ -749,10 +749,34 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     // ci-full merges every `blob-report-*` artifact of the same run: the nightly shards must not match it.
     expect(shard).toContain("name: nightly-blob-${{ matrix.shard }}");
     const gate = nightly.get("e2e-nightly")!.join("\n");
-    expect(gate).toContain("needs: e2e-nightly-shard");
+    expect(gate).toContain("needs: [already-green, e2e-nightly-shard]");
     expect(gate).toContain("pattern: nightly-blob-*");
     expect(gate).toContain("SHARDS: ${{ needs.e2e-nightly-shard.result }}");
     expect(gate).toContain("assert-playwright-report.mjs playwright-report/results.json --nightly");
+  });
+
+  it("nightly: every job with a local stack, and the job that merges their reports, runs on HEAVY_RUNNER; no other job does", () => {
+    const heavy = "runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}";
+    const jobs = jobsOf(workflow("nightly.yml"));
+    const onHeavy = [...jobs].filter(([, lines]) => lines.join("\n").includes(heavy)).map(([job]) => job);
+    const withStack = [...jobs].filter(([, lines]) => lines.join("\n").includes("supabase start")).map(([job]) => job);
+    expect(onHeavy.sort()).toEqual([...withStack, "e2e-nightly"].sort());
+  });
+
+  it("nightly: a skipped night skips all but the two cheap jobs and never reports; the lookup failing, or a run by hand, runs everything", () => {
+    const jobs = jobsOf(workflow("nightly.yml"));
+    const conditionOf = (job: string) => jobs.get(job)!.join("\n").match(/^ {4}if: \$\{\{ (.*) \}\}$/m)![1];
+    const always = ["already-green", "audit-full", "staging-migrate-stall", "m0-baseline", "report-failure"];
+    for (const job of jobs.keys()) {
+      if (always.includes(job)) expect(conditionOf(job), job).not.toContain("skip");
+      // `!= 'true'`: an empty output (the lookup job failed or was cut off) runs the job; `!cancelled()` lets it start after that failure.
+      else expect(conditionOf(job), job).toBe("!cancelled() && needs.already-green.outputs.skip != 'true' && (inputs.lane || 'nightly') == 'nightly'");
+    }
+    const lookup = jobs.get("already-green")!.join("\n");
+    expect(lookup).not.toMatch(/: write\b/);
+    // The reporter reacts to failures and time limits only: a skipped job's result is neither. Nothing here closes an issue.
+    expect(conditionOf("report-failure")).toBe("!cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))");
+    expect(workflow("nightly.yml")).not.toMatch(/issue close|state=closed/);
   });
 
   it("catches the regressions: a --with-deps install, an apt-get step, install-deps, a bare Playwright run", () => {

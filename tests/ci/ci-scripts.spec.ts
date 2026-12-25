@@ -141,3 +141,42 @@ describe("assert-playwright-report.mjs --nightly (the merged nightly device lane
     expect(gate(DEVICES, 100).status).toBe(1);
   });
 });
+
+describe("nightly-already-green.mjs (skip a scheduled night on a commit that is already green)", () => {
+  const SHA = "a".repeat(40);
+  const run = (over: Record<string, unknown> = {}) => ({
+    id: 11, event: "schedule", status: "completed", conclusion: "success", head_sha: SHA, path: ".github/workflows/nightly.yml", ...over,
+  });
+  const check = (answer: unknown, env: Record<string, string> = {}, args?: string[]) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "already-green-"));
+    const file = path.join(dir, "answer.json");
+    fs.writeFileSync(file, typeof answer === "string" ? answer : JSON.stringify(answer));
+    const output = path.join(dir, "output");
+    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/ci/nightly-already-green.mjs"), ...(args ?? ["--runs-file", file])], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, EVENT: "schedule", HEAD_SHA: SHA, RUN_ID: "99", GITHUB_OUTPUT: output, ...env } as unknown as NodeJS.ProcessEnv,
+    });
+    return { status: r.status, output: fs.readFileSync(output, "utf8").trim() };
+  };
+  const SKIP = { status: 0, output: "skip=true" };
+  const RUN = { status: 0, output: "skip=false" };
+
+  it("skips only when an earlier scheduled run of this very commit is green", () => {
+    expect(check({ workflow_runs: [run()] })).toEqual(SKIP);
+    expect(check({ workflow_runs: [] })).toEqual(RUN);
+    for (const other of [{ event: "workflow_dispatch" }, { conclusion: "failure" }, { conclusion: "cancelled" }, { status: "in_progress" }, { head_sha: "b".repeat(40) }, { id: 99 }, { path: ".github/workflows/ci.yml" }]) {
+      expect(check({ workflow_runs: [run(other)] }), JSON.stringify(other)).toEqual(RUN);
+    }
+  });
+
+  it("a run started by hand never skips", () => {
+    expect(check({ workflow_runs: [run()] }, { EVENT: "workflow_dispatch" })).toEqual(RUN);
+  });
+
+  it("fails open: a broken or unexpected answer, a missing commit or no token runs everything and exits 0", () => {
+    expect(check("not json")).toEqual(RUN);
+    expect(check({ message: "Not Found" })).toEqual(RUN);
+    expect(check({ workflow_runs: [run()] }, { HEAD_SHA: "" })).toEqual(RUN);
+    expect(check({}, {}, [])).toEqual(RUN);
+  });
+});
