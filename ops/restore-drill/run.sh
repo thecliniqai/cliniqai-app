@@ -27,7 +27,8 @@
 # the first key, decrypts once with the second (break-glass path) and refuses a third, unrelated key. Every key and the
 # archive are deleted afterwards.
 #
-# Exit 0 = drill passed (evidence written); 1 = a check failed; 2 = usage or a refused path.
+# Exit 0 = drill passed (evidence written); 1 = a check failed (evidence written too when only the privileges could not be
+# proven equal: `privileges_equal: false` with `privileges_reason`); 2 = usage or a refused path.
 set -euo pipefail
 umask 077
 
@@ -103,7 +104,7 @@ WORK="$(mktemp -d)"
 DRILL_STARTED=0
 SELFTEST_BUCKETS=0
 CHECK_DECRYPT=false CHECK_WRONG_KEY=false CHECK_RESTORE=false CHECK_HISTORY=false CHECK_SQL=false
-CHECK_DIGEST=false CHECK_SQL_GUARD=false CHECK_PRIVILEGES=false
+CHECK_DIGEST=false CHECK_SQL_GUARD=false CHECK_PRIVILEGES=false PRIVILEGES_REASON=""
 PGTAP_TESTS=0 MIGRATIONS=0 ARCHIVE_BYTES=0
 cleanup() {
   local code=$?
@@ -177,8 +178,6 @@ run_drill() { # <archive> <identity>
     "$plain/storage_policies.sql" "$plain/data.sql" "$plain/history_schema.sql" "$plain/history_data.sql") \
     || die "the archive's SQL holds a psql meta-command or a refused COPY form: refused before restore"
   CHECK_SQL_GUARD=true
-  [[ -s "$plain/privileges.txt" ]] \
-    || die "the archive has no privileges.txt (a backup taken before 2026-12-25): take a new backup; its restored privileges cannot be proven"
 
   # A key that is not a recipient must not open the archive.
   "$AGE_KEYGEN" -o "$WORK/unrelated.key" 2> /dev/null
@@ -228,10 +227,18 @@ run_drill() { # <archive> <identity>
   CHECK_MANIFEST="$CHECK_OBJECTS"
 
   # Privileges, owners, RLS and policies: the restored database equals the source at the dump, line by line.
-  drill_privileges "$plain/privileges.txt" "$WORK/privileges.json" \
-    || die "the restored privileges differ from the source's (- lost, + gained)"
-  CHECK_PRIVILEGES=true
-  log "restore-drill.privileges_equal facts=$(json_get "$WORK/privileges.json" facts)"
+  # Not equal, or nothing to compare with (an archive from before 2026-12-25): the other checks still run and the evidence
+  # says why, but the drill ends as failed.
+  if [[ ! -s "$plain/privileges.txt" ]]; then
+    PRIVILEGES_REASON="archive has no privileges.txt"
+    log "restore-drill.privileges_unproven reason=$PRIVILEGES_REASON"
+  elif drill_privileges "$plain/privileges.txt" "$WORK/privileges.json"; then
+    CHECK_PRIVILEGES=true
+    log "restore-drill.privileges_equal facts=$(json_get "$WORK/privileges.json" facts)"
+  else
+    PRIVILEGES_REASON="restored privileges differ from the source"
+    log "restore-drill.privileges_differ (- lost, + gained, above)"
+  fi
 
   # 04-07e (N-2b): the expected counts from the validated copy, used quoted (`:'name'`) by the checks file.
   drill_checks "$VALID_MANIFEST" "$WORK/tap.out" \
@@ -309,6 +316,7 @@ const evidence = {
     migrations: Number("$MIGRATIONS"),
     archive_bytes: Number("$ARCHIVE_BYTES"),
   },
+  ...($CHECK_PRIVILEGES ? {} : { privileges_reason: "$PRIVILEGES_REASON" }),
   versions: { server: String(m.server_version).split(" ")[0], cli: m.cli_version, age: "$AGE_VERSION_STR" },
 };
 fs.writeFileSync(out, JSON.stringify(evidence, null, 2) + "\n");

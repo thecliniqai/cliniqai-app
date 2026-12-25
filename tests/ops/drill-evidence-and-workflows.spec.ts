@@ -84,6 +84,16 @@ describe("check-evidence.ts (restore drill)", () => {
     expect(checkDrillEvidence(noTamper).problems).toContain("check tampered_archive_refused missing (self-test)");
   });
 
+  it("privileges not proven equal: the record says why and never passes, whatever its result field claims", () => {
+    for (const reason of ["archive has no privileges.txt", "restored privileges differ from the source"]) {
+      const e: Record<string, unknown> = { ...evidence(), result: "fail", privileges_reason: reason };
+      e.checks = { ...(evidence().checks as Record<string, boolean>), privileges_equal: false };
+      expect(checkDrillEvidence(e).problems).toEqual(expect.arrayContaining([`privileges not proven equal: ${reason}`, "result is not pass", "check privileges_equal is not green"]));
+      expect(checkDrillEvidence({ ...evidence(), privileges_reason: reason }).ok).toBe(false);
+    }
+    expect(checkDrillEvidence({ ...evidence(), privileges_reason: "Ravi Kumar" }).problems).toEqual(["privileges_reason is not a known reason"]);
+  });
+
   it("refuses anything but counts and verdicts: an unknown key, a name in counts, a free-text version", () => {
     expect(checkDrillEvidence({ ...evidence(), table_names: ["patients"] }).problems).toContain("table_names is not an allowed key");
     const named = evidence();

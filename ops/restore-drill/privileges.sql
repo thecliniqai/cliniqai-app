@@ -8,7 +8,14 @@
 --   - RLS enabled / forced, view options (security_invoker), SECURITY DEFINER and the functions' SET config;
 --   - every policy, also those on the platform's storage and realtime tables (the app's migrations create them);
 --   - default privileges, of every role, for those schemas and database-wide.
--- Not covered: objects of an extension (their version is the platform's) and the platform's own tables.
+--   - every role that is not the platform's: attributes, SET config and what it is a member of; and whether anon,
+--     authenticated and service_role bypass RLS.
+-- Default privileges of the platform's supabase_* roles are listed as `platform-default`: the dump cannot carry them and
+-- the restoring role cannot set them, so compare-privileges.mjs reports a difference there as a warning.
+--
+-- NOT covered (equal listings say nothing about these): grants on the database itself (CONNECT, CREATE); event triggers;
+-- triggers; function bodies and view definitions; the platform's tables apart from the policies and RLS flags above;
+-- objects of an extension; attributes, settings and memberships of the platform's roles; passwords.
 --
 -- scripts/drift/schema-snapshot.mjs is the sibling for "migrations = this database": it compares with a committed file,
 -- which a backup taken before or after a migration would not equal, and has no owners, types or database-wide defaults.
@@ -20,9 +27,8 @@ set search_path = '';
 with
   ns as (
     select oid, nspname, nspowner, nspacl from pg_catalog.pg_namespace
-     where nspname !~ '^pg_' and nspname not in (
-       'auth', 'storage', 'realtime', '_realtime', 'extensions', 'graphql', 'graphql_public', 'vault', 'cron', 'net',
-       'pgbouncer', 'pgmq', 'pgsodium', 'pgsodium_masks', 'pgtle', 'supabase_functions', '_analytics', 'information_schema')
+     -- The schemas `supabase db dump` leaves out, except supabase_migrations, which the archive carries by itself.
+     where nspname !~ '^(information_schema|pg_.*|_analytics|_realtime|_supavisor|auth|etl|extensions|pgbouncer|realtime|storage|supabase_functions|cron|dbdev|graphql|graphql_public|net|pgmq|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_.*|_timescaledb_.*|topology|vault)$'
   ),
   ext as (select classid, objid from pg_catalog.pg_depend where deptype = 'e'),
   rels as (
@@ -59,7 +65,8 @@ with
     union all
     select format('type %I.%I', nspname, typname), coalesce(typacl, pg_catalog.acldefault('T', typowner)) from types
     union all
-    select format('default %s of role %I in %s',
+    select format('%s %s of role %I in %s',
+             case when pg_catalog.pg_get_userbyid(d.defaclrole) ~ '^supabase_' then 'platform-default' else 'default' end,
              case d.defaclobjtype when 'r' then 'tables' when 'S' then 'sequences' when 'f' then 'functions' when 'T' then 'types'
                when 'n' then 'schemas' else d.defaclobjtype::text end,
              pg_catalog.pg_get_userbyid(d.defaclrole), case when n.oid is null then 'every schema' else format('schema %I', n.nspname) end),
@@ -73,7 +80,7 @@ with
       from acls cross join lateral pg_catalog.aclexplode(acls.acl) a
     union all
     -- A default that takes a built-in grant away (functions from PUBLIC) is the absence of a grant: name the entry itself.
-    select format('entry %s', object) from acls where object like 'default %'
+    select format('entry %s', object) from acls where object ~ '^(platform-)?default '
     union all
     select format('schema %I owner=%s', nspname, pg_catalog.pg_get_userbyid(nspowner)) from ns
     union all
@@ -87,6 +94,20 @@ with
       from procs
     union all
     select format('type %I.%I kind=%s owner=%s', nspname, typname, typtype, pg_catalog.pg_get_userbyid(typowner)) from types
+    union all
+    -- The roles `supabase db dump --role-only` carries: all but the platform's.
+    select format('role %I login=%s inherit=%s superuser=%s createrole=%s createdb=%s replication=%s bypassrls=%s connection_limit=%s valid_until=%s config=%s',
+             rolname, rolcanlogin, rolinherit, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls, rolconnlimit,
+             coalesce((rolvaliduntil at time zone 'UTC')::text, '-'),
+             coalesce((select pg_catalog.string_agg(c, ',' order by c) from pg_catalog.unnest(rolconfig) c), '-'))
+      from pg_catalog.pg_roles where rolname !~ '^(anon|authenticated|authenticator|cli_login_.*|dashboard_user|pgbouncer|postgres|service_role|supabase_.*|pgsodium_keyholder|pgsodium_keyiduser|pgsodium_keymaker|pgtle_admin|pg_.*)$'
+    union all
+    select format('role %I member of %I admin=%s inherit=%s set=%s', m.rolname, r.rolname, a.admin_option, a.inherit_option, a.set_option)
+      from pg_catalog.pg_auth_members a join pg_catalog.pg_roles r on r.oid = a.roleid join pg_catalog.pg_roles m on m.oid = a.member
+     where m.rolname !~ '^(anon|authenticated|authenticator|cli_login_.*|dashboard_user|pgbouncer|postgres|service_role|supabase_.*|pgsodium_keyholder|pgsodium_keyiduser|pgsodium_keymaker|pgtle_admin|pg_.*)$'
+    union all
+    select format('platform role %I bypassrls=%s superuser=%s', rolname, rolbypassrls, rolsuper)
+      from pg_catalog.pg_roles where rolname in ('anon', 'authenticated', 'service_role')
     union all
     select format('platform table %I.%I rls=%s force_rls=%s', n.nspname, c.relname, c.relrowsecurity, c.relforcerowsecurity)
       from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace

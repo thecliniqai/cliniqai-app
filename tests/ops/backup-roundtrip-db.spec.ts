@@ -77,8 +77,8 @@ function aws(args: string[]) {
   });
 }
 
-function backup(overrides: Record<string, string> = {}) {
-  return spawnAsync("bash", [BACKUP], {
+function backup(overrides: Record<string, string> = {}, script = BACKUP) {
+  return spawnAsync("bash", [script], {
     cwd: ROOT,
     env: {
       PATH: process.env.PATH,
@@ -210,6 +210,20 @@ describe("backup.sh BACKUP_ENV=local (dump + Storage sync + age + upload to the 
     expect(r.stdout).toMatch(/backup\.failed error_code=storage_failed env=local/);
     const [status, objectKey, errorCode] = lastRun().split("|");
     expect([status, objectKey, errorCode]).toEqual(["failed", "", "storage_failed"]);
+    expect(await archives()).toHaveLength(before);
+  }, 180_000);
+
+  it("a failed privileges listing fails the run under its own name, not dump_failed, and uploads nothing", async () => {
+    // The script's own tree without the file, as an image built without it.
+    const copy = path.join(tmp, "without-privileges");
+    fs.cpSync(path.join(ROOT, "ops"), path.join(copy, "ops"), { recursive: true });
+    fs.rmSync(path.join(copy, "ops/restore-drill/privileges.sql"));
+    const before = (await archives()).length;
+    const r = await backup({ SUPABASE_BIN: path.join(ROOT, "node_modules/.bin/supabase") }, path.join(copy, "ops/backup/backup.sh"));
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toMatch(/backup\.failed error_code=privileges_failed env=local/);
+    const [status, objectKey, errorCode] = lastRun().split("|");
+    expect([status, objectKey, errorCode]).toEqual(["failed", "", "privileges_failed"]);
     expect(await archives()).toHaveLength(before);
   }, 180_000);
 });

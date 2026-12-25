@@ -14,17 +14,31 @@
 -- but two functions hold it on purpose (normalize_indian_phone_e164, is_valid_weekly_schedule): the dump writes no
 -- GRANT for them, since the built-in default has it, and an explicit REVOKE for every other function.
 --
+-- Refuses, before it changes anything, a database whose schema `public` already holds a table, and any role but postgres.
+--
 -- Left alone: the default privileges of the platform's roles (supabase_admin, ...) and those in the platform's schemas,
 -- which the dump does not restore either. No psql meta-command (the session is restricted); nothing here comes from
 -- the archive. ops/restore-drill/privileges.sql proves the result.
 do $before_schema$
 declare
-  platform_schemas constant text[] := array[
-    'auth', 'storage', 'realtime', '_realtime', 'extensions', 'graphql', 'graphql_public', 'vault', 'cron', 'net',
-    'pgbouncer', 'pgmq', 'pgsodium', 'pgsodium_masks', 'pgtle', 'supabase_functions', '_analytics', 'information_schema'];
+  -- The schemas `supabase db dump` leaves out, as in privileges.sql (compared with the pinned CLI by a test).
+  platform_schemas constant text := '^(information_schema|pg_.*|_analytics|_realtime|_supavisor|auth|etl|extensions|pgbouncer|realtime|storage|supabase_functions|cron|dbdev|graphql|graphql_public|net|pgmq|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_.*|_timescaledb_.*|topology|vault)$';
   entry record;
   kind text;
 begin
+  -- Only for a new, empty project. On a live database this file would commit by itself, drop the default privileges the
+  -- migrations set (000059) and the grants on schema public, and nothing would show it.
+  if current_user <> 'postgres' then
+    raise exception 'before_schema: refused: run it as postgres, the role that restores (now %)', current_user;
+  end if;
+  if exists (
+    select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind in ('r', 'p')
+       and not exists (select 1 from pg_catalog.pg_depend d where d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass and d.objid = c.oid and d.deptype = 'e'))
+  then
+    raise exception 'before_schema: refused: schema public already holds tables; this is not a new project';
+  end if;
+
   -- Per-schema default privileges only add to the built-in ones: revoked from every grantee, the entry is gone.
   -- A global entry replaces the built-in one: emptied here, then set to the built-in value below.
   for entry in
@@ -33,7 +47,7 @@ begin
       left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace
      cross join lateral pg_catalog.aclexplode(d.defaclacl) a
      where d.defaclrole = (select r.oid from pg_catalog.pg_roles r where r.rolname = current_user)
-       and (n.nspname is null or n.nspname <> all (platform_schemas))
+       and (n.nspname is null or n.nspname !~ platform_schemas)
   loop
     kind := case entry.objtype
       when 'r' then 'tables' when 'S' then 'sequences' when 'f' then 'functions' when 'T' then 'types' when 'n' then 'schemas' end;

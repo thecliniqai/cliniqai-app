@@ -86,7 +86,8 @@ after the drill.
    a URL, key or password.
 2. `config` refusals (exit 2): fix the named secret or variable. `connect`/`dump_failed`: check the session pooler URL
    (`STAGING_DB_URL`) and that staging is not paused. `storage_failed`: Storage S3 key revoked or region wrong.
-   `upload_failed`: R2 token expired or scoped to another bucket. Exit 3: the job runner is down (see
+   `upload_failed`: R2 token expired or scoped to another bucket. `privileges_failed`: the dump worked, but the listing of the
+   database's privileges (`ops/restore-drill/privileges.sql`) did not: a psql error or a file missing from the image. Exit 3: the job runner is down (see
    `docs/runbooks/jobs.md`), the backup itself was uploaded.
 3. Re-run (Run workflow). Close the issue when a run is green. Two consecutive failed runs or a failed drill is an
    early-upgrade trigger (roadmap §9.1 item 3, R-4): tell the PO.
@@ -116,8 +117,8 @@ On the PO's machine (Docker running, repo at `main`, or `feature/v2` until `stag
 
 The drill also compares every privilege, owner, RLS flag, policy and default privilege of the restored database with the
 source's at the dump (`privileges.txt` in the archive, written by `ops/restore-drill/privileges.sql`) and fails on, and
-prints, any difference. The archive must be from 2026-12-25 or later; production archives carry the file once the backup
-image has been rebuilt with this version (`setup.sh build`, then `setup.sh deploy`).
+prints, any difference. An archive without that file (staging before 2026-12-25, production until the image is rebuilt,
+§12.10) is still restored and checked, but the drill ends as failed with `privileges_equal: false`.
 
 What the drill checks (`supabase/tests/restore_drill_checks.sql`, pgTAP in `BEGIN … ROLLBACK`; V2-05 swaps in its
 generated matrix, R-11): RLS on every public table; policy (public + storage), function (public, private, ops) and
@@ -141,30 +142,70 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
 2. Authenticate the archive before anything reads it (04-07c M-BACKUPAUTH, 04-07d N-2): `shasum -a 256 <archive>` must
    equal the digest of the green GitHub `backup.yml` run, taken exactly as in §7 step 2 (its job summary or
    `archive-digest.json`; **never** from the bucket or from `ops.backup_runs`); stop on any difference. Decrypt outside
-   the repository, then `npx tsx ops/restore-drill/sql-guard.ts --emit-dir restore roles.sql schema.sql
-   storage_policies.sql data.sql history_schema.sql history_data.sql` must print PASS (no psql meta-command such as
-   `\!` or `\copy`, no change of `standard_conforming_strings` / `client_encoding`) and writes the restore copies to
-   `restore/` (pg_dump's own `\restrict` lines as comments). Restore **those copies** with psql in restricted mode
-   (`ops/bin/psql-restricted.sh`, which takes `PSQL_DB_URL` and first runs `\restrict` with a fresh random key, so psql
-   refuses every meta-command), in Supabase's documented order in one transaction, with `-X` (no `psqlrc`), from inside
-   `restore/`. First copy two files of this repository there (psql sees only that directory): `cp
-   <repo>/ops/restore-drill/before_schema.sql <repo>/ops/restore-drill/privileges.sql restore/`. Then `ops/bin/psql-restricted.sh
-   -X --single-transaction -v ON_ERROR_STOP=1 -f roles.sql -f before_schema.sql -f schema.sql -f storage_policies.sql
-   -c 'SET session_replication_role = replica' -f data.sql` (skip the managed-role parameter grants
-   as the drill does). **Never leave out `before_schema.sql`**: a new project gives `anon`, `authenticated` and
-   `service_role` every privilege on each table, sequence and function the restore creates, the dump does not take that
-   back, and only RLS would be left. Then `ops/bin/psql-restricted.sh -X … -f history_schema.sql -f history_data.sql`. Never feed the
-   archive's SQL to a plain `psql`, and run any later check against the restored database through
+   the repository. The commands below use two absolute paths: `REPO` (this repository) and `ARCHIVE` (the directory with
+   the decrypted files). Guard the files first; it must print PASS (no psql meta-command such as `\!` or `\copy`, no change
+   of `standard_conforming_strings` / `client_encoding`) and writes the restore copies to `$ARCHIVE/restore/` (pg_dump's
+   own `\restrict` lines as comments):
+
+   ```bash
+   cd "$REPO" && npx tsx ops/restore-drill/manifest-guard.ts --in "$ARCHIVE/manifest.json" --out "$ARCHIVE/manifest.validated.json"
+   npx tsx ops/restore-drill/sql-guard.ts --emit-dir "$ARCHIVE/restore" "$ARCHIVE"/{roles,schema,storage_policies,data,history_schema,history_data}.sql
+   cp ops/restore-drill/before_schema.sql ops/restore-drill/privileges.sql supabase/tests/database/authz_matrix.test.sql "$ARCHIVE/restore/"
+   ```
+
+   Restore **those copies**, from inside `restore/` (psql sees only that directory), with `PSQL_DB_URL` exported and psql
+   in restricted mode (`psql-restricted.sh` first runs `\restrict` with a fresh random key, so psql refuses every
+   meta-command), in Supabase's documented order in one transaction, without `psqlrc` (`-X`). Remove the managed-role
+   parameter grants from `roles.sql` first, as `run.sh` does (`GRANT SET ON PARAMETER … TO "postgres"` and the like):
+
+   ```bash
+   cd "$ARCHIVE/restore"
+   "$REPO/ops/bin/psql-restricted.sh" -X --single-transaction -v ON_ERROR_STOP=1 -f roles.sql -f before_schema.sql -f schema.sql \
+     -f storage_policies.sql -c 'SET session_replication_role = replica' -f data.sql
+   "$REPO/ops/bin/psql-restricted.sh" -X --single-transaction -v ON_ERROR_STOP=1 -f history_schema.sql -f history_data.sql
+   ```
+
+   **Never leave out `before_schema.sql`**: a new project gives `anon`, `authenticated` and `service_role` every privilege
+   on each table, sequence and function the restore creates, the dump does not take that back, and only RLS would be left.
+   It refuses to run on a database whose `public` schema already holds a table: restore into a new, empty project only.
+   Never feed the archive's SQL to a plain `psql`, and run any later check against the restored database through
    `psql-restricted.sh` too (it forces `standard_conforming_strings` on and client encoding UTF8 whatever a restored
    role or database setting says; 04-07e, N-2b). Values from the archive's `manifest.json` go in only as `-v` variables
-   used quoted (`:'name'`), after `npx tsx ops/restore-drill/manifest-guard.ts --in manifest.json --out <copy>` PASS.
-   Prove the privileges before the app is pointed at the project, still from inside `restore/`:
-   `ops/bin/psql-restricted.sh -X -v ON_ERROR_STOP=1 -At -f privileges.sql -o restored_privileges.txt`, then
-   `node <repo>/ops/restore-drill/compare-privileges.mjs --source <archive directory>/privileges.txt --restored
-   restored_privileges.txt` must print PASS. It lists every difference (`-` lost, `+` gained) in grants, owners, default
-   privileges, RLS and policies; stop on any. An archive from before 2026-12-25 has no `privileges.txt` and no
-   `realtime.messages` policy: compare the restored schema with `scripts/drift/schema-snapshot.txt` of the release that
-   made it, and re-create the policy `today_signals_select` from the migrations (without it there are no live updates).
+   used quoted (`:'name'`), from the validated copy.
+
+   Then prove the privileges, before the app is pointed at the project (still in `$ARCHIVE/restore`):
+
+   ```bash
+   "$REPO/ops/bin/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -At -f privileges.sql -o restored_privileges.txt
+   node "$REPO/ops/restore-drill/compare-privileges.mjs" --source ../privileges.txt --restored restored_privileges.txt
+   "$REPO/ops/bin/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -At -c begin -c "create extension if not exists pgtap with schema extensions" \
+     -c "set local search_path = extensions, public" -f authz_matrix.test.sql > authz.tap; echo "exit $?"; grep -c '^not ok' authz.tap
+   ```
+
+   The comparison must print PASS; it lists every difference (`-` lost, `+` gained) in grants, owners, default privileges,
+   RLS, policies and roles (what it does not cover is in the header of `privileges.sql`). Stop on any. A WARNING about
+   `platform-default` lines is Supabase's own and does not stop the restore. **PASS means "the same as the source", not
+   "correct"**: a wrong grant on the source is restored faithfully. The authorisation matrix (the second check; use the file
+   of the release that made the backup) tests the rules themselves, inside a transaction it rolls back: it must end with
+   `exit 0` and `0` lines of `not ok`.
+
+   **An archive without `privileges.txt`** (staging before 2026-12-25; production until the backup image is rebuilt, §12.10):
+   make the source listing from a local stack at the release that took the backup, and compare with that:
+
+   ```bash
+   git -C "$REPO" worktree add "$ARCHIVE/release" <commit of the release>
+   cd "$ARCHIVE/release" && npm ci && npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor && npx supabase db reset --local
+   cd "$ARCHIVE/restore"
+   PSQL_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres "$REPO/ops/bin/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -At -f privileges.sql -o release_privileges.txt
+   node "$REPO/ops/restore-drill/compare-privileges.mjs" --source release_privileges.txt --restored restored_privileges.txt
+   ```
+
+   (`db reset` empties the machine's local stack.) It cannot print PASS. Expect exactly these differences, and stop on any
+   other: `+ role clinicos_drift_ro …` and `+ grant … to clinicos_drift_ro` (the read-only role is made by hand on a hosted
+   project, `staging.md` §3, and is not in the migrations), and `- policy realtime.messages.today_signals_select …`, which
+   those archives lack: re-create that policy from the newest migration that defines it (without it there are no live
+   updates) and compare again. The drill does the same check for such an archive by itself: it restores and checks
+   everything else, records `privileges_equal: false` with `archive has no privileges.txt`, and ends as failed.
 3. Objects: `aws s3 sync storage/<bucket> s3://<bucket> --endpoint-url https://<new-ref>.storage.supabase.co/storage/v1/s3`
    per bucket (buckets already exist from `storage.buckets` in `data.sql`).
 4. Re-create the schedules (04-07c, M-RESTORE): `cron.job` is not in the dump and the restored migration history
@@ -332,3 +373,14 @@ Retention: 30 days (policy) + delete at 31 (lifecycle). `setup.sh lock-retention
   Storage approaches 1.5 GB (the free plan's limits are 0.5 GB + 1 GB).
 - The job's database URL is the owner role (pg_dump needs `SET ROLE postgres`, and the run writes `ops.backup_runs`);
   it lives only in Secret Manager in the backup project, readable by the job's account and the project owner.
+
+### 12.10 A new version of the backup image
+
+The image holds its own copy of `backup.sh` and `privileges.sql`, so a change to either reaches production backups only
+with a new image, and `setup.sh build` accepts only a clean checkout of a commit on `origin/main`. The order is:
+
+1. release to `main` (the change is merged there);
+2. in Cloud Shell, at that commit: `ops/backup/production/setup.sh build`;
+3. `ops/backup/production/setup.sh deploy`;
+4. `ops/backup/production/setup.sh run`, and wait for `backup.done`;
+5. then the restore drill (§12.5) on that archive. A drill on an older one ends as failed for lack of `privileges.txt`.

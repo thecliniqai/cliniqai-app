@@ -349,7 +349,10 @@ SQL
 
 # Every privilege, owner, RLS flag and policy of the source, one line each: the restore compares the restored database
 # with it (ops/restore-drill/privileges.sql, compare-privileges.mjs).
+STEP=privileges
 psql_db -At -o "$STAGE/privileges.txt" -f - < "$HERE/../restore-drill/privileges.sql"
+[[ -s "$STAGE/privileges.txt" ]] || { echo "backup: the privileges listing is empty" >&2; exit 1; }
+STEP=dump
 
 psql_db -At -F $'\t' -o "$WORK/db_facts.tsv" -f - <<'SQL'
 select 'server_version', current_setting('server_version')

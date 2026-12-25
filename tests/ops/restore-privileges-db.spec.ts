@@ -2,11 +2,16 @@
  * Restored privileges equal the source's (2026-12-25). The whole proof is the restore drill (`ops/restore-drill/run.sh
  * --self-test`, nightly `backup-roundtrip`): it restores a backup into the drill stack and compares. Here, on the primary
  * local stack inside a transaction that is always rolled back:
+ *   - before_schema.sql refuses a database that already holds the app, and any role but postgres, before it changes a thing;
  *   - before_schema.sql leaves every kind of target (extra grants, missing grants, functions already closed to PUBLIC) in
  *     the one state pg_dump's GRANT/REVOKE lines are relative to: PostgreSQL's built-in defaults;
  *   - privileges.sql sees each kind of change (table, column, sequence, function, schema, type, default privilege, RLS,
- *     policy) and compare-privileges.mjs fails on it and prints it.
+ *     policy, role) and compare-privileges.mjs fails on it and prints it; a platform role's own defaults only warn;
+ *   - the platform's schemas and roles in both files are the ones the pinned Supabase CLI leaves out of its dumps.
  */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { comparePrivileges } from "../../ops/restore-drill/compare-privileges.mjs";
@@ -40,6 +45,8 @@ describe("before_schema.sql", () => {
     raise exception 'STATE %', v; end $$`;
   const EXPECTED =
     "STATE function=built-in left=0 public={pg_database_owner=UC/pg_database_owner,=U/pg_database_owner} sequence=built-in table=built-in type=built-in";
+  /** An empty `public`, as in a new project: the app's is renamed away inside the transaction (no lock on its tables). */
+  const EMPTY = "alter schema public rename to public_aside; create schema public authorization pg_database_owner";
   const targets: Array<[string, string]> = [
     ["a new Supabase project (everything to anon, authenticated, service_role)",
       `alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
@@ -56,15 +63,46 @@ describe("before_schema.sql", () => {
   ];
 
   it.each(targets)("leaves only PostgreSQL's built-in defaults on %s", (_name, setup) => {
-    const r = psqlFile(FILE("before_schema.sql"), {}, { before: ["begin", setup], after: [PROBE, STATE] });
+    const r = psqlFile(FILE("before_schema.sql"), {}, { before: ["begin", EMPTY, setup], after: [PROBE, STATE] });
     expect(r.stderr).toContain(EXPECTED);
   });
 
+  it("refuses the populated database, and a role other than postgres, and changes nothing", () => {
+    const before = listing();
+    const live = psqlFile(FILE("before_schema.sql"));
+    expect(live.status).not.toBe(0);
+    expect(live.stderr).toContain("before_schema: refused: schema public already holds tables");
+    const role = psqlFile(FILE("before_schema.sql"), {}, { before: ["begin", EMPTY, "set local role service_role"] });
+    expect(role.stderr).toContain("before_schema: refused: run it as postgres");
+    expect(comparePrivileges(before, listing())).toMatchObject({ ok: true, lost: [], gained: [], warnings: [] });
+  });
+
   it("control: without the file, a new project's defaults reach the restored objects", () => {
-    const r = psqlFile(FILE("privileges.sql"), {}, { before: ["begin", targets[0][1], PROBE, STATE] });
+    const r = psqlFile(FILE("privileges.sql"), {}, { before: ["begin", EMPTY, targets[0][1], PROBE, STATE] });
     expect(r.stderr).toMatch(/table=\{[^}]*anon=arwdDxtm/);
     expect(r.stderr).toMatch(/function=\{[^}]*anon=X/);
   });
+});
+
+describe("the platform's schemas and roles", () => {
+  it("are exactly what the pinned Supabase CLI leaves out (no connection: --dry-run prints its script)", () => {
+    const script = (...args: string[]) => {
+      const r = spawnSync(path.resolve(__dirname, "../../node_modules/.bin/supabase"),
+        ["db", "dump", "--db-url", "postgresql://postgres@127.0.0.1:1/postgres", "--dry-run", ...args], { encoding: "utf8", timeout: 60_000 });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout;
+    };
+    const names = (list: string) => list.split("|").map((n) => n.replace(/\.?\*$/, "*")).sort();
+    const inFile = (file: string, start: string) => {
+      const lists = [...fs.readFileSync(FILE(file), "utf8").matchAll(/'\^\(([^)]+)\)\$'/g)].map((m) => m[1]).filter((l) => l.startsWith(start));
+      expect(lists.length, file).toBeGreaterThan(0);
+      return lists.map(names);
+    };
+    const schemas = names(/--exclude-schema "([^"]+)"/.exec(script())![1]).filter((n) => n !== "supabase_migrations"); // its own dump step
+    for (const file of ["privileges.sql", "before_schema.sql"]) for (const list of inFile(file, "information_schema")) expect(list, file).toEqual(schemas);
+    const roles = names(/\^CREATE ROLE \\"\(([^)]+)\)/.exec(script("--role-only"))![1]);
+    for (const list of inFile("privileges.sql", "anon")) expect(list).toEqual([...roles, "pg_*"].sort());
+  }, 120_000);
 });
 
 describe("privileges.sql and compare-privileges.mjs", () => {
@@ -104,5 +142,25 @@ describe("privileges.sql and compare-privileges.mjs", () => {
     const policy = comparePrivileges(source, listing(["drop policy today_signals_select on realtime.messages"]));
     expect(policy.lost).toHaveLength(1);
     expect(policy.lost[0]).toMatch(/^policy realtime\.messages\.today_signals_select /);
+    const role = comparePrivileges(source, listing(["create role restore_probe_role login bypassrls; alter role restore_probe_role set search_path = 'x'; grant pg_read_all_data to restore_probe_role"]));
+    expect(role.gained).toEqual([
+      expect.stringMatching(/^role restore_probe_role login=t .* bypassrls=t .* config=search_path=/),
+      expect.stringMatching(/^role restore_probe_role member of pg_read_all_data /),
+    ]);
+    expect(source).toMatch(/^platform role anon bypassrls=f superuser=f$/m);
+    expect(source).toMatch(/^platform role service_role bypassrls=t superuser=f$/m);
+  });
+
+  it("a platform role's own default privileges only warn, and the warning is printed", () => {
+    const source = listing();
+    const other = source.split("\n").filter((l) => l !== "grant platform-default tables of role supabase_admin in schema public: SELECT to anon").join("\n");
+    expect(other).not.toBe(source);
+    expect(comparePrivileges(source, other)).toMatchObject({ ok: true, lost: [], gained: [], warnings: ["- grant platform-default tables of role supabase_admin in schema public: SELECT to anon"] });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "privileges-"));
+    for (const [name, text] of [["a", source], ["b", other]]) fs.writeFileSync(path.join(dir, name), text);
+    const r = spawnSync(process.execPath, [FILE("compare-privileges.mjs"), "--source", path.join(dir, "a"), "--restored", path.join(dir, "b")], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain("WARNING 1 difference(s)");
+    expect(r.stderr).toContain("- grant platform-default tables of role supabase_admin");
   });
 });
