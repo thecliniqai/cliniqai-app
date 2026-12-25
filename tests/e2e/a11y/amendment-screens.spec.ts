@@ -17,7 +17,7 @@
 import { rxField } from "../support/rx-entry";
 import fs from "node:fs";
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { ROOT } from "../support/app-env";

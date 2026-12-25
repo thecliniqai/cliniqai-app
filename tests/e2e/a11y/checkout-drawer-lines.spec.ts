@@ -4,7 +4,7 @@
  * axe violation inside the drawer, and the remove buttons have their accessible names. Runs on desktop-chrome only (a11y specs own their viewport).
  * Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { invoicesOf, run, seedPatient, seedQueueToken, seedVisit, testTag } from "../support/m0-data";

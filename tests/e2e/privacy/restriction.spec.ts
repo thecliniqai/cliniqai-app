@@ -8,7 +8,7 @@
  * Runs on desktop-chrome, pixel-7 and iphone-15, each with its own patient (the device matters for the dialog and the tab layout).
  */
 import { randomInt } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Browser, Page } from "@playwright/test";
 import { expect, routeLoopbackOnly, test } from "../fixtures";
 import { readRunData, storageStatePath } from "../support/run-data";

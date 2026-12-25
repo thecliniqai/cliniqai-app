@@ -6,7 +6,7 @@
  * Each test has a clinic of its own (owner and doctor sign in through the login UI). Desktop Chrome only: the widths are set here. Synthetic data only.
  * 0 retries: a case that only passes on retry is a defect.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

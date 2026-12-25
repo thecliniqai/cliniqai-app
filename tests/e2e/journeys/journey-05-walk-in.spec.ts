@@ -7,7 +7,7 @@
  * sheet is axe-clean (0 serious or critical) at the project's width. The `ux` counter writes the receptionist's interaction
  * counts (`test-results/m0/counts/journey-05-walk-in.json`, desktop-chrome). Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import { expect, test, routeLoopbackOnly } from "../fixtures";
 import { E2E_BASE_URL } from "../support/app-env";
 import { appToday, run, seedPatient, testTag, tokenOf, visitsOf } from "../support/m0-data";

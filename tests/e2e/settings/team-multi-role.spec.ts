@@ -16,7 +16,7 @@
  *   - STALE_ROLES: roles changed on another device meanwhile: the editor says so, shows the current set, and the next save goes through;
  *   - D6: removing Doctor from someone with an upcoming booking warns before saving and names the count after.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import { randomBytes } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";

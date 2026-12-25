@@ -10,7 +10,7 @@
  * - A removed membership signs the device out (M-REMOVED is unchanged by the switcher).
  * Synthetic data only; fresh clinics and a fresh user per test.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";

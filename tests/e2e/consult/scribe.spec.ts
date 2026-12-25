@@ -13,7 +13,7 @@
  *   - the owner opts in and out on /settings/ai (terms version stored), axe clean at 360, 820 and 1280.
  * Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

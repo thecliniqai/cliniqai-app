@@ -853,6 +853,17 @@ const eslintConfig = [
       "clinicos/no-platform-import": "off",
     },
   },
+  // Every e2e axe scan waits for running fades (tests/e2e/support/axe.ts); a direct import would scan a colour mid-fade.
+  {
+    files: ["tests/e2e/**/*.ts"],
+    ignores: ["tests/e2e/support/axe.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { paths: [{ name: "@axe-core/playwright", message: "Import AxeBuilder from tests/e2e/support/axe: it waits for running animations first." }] },
+      ],
+    },
+  },
 ];
 
 /**

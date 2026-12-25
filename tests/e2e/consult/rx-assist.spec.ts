@@ -9,7 +9,7 @@
  *   - another doctor's identical diagnosis never reaches the tiles.
  * Every check runs with AI fully disabled (the platform kill switch is all off for the file; the e2e server has no provider environment). Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { rxStored } from "../support/rx-entry";
 import { expect, test } from "../fixtures";

@@ -12,7 +12,7 @@
  * - the Schedule has no horizontal scroll and passes axe (0 serious or critical) at the project's width;
  * - the patient's own reschedule page names times in the clinic's zone whatever zone the browser is in.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";

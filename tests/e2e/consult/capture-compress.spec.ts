@@ -9,7 +9,7 @@
  *   - the "Take photo" input carries capture="environment" and accept="image/*" on a coarse pointer, and does not exist on a fine pointer.
  * The compression numbers (input and output bytes, dimensions) are attached to each run as evidence. Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page, Request } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

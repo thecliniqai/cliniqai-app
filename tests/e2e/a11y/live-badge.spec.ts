@@ -3,7 +3,7 @@
  * and Live. The Realtime socket is refused until the spec allows it, and the page clock is driven so the states are reached without waiting.
  * Synthetic data only; a clinic of the test's own.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import { expect, test } from "../fixtures";
 import { uiSignIn } from "../support/password-journeys";
 import { ownClinic } from "../support/today-data";

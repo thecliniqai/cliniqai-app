@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { readRunData, storageStatePath } from "../support/run-data";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import { clearSupabaseLatency, setSupabaseLatency } from "../support/latency";
 import { clickNavLink, holdNavigation } from "./support/slow-navigation";
 import { awaitHydrated } from "../support/hydrated";
