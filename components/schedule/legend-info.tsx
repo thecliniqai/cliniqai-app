@@ -40,7 +40,8 @@ export function LegendInfo({ label, text, extra }: { label: string; text: string
           <Info aria-hidden="true" className="size-4" />
         </button>
       </PopoverTrigger>
-      <span id={textId} className="sr-only">
+      {/* The key names (Kbd) are hidden below 1024 px and on touch; in the description they stay, or it reads "press to move". */}
+      <span id={textId} className="sr-only [&_kbd]:inline!">
         {text}
         {extra && <span> {extra}</span>}
       </span>

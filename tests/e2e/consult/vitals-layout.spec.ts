@@ -82,13 +82,19 @@ test("CLQ-5: every vitals badge stays inside its tile on desktop (1280, 1440) an
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
 });
 
-test("@golden CLQ-5: every vitals badge stays inside its tile on a phone", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === "desktop-chrome", "phone projects only");
+test("@golden CLQ-5: every vitals badge stays inside its tile on a phone and on a tablet", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "desktop-chrome", "phone and tablet projects only");
   const visitId = await seedAbnormalVitals();
   await page.goto(`/consultation/${visitId}`);
   await expect(page.locator("[data-consult-workspace]")).toBeVisible();
   await awaitHydrated(page);
   await page.locator("#vitals").scrollIntoViewIfNeeded();
   await assertTiles(page, testInfo.project.name);
-  expect(await tilesPerRow(page), `two vitals tiles per row on ${testInfo.project.name}`).toBe(2);
+  const perRow = await tilesPerRow(page);
+  if (page.viewportSize()!.width < 640) expect(perRow, `two vitals tiles per row on ${testInfo.project.name}`).toBe(2);
+  else {
+    // A tablet: as many 8 rem tiles (0.75 rem apart) as the block holds, so a wide block is never two stretched tiles nor a squeezed row.
+    const width = await page.locator("#vitals [data-vitals-grid]").evaluate((el) => el.getBoundingClientRect().width);
+    expect(perRow, `vitals tiles per row in ${width}px on ${testInfo.project.name}`).toBe(Math.min(6, Math.floor((width + 12) / (128 + 12))));
+  }
 });
