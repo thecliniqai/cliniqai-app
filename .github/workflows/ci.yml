@@ -9,7 +9,8 @@
 # (scripts/ci/classify-changes.mjs): on a docs-only PR the heavy jobs are skipped and `test`, `e2e` and `build` pass with
 # "skipped: docs-only change"; static and security always run. Tiered (PO 2026-12-25): a normal PR runs `e2e-smoke`
 # instead of `e2e-shard`, `e2e-latency` and `zap`, and skips `test-db` when no database path changed; risky paths, the
-# `full-e2e` label, a PR into `main`, nightly.yml (workflow_call) and workflow_dispatch run every lane.
+# `full-e2e` label, a PR into `main`, nightly.yml (workflow_call) and workflow_dispatch run every lane. A DRAFT with a risky
+# path runs the smoke lane and its `e2e` check stays red until the PR is marked ready, which runs the full lane once.
 #
 # Rules for this file (rulings RL-2, RL-8):
 # - no repository secrets, no pull_request_target: every lane runs on the local Supabase stack's demo keys and
@@ -24,7 +25,7 @@ on:
   # All base branches, so stacked phase PRs (into v2/** branches, OA-2) and PRs into feature/v2 both run.
   # `labeled`: the `full-e2e` label starts a full run.
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   # Tiered checks (PO 2026-12-25): no run on the push of a merge; nightly.yml calls this workflow on the branch head
   # (every lane), and a release PR into `main` runs every lane.
   workflow_call:
@@ -53,6 +54,7 @@ jobs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
       e2e_lane: ${{ steps.classify.outputs.e2e_lane }}
       db_job: ${{ steps.classify.outputs.db_job }}
+      full_pending: ${{ steps.classify.outputs.full_pending }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,11 +66,12 @@ jobs:
         id: classify
         run: >-
           node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch feature/v2
-          --base-ref "$BASE_REF" --full-label "$FULL_LABEL"
+          --base-ref "$BASE_REF" --full-label "$FULL_LABEL" --draft "$DRAFT"
           --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-e2e') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
 

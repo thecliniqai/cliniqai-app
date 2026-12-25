@@ -62,11 +62,13 @@ describe("git mode (a throwaway repository)", () => {
   it("writes the lanes: smoke for an ordinary change; full for the label, a PR into main and a push", () => {
     const { dir, base } = repo({ "features/patients/list.ts": "export {};\n" });
     const pr = ["--event", "pull_request", "--base", base];
-    expect(run(dir, [...pr, "--base-ref", "feature/v2", "--full-label", "false"]).output).toBe("docs_only=false\ne2e_lane=smoke\ndb_job=false\n");
-    const full = "docs_only=false\ne2e_lane=full\ndb_job=true\n";
+    expect(run(dir, [...pr, "--base-ref", "feature/v2", "--full-label", "false"]).output).toBe("docs_only=false\ne2e_lane=smoke\ndb_job=false\nfull_pending=false\n");
+    const full = "docs_only=false\ne2e_lane=full\ndb_job=true\nfull_pending=false\n";
     expect(run(dir, [...pr, "--base-ref", "feature/v2", "--full-label", "true"]).output).toBe(full);
     expect(run(dir, [...pr, "--base-ref", "main", "--full-label", "false"]).output).toBe(full);
     expect(run(dir, ["--event", "push", "--base", base]).output).toBe(full);
+    expect(run(dir, [...pr, "--base-ref", "feature/v2", "--full-label", "true", "--draft", "true"]).output).toBe("docs_only=false\ne2e_lane=smoke\ndb_job=true\nfull_pending=true\n");
+    expect(run(dir, [...pr, "--base-ref", "main", "--full-label", "false", "--draft", "true"]).output).toBe(full);
     expect(run(dir, ["--event", "schedule", "--base", ""]).output).toBe(full);
     expect(run(dir, ["--event", "pull_request", "--base", ""]).output).toBe(full);
   });

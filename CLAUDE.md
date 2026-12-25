@@ -45,7 +45,9 @@ Storage) via @supabase/ssr · zod · Vitest · Playwright. Code: `app/` (routes)
   `e2e-smoke` (`npm run e2e:smoke`: patient journeys, sign-in, isolation, Rx, billing). The full lanes (6 e2e shards,
   `e2e-latency`, `zap`, `test-db`) run on a PR that touches a risky path (`FULL_E2E_PATHS`/`DB_PATHS` in
   `scripts/ci/classify-changes.mjs`), carries the `full-e2e` label or targets `main`, and every night. A docs-only PR skips
-  the heavy jobs. "Nightly failing" blocks the next release. A test that only passes on retry is a defect: root-cause it.
+  the heavy jobs. Open risky PRs as DRAFTS: pushes run the
+  smoke lane and `e2e` stays red until the PR is marked ready, which runs the full lane once. Never retarget a PR to
+  `main`: open a new one. "Nightly failing" blocks the next release. A test that only passes on retry is a defect: root-cause it.
 - GSD is installed project-local and pinned: `npx -y @opengsd/gsd-core@1.16.0 --claude --local`
   (`.claude/*` other than `settings.json` is git-ignored, so the pin is recorded here).
 

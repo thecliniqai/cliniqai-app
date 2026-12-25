@@ -25,6 +25,17 @@ export const PR_PROJECTS = ["desktop-chrome", "pixel-7", "iphone-15", "pwa-ipado
 /** Smoke lane (`npm run e2e:smoke`, tiered PR checks): its own floor and projects. */
 export const SMOKE_FLOOR = 149; // 2026-12-25: `npm run e2e:smoke -- --list` = 157 tests besides setup; 157 x 0.95 = 149.2
 export const SMOKE_PROJECTS = ["desktop-chrome", "pixel-7", "iphone-15"];
+/** Files the smoke lane must always hold, whatever the floor allows. */
+export const SMOKE_REQUIRED = [
+  "auth/signout.spec.ts",
+  "journeys/journey-01-password-login.spec.ts",
+  "journeys/journey-03-register-patient.spec.ts",
+  "journeys/journey-04-book-appointment.spec.ts",
+  "journeys/journey-06-consult.spec.ts",
+  "journeys/journey-07-billing.spec.ts",
+  "journeys/journey-08-role-restrictions.spec.ts",
+  "journeys/journey-09-clinic-isolation.spec.ts",
+];
 const SETUP_PROJECT = "setup";
 
 function* collectTests(suite) {
@@ -33,7 +44,7 @@ function* collectTests(suite) {
 }
 
 /** @returns {{ pass: boolean, total: number, perProject: Record<string, number>, problems: string[] }} */
-export function checkReport(report, floor = FLOOR, projects = PR_PROJECTS) {
+export function checkReport(report, floor = FLOOR, projects = PR_PROJECTS, required = []) {
   const perProject = Object.fromEntries(projects.map((p) => [p, 0]));
   let total = 0;
   for (const suite of report?.suites ?? []) {
@@ -47,6 +58,8 @@ export function checkReport(report, floor = FLOOR, projects = PR_PROJECTS) {
   const problems = [];
   if (total < floor) problems.push(`PR-lane tests ${total} < floor ${floor}`);
   for (const p of projects) if (!perProject[p]) problems.push(`project ${p} has no test`);
+  const ran = (report?.suites ?? []).filter((s) => !collectTests(s).next().done).map((s) => String(s.file ?? s.title ?? ""));
+  for (const file of required) if (!ran.some((f) => f.endsWith(file))) problems.push(`required file ${file} has no test`);
   return { pass: problems.length === 0, total, perProject, problems };
 }
 
@@ -70,7 +83,7 @@ function main() {
     console.error(`FAIL cannot read ${file}: ${error.message}`);
     process.exit(1);
   }
-  const r = checkReport(report, floor, smoke ? SMOKE_PROJECTS : PR_PROJECTS);
+  const r = checkReport(report, floor, smoke ? SMOKE_PROJECTS : PR_PROJECTS, smoke ? SMOKE_REQUIRED : []);
   for (const p of r.problems) console.error(`FAIL ${p}`);
   const counts = Object.entries(r.perProject).map(([p, n]) => `${p}=${n}`).join(" ");
   console.log(`playwright-report-gate: ${r.pass ? "PASS" : "FAIL"} tests=${r.total} floor=${floor} ${counts}`);

@@ -10,7 +10,8 @@
  *   - otherwise every other needed job must be `success`; `failure`, `cancelled` or `skipped` FAILS, except a job the
  *     classifier left out by name (tiered PR checks, PO 2026-12-25): with `e2e_lane` == "smoke" the jobs `e2e-shard` and
  *     `e2e-latency` may be skipped, with "full" the job `e2e-smoke` may be, with `db_job` == "false" the job `test-db`
- *     may be. Any other value of those outputs allows no skip.
+ *     may be. Any other value of those outputs allows no skip. With `full_pending` == "true" (a draft whose change needs
+ *     the full browser lane) the gate that needs `e2e-smoke` FAILS until the pull request is marked ready.
  *
  * SECURITY-SENSITIVE: changes to this file get the adversarial review (TEST_STRATEGY §8).
  * Input: the `needs` context as JSON in NEEDS_JSON (`${{ toJSON(needs) }}` through `env:`).
@@ -47,6 +48,9 @@ export function verdict(needs) {
   const maySkip = skippable(changes.outputs);
   const passed = ([id, n]) => n?.result === "success" || (n?.result === "skipped" && (docsOnly || maySkip.has(id)));
   const bad = others.filter((entry) => !passed(entry));
+  if (!docsOnly && changes.outputs?.full_pending === "true" && "e2e-smoke" in needs) {
+    return { pass: false, docsOnly, lines: ["**the full browser lane is still needed**: mark the pull request ready for review to run it", ...others.map(([id, n]) => `- \`${id}\`: ${n?.result ?? "missing"}`)] };
+  }
   const lines = others.map(([id, n]) => `- \`${id}\`: ${n?.result ?? "missing"}`);
   if (docsOnly && bad.length === 0) lines.unshift("**skipped: docs-only change** (static and security ran in full)");
   if (bad.length > 0) {
