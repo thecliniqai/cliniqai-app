@@ -99,6 +99,36 @@ describe("the unread count", () => {
     for (let i = 1; i < h.reads.length; i++) expect(h.reads[i] - h.reads[i - 1]).toBeGreaterThanOrEqual(UNREAD_MIN_GAP_MS);
   });
 
+  it("a change just before the tab was hidden is not forgotten: the count is read at the end of the gap, not of the interval", () => {
+    const h = harness();
+    h.advance(10_000);
+    h.poll.moved();
+    h.setVisible(false);
+    h.advance(5_000);
+    h.setVisible(true);
+    h.advance(UNREAD_MIN_GAP_MS - 15_000 - 1);
+    expect(h.reads).toEqual([0]);
+    h.advance(1);
+    expect(h.reads).toEqual([0, UNREAD_MIN_GAP_MS]);
+    // The read answered it: the next is an interval away again.
+    h.setVisible(false);
+    h.setVisible(true);
+    h.advance(UNREAD_INTERVAL_MS - 1);
+    expect(h.reads).toHaveLength(2);
+  });
+
+  it("a change that arrives while the tab is hidden counts the same", () => {
+    const h = harness();
+    h.advance(10_000);
+    h.setVisible(false);
+    h.poll.moved();
+    expect(h.pending(), "nothing is read while hidden").toBe(0);
+    h.advance(5_000);
+    h.setVisible(true);
+    h.advance(UNREAD_MIN_GAP_MS - 15_000);
+    expect(h.reads).toEqual([0, UNREAD_MIN_GAP_MS]);
+  });
+
   it("stop ends it", () => {
     const h = harness();
     h.poll.stop();

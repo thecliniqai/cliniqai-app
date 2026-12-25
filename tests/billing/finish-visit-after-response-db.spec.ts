@@ -17,17 +17,22 @@ import { auditRows } from "../helpers/billing-commands";
 import { seedClinicalVisit, type ClinicalVisit } from "../helpers/clinical-commands";
 import { messagesOfVisit } from "../helpers/front-desk-commands";
 
-const held = vi.hoisted(() => ({ on: false, tasks: [] as Array<() => Promise<void>>, client: null as unknown }));
+const held = vi.hoisted(() => ({ on: false, tasks: [] as Array<() => Promise<unknown>>, client: null as unknown }));
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return {
     ...actual,
-    after: (task: () => Promise<void>) => {
+    after: (task: () => Promise<unknown>) => {
       if (!held.on) throw new Error("`after` was called outside a request scope.");
       held.tasks.push(task);
     },
   };
 });
+// The session-status route reads the pinned clinic; these users have one clinic and no pin.
+vi.mock("next/headers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/headers")>()),
+  cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => undefined }),
+}));
 vi.mock("@/lib/supabase/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/supabase/server")>()),
   createClient: async () => held.client,
@@ -35,7 +40,11 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => ({
 
 import { GET as getPrescriptionPdf } from "@/app/api/visits/[id]/prescription-pdf/route";
 import { completeAndBillConsultation, type CompleteAndBillValue } from "@/features/billing/service";
-import { archiveMissingPrescriptionPdfs, finalizeVisitAmendment, reopenVisitForAmendment } from "@/features/consultation/service";
+import { GET as getSessionStatus } from "@/app/api/session-status/route";
+import { archiveMissingPrescriptionPdfs } from "@/features/consultation/missing-archives";
+import { archiveSealedPrescriptionPdf, finalizeVisitAmendment, reopenVisitForAmendment } from "@/features/consultation/service";
+import { resolvePrescriptionPdf } from "@/features/prescriptions/pdf/generator";
+import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload";
 
 const admin = getAdminClient();
 let clinic: SeededTenant;
@@ -192,9 +201,9 @@ describe("a server that stopped right after answering", () => {
     await archiveMissingPrescriptionPdfs(ctxFor(doctor), Date.now());
     expect(await stored(rxKey(v.visitId))).toBeNull();
 
-    expect(await archiveMissingPrescriptionPdfs(ctxFor(doctor), later)).toBeGreaterThanOrEqual(1);
+    expect((await archiveMissingPrescriptionPdfs(ctxFor(doctor), later)).archived).toBeGreaterThanOrEqual(1);
     await expectArchivedOnce(v.visitId);
-    expect(await archiveMissingPrescriptionPdfs(ctxFor(doctor), later + 60 * 60_000)).toBe(0);
+    expect(await archiveMissingPrescriptionPdfs(ctxFor(doctor), later + 60 * 60_000)).toEqual({ archived: 0, failed: 0 });
     await expectArchivedOnce(v.visitId);
   }, 60_000);
 
@@ -241,11 +250,175 @@ describe("a server that stopped right after answering", () => {
     expect(await finalizeVisitAmendment(doc, v.visitId, randomUUID())).toMatchObject({ success: true, version: 2 });
     expect(await stored(rxKey(v.visitId, 2)), "version 2 is archived after the answer").toBeNull();
     crash();
-    expect(await archiveMissingPrescriptionPdfs(doc, Date.now() + 5 * 60_000)).toBeGreaterThanOrEqual(1);
+    expect((await archiveMissingPrescriptionPdfs(doc, Date.now() + 5 * 60_000)).archived).toBeGreaterThanOrEqual(1);
     const h = await header(v.visitId);
     await expectArchivedOnce(v.visitId, 2);
     const v2 = (await stored(rxKey(v.visitId, 2)))!;
     expect(h).toMatchObject({ version: 2, pdf_storage_path: rxKey(v.visitId, 2), pdf_sha256: createHash("sha256").update(v2).digest("hex") });
     expect((await stored(rxKey(v.visitId, 1)))!.equals(v1)).toBe(true);
   }, 90_000);
+});
+
+/** The signer's real client with some of its answers replaced (a failure of one call, everything else real). */
+function clientWith(over: { upload?: true; items?: true; shareAudit?: true }): SeededTenant["client"] {
+  const real = doctor.client;
+  const refused = { data: null, error: { message: "synthetic failure", code: "57014", statusCode: "500" } };
+  return new Proxy(real, {
+    get(target, key) {
+      if (key === "storage" && over.upload) {
+        return { from: (bucket: string) => new Proxy(target.storage.from(bucket), { get: (b, k) => (k === "upload" ? async () => refused : bound(b, k)) }) };
+      }
+      if (key === "from" && over.items) {
+        return (table: string) => {
+          if (table !== "prescription_items") return target.from(table as never);
+          const failed = { select: () => failed, eq: () => failed, order: async () => refused };
+          return failed;
+        };
+      }
+      if (key === "rpc" && over.shareAudit) {
+        return (fn: string, args: { p_action?: string }) =>
+          fn === "log_audit" && args.p_action === "consultation.share_consolidated_whatsapp" ? Promise.resolve(refused) : target.rpc(fn as never, args as never);
+      }
+      return bound(target, key);
+    },
+  });
+}
+function bound<T extends object>(target: T, key: string | symbol): unknown {
+  const value = Reflect.get(target, key, target) as unknown;
+  return typeof value === "function" ? value.bind(target) : value;
+}
+const ctxWith = (over: Parameters<typeof clientWith>[0]) => ({ ...ctxFor(doctor), db: clientWith(over) });
+
+/** The log lines written while `run` runs. */
+async function linesOf(run: () => Promise<unknown>): Promise<Array<Record<string, unknown>>> {
+  const written: string[] = [];
+  const spies = [process.stdout, process.stderr].map((stream) => vi.spyOn(stream, "write").mockImplementation((chunk) => (written.push(String(chunk)), true)));
+  try {
+    await run();
+  } finally {
+    spies.forEach((spy) => spy.mockRestore());
+  }
+  return written.join("").split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l) as Record<string, unknown>);
+}
+const afterLines = (lines: Array<Record<string, unknown>>) => lines.filter((l) => l.event === "request.after").map((l) => [l.level, l.action, l.outcome]);
+
+describe("the repair through the session check (GET /api/session-status)", () => {
+  /** The visit was signed ten minutes ago (triggers off for this one statement: a signed visit cannot be changed otherwise). */
+  const age = (visitId: string) =>
+    psql(`begin; set local session_replication_role = replica; update public.visits set signed_at = now() - interval '10 minutes' where id = '${visitId}'; commit`);
+  const check = async (user: SeededTenant) => {
+    held.client = user.client;
+    const res = await getSessionStatus();
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+
+  it("the signer's check answers first and archives after it, exactly once; a receptionist's schedules nothing", async () => {
+    const v = await seedVisit();
+    await finish(request(v));
+    crash();
+    age(v.visitId);
+
+    expect(await check(receptionist)).toMatchObject({ status: 200, body: { accessLevel: "full" } });
+    expect(held.tasks, "a receptionist archives nothing, so nothing is asked").toHaveLength(0);
+
+    expect(await check(doctor)).toMatchObject({ status: 200, body: { accessLevel: "full" } });
+    expect(held.tasks).toHaveLength(1);
+    expect(await stored(rxKey(v.visitId)), "the answer did not wait for the PDF").toBeNull();
+    expect(afterLines(await linesOf(runHeld))).toEqual([["info", "pwa.rx_archive_repair", "ok"]]);
+    await expectArchivedOnce(v.visitId);
+
+    await check(doctor);
+    await runHeld();
+    await expectArchivedOnce(v.visitId);
+  }, 90_000);
+});
+
+describe("the log says what really happened", () => {
+  it("documents that were made are ok; an archive or receipt that failed is an error, the doctor's answer is the same, and the repair still finds it", async () => {
+    const good = await seedVisit();
+    await finish(request(good));
+    expect(afterLines(await linesOf(runHeld))).toEqual([["info", "billing.finish_documents", "ok"]]);
+
+    const v = await seedVisit();
+    const res = await completeAndBillConsultation(ctxWith({ upload: true }), request(v));
+    expect(res).toMatchObject({ success: true, whatsAppQueued: true });
+    const lines = await linesOf(runHeld);
+    expect(afterLines(lines)).toEqual([["warn", "billing.finish_documents", "error"]]);
+    expect(lines.map((l) => l.event)).toEqual(expect.arrayContaining(["consultation.rx_pdf_archive.failed", "billing.receipt_pdf_upload.failed"]));
+
+    const later = Date.now() + 5 * 60_000;
+    const failing = await linesOf(async () => expect((await archiveMissingPrescriptionPdfs(ctxWith({ upload: true }), later)).archived).toBe(0));
+    expect(failing.map((l) => l.event)).toContain("consultation.rx_pdf_repair.still_missing");
+    expect(failing.map((l) => l.event)).not.toContain("consultation.rx_pdf_repair.archived");
+    // Left alone for half an hour, then tried again.
+    await archiveMissingPrescriptionPdfs(ctxFor(doctor), later + 60_000);
+    expect(await stored(rxKey(v.visitId))).toBeNull();
+    const fixed = await linesOf(() => archiveMissingPrescriptionPdfs(ctxFor(doctor), later + 31 * 60_000));
+    expect(fixed.find((l) => l.event === "consultation.rx_pdf_repair.archived")?.count).toBeGreaterThanOrEqual(1);
+    await expectArchivedOnce(v.visitId);
+  }, 120_000);
+
+  it("a message that was queued is reported queued when its audit row could not be written, and the missing row is logged as an error", async () => {
+    const v = await seedVisit();
+    let res: Awaited<ReturnType<typeof completeAndBillConsultation>> | undefined;
+    const lines = await linesOf(async () => (res = await completeAndBillConsultation(ctxWith({ shareAudit: true }), request(v))));
+    expect(res).toMatchObject({ success: true, whatsAppQueued: true, whatsAppError: null });
+    expect(await documentsMessages(v.visitId)).toHaveLength(1);
+    expect(await auditRows(clinic.tenantId, "consultation.share_consolidated_whatsapp", v.visitId)).toHaveLength(0);
+    expect(lines.filter((l) => l.event === "billing.consolidated_whatsapp.audit_missing").map((l) => l.level)).toEqual(["error"]);
+    crash();
+  }, 60_000);
+});
+
+describe("what is archived is complete", () => {
+  it("a read that failed (the medicines) archives nothing, by the task or by Print; Print still answers; the next try archives it", async () => {
+    const v = await seedVisit();
+    await finish(request(v, { send_whatsapp: false }));
+    crash();
+    const broken = ctxWith({ items: true });
+    expect(await archiveSealedPrescriptionPdf(broken, v.visitId)).toBe("failed");
+    const served = await resolvePrescriptionPdf(broken, (await loadPrescriptionPdfSource(broken, v.visitId))!);
+    expect(served).toMatchObject({ regenerated: true, storagePath: null });
+    expect(await stored(rxKey(v.visitId))).toBeNull();
+    expect((await header(v.visitId)).pdf_sha256).toBeNull();
+
+    expect(await archiveSealedPrescriptionPdf(ctxFor(doctor), v.visitId)).toBe("archived");
+    expect(await archiveSealedPrescriptionPdf(ctxFor(doctor), v.visitId)).toBe("not_needed");
+    await expectArchivedOnce(v.visitId);
+  }, 60_000);
+
+  it("the diagnoses, the follow-up and the lines are read only after the visit and its header have answered", async () => {
+    const v = await seedVisit();
+    await finish(request(v, { send_whatsapp: false }));
+    crash();
+    const real = doctor.client;
+    const answered: string[] = [];
+    const askedAfter = new Map<string, string[]>();
+    const watched = new Proxy(real, {
+      get(target, key) {
+        if (key !== "from") return bound(target, key);
+        return (table: string) => {
+          askedAfter.set(table, [...answered]);
+          const watch = <T extends object>(q: T): T =>
+            new Proxy(q, {
+              get(b, k) {
+                const value = Reflect.get(b, k, b) as unknown;
+                if (typeof value !== "function") return value;
+                if (k === "then") return (ok: (x: unknown) => unknown, no: (e: unknown) => unknown) => (value as typeof Promise.prototype.then).call(b, (x) => (answered.push(table), ok(x)), no);
+                return (...args: unknown[]) => {
+                  const out = (value as (...a: unknown[]) => unknown).apply(b, args);
+                  return typeof out === "object" && out !== null ? watch(out) : out;
+                };
+              },
+            });
+          return watch(target.from(table as never));
+        };
+      },
+    });
+    const source = await loadPrescriptionPdfSource({ ...ctxFor(doctor), db: watched }, v.visitId);
+    expect(source?.complete).toBe(true);
+    for (const table of ["consultation_diagnoses", "follow_ups", "prescription_items"]) {
+      expect(askedAfter.get(table), table).toEqual(expect.arrayContaining(["visits", "prescriptions"]));
+    }
+  }, 60_000);
 });

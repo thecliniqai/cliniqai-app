@@ -341,7 +341,7 @@ export async function resolvePrescriptionPdf(ctx: ServiceContext, source: Prescr
     if (read.verified) {
       return { buffer: read.buffer, storagePath: header.pdf_storage_path, verified: true, regenerated: false, version };
     }
-    if (read.failure !== "OBJECT_MISSING" || !signer) {
+    if (read.failure !== "OBJECT_MISSING" || !signer || !source.complete) {
       return { buffer: read.buffer, storagePath: null, verified: false, regenerated: true, version };
     }
     // S-3: the signer's archive is gone. The signer (and only the signer, the database checks it and that the object is missing) clears the broken pair,
@@ -354,8 +354,9 @@ export async function resolvePrescriptionPdf(ctx: ServiceContext, source: Prescr
     return regenerated(null);
   }
 
-  if (!signer) {
-    // R-A: only the signer archives; everyone else gets a regenerated copy until the signer opens the record.
+  if (!signer || !source.complete) {
+    // R-A: only the signer archives; everyone else gets a regenerated copy until the signer opens the record. So does the signer when a read failed: a
+    // payload that may lack a line is never written once and for all.
     return regenerated(null);
   }
   try {

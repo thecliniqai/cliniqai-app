@@ -215,6 +215,49 @@ describe("heartbeat", () => {
     expect(quiet.calls.state, "a quiet clinic: the slow beat after a clean minute").toBe(after);
   });
 
+  it("a board read that failed after a signal is tried again after 12 s, not 60 s, on a channel that is otherwise healthy; once it succeeds the beat is slow again", async () => {
+    const h = harness({ dependents: [board()] });
+    h.core.registerScreen();
+    await joinHealthy(h);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", true);
+    // Off the phase of the running beat, so the retry can only come from the beat the failure set.
+    await h.advance(5_000);
+    h.core.signal("queue", 1);
+    h.setAnswer(h.state({ queue: 1, settings: 1 }));
+    await h.advance(COALESCE_MS);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", false);
+    expect(h.calls.reread).toEqual(["today"]);
+    await h.advance(HEARTBEAT_MS + COALESCE_MS);
+    expect(h.calls.reread, "tried again on the next fast beat").toEqual(["today", "today"]);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", false);
+    await h.advance(HEARTBEAT_MS);
+    expect(h.calls.reread, "and on the one after").toHaveLength(3);
+
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", true);
+    const calls = h.calls.state;
+    await h.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(h.calls.state, "current again: the slow beat").toBe(calls);
+    await h.advance(1);
+    expect(h.calls.state).toBe(calls + 1);
+  });
+
+  it("a failed read of a query no screen shows, or of one that is not behind, does not speed the beat up", async () => {
+    const h = harness({ dependents: [board(), board({ id: "week", active: false })] });
+    h.core.registerScreen();
+    await joinHealthy(h);
+    for (const id of ["today", "week"]) {
+      h.core.fetchStarted(id);
+      h.core.fetchEnded(id, false);
+    }
+    const calls = h.calls.state;
+    await h.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(h.calls.state).toBe(calls);
+  });
+
   it("does not run with no live screen, nor while the tab is hidden, and resumes when it is visible again", async () => {
     const h = harness();
     await h.advance(HEARTBEAT_MS * 5);

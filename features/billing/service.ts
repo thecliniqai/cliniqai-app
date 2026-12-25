@@ -37,7 +37,7 @@ import {
   type PaymentMethod,
   type SignAndBillContext,
 } from "./schema";
-import { archiveSealedPrescriptionPdf } from "@/features/consultation/service";
+import { archiveSealedPrescriptionPdf, archiveTaskResult } from "@/features/consultation/service";
 import { runAfterResponse } from "@/lib/after-response";
 import { createShareToken } from "@/features/sharing/tokens";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
@@ -1281,12 +1281,15 @@ export async function completeAndBillConsultation(
     const documents = async (receipt: boolean) =>
       runAfterResponse("billing.finish_documents", async () => {
         // The prescription first: the patient's link answers "being prepared" until its archive exists.
-        await archiveSealedPrescriptionPdf(ctx, data.visit_id);
-        if (!receipt) return;
+        const prescription = archiveTaskResult(await archiveSealedPrescriptionPdf(ctx, data.visit_id));
+        if (!receipt) return prescription;
         try {
-          if (!done.replayed || !(await receiptArchived(ctx, done.invoice_id))) await compileAndArchiveReceiptPdf(ctx, done.invoice_id);
+          if (done.replayed && (await receiptArchived(ctx, done.invoice_id))) return prescription;
+          const made = await compileAndArchiveReceiptPdf(ctx, done.invoice_id);
+          return made?.stored ? prescription : "failed";
         } catch (pdfErr) {
           log.warn({ event: "billing.receipt_pdf_generate.failed", code: errorTag(pdfErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
+          return "failed";
         }
       });
 
@@ -1679,16 +1682,22 @@ export async function sendConsolidatedConsultationWhatsApp(
       return { success: false, error: messageBlockCopy(queueItem.reason) };
     }
     if (!queueItem.deduped) {
-      await recordAudit(ctx, {
-        action: "consultation.share_consolidated_whatsapp",
-        entityType: "visit",
-        entityId: input.visitId,
-        metadata: {
-          prescription_id: rx?.id,
-          invoice_id: invoiceId,
-          queue_id: queueItem?.id,
-        },
-      });
+      try {
+        await recordAudit(ctx, {
+          action: "consultation.share_consolidated_whatsapp",
+          entityType: "visit",
+          entityId: input.visitId,
+          metadata: {
+            prescription_id: rx?.id,
+            invoice_id: invoiceId,
+            queue_id: queueItem?.id,
+          },
+        });
+      } catch (auditErr) {
+        // The message is in the queue and will go out: saying it failed would make the doctor send a second one. The missing audit row is an error of ours
+        // (the queue row itself still records who queued what for which visit).
+        log.error({ event: "billing.consolidated_whatsapp.audit_missing", code: errorTag(auditErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
+      }
     }
 
     return {

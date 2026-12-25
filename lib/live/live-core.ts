@@ -16,7 +16,7 @@ import { emptyVersions, LIVE_DOMAINS, type LiveDomain, type LiveSnapshot, type V
  *
  * When it asks the server (`readState`) while a live screen is registered and the tab is visible: every {@link HEALTHY_HEARTBEAT_MS} while the channel is
  * healthy (the signals carry the changes; the beat is the safety net for a signal Realtime refused or dropped), every {@link HEARTBEAT_MS} otherwise.
- * Healthy means SUBSCRIBED, not deaf and not suspected of it, the last check answered, no deaf channel found in the last {@link DISTRUST_MS}, and past its
+ * Healthy means SUBSCRIBED, not deaf and not suspected of it, the last check answered, no screen left behind by a read that failed, no deaf channel found in the last {@link DISTRUST_MS}, and past its
  * probation: a channel that has just joined is checked every {@link HEARTBEAT_MS} until it delivers its first signal, or for {@link PROBATION_MS} (the first
  * join after Realtime stopped is answered before its stream runs: a change committed in that moment, after the join's own check, is never sent). Also at
  * once when the channel is (re)subscribed (when a live
@@ -160,6 +160,8 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
   let beat: (() => void) | null = null;
   let beatMs = 0;
   let checkFailed = false;
+  /** Queries whose last read failed: one that is on screen and behind is tried again on the next beat, so that beat must be a fast one. */
+  const failedReads = new Set<string>();
   let distrustUntil = 0;
   let probationUntil = 0;
   let coalesce: (() => void) | null = null;
@@ -213,7 +215,9 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
   };
 
   const beatEvery = (): number => {
-    const healthy = subscribed && !deaf && suspect === null && !checkFailed && lastConfirmed !== null && deps.now() >= Math.max(distrustUntil, probationUntil);
+    const behind = failedReads.size > 0 && deps.dependents().some((d) => d.active && failedReads.has(d.id) && staleDomains(d));
+    const healthy =
+      subscribed && !deaf && suspect === null && !checkFailed && !behind && lastConfirmed !== null && deps.now() >= Math.max(distrustUntil, probationUntil);
     return healthy ? HEALTHY_HEARTBEAT_MS : HEARTBEAT_MS;
   };
 
@@ -380,7 +384,13 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     fetchEnded(id, ok, carried) {
       const from = started.get(id);
       started.delete(id);
-      if (!ok || !from) return;
+      if (!ok) {
+        failedReads.add(id);
+        syncHeartbeat();
+        return;
+      }
+      failedReads.delete(id);
+      if (!from) return;
       const next = { ...from };
       for (const domain of LIVE_DOMAINS) {
         const v = carried?.[domain];
@@ -392,10 +402,12 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
         learnedAt.delete(id);
         deps.record("live_reread", Math.max(0, deps.now() - at));
       }
+      syncHeartbeat();
       // The data this fetch returned is as old as its basis: when `seen` moved during the read, read again.
       evaluate();
     },
     forget(id) {
+      failedReads.delete(id);
       basis.delete(id);
       started.delete(id);
       learnedAt.delete(id);

@@ -18,6 +18,7 @@ import { deploymentInfo } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { archiveMissingPrescriptionPdfs } from "@/features/consultation/missing-archives";
 import { runAfterResponse } from "@/lib/after-response";
 import { hasPerm } from "@/lib/permissions";
 import { rateLimitedResponse } from "@/lib/rate-limit/limit";
@@ -142,9 +143,8 @@ async function handleGet(request?: NextRequest) {
     const db = await createClient();
     const { userId, tenantId, roles } = membership;
     await runAfterResponse("pwa.rx_archive_repair", async () => {
-      // Loaded only here: this route answers on every page load and must not carry the PDF renderer.
-      const { archiveMissingPrescriptionPdfs } = await import("@/features/consultation/service");
-      await archiveMissingPrescriptionPdfs({ userId, tenantId, roles, actorType: "user", db });
+      const repair = await archiveMissingPrescriptionPdfs({ userId, tenantId, roles, actorType: "user", db });
+      return repair.failed > 0 ? "failed" : "done";
     });
   }
   return response;

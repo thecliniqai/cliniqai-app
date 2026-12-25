@@ -5,7 +5,7 @@
  * - sooner when the clinic's live versions moved ({@link UnreadPoll.moved}: a check-in, a reschedule, a bill; most notices are written with one of those),
  *   {@link SIGNAL_DELAY_MS} after it, so the read is not in front of the person's next save (the browser runs server actions one at a time);
  * - never twice within {@link UNREAD_MIN_GAP_MS}, however many signals arrive, and never while the tab is hidden; a tab that is visible again reads at
- *   once when its number is older than that gap.
+ *   once when its number is older than that gap, and at the end of the gap when the clinic changed while it was hidden or just before.
  *
  * The worst case: a notice that moves no version (a patient's WhatsApp reply, a lab report, a message that failed) shows up to
  * {@link UNREAD_INTERVAL_MS} late.
@@ -34,6 +34,8 @@ export function startUnreadPoll(deps: UnreadPollDeps): UnreadPoll {
   let lastRead: number | null = null;
   let pending: { at: number; cancel: () => void } | null = null;
   let stopped = false;
+  /** The clinic changed since the last read: kept while the tab is hidden, so the return does not wait out the whole interval. */
+  let changed = false;
 
   const cancel = () => {
     pending?.cancel();
@@ -43,6 +45,7 @@ export function startUnreadPoll(deps: UnreadPollDeps): UnreadPoll {
     cancel();
     if (stopped || !deps.isVisible()) return;
     lastRead = deps.now();
+    changed = false;
     deps.read();
     readAt(lastRead + UNREAD_INTERVAL_MS);
   };
@@ -55,11 +58,14 @@ export function startUnreadPoll(deps: UnreadPollDeps): UnreadPoll {
 
   readNow();
   return {
-    moved: () => readAt(Math.max(deps.now() + SIGNAL_DELAY_MS, (lastRead ?? -Infinity) + UNREAD_MIN_GAP_MS)),
+    moved: () => {
+      changed = true;
+      readAt(Math.max(deps.now() + SIGNAL_DELAY_MS, (lastRead ?? -Infinity) + UNREAD_MIN_GAP_MS));
+    },
     visibilityChanged: () => {
       if (!deps.isVisible()) return cancel();
       if (lastRead === null || deps.now() - lastRead >= UNREAD_MIN_GAP_MS) readNow();
-      else readAt(lastRead + UNREAD_INTERVAL_MS);
+      else readAt(lastRead + (changed ? UNREAD_MIN_GAP_MS : UNREAD_INTERVAL_MS));
     },
     stop: () => {
       stopped = true;
