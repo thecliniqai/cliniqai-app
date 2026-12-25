@@ -129,7 +129,7 @@ export const BUDGET_ROWS: readonly BudgetRow[] = [
   { id: "type.D.medicine", kind: "typeahead", budget: "B-4", label: "Doctor: medicine search (Rx field, on the device, full-size synthetic catalogue)", ...TYPEAHEAD, owner: "09E-11", pr: true },
   { id: "type.D.diagnosis", kind: "typeahead", budget: "B-4", label: "Doctor: diagnosis search (on the device)", ...TYPEAHEAD, owner: "09E-10", pr: true },
   { id: "type.D.substance", kind: "typeahead", budget: "B-4", label: "Doctor: allergy substance search (on the device)", ...TYPEAHEAD, owner: "09E-09", pr: true },
-  { id: "type.R.patient-today", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search on Today (walk-in)", targetMs: 700, maxMs: 900, owner: "measured, not changed" },
+  { id: "type.R.patient-today", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search on Today (walk-in)", targetMs: 700, maxMs: 900, owner: "core-screen-speed", pr: true },
   { id: "type.R.patient-register", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search in the booking sheet", targetMs: 700, maxMs: 900, owner: "measured, not changed" },
   // V2-11 11-01 (D-2): the patient directory's search (200 ms debounce, the URL replaced, one register read on the server).
   { id: "search.R.patients", kind: "typeahead", budget: "B-5", label: "Receptionist: patient search on the Patients register (?q= in the URL)", targetMs: 700, maxMs: 900, owner: "11-01" },
