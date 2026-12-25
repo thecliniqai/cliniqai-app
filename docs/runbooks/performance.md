@@ -63,7 +63,9 @@ gets its config from `scripts/perf/lhci-config.mjs` (base: `scripts/perf/lightho
 - Chrome runs with `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"`, so no request
   leaves the machine, Chrome's own background requests included;
 - results go to `upload.target: "filesystem"` only, never Google's temporary public storage;
-- signed-in groups get the role's `Cookie` header through `settings.extraHeaders`.
+- each page runs in a fresh Chromium that holds the role's session cookies; Lighthouse attaches to its debugging port
+  (`settings.port`). Never through `settings.extraHeaders`: Chrome drops that `Cookie` header as soon as the app sets a
+  cookie of its own, and the page is then signed out.
 
 The config files and Lighthouse's working directory sit under the test's output directory and are deleted after the
 run. `lhci` gets an explicit minimal environment (`PATH`, `HOME`, `TMPDIR`, `LANG`, `CI`).

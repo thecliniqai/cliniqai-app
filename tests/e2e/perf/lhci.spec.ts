@@ -4,7 +4,8 @@
  *
  * Runs inside the e2e run, so the guarded server on 127.0.0.1:3100, the run's seeded tenant and the signed-in storage
  * states exist and are torn down as usual. Four routes: Login (signed out), Today `/` and Patients `/patients` (owner),
- * Consult `/consultation/<run visit>` (doctor, as in the M0 baseline). For each group the config is built by
+ * Consult `/consultation/<run visit>` (doctor, as in the M0 baseline). Each page gets a fresh Chromium with the role's
+ * cookies in its cookie store (as a user's browser holds them), which Lighthouse attaches to. For each the config is built by
  * scripts/perf/lhci-config.mjs, written under this test's output directory and deleted afterwards; `lhci collect`,
  * `assert` and `upload` run with an explicit minimal environment. Chrome resolves only loopback names, so Turnstile
  * on /login loads nothing (its score is recorded with that note).
@@ -13,17 +14,18 @@
  * route that landed elsewhere, a request that left the machine, a session value in a report); never on a score.
  * Output: test-results/lhci/ (scrubbed reports, manifest.json, assertion-results.json, summary.json, summary.md).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { chromium } from "@playwright/test";
+import { chromium, type BrowserContext } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { E2E_BASE_URL, ROOT } from "../support/app-env";
 import { readRunData, storageStatePath, type E2eRole } from "../support/run-data";
 import {
   BASE_CONFIG_REL,
   buildLhciConfig,
+  chromeArgs,
   cookieHeaderFor,
   readBaseConfig,
   scrubReportDir,
@@ -47,7 +49,7 @@ const AUDITS = {
 interface Group {
   name: string;
   role: E2eRole | null;
-  paths: string[];
+  path: string;
 }
 
 interface Lhr {
@@ -84,13 +86,41 @@ function lhci(args: string[], cwd: string, secrets: readonly string[]): string {
   return redactToolOutput(output, [...secrets]);
 }
 
-function roleCookieHeader(role: E2eRole): string {
-  const state = JSON.parse(fs.readFileSync(storageStatePath(role), "utf8")) as {
-    cookies: Array<{ name: string; value: string; domain: string }>;
-  };
-  const header = cookieHeaderFor(state.cookies, E2E_BASE_URL);
-  if (!header) throw new Error(`no cookies for ${E2E_BASE_URL} in the ${role} storage state`);
-  return header;
+type StoredCookies = Awaited<ReturnType<BrowserContext["cookies"]>>;
+
+function roleCookies(role: E2eRole): StoredCookies {
+  const state = JSON.parse(fs.readFileSync(storageStatePath(role), "utf8")) as { cookies: StoredCookies };
+  if (!cookieHeaderFor(state.cookies, E2E_BASE_URL)) throw new Error(`no cookies for ${E2E_BASE_URL} in the ${role} storage state`);
+  return state.cookies;
+}
+
+/** A fresh Chromium with `cookies` in its default profile's cookie store (where Lighthouse opens its page), and its debugging port. */
+async function startChrome(userDataDir: string, cookies: StoredCookies, noSandbox: boolean): Promise<{ port: number; chrome: ChildProcess }> {
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const chrome = spawn(chromium.executablePath(), chromeArgs({ userDataDir, noSandbox }), { env: minimalEnv(), stdio: "ignore" });
+  try {
+    const portFile = path.join(userDataDir, "DevToolsActivePort");
+    await expect
+      .poll(() => (fs.existsSync(portFile) ? Number(fs.readFileSync(portFile, "utf8").split("\n")[0]) : 0), { timeout: 30_000, message: "Chromium's debugging port" })
+      .toBeGreaterThan(0);
+    const port = Number(fs.readFileSync(portFile, "utf8").split("\n")[0]);
+    if (cookies.length > 0) {
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      await browser.contexts()[0].addCookies(cookies);
+      await browser.close(); // disconnects; the browser runs on
+    }
+    return { port, chrome };
+  } catch (error) {
+    await stopChrome(chrome);
+    throw error;
+  }
+}
+
+async function stopChrome(chrome: ChildProcess): Promise<void> {
+  if (chrome.exitCode !== null || chrome.signalCode !== null) return;
+  const exited = new Promise((resolve) => chrome.once("exit", resolve));
+  chrome.kill("SIGKILL");
+  await exited;
 }
 
 function listFiles(dir: string): string[] {
@@ -104,11 +134,12 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
   test.setTimeout(20 * 60_000);
   const run = readRunData();
   const groups: Group[] = [
-    { name: "signed-out", role: null, paths: ["/login"] },
-    { name: "owner", role: "owner", paths: ["/today", "/patients"] },
-    { name: "doctor", role: "doctor", paths: [`/consultation/${run.tenantA.visitId}`] },
+    { name: "login", role: null, path: "/login" },
+    { name: "today", role: "owner", path: "/today" },
+    { name: "patients", role: "owner", path: "/patients" },
+    { name: "consult", role: "doctor", path: `/consultation/${run.tenantA.visitId}` },
   ];
-  const expectedPaths = groups.flatMap((g) => g.paths);
+  const expectedPaths = groups.map((g) => g.path);
   const chromePath = chromium.executablePath();
   const base = readBaseConfig(path.join(ROOT, BASE_CONFIG_REL));
   const workDir = testInfo.outputPath("lhci-work");
@@ -119,20 +150,19 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
   let configFile = "";
   try {
     for (const [i, group] of groups.entries()) {
-      const cookieHeader = group.role ? roleCookieHeader(group.role) : "";
-      secrets.push(...secretsOf(cookieHeader));
-      const config = buildLhciConfig({
-        urls: group.paths.map((p) => `${E2E_BASE_URL}${p}`),
-        chromePath,
-        outputDir: OUT_DIR,
-        base,
-        cookieHeader,
-        noSandbox: !!process.env.CI, // GitHub's ubuntu-24.04 runners restrict the user namespaces Chrome's sandbox needs
-      });
-      configFile = path.join(workDir, `lighthouserc.${group.name}.json`);
-      fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
-      // The first collect clears .lighthouseci/; the next ones add to it.
-      lhci(["collect", `--config=${configFile}`, ...(i > 0 ? ["--additive"] : [])], workDir, secrets);
+      const cookies = group.role ? roleCookies(group.role) : [];
+      secrets.push(...secretsOf(cookieHeaderFor(cookies, E2E_BASE_URL)));
+      const noSandbox = !!process.env.CI; // GitHub's ubuntu-24.04 runners restrict the user namespaces Chrome's sandbox needs
+      const { port, chrome } = await startChrome(path.join(workDir, `profile-${group.name}`), cookies, noSandbox);
+      try {
+        const config = buildLhciConfig({ urls: [`${E2E_BASE_URL}${group.path}`], chromePath, outputDir: OUT_DIR, base, port, noSandbox });
+        configFile = path.join(workDir, `lighthouserc.${group.name}.json`);
+        fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
+        // The first collect clears .lighthouseci/; the next ones add to it.
+        lhci(["collect", `--config=${configFile}`, ...(i > 0 ? ["--additive"] : [])], workDir, secrets);
+      } finally {
+        await stopChrome(chrome);
+      }
     }
     // Every assertion is `warn`, so `assert` exits 0 whatever the scores; a non-zero exit is a tool error.
     const assertOutput = lhci(["assert", `--config=${configFile}`], workDir, secrets);
@@ -140,9 +170,11 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
     fs.copyFileSync(path.join(workDir, ".lighthouseci/assertion-results.json"), path.join(OUT_DIR, "assertion-results.json"));
     await testInfo.attach("lhci-assert.txt", { body: assertOutput, contentType: "text/plain" });
   } finally {
-    // The configs and .lighthouseci/ (unscrubbed results, Lighthouse's flags files) hold the Cookie header.
-    fs.rmSync(workDir, { recursive: true, force: true });
+    // The scrub first: OUT_DIR is what gets published, and a failed delete below must not skip it.
     if (fs.existsSync(OUT_DIR)) scrubReportDir(OUT_DIR, secrets);
+    // The Chromium profiles hold the session cookies, and .lighthouseci/ holds the unscrubbed results. Retried: Chromium's
+    // helper processes can still write into the profile for a moment after the browser is gone.
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   // No session value survives anywhere in the published output.
@@ -169,7 +201,7 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
   const rows = lhrs.map((lhr) => {
     const requested = new URL(lhr.requestedUrl).pathname;
     expect(lhr.runtimeError, `Lighthouse runtime error on ${requested}`).toBeUndefined();
-    // A signed-in route that ends on /login measured the login page: the Cookie header did not authenticate.
+    // A signed-in route that ends on /login measured the login page: the session was not accepted, or was lost on the way.
     expect(new URL(lhr.finalDisplayedUrl).pathname, `final URL of ${requested}`).toBe(requested);
     const requests = (lhr.audits["network-requests"]?.details?.items ?? []) as Array<{ url: string; statusCode: number }>;
     expect(requests.length, `network requests recorded for ${requested}`).toBeGreaterThan(0);
@@ -182,7 +214,7 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
     return {
       // The visit id is per-run seed data; the summary names the route pattern.
       route: pattern(requested),
-      role: groups.find((g) => g.paths.includes(requested))!.role ?? "signed out",
+      role: groups.find((g) => g.path === requested)!.role ?? "signed out",
       performanceScore: lhr.categories.performance?.score ?? null,
       accessibilityScore: lhr.categories.accessibility?.score ?? null,
       lcpMs: Math.round(lhr.audits[AUDITS.lcpMs]?.numericValue ?? NaN),
@@ -205,7 +237,7 @@ test("Lighthouse CI on Login, Today, Patients and Consult (report-only)", async 
     budgets: "PWA_STRATEGY §3.9: LCP ≤ 2500 ms, TBT ≤ 300 ms, CLS ≤ 0.1, ≤ 2 font files",
     notes: [
       "Chrome runs with --host-resolver-rules mapping every non-loopback host to NOTFOUND: Turnstile on /login loads nothing.",
-      "Signed-in routes carry the role's Cookie header (extraHeaders); it is removed from every report before upload.",
+      "Signed-in routes run in a Chromium that holds the role's session cookies; no session value is left in a report.",
     ],
     routes: rows,
   };

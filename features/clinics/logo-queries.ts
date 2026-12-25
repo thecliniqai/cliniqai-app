@@ -2,6 +2,7 @@ import "server-only";
 
 import { resolveServiceContext } from "@/lib/auth/context";
 import { errorTag, log } from "@/lib/log";
+import { readClinicRow } from "./clinic-row";
 import { loadClinicLogoDataUri } from "./logo-server";
 
 /**
@@ -17,7 +18,7 @@ export async function getClinicLogoState(): Promise<ClinicLogoState | null> {
   const resolved = await resolveServiceContext("clinic:manage");
   if (!resolved.ok) return null;
   const { ctx } = resolved;
-  const { data, error } = await ctx.db.from("tenants").select("logo_path, logo_sha256").eq("id", ctx.tenantId).maybeSingle();
+  const { data, error } = await readClinicRow(ctx.tenantId);
   if (error) log.warn({ event: "clinics.logo_state_failed", code: errorTag(error) });
   const row = data as { logo_path: string | null; logo_sha256: string | null } | null;
   return { dataUrl: row?.logo_path ? await loadClinicLogoDataUri(ctx.db, ctx.tenantId, row.logo_path, row.logo_sha256) : null };

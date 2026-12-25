@@ -27,7 +27,8 @@
 # the first key, decrypts once with the second (break-glass path) and refuses a third, unrelated key. Every key and the
 # archive are deleted afterwards.
 #
-# Exit 0 = drill passed (evidence written); 1 = a check failed; 2 = usage or a refused path.
+# Exit 0 = drill passed (evidence written); 1 = a check failed (evidence written too when only the privileges could not be
+# proven equal: `privileges_equal: false` with `privileges_reason`); 2 = usage or a refused path.
 set -euo pipefail
 umask 077
 
@@ -103,7 +104,7 @@ WORK="$(mktemp -d)"
 DRILL_STARTED=0
 SELFTEST_BUCKETS=0
 CHECK_DECRYPT=false CHECK_WRONG_KEY=false CHECK_RESTORE=false CHECK_HISTORY=false CHECK_SQL=false
-CHECK_DIGEST=false CHECK_SQL_GUARD=false
+CHECK_DIGEST=false CHECK_SQL_GUARD=false CHECK_PRIVILEGES=false PRIVILEGES_REASON=""
 PGTAP_TESTS=0 MIGRATIONS=0 ARCHIVE_BYTES=0
 cleanup() {
   local code=$?
@@ -197,12 +198,15 @@ run_drill() { # <archive> <identity>
   restore_psql() { drill_psql "$@"; }
 
   log "restore-drill.restore"
+  # The target's default privileges back to PostgreSQL's built-in ones, which the dump's GRANT/REVOKE are relative to:
+  # without it anon and authenticated keep what a new Supabase project gives them. The real restore runs the same file.
+  cp "$HERE/before_schema.sql" "$plain/restore/before_schema.sql"
   # Parameter privileges granted to Supabase-managed roles are platform state the target already manages (and only a
   # superuser may grant them), like the managed-role lines the CLI itself comments out of a role dump: skip them.
   sed -E 's/^GRANT (SET|ALTER SYSTEM)( ?, ?(SET|ALTER SYSTEM))? ON PARAMETER .* TO "(anon|authenticated|authenticator|dashboard_user|pgbouncer|postgres|service_role|supabase_[a-z_]*|pgsodium_[a-z]*|pgtle_admin)"( WITH GRANT OPTION)?;$/-- (managed by the platform) &/' \
     "$plain/restore/roles.sql" > "$plain/restore/roles.restore.sql"
   (cd "$plain/restore" && restore_psql --single-transaction \
-    -f roles.restore.sql -f schema.sql -f storage_policies.sql \
+    -f roles.restore.sql -f before_schema.sql -f schema.sql -f storage_policies.sql \
     -c 'SET session_replication_role = replica' -f data.sql > "$WORK/restore.log" 2>&1) \
     || { grep -E "ERROR" "$WORK/restore.log" | head -n 3 >&2; die "restore failed (Supabase-documented order: roles, schema, data)"; }
   CHECK_RESTORE=true
@@ -222,9 +226,23 @@ run_drill() { # <archive> <identity>
   CHECK_OBJECTS="$(json_get "$WORK/compare.json" ok)"
   CHECK_MANIFEST="$CHECK_OBJECTS"
 
+  # Privileges, owners, RLS and policies: the restored database equals the source at the dump, line by line.
+  # Not equal, or nothing to compare with (an archive from before 2026-12-25): the other checks still run and the evidence
+  # says why, but the drill ends as failed.
+  if [[ ! -s "$plain/privileges.txt" ]]; then
+    PRIVILEGES_REASON="archive has no privileges.txt"
+    log "restore-drill.privileges_unproven reason=$PRIVILEGES_REASON"
+  elif drill_privileges "$plain/privileges.txt" "$WORK/privileges.json"; then
+    CHECK_PRIVILEGES=true
+    log "restore-drill.privileges_equal facts=$(json_get "$WORK/privileges.json" facts)"
+  else
+    PRIVILEGES_REASON="restored privileges differ from the source"
+    log "restore-drill.privileges_differ (- lost, + gained, above)"
+  fi
+
   # 04-07e (N-2b): the expected counts from the validated copy, used quoted (`:'name'`) by the checks file.
   drill_checks "$VALID_MANIFEST" "$WORK/tap.out" \
-    || { grep -E "^(not ok|#)|ERROR" "$WORK/tap.out" | head -n 20 >&2; die "restore_drill_checks.sql failed"; }
+    || { grep -m 20 -E "^(not ok|#)|ERROR" "$WORK/tap.out" >&2; die "restore_drill_checks.sql or the authorisation matrix failed"; }
   PGTAP_TESTS="$(grep -c '^ok ' "$WORK/tap.out" || true)"
   grep -q '^not ok' "$WORK/tap.out" && die "restore_drill_checks.sql reported a failure"
   CHECK_SQL=true
@@ -260,6 +278,7 @@ const checks = {
   migration_history: $CHECK_HISTORY,
   objects_verified: c.ok === true,
   manifest_compare: c.ok === true,
+  privileges_equal: $CHECK_PRIVILEGES,
   drill_checks_sql: $CHECK_SQL,
 };
 if (mode === "self-test") {
@@ -297,6 +316,7 @@ const evidence = {
     migrations: Number("$MIGRATIONS"),
     archive_bytes: Number("$ARCHIVE_BYTES"),
   },
+  ...($CHECK_PRIVILEGES ? {} : { privileges_reason: "$PRIVILEGES_REASON" }),
   versions: { server: String(m.server_version).split(" ")[0], cli: m.cli_version, age: "$AGE_VERSION_STR" },
 };
 fs.writeFileSync(out, JSON.stringify(evidence, null, 2) + "\n");

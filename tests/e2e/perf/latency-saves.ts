@@ -954,6 +954,9 @@ export const TYPEAHEAD_ROWS: readonly TypeaheadRowDef[] = [
       await field.pressSequentially(pair.lead);
       await expect(page.locator("[data-patient-row]", { hasText: pair.drop }).filter({ visible: true })).toBeVisible({ timeout: 20_000 });
       await expect(page.locator("[data-patient-row]", { hasText: pair.keep }).filter({ visible: true })).toBeVisible();
+      // Both rows are also in the unfiltered register, so they do not say that the typed text was searched: its read (200 ms after the last key) could
+      // still be on its way and count in the measured window. The URL carries the text once that read has been rendered.
+      await expect(page).toHaveURL((url) => url.searchParams.get("q") === pair.lead);
       return {
         press: () => field.press(pair.key),
         key: pair.key,

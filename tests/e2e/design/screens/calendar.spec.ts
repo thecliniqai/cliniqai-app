@@ -1,9 +1,10 @@
 /**
- * The calendar views at the design widths (V2-09f 09F, AC-6; CLQ-34): the week view (the time grid; three days below 768 px), a keyboard move in
- * progress (its ghost) and the month view,
- * captured as the receptionist with a week of visits, and checked for sideways scroll. Runs in the design-* projects
- * (`npm run e2e:design -- tests/e2e/design/screens/calendar.spec.ts`); the 820 project also captures 744 px (iPad mini portrait, below 768 px). PNGs go
- * to `.planning/phases/09F-calendar-views/evidence/screens/{week,month,move}-<width>.png`. Synthetic data only.
+ * The calendar views at the design widths (V2-09f 09F, AC-6; CLQ-34), captured as the receptionist with a day of visits and checked for sideways
+ * scroll. From 768 px: the week view (the time grid), a keyboard move in progress (its ghost) and the month view. Below 768 px the Schedule is the
+ * phone screen (CLQ-34, the PO-approved phone mock) and has no week grid: its List, a move in progress on its Timeline and its month strip. Runs in
+ * the design-* projects (`npm run e2e:design -- tests/e2e/design/screens/calendar.spec.ts`); the 820 project also captures 744 px (iPad mini
+ * portrait, below 768 px). PNGs go to `.planning/phases/09F-calendar-views/evidence/screens/{week,month,move}-<width>.png` (`list` instead of
+ * `week` on the phone screen). Synthetic data only.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -12,7 +13,7 @@ import { expect, test } from "../../fixtures";
 import { ROOT } from "../../support/app-env";
 import { freeBookingDate, istInstant, run, seedPatient, seedVisit, testTag } from "../../support/m0-data";
 import { storageStatePath } from "../../support/run-data";
-import { openSchedule } from "../../support/schedule-page";
+import { isPhone, openSchedule } from "../../support/schedule-page";
 import { settleAnimations } from "../../support/settle";
 
 test.use({ storageState: storageStatePath("receptionist") });
@@ -29,6 +30,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 async function captureAt(page: Page, date: string, doctorId: string, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
+  if (isPhone(page)) return capturePhoneAt(page, date, doctorId, width);
   await openSchedule(page, date, `view=week&doctor=${doctorId}`);
   await expect(page.locator("[data-week-grid] [data-appointment]").first()).toBeVisible();
   await shot(page, `week-${width}`);
@@ -41,6 +43,26 @@ async function captureAt(page: Page, date: string, doctorId: string, width: numb
   await page.keyboard.press("Escape");
   await openSchedule(page, date, `view=month&doctor=${doctorId}`);
   await expect(page.locator("[data-month-view]")).toBeVisible();
+  await shot(page, `month-${width}`);
+}
+
+/** The phone screen: the List with the day's four visits, one picked up from its peek and moved 15 minutes later, and the month strip. */
+async function capturePhoneAt(page: Page, date: string, doctorId: string, width: number): Promise<void> {
+  await openSchedule(page, date, `view=list&doctor=${doctorId}`);
+  const phone = page.locator("[data-schedule-phone]");
+  await expect(phone).toHaveAttribute("data-schedule-phone", "list");
+  const rows = page.locator(`[data-phone-day="${date}"] [data-list-row]`);
+  await expect(rows).toHaveCount(4);
+  await shot(page, `list-${width}`);
+  await rows.first().click();
+  await page.locator("[data-phone-reschedule]").click();
+  await expect(phone).toHaveAttribute("data-schedule-phone", "timeline");
+  await page.getByRole("region", { name: "Move appointment" }).getByRole("button", { name: "15 minutes later" }).click();
+  await expect(page.locator("[data-move-ghost]")).toBeVisible();
+  await shot(page, `move-${width}`);
+  await openSchedule(page, date, `view=list&doctor=${doctorId}`);
+  await page.getByRole("button", { name: "Show the whole month" }).click();
+  await expect(page.locator("[data-phone-strip]")).toHaveAttribute("data-phone-strip", "month");
   await shot(page, `month-${width}`);
 }
 

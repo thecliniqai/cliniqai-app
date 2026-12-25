@@ -39,6 +39,7 @@ export const ALLOWED_SCHEMAS = new Set([
   "public",
   "private",
   "ops",
+  "billing_internal",
   "auth",
   "storage",
   "realtime",

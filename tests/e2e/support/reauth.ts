@@ -27,6 +27,11 @@ async function readSession(context: BrowserContext): Promise<{ base: string; tem
   return { base: ordered[0]!.name.replace(/\.\d+$/, ""), template: ordered[0]!, session: JSON.parse(json) as StoredSession };
 }
 
+/** Seconds until the access token in the context's auth cookie expires. */
+export async function accessTokenSecondsLeft(context: BrowserContext): Promise<number> {
+  return (await readSession(context)).session.expires_at - Date.now() / 1000;
+}
+
 async function writeSession(context: BrowserContext, base: string, template: Awaited<ReturnType<BrowserContext["cookies"]>>[number], session: StoredSession): Promise<void> {
   const encoded = `base64-${Buffer.from(JSON.stringify(session), "utf8").toString("base64url")}`;
   await context.clearCookies({ name: AUTH_COOKIE });

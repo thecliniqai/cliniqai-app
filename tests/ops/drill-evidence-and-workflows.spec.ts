@@ -34,6 +34,7 @@ function evidence(): Record<string, unknown> {
       migration_history: true,
       objects_verified: true,
       manifest_compare: true,
+      privileges_equal: true,
       drill_checks_sql: true,
       breakglass_decrypt: true,
       failed_run_recorded: true,
@@ -68,9 +69,9 @@ describe("check-evidence.ts (restore drill)", () => {
     expect(checkDrillEvidence(archive).ok).toBe(true);
   });
 
-  it("04-07c (M-BACKUPAUTH): a drill without the digest check or the SQL guard fails, in either mode", () => {
+  it("04-07c (M-BACKUPAUTH): a drill without the digest check, the SQL guard or the privilege comparison fails, in either mode", () => {
     for (const mode of ["self-test", "archive"]) {
-      for (const check of ["archive_digest", "sql_guard"]) {
+      for (const check of ["archive_digest", "sql_guard", "privileges_equal"]) {
         const e: Record<string, unknown> = { ...evidence(), mode };
         const checks = { ...(e.checks as Record<string, boolean>) };
         delete checks[check];
@@ -81,6 +82,16 @@ describe("check-evidence.ts (restore drill)", () => {
     const noTamper = evidence();
     delete (noTamper.checks as Record<string, boolean>).tampered_archive_refused;
     expect(checkDrillEvidence(noTamper).problems).toContain("check tampered_archive_refused missing (self-test)");
+  });
+
+  it("privileges not proven equal: the record says why and never passes, whatever its result field claims", () => {
+    for (const reason of ["archive has no privileges.txt", "restored privileges differ from the source"]) {
+      const e: Record<string, unknown> = { ...evidence(), result: "fail", privileges_reason: reason };
+      e.checks = { ...(evidence().checks as Record<string, boolean>), privileges_equal: false };
+      expect(checkDrillEvidence(e).problems).toEqual(expect.arrayContaining([`privileges not proven equal: ${reason}`, "result is not pass", "check privileges_equal is not green"]));
+      expect(checkDrillEvidence({ ...evidence(), privileges_reason: reason }).ok).toBe(false);
+    }
+    expect(checkDrillEvidence({ ...evidence(), privileges_reason: "Ravi Kumar" }).problems).toEqual(["privileges_reason is not a known reason"]);
   });
 
   it("refuses anything but counts and verdicts: an unknown key, a name in counts, a free-text version", () => {

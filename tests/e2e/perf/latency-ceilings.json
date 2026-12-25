@@ -23,24 +23,28 @@
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.D.patient"
     },
     "full.D.today": {
-      "maxCalls": 7,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.today"
+      "maxCalls": 8,
+      "maxDepth": 5,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.D.today",
+      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
     },
     "full.O.settings-clinic": {
-      "maxCalls": 6,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.O.settings-clinic"
+      "maxCalls": 11,
+      "maxDepth": 5,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.O.settings-clinic",
+      "reason": "+5 calls, +1 depth: as in-app.O.settings-clinic, and the owner's payment-due banner (my_billing_overview, d55640fb, CLQ-23). Measured 13 before the clinic row was shared by the three cards."
     },
     "full.O.profile-security": {
-      "maxCalls": 4,
-      "maxDepth": 3,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-04/lane-rows-300ms.json#full.O.profile-security"
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.O.profile-security",
+      "reason": "+1 call, +1 depth: the owner's payment-due banner (my_billing_overview, d55640fb, CLQ-23) on every page, streamed after the page; folding it into session_bootstrap needs a migration."
     },
     "full.O.team": {
-      "maxCalls": 4,
-      "maxDepth": 3,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-03/lane-rows-300ms.json#full.O.team"
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.O.team",
+      "reason": "+1 call, +1 depth: the owner's payment-due banner (my_billing_overview, d55640fb, CLQ-23) on every page, streamed after the page; folding it into session_bootstrap needs a migration."
     },
     "full.R.billing-reports": {
       "maxCalls": 4,
@@ -58,19 +62,22 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.patients"
     },
     "full.R.schedule-day": {
-      "maxCalls": 4,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.schedule-day"
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.schedule-day",
+      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
     },
     "full.R.schedule-week": {
-      "maxCalls": 4,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.schedule-week"
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.schedule-week",
+      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
     },
     "full.R.today": {
-      "maxCalls": 4,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.today"
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.today",
+      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
     },
     "full.R.visits": {
       "maxCalls": 4,
@@ -103,9 +110,10 @@
       "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.billing-reports"
     },
     "in-app.O.settings-clinic": {
-      "maxCalls": 3,
-      "maxDepth": 2,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.O.settings-clinic"
+      "maxCalls": 7,
+      "maxDepth": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#in-app.O.settings-clinic",
+      "reason": "+4 calls, +1 depth: the reminder card (tenant_messaging_config and two communication_queue counts, 1cd227bc 12A-04 and 6159c04b CLQ-16; the counts need the clinic's zone first) and enabled_specialties (9dfc518b, CLQ-18). Measured 9 before the clinic row was shared by the three cards."
     },
     "in-app.O.profile-security": {
       "maxCalls": 1,
@@ -248,14 +256,16 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#type.D.substance"
     },
     "type.R.patient-register": {
-      "maxCalls": 1,
-      "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#type.R.patient-register"
+      "maxCalls": 2,
+      "maxDepth": 2,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#type.R.patient-register",
+      "reason": "+1 call, +1 depth: the per-user search limit (rate_limit_hit, 73e9d8e9, V2-12A 12A-02) is counted before search_patients runs; a security control, kept in sequence so a refused caller never reads patients."
     },
     "type.R.patient-today": {
-      "maxCalls": 1,
-      "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#type.R.patient-today"
+      "maxCalls": 2,
+      "maxDepth": 2,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#type.R.patient-today",
+      "reason": "+1 call, +1 depth: the per-user search limit (rate_limit_hit, 73e9d8e9, V2-12A 12A-02) is counted before search_patients runs; a security control, kept in sequence so a refused caller never reads patients."
     },
     "save.R.add-item": {
       "maxCalls": 5,
@@ -288,9 +298,10 @@
       "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#in-app.O.collections-next-page"
     },
     "full.O.collections": {
-      "maxCalls": 4,
-      "maxDepth": 3,
-      "source": ".planning/phases/10-billing-collections/evidence/10-05/lane-rows-300ms.json#full.O.collections"
+      "maxCalls": 5,
+      "maxDepth": 4,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.O.collections",
+      "reason": "+1 call, +1 depth: the owner's payment-due banner (my_billing_overview, d55640fb, CLQ-23) on every page, streamed after the page; folding it into session_bootstrap needs a migration."
     },
     "open.R.receipt": {
       "maxCalls": 2,
@@ -308,9 +319,9 @@
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#in-app.D.referrals"
     },
     "search.R.patients": {
-      "maxCalls": 2,
+      "maxCalls": 1,
       "maxDepth": 1,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-01/lane-rows-300ms.json#search.R.patients"
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#search.R.patients"
     },
     "full.R.patient-visits": {
       "maxCalls": 5,
@@ -328,9 +339,10 @@
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-03/lane-rows-300ms.json#save.O.suspend"
     },
     "full.P.share-link": {
-      "maxCalls": 5,
-      "maxDepth": 5,
-      "source": ".planning/phases/11-profile-registers-settings/evidence/11-05/lane-rows-300ms.json#full.P.share-link"
+      "maxCalls": 6,
+      "maxDepth": 6,
+      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.P.share-link",
+      "reason": "+1 call, +1 depth: the per-address limit on public token pages (rate_limit_hit in proxy.ts, 73e9d8e9, V2-12A 12A-02) is counted before the token is resolved; a security control."
     }
   }
 }

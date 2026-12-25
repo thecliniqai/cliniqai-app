@@ -12,8 +12,8 @@
 #   - the AWS CLI v2 from the pinned amazon/aws-cli image (Supabase Storage S3 source sync only);
 #   - node from the pinned node:24 image (manifest step, target guard, GCS upload);
 #   - age v1.3.2 and the Supabase CLI 2.120.0 release tarballs, checked against their published SHA-256;
-#   - ops/backup/backup.sh with its ops/bin helpers, ops/backup/gcs-upload.mjs, this directory's entrypoint and the
-#     target guard. No secret: the job gets its database URL and Storage key from Secret Manager at run time.
+#   - ops/backup/backup.sh with its ops/bin helpers, ops/backup/gcs-upload.mjs, ops/restore-drill/privileges.sql, this
+#     directory's entrypoint and the target guard. No secret: the job gets its database URL and Storage key from Secret Manager at run time.
 FROM --platform=linux/amd64 node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
 FROM --platform=linux/amd64 amazon/aws-cli:2.39.3@sha256:d557b3524475d70dd3104cf44d96568ee3188897b73a6ece2b37aa50e1af362f AS awscli
 
@@ -40,6 +40,7 @@ WORKDIR /app
 COPY ops/bin/pins.env ops/bin/psql-docker.sh ops/bin/psql-restricted.sh ops/bin/aws-docker.sh ops/bin/
 COPY ops/backup/backup.sh ops/backup/gcs-upload.mjs ops/backup/
 COPY ops/backup/production/entrypoint.sh ops/backup/production/
+COPY ops/restore-drill/privileges.sql ops/restore-drill/
 COPY scripts/staging/target-guard.mjs scripts/staging/
 
 # Unprivileged; /tmp is the only writable place (Cloud Run's in-memory file system).

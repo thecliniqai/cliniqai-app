@@ -28,6 +28,8 @@ const REQUIRED_CHECKS = [
   "migration_history",
   "objects_verified",
   "manifest_compare",
+  // 2026-12-25: every privilege, owner, RLS flag and policy of the restored database equals the source's.
+  "privileges_equal",
   "drill_checks_sql",
 ] as const;
 const SELF_TEST_CHECKS = ["breakglass_decrypt", "failed_run_recorded", "tampered_archive_refused"] as const;
@@ -49,6 +51,9 @@ const COUNT_KEYS = new Set([
   "migrations",
   "archive_bytes",
 ]);
+
+/** Why `privileges_equal` is false (ops/restore-drill/run.sh); a passing record has no such field. */
+const PRIVILEGES_REASONS = ["archive has no privileges.txt", "restored privileges differ from the source"];
 
 type Rule = (e: Record<string, unknown>, fail: (m: string) => void) => void;
 
@@ -117,7 +122,11 @@ export function checkDrillEvidence(evidence: unknown): { ok: boolean; problems: 
   };
   if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return { ok: false, problems: ["evidence is not a JSON object"] };
   const e = evidence as Record<string, unknown>;
-  for (const k of Object.keys(e)) if (!(k in TOP_LEVEL)) fail(`${k} is not an allowed key`);
+  for (const k of Object.keys(e)) if (!(k in TOP_LEVEL) && k !== "privileges_reason") fail(`${k} is not an allowed key`);
+  if ("privileges_reason" in e) {
+    if (PRIVILEGES_REASONS.includes(e.privileges_reason as string)) fail(`privileges not proven equal: ${e.privileges_reason}`);
+    else fail("privileges_reason is not a known reason");
+  }
   for (const [k, rule] of Object.entries(TOP_LEVEL)) {
     if (!(k in e)) fail(`${k} missing`);
     else rule(e, fail);

@@ -167,7 +167,9 @@ test("CLQ-32 phone: draw on the full-screen pad, save, confirm with the password
   await axeClean(page, "[role=dialog]", "axe signature pad");
   const box = (await canvas.boundingBox())!;
   const viewport = page.viewportSize()!;
-  expect(box.width, "the pad fills the phone's width").toBeGreaterThan(viewport.width * 0.8);
+  // Full-screen on a phone (either way up); a wide panel on a tablet, at least as wide as the stored signature (600 px).
+  if (viewport.width < 640 || viewport.height <= 500) expect(box.width, "the pad fills the phone's width").toBeGreaterThan(viewport.width * 0.8);
+  else expect(box.width, "the pad is a wide panel on a tablet").toBeGreaterThanOrEqual(600);
   // Two strokes, then Undo removes the second.
   const stroke = async (points: Array<[number, number]>) => {
     await page.mouse.move(box.x + box.width * points[0]![0], box.y + box.height * points[0]![1]);

@@ -17,6 +17,8 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { expect } from "../fixtures";
 import { ROOT } from "../support/app-env";
 import { countKongCalls } from "../support/kong-calls";
+import { accessTokenSecondsLeft } from "../support/reauth";
+import { readRunData } from "../support/run-data";
 import { callIntervals, depthOf, setSupabaseLatency, clearSupabaseLatency, resetLatencyRecords, waitForQuiet } from "../support/latency";
 import { budgetRow, ceilingOf, type BudgetRow } from "./latency-budgets";
 
@@ -128,6 +130,7 @@ export async function contextSecondsLeft(context: BrowserContext): Promise<numbe
  * check issues it). Starts over without the cookie when it is close to its end.
  */
 export async function ensureSessionContext(page: Page, context: BrowserContext, minSeconds = 150): Promise<void> {
+  await ensureAccessToken(page, context);
   if ((await contextSecondsLeft(context)) >= minSeconds) return;
   await context.clearCookies({ name: CONTEXT_COOKIE });
   await page.goto("/today");
@@ -139,6 +142,26 @@ export async function ensureSessionContext(page: Page, context: BrowserContext, 
       timeout: 45_000,
     })
     .toBeGreaterThan(minSeconds);
+}
+
+/** @supabase/auth-js refreshes a session that has this long or less to live (EXPIRY_MARGIN_MS). */
+const REFRESH_MARGIN_S = 90;
+/** Longer than any sample takes from here to the end of its window. */
+const SAMPLE_S = 45;
+
+/**
+ * The access token lives 15 minutes and the lane runs longer, so once in a while a refresh fell inside a window: its token calls, and the reads made
+ * again after it, counted as the step's (nightly run 51769282642: full.R.patients, 11 calls against 4). A token that would reach the refresh margin
+ * during the sample is refreshed here first, by a page load, as the app does it.
+ */
+async function ensureAccessToken(page: Page, context: BrowserContext): Promise<void> {
+  const left = await accessTokenSecondsLeft(context);
+  if (left > REFRESH_MARGIN_S + SAMPLE_S) return;
+  if (left > REFRESH_MARGIN_S) await page.waitForTimeout((left - REFRESH_MARGIN_S + 1) * 1_000);
+  await page.goto("/today");
+  await expect
+    .poll(() => accessTokenSecondsLeft(context), { message: "the access token was refreshed before the sample", timeout: 30_000 })
+    .toBeGreaterThan(REFRESH_MARGIN_S + SAMPLE_S);
 }
 
 // --- one sample ------------------------------------------------------------------------------------------------------------------
@@ -273,6 +296,9 @@ export async function runRow<S>(run: RowRun<S>): Promise<RowResult> {
     // Nothing from the preparation may still be on its way: Kong logs a call when it completes, so one still running at the start marker would count in the window.
     if (run.idle !== "quiet") await run.page.waitForLoadState("networkidle");
     await liveSettled(run.page);
+    // waitForQuiet sees a call only when it has ended: one that the preparation has just started (the page's RUM beacon as it is left for about:blank,
+    // `ops_ingest_rum` in nightly run 51769282642) must end first, or it counts in the window.
+    await run.page.waitForTimeout(LATENCY_MS + 250);
     if (LATENCY_MS > 0) await waitForQuiet(QUIET_MS);
     const sample = await measure(run.page, run.holds, () => run.act(state), run.idle);
     if (i < 0) continue; // the warm-up: first-hit costs (JWKS, a cold route) are not a per-step cost
@@ -354,6 +380,15 @@ export function writeReport(): void {
     const mine = new Set(results.map((r) => r.id));
     merged = [...prior.rows.filter((r) => !mine.has(r.id)), ...results];
   }
+  // A failed row ends the worker, and the next one starts with no results: the rows this run has already reported stay in the report, so a red lane
+  // still shows every row it measured.
+  const file = path.join(OUT_DIR, "summary.json");
+  const runTag = readRunData().runTag;
+  if (fs.existsSync(file)) {
+    const prior = JSON.parse(fs.readFileSync(file, "utf8")) as { runTag?: string; rows: RowResult[] };
+    const mine = new Set(merged.map((r) => r.id));
+    if (prior.runTag === runTag) merged = [...prior.rows.filter((r) => !mine.has(r.id)), ...merged];
+  }
   const ordered = merged.sort((a, b) => a.id.localeCompare(b.id));
   const header = [
     `| Row | Budget | Calls (median / max) | Depth (median / max) | ms (median / max) | Target ms | Verdict | Skeleton ms | RSC | Owner | Server calls by path (last sample) |`,
@@ -385,8 +420,8 @@ export function writeReport(): void {
   ].join("\n");
   fs.writeFileSync(path.join(OUT_DIR, "summary.md"), md);
   fs.writeFileSync(
-    path.join(OUT_DIR, "summary.json"),
-    `${JSON.stringify({ latencyMs: LATENCY_MS, samples: SAMPLES, note: "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls", rows: ordered }, null, 2)}\n`,
+    file,
+    `${JSON.stringify({ runTag, latencyMs: LATENCY_MS, samples: SAMPLES, note: "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls", rows: ordered }, null, 2)}\n`,
   );
   console.log(`\n${md}`);
   const stepSummary = process.env.GITHUB_STEP_SUMMARY;
