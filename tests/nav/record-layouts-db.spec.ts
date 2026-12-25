@@ -13,7 +13,13 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const state = vi.hoisted(() => ({ client: null as unknown }));
+const state = vi.hoisted(() => ({ client: null as unknown, dest: "document" }));
+
+// The consult layout reads `sec-fetch-dest`: a document load starts the page's own read early, any other request does not. There is no request here.
+vi.mock("next/headers", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/headers")>();
+  return { ...actual, headers: async () => new Headers({ "sec-fetch-dest": state.dest }) };
+});
 
 vi.mock("@/lib/supabase/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/supabase/server")>();
@@ -67,12 +73,13 @@ async function seedRecord(owner: SeededTenant, tag: string): Promise<{ patientId
   return { patientId: patient.id, visitId: visit.id };
 }
 
-describe("record layouts: not found vs a failed lookup (local stack)", () => {
+describe.each(["document", "empty"])("record layouts: not found vs a failed lookup (local stack), sec-fetch-dest %s", (dest) => {
   let blip: BlipClient;
   let own: { patientId: string; visitId: string };
   let other: { patientId: string; visitId: string };
 
   beforeAll(async () => {
+    state.dest = dest;
     const tag = randomUUID().slice(0, 6);
     const owner = await seedTenantWithOwner(`Synthetic Layout Clinic ${tag}`);
     const stranger = await seedTenantWithOwner(`Synthetic Layout Other ${tag}`);
