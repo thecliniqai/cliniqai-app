@@ -28,7 +28,8 @@ env:
   CI: "true"
 
 jobs:
-  # Cost (PO 2026-12-25): a scheduled night on a commit that already has a green scheduled nightly runs only the two cheap
+  # Cost (PO 2026-12-25): a scheduled night on a commit whose lanes all passed in an earlier scheduled night (its jobs are
+  # checked: a skipped night proves nothing, here or for scripts/release/green-run.mjs) runs only the two cheap
   # jobs whose answer changes without a commit (audit-full, staging-migrate-stall); the rest is skipped, which is neither a
   # failure nor a comment on the issue. Fails open: every other job runs unless `skip` is exactly `true`, also when this job
   # itself fails. A run started by hand always runs everything.
@@ -52,7 +53,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci/nightly-already-green.mjs
+          sparse-checkout: |
+            scripts/ci/nightly-already-green.mjs
+            scripts/ci/nightly-full-run.mjs
           sparse-checkout-cone-mode: false
       - name: Does this commit already have a green scheduled nightly?
         id: check

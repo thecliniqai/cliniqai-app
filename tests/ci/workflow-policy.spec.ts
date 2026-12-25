@@ -1238,7 +1238,7 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
     }
     // --include-all alone, in a variable, in any workflow.
     const nightly = workflow("nightly.yml");
-    const text = nightly.replace('          case "$LANE" in\n', '          FLAGS="--include-all"\n          case "$LANE" in\n');
+    const text = nightly.replace('          body="Nightly run failed', '          FLAGS="--include-all"\n          body="Nightly run failed');
     expect(text).not.toBe(nightly);
     expect(ruleSet("nightly.yml", text)).toEqual(["migration-command"]);
   });
@@ -1274,10 +1274,10 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
     const ci = workflow("ci.yml");
     expect(ruleSet("ci.yml", ci.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  actions: write\n"))).toEqual(["managed-runner-scope", "no-actions-write"]);
     const nightly = workflow("nightly.yml");
-    const text = nightly.replace("      issues: write\n", "      issues: write\n      actions: write\n");
+    const text = nightly.replace(/ {6}actions: read [^\n]*\n {6}issues: write\n/, "      issues: write\n      actions: write\n");
     expect(text).not.toBe(nightly);
     expect(ruleSet("nightly.yml", text)).toEqual(["no-actions-write"]);
-    const quoted = nightly.replace("      issues: write\n", '      issues: write\n      "actions": "write"\n');
+    const quoted = nightly.replace(/ {6}actions: read [^\n]*\n {6}issues: write\n/, '      issues: write\n      "actions": "write"\n');
     expect(ruleSet("nightly.yml", quoted)).toEqual(["no-actions-write"]);
   });
 

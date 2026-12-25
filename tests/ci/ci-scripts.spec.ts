@@ -4,13 +4,15 @@
  *     and a step that keeps failing still fails;
  *   - scripts/ci/pick-nightly-issue.mjs (AR-L1): the nightly workflow comments only on the "Nightly failing" issue
  *     its own bot opened, never on one a stranger opened with the same title.
- * Both run as child processes, the way the workflows run them; nothing touches the network.
+ * They run as child processes, the way the workflows run them (nightly-already-green.mjs also with a fake API); nothing
+ * touches the network.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { alreadyGreen } from "@/scripts/ci/nightly-already-green.mjs";
 import { ROOT, runNodeChecker } from "./run-checker";
 
 function counterDir() {
@@ -142,41 +144,83 @@ describe("assert-playwright-report.mjs --nightly (the merged nightly device lane
   });
 });
 
-describe("nightly-already-green.mjs (skip a scheduled night on a commit that is already green)", () => {
+describe("nightly-already-green.mjs (skip a scheduled night on a commit whose lanes all passed)", () => {
   const SHA = "a".repeat(40);
-  const run = (over: Record<string, unknown> = {}) => ({
-    id: 11, event: "schedule", status: "completed", conclusion: "success", head_sha: SHA, path: ".github/workflows/nightly.yml", ...over,
+  const REPO = "clinicos/clinicOS";
+  const vars = { EVENT: "schedule", HEAD_SHA: SHA, RUN_ID: "99", GH_REPO: REPO, GH_TOKEN: "synthetic" };
+  const run = (id: number, over: Record<string, unknown> = {}) => ({
+    id, event: "schedule", status: "completed", conclusion: "success", head_sha: SHA, path: ".github/workflows/nightly.yml", ...over,
   });
-  const check = (answer: unknown, env: Record<string, string> = {}, args?: string[]) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "already-green-"));
-    const file = path.join(dir, "answer.json");
-    fs.writeFileSync(file, typeof answer === "string" ? answer : JSON.stringify(answer));
-    const output = path.join(dir, "output");
-    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/ci/nightly-already-green.mjs"), ...(args ?? ["--runs-file", file])], {
-      encoding: "utf8",
-      env: { PATH: process.env.PATH, EVENT: "schedule", HEAD_SHA: SHA, RUN_ID: "99", GITHUB_OUTPUT: output, ...env } as unknown as NodeJS.ProcessEnv,
-    });
-    return { status: r.status, output: fs.readFileSync(output, "utf8").trim() };
+  /** A run list, and per run the conclusion its lanes ended with (or an HTTP status). */
+  const check = async (runs: unknown, lanes: Record<number, string | number> = {}, over: Record<string, string> = {}) => {
+    const urls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      urls.push(url);
+      const id = Number(/runs\/(\d+)\/jobs/.exec(url)?.[1]);
+      if (!id) return typeof runs === "number" ? Response.json({}, { status: runs }) : Response.json({ workflow_runs: runs });
+      const lane = lanes[id];
+      if (typeof lane === "number") return Response.json({}, { status: lane });
+      const jobs = ["ci-full / test", "ci-full / e2e", "e2e-nightly"].map((name) => ({ name, run_id: id, status: "completed", conclusion: lane }));
+      return Response.json({ total_count: jobs.length, jobs });
+    }) as unknown as typeof fetch;
+    return { ...(await alreadyGreen({ vars: { ...vars, ...over }, fetchImpl })), urls };
   };
-  const SKIP = { status: 0, output: "skip=true" };
-  const RUN = { status: 0, output: "skip=false" };
 
-  it("skips only when an earlier scheduled run of this very commit is green", () => {
-    expect(check({ workflow_runs: [run()] })).toEqual(SKIP);
-    expect(check({ workflow_runs: [] })).toEqual(RUN);
-    for (const other of [{ event: "workflow_dispatch" }, { conclusion: "failure" }, { conclusion: "cancelled" }, { status: "in_progress" }, { head_sha: "b".repeat(40) }, { id: 99 }, { path: ".github/workflows/ci.yml" }]) {
-      expect(check({ workflow_runs: [run(other)] }), JSON.stringify(other)).toEqual(RUN);
+  it("skips when an earlier scheduled run of this very commit passed every lane", async () => {
+    expect(await check([run(11)], { 11: "success" })).toMatchObject({ skip: true });
+    expect(await check([])).toMatchObject({ skip: false });
+    for (const other of [{ event: "workflow_dispatch" }, { conclusion: "failure" }, { status: "in_progress" }, { head_sha: "b".repeat(40) }, { id: 99 }, { path: ".github/workflows/ci.yml" }]) {
+      const r = await check([run(11, other)], { 11: "success", 99: "success" });
+      expect(r.skip, JSON.stringify(other)).toBe(false);
+      expect(r.urls, "not a candidate: its jobs are not read").toHaveLength(1);
     }
   });
 
-  it("a run started by hand never skips", () => {
-    expect(check({ workflow_runs: [run()] }, { EVENT: "workflow_dispatch" })).toEqual(RUN);
+  it("a skipped night is no reason to skip; in a chain, only the full one behind it is", async () => {
+    // Night 1 was re-run and failed, so it is no longer listed as a success; nights 2 and 3 were skipped.
+    expect(await check([run(13), run(12)], { 13: "skipped", 12: "skipped" })).toMatchObject({ skip: false });
+    expect(await check([run(13), run(12), run(11)], { 13: "skipped", 12: "skipped", 11: "success" })).toMatchObject({ skip: true });
   });
 
-  it("fails open: a broken or unexpected answer, a missing commit or no token runs everything and exits 0", () => {
-    expect(check("not json")).toEqual(RUN);
-    expect(check({ message: "Not Found" })).toEqual(RUN);
-    expect(check({ workflow_runs: [run()] }, { HEAD_SHA: "" })).toEqual(RUN);
-    expect(check({}, {}, [])).toEqual(RUN);
+  it("a run started by hand never skips, and asks nothing", async () => {
+    expect(await check([run(11)], { 11: "success" }, { EVENT: "workflow_dispatch" })).toMatchObject({ skip: false, urls: [] });
+  });
+
+  it("fails open: an API error on the runs or on a run's jobs, an unexpected answer, a missing commit or token runs everything", async () => {
+    expect(await check(500)).toMatchObject({ skip: false, failed: true });
+    expect(await check([run(12), run(11)], { 12: 502, 11: "success" })).toMatchObject({ skip: false, failed: true });
+    expect(await check({ message: "?" })).toMatchObject({ skip: false, failed: true });
+    expect(await check([run(11)], { 11: "success" }, { HEAD_SHA: "" })).toMatchObject({ skip: false, failed: true });
+    const output = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "already-green-")), "output");
+    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/ci/nightly-already-green.mjs")], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, EVENT: "schedule", HEAD_SHA: SHA, GITHUB_OUTPUT: output } as unknown as NodeJS.ProcessEnv,
+    });
+    expect([r.status, fs.readFileSync(output, "utf8")]).toEqual([0, "skip=false\n"]);
+  });
+});
+
+describe("latency-ceilings.mjs: a raise needs its reason", () => {
+  const summary = (calls: number) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ceilings-")), "summary.json");
+    fs.writeFileSync(file, JSON.stringify({ latencyMs: 300, rows: [{ id: "in-app.R.today", samples: [{ calls, depth: 1 }] }] }));
+    return file;
+  };
+  // Never --write: the script prints what it would set.
+  const ceilings = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/perf/latency-ceilings.mjs"), summary(50), "--only", "in-app.R.today", ...args], { encoding: "utf8" });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+
+  it("refuses a missing reason, an empty one and a flag in its place; --allow-raise does not replace it", () => {
+    for (const args of [["--reason"], ["--reason", ""], ["--reason", "  "], ["--reason", "--allow-raise"]]) {
+      expect(ceilings(...args).status, JSON.stringify(args)).toBe(2);
+    }
+    for (const args of [[], ["--allow-raise"]]) {
+      expect(ceilings(...args)).toMatchObject({ status: 1, err: expect.stringContaining("refused, a ceiling would rise") });
+    }
+    const r = ceilings("--reason", "+49 calls: synthetic");
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.out).rows["in-app.R.today"]).toMatchObject({ maxCalls: 50, reason: "+49 calls: synthetic" });
   });
 });
