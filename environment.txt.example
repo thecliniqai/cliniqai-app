@@ -117,14 +117,14 @@ API_V1_ENABLED=false
 #   SUPABASE_PROJECT_REF_DEMO       = <demo-project-ref>
 #   DEMO_RESET_ENABLED              = true   (only after the first demo seed)
 #
-# GitHub Environment "production" (required reviewer: you; deployment branches: main only):
+# GitHub Environment "production" (deployment branches: main only; required reviewer: you, public repository only):
 #   Secret   PRODUCTION_DB_URL      = <Session pooler URL, user postgres.<production ref>>
 #   Secret   PRODUCTION_SECRET_KEY  = <sb_secret_... of the production project>
 #   Variable PRODUCTION_ORIGIN      = https://app.<domain>
 # GitHub Environment "production-readonly" (no reviewer; main only):
 #   Secret   PRODUCTION_DB_URL_RO   = <Session pooler URL, user clinicos_drift_ro.<production ref>>
 #
-# GitHub Environment "demo" (required reviewer: you; main only):
+# GitHub Environment "demo" (main only; required reviewer: you, public repository only):
 #   Secret   DEMO_DB_URL, DEMO_SECRET_KEY, DEMO_PASSWORD_SECRET, DEMO_DB_URL_RO
 #   Variable DEMO_ORIGIN = https://demo.<domain>,  DEMO_PUBLISHABLE_KEY = <sb_publishable_... of the demo project>
 # GitHub Environment "demo-readonly" (no reviewer; main only):

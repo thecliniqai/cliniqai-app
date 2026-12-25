@@ -115,6 +115,28 @@
  *   `production-readonly` / `production.yml` and `demo-readonly` / `demo.yml`; secrets whose names contain
  *   `PRODUCTION` or `DEMO` follow the staging-secret scope rules.
  *
+ * Review of PR #111 (2026-12-25; required reviewers do not exist on a private repository of a GitHub Team organisation, so
+ * the workflows carry the gates and this policy requires them by their exact command; see GUARDS):
+ *   no-actions-write            no `actions: write`, in any workflow (its token could start the production workflow);
+ *   environment-job-if          a job with an Environment has no always()/success()/failure()/cancelled() in its `if:` and
+ *                               no job-level `continue-on-error:` (it would run after a failed plan, or hide a failure);
+ *   environment-concurrency     a workflow with Environment jobs has a workflow-level `concurrency:` with a `group` and
+ *                               `cancel-in-progress: false`, no job of it sets another value, and a workflow that runs
+ *                               `db push` also sets `queue: max` (GitHub's default drops a waiting migration when another
+ *                               run arrives);
+ *   staging-plan-before-migrate also covers every job of every workflow whose script runs `db push`, whatever its name;
+ *   staging-active-branch       also covers the `plan` job of staging;
+ *   release-confirm             every job in Environment `production` or `demo` compares the typed `confirm` input with
+ *                               GITHUB_SHA, and a job that runs `seed-staging.ts --reset` asks for `seed-reset`;
+ *   release-green-run           every job in Environment `production` or `demo` runs scripts/release/green-run.mjs;
+ *   release-schema-current      a job that runs `reference-data.ts` or `seed-demo.ts --first-run` needs the plan and stops
+ *                               unless it listed 0 pending migrations;
+ *   production-backup-gate      a production job that runs `db push` runs scripts/prod/backup-gate.mjs (enforcing) first;
+ *   demo-release-code           every other job that runs `seed-demo.ts` first checks out the release demo is running
+ *                               (scripts/demo/use-release.mjs: on main, schema current), with no checkout after it.
+ *   Each guard is its own step with exactly the listed `run:` and `env:` and nothing else, before the job's first secret
+ *   (the backup gate, which needs the database URL, before the first `db push`).
+ *
  * Every job with an `environment:` makes its workflow a staging workflow (04-07c, M-1), so the trigger, token and
  * secret-scope rules apply to it whatever its secrets are called; that also refuses `workflow_run` next to any
  * Environment.
@@ -273,6 +295,53 @@ export function topLevelConjuncts(expr) {
   parts.push(expr.slice(start).trim());
   return parts;
 }
+
+/**
+ * PR #111 review: the gate steps, by exact command and exact step `env:`. Nothing else may be set on such a step but its
+ * name, so no `if:`, `shell:`, `continue-on-error:` or replaced variable can switch it off.
+ */
+const REF_ENV = (family) => Object.fromEntries(["PRODUCTION", "STAGING", "DEMO"].map((n) => [`SUPABASE_PROJECT_REF_${n}`, `\${{ vars.SUPABASE_PROJECT_REF_${n} }}`]).concat(family));
+const GUARDS = {
+  confirm: {
+    rule: "release-confirm",
+    run: /^\[ "\$CONFIRM" = "\$GITHUB_SHA" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/,
+    shown: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "…" >&2; exit 1; }',
+    env: { CONFIRM: "${{ inputs.confirm }}" },
+  },
+  confirmStagingReset: {
+    rule: "release-confirm",
+    run: /^\[ "\$TASK" = "seed" \] \|\| \[ "\$CONFIRM" = "seed-reset" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/,
+    shown: '[ "$TASK" = "seed" ] || [ "$CONFIRM" = "seed-reset" ] || { echo "…" >&2; exit 1; }',
+    env: { TASK: "${{ inputs.task }}", CONFIRM: "${{ inputs.confirm }}" },
+  },
+  greenRun: {
+    rule: "release-green-run",
+    run: /^node scripts\/release\/green-run\.mjs$/,
+    shown: "node scripts/release/green-run.mjs",
+    env: { GH_TOKEN: "${{ github.token }}" },
+  },
+  schemaCurrent: {
+    rule: "release-schema-current",
+    run: /^\[ "\$PENDING" = "0" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/,
+    shown: '[ "$PENDING" = "0" ] || { echo "…" >&2; exit 1; }',
+    env: { PENDING: "${{ needs.plan.outputs.pending }}" },
+  },
+  backupGate: {
+    rule: "production-backup-gate",
+    run: /^node scripts\/prod\/backup-gate\.mjs$/,
+    shown: "node scripts/prod/backup-gate.mjs",
+    env: REF_ENV([["PRODUCTION_DB_URL", "${{ secrets.PRODUCTION_DB_URL }}"], ["FIRST_RUN", "${{ inputs.first_run }}"]]),
+  },
+  demoRelease: {
+    rule: "demo-release-code",
+    run: /^node scripts\/demo\/use-release\.mjs$/,
+    shown: "node scripts/demo/use-release.mjs",
+    env: { DEMO_ORIGIN: "${{ vars.DEMO_ORIGIN }}" },
+  },
+};
+const STATUS_FUNCTION = /\b(always|success|failure|cancelled)\s*\(/i;
+/** `db push` in a script, across spaces, quotes and line continuations. */
+const DB_PUSH = /\bdb["']?(?:\s|\\\n)+["']?push\b/;
 
 /** The expression inside an `if:` value (a `${{ … }}` wrapper removed). */
 // C4 review (L1): an `if:` with more than one `${{`, or text around a wrapper, renders as a (truthy) string; it is read as
@@ -532,6 +601,11 @@ function triggersOf(node) {
 /** `permissions:` problems at one level (top or a job). */
 function permissionProblems(node, where, staging, line, fail) {
   if (!node) return;
+  for (const e of node.kind === "map" ? node.entries : []) {
+    if (e.key.toLowerCase() === "actions" && !["read", "none"].includes((scalarOf(e.value) ?? "").toLowerCase())) {
+      fail(e.line, "no-actions-write", `${where} grants \`actions: ${scalarOf(e.value)}\`; that token can start any workflow, the production one included`);
+    }
+  }
   const v = scalarOf(node);
   if (v !== undefined) {
     if (v === "write-all") fail(line, "no-write-all", `${where} grants \`write-all\`; declare only the scopes the job needs`);
@@ -732,9 +806,16 @@ export function checkWorkflow(file, text) {
     if (onMain && !conjuncts.some((c) => DISPATCH_CONJUNCT.test(c))) {
       fail(ifLine, "main-dispatch-only", `main job \`${job.id}\` must require \`github.event_name == 'workflow_dispatch'\` in its \`if:\` (production and demo are started by hand)`);
     }
-    if (job.environment === STAGING_ENVIRONMENT && !conjuncts.some((c) => ACTIVE_BRANCH_CONJUNCT.test(c))) {
-      fail(ifLine, "staging-active-branch", `job \`${job.id}\` in Environment \`${STAGING_ENVIRONMENT}\` must require \`github.ref_name == github.event.repository.default_branch\` in its \`if:\` (one release is never migrated from both branches)`);
+    const stagingPlan = job.id === PLAN_JOB && job.environment === READONLY_ENVIRONMENT;
+    if ((job.environment === STAGING_ENVIRONMENT || stagingPlan) && !conjuncts.some((c) => ACTIVE_BRANCH_CONJUNCT.test(c))) {
+      fail(ifLine, "staging-active-branch", `job \`${job.id}\` in Environment \`${job.environment}\` must require \`github.ref_name == github.event.repository.default_branch\` in its \`if:\` (one release is never migrated from both branches)`);
     }
+    // PR #111 review: a status function or continue-on-error would run the job after its plan failed, or hide a failure.
+    if (condition !== undefined && STATUS_FUNCTION.test(condition)) {
+      fail(ifLine, "environment-job-if", `job \`${job.id}\` (Environment \`${job.environment}\`) uses a status function in its \`if:\`; it would run after a job it needs failed or was skipped`);
+    }
+    const tolerant = entryOf(job.node, "continue-on-error");
+    if (tolerant) fail(tolerant.line, "environment-job-if", `job \`${job.id}\` (Environment \`${job.environment}\`) sets \`continue-on-error:\`; a refused gate must fail the run`);
     // 04-07c (L-3): the `if:` compares case-insensitively; the first step re-checks the ref case-sensitively.
     const stepsNode = entryOf(job.node, "steps")?.value;
     const first = stepsNode?.kind === "seq" ? stepsNode.items[0] : undefined;
@@ -806,22 +887,105 @@ export function checkWorkflow(file, text) {
 
   // 04-00 (L-5): in staging.yml (C4: and production.yml, demo.yml) the approval of `migrate` is preceded by the
   // read-only plan.
-  const PLAN_ENVIRONMENT = PLAN_ENVIRONMENTS.get(base);
+  // PR #111 review: and of every job that runs `db push`, whatever the job or the file is called.
+  const stepsOf = (job) => {
+    const node = entryOf(job.node, "steps")?.value;
+    return node?.kind === "seq" ? node.items : [];
+  };
+  const runOf = (step) => scalarOf(entryOf(step.value, "run")?.value) ?? "";
+  const scriptOf = (job) => stepsOf(job).map(runOf).join("\n");
+  const pushes = jobs.filter((j) => DB_PUSH.test(scriptOf(j)));
+  const PLAN_ENVIRONMENT = PLAN_ENVIRONMENTS.get(base) ?? pushes.map((j) => `${ENVIRONMENT_FAMILY.get(j.environment) ?? "staging"}-readonly`)[0];
   if (PLAN_ENVIRONMENT) {
-    const migrate = jobs.find((j) => j.id === MIGRATE_JOB);
     const plan = jobs.find((j) => j.id === PLAN_JOB);
-    if (migrate) {
+    for (const migrate of jobs.filter((j) => pushes.includes(j) || (PLAN_ENVIRONMENTS.has(base) && j.id === MIGRATE_JOB))) {
       const needsNode = entryOf(migrate.node, "needs")?.value;
       const needs = needsNode ? (needsNode.kind === "seq" ? needsNode.items.map((it) => scalarOf(it.value)) : [scalarOf(needsNode)]) : [];
       if (!needs.includes(PLAN_JOB)) {
-        fail(migrate.start, "staging-plan-before-migrate", `job \`${MIGRATE_JOB}\` must declare \`needs: ${PLAN_JOB}\` (the PO sees the pending migrations before approving)`);
+        fail(migrate.start, "staging-plan-before-migrate", `job \`${migrate.id}\` must declare \`needs: ${PLAN_JOB}\` (the pending migrations are listed and checked first)`);
       }
       if (!plan) {
-        fail(migrate.start, "staging-plan-before-migrate", `no \`${PLAN_JOB}\` job: \`${MIGRATE_JOB}\` must be preceded by the read-only plan in \`${PLAN_ENVIRONMENT}\``);
+        fail(migrate.start, "staging-plan-before-migrate", `no \`${PLAN_JOB}\` job: \`${migrate.id}\` must be preceded by the read-only plan in \`${PLAN_ENVIRONMENT}\``);
       }
     }
     if (plan && plan.environment !== PLAN_ENVIRONMENT) {
       fail(plan.start, "staging-plan-before-migrate", `job \`${PLAN_JOB}\` must run in Environment \`${PLAN_ENVIRONMENT}\` (read-only, no reviewer), not \`${plan.environment ?? "none"}\``);
+    }
+  }
+
+  // PR #111 review: queueing. The workflow level only: a job-level group would let the plan and the write interleave.
+  const concurrencyProblem = (node, where) => {
+    const cancel = scalarOf(entryOf(node, "cancel-in-progress")?.value);
+    if (!node || node.kind !== "map" || !scalarOf(entryOf(node, "group")?.value)) return `${where} has no \`concurrency:\` with a \`group\``;
+    if (cancel !== "false") return `${where} must set \`cancel-in-progress: false\` (a running or approved change is never cancelled)`;
+    return undefined;
+  };
+  if (usesEnvironment) {
+    const entry = entryOf(doc, "concurrency");
+    const line = entry?.line ?? 0;
+    const problem = concurrencyProblem(entry?.value, "a workflow with Environment jobs");
+    if (problem) fail(line, "environment-concurrency", problem);
+    else if (pushes.length && scalarOf(entryOf(entry.value, "queue")?.value) !== "max") {
+      fail(line, "environment-concurrency", "a workflow that migrates must set `queue: max`: by default a newer run drops the waiting one, a queued migration included");
+    }
+    for (const job of jobs) {
+      const own = entryOf(job.node, "concurrency");
+      const ownProblem = own && concurrencyProblem(own.value, `job \`${job.id}\``);
+      if (ownProblem) fail(own.line, "environment-concurrency", ownProblem);
+    }
+  }
+
+  // PR #111 review: the gates of a hand-started write, by exact command.
+  for (const job of jobs) {
+    const steps = stepsOf(job);
+    const script = scriptOf(job);
+    const textOf = (step) => raw.slice(step.line, step.end).join("\n");
+    const indexOf = (test) => {
+      const i = steps.findIndex(test);
+      return i === -1 ? steps.length : i;
+    };
+    const firstSecret = indexOf((s) => /\bsecrets\b/i.test(textOf(s)));
+    const matches = (step, guard) => {
+      const env = entryOf(step.value, "env")?.value;
+      const entries = env?.kind === "map" ? env.entries : [];
+      return (
+        step.value?.kind === "map" &&
+        step.value.entries.every((e) => ["name", "env", "run"].includes(e.key)) &&
+        guard.run.test(runOf(step).trim()) &&
+        entries.length === Object.keys(guard.env).length &&
+        entries.every((e) => scalarOf(e.value) === guard.env[e.key])
+      );
+    };
+    const require = (guard, before, why) => {
+      const at = steps.findIndex((s) => matches(s, guard));
+      if (at === -1 || at >= before) {
+        const env = Object.entries(guard.env).map(([k, v]) => `${k}: ${v}`).join(", ");
+        fail(job.start, guard.rule, `job \`${job.id}\` ${why}: it must run the step \`${guard.shown}\` (env ${env}; no other key) before ${guard === GUARDS.backupGate ? "its first `db push`" : "its first secret"}`);
+      }
+      return at;
+    };
+    const needsNode = entryOf(job.node, "needs")?.value;
+    const needs = needsNode ? (needsNode.kind === "seq" ? needsNode.items.map((it) => scalarOf(it.value)) : [scalarOf(needsNode)]) : [];
+
+    if (job.environment === "production" || job.environment === "demo") {
+      require(GUARDS.confirm, firstSecret, "writes to a hosted environment by hand without the typed confirmation");
+      require(GUARDS.greenRun, firstSecret, "writes to a hosted environment by hand without checking for a green full run");
+    }
+    if (/seed-staging\.ts[^\n]*--reset/.test(script)) require(GUARDS.confirmStagingReset, firstSecret, "deletes the staging demo clinic without the typed confirmation");
+    if (ENVIRONMENT_FAMILY.get(job.environment) === "production" && pushes.includes(job)) {
+      require(GUARDS.backupGate, indexOf((s) => DB_PUSH.test(runOf(s))), "migrates production without the fresh-backup gate");
+    }
+    const seedsDemo = /seed-demo\.ts/.test(script);
+    const firstSeedOnly = seedsDemo && !/--(?:reset|wipe-only)\b/.test(script) && script.split("\n").filter((l) => /seed-demo\.ts/.test(l)).every((l) => /--first-run\b/.test(l));
+    if (/reference-data\.ts/.test(script) || firstSeedOnly) {
+      require(GUARDS.schemaCurrent, firstSecret, "loads data with the newest code without checking that 0 migrations are pending");
+      if (!needs.includes(PLAN_JOB)) fail(job.start, "release-schema-current", `job \`${job.id}\` must declare \`needs: ${PLAN_JOB}\` (it reads the plan's pending count)`);
+    }
+    if (seedsDemo && !firstSeedOnly) {
+      const at = require(GUARDS.demoRelease, firstSecret, "rebuilds the demo clinics without the code of the release demo runs");
+      if (at !== -1 && steps.slice(at + 1).some((s) => /^actions\/checkout@/.test(scalarOf(entryOf(s.value, "uses")?.value) ?? "") || /\bgit\b/.test(runOf(s)))) {
+        fail(job.start, "demo-release-code", `job \`${job.id}\` changes the checked-out commit after \`${GUARDS.demoRelease.shown}\``);
+      }
     }
   }
 

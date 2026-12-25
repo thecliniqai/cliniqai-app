@@ -47,6 +47,11 @@ on:
         type: choice
         options: [migrate, seed, seed-reset, recheck]
         default: migrate
+      confirm:
+        description: "seed-reset only: type seed-reset (it deletes the demo clinic and its logins)"
+        type: string
+        required: false
+        default: ""
       captcha_browser_check:
         description: "recheck only: result of your browser sign-in on staging with the live Turnstile widget (PO action E7)"
         type: choice
@@ -76,6 +81,8 @@ concurrency:
   # (every job skipped) stays out of the group: GitHub drops a queued run when a newer one joins its group.
   group: ${{ github.ref_name == github.event.repository.default_branch && 'staging' || format('staging-inactive-{0}', github.ref_name) }}
   cancel-in-progress: false
+  # A queued seed or re-check must not drop a queued migration (GitHub's default keeps only the newest waiting run).
+  queue: max
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -185,6 +192,11 @@ jobs:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
       - name: Exact ref check (main or feature/v2, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
+      - name: Typed confirmation (seed-reset only)
+        env:
+          TASK: ${{ inputs.task }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$TASK" = "seed" ] || [ "$CONFIRM" = "seed-reset" ] || { echo "refused: type seed-reset into confirm" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

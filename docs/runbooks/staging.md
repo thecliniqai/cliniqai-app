@@ -9,7 +9,7 @@ and never change hosted settings (R-9).
 | Piece | Where | How it changes |
 |---|---|---|
 | App | Vercel project `clinicos-staging` in the team "The CliniQ AI" (moved from the personal account, environments plan Phase A), production branch `main` (`feature/v2` until the move of §14), functions in `bom1` (`vercel.json`), Skew Protection on | Vercel Git integration on every merge into that branch (R-26) |
-| Database + Auth | Supabase project `clinicos-staging` (organisation `clinicos-staging`, Free plan, `ap-south-1`) | Migrations: `.github/workflows/staging.yml` job `migrate`, run in Environment `staging` after PO approval. Auth settings: applied by the PO from the checklist (R-20) |
+| Database + Auth | Supabase project `clinicos-staging` (organisation `clinicos-staging`, Free plan, `ap-south-1`) | Migrations: `.github/workflows/staging.yml` job `migrate`, run in Environment `staging` (after PO approval while the repository is public). Auth settings: applied by the PO from the checklist (R-20) |
 | Demo data | The synthetic demo clinic (`scripts/seed/demo-clinic.ts`) | `staging.yml`, dispatched with task `seed` / `seed-reset` |
 | Nightly checks | `.github/workflows/drift.yml` in Environment `staging-readonly` | Read-only: auth config, `public`/`ops`/`private` schema and privileges (03-13b), function region |
 
@@ -128,6 +128,11 @@ job and the reverse, and `scripts/staging/target-guard.mjs --env staging` refuse
 steps, refuses a staging ref equal to `SUPABASE_PROJECT_REF_PRODUCTION` or `SUPABASE_PROJECT_REF_DEMO` (the seed,
 drift, backup and ops-report scripts keep the staging-only host check).
 
+**A private repository on GitHub Team has no required reviewers.** Branch rules of the Environments stay. Production and
+demo then rely on the typed commit and the green full run (`production-migrate.md` §3); staging `migrate` runs without
+approval (synthetic data, PO decision 2026-12-25), after `plan` has passed; `seed-reset` needs a typed word (§7). Below,
+"approve" applies while the repository is public.
+
 **Never share secrets across environments.** Staging and production get separately generated values for every secret
 (runner secret, database passwords, keys); `docs/runbooks/jobs.md` §2 explains why for the runner secret (its tokens are
 not bound to an environment).
@@ -158,7 +163,7 @@ approve `staging`: `migrate` `needs: plan`, so it waits for the plan and then fo
 | `plan` exit | Meaning | Action |
 |---|---|---|
 | 0 | the list is what `migrate` will apply (`0 pending` is possible: a re-run) | approve `staging` if the list is what you merged |
-| 1 | history drift: staging holds a version with no file in `supabase/migrations` (applied outside the repository), or a pending file is older than the newest applied one (`db push` refuses it) | do not approve; find who applied it, then capture or reverse it in a new migration |
+| 1 | history drift: staging holds a version with no file in `supabase/migrations` (applied outside the repository), two files share a number (only one would ever be applied), or a pending file is older than the newest applied one (`db push` refuses it) | do not approve; find who applied it, then capture or reverse it in a new migration |
 | 2 | refused (URL, ref) or the history could not be read: usually the 04-P16 grant (§3) is missing, or the project is paused (§9) | fix the grant or restore the project, then re-run |
 
 Approve the `staging` deployment. The `migrate` job then:
@@ -212,7 +217,8 @@ proves the `behind` answer.
 
 ## 7. Seeding and demo-data reset
 
-Actions → Staging → Run workflow → the default branch (`main`), task `seed` (create or refresh) or `seed-reset` (remove).
+Actions → Staging → Run workflow → the default branch (`main`), task `seed` (create or refresh) or `seed-reset` (remove; type
+`seed-reset` into **confirm**).
 Approve the deployment. `scripts/seed-staging.ts` refuses to run unless `APP_ENV=staging`, the URL is
 `https://<ref>.supabase.co`, the key is an `sb_secret_…` key and the password has at least 16 characters. It creates
 "Synthetic Demo Clinic" with five logins (`owner@`, `admin@`, `doctor@`, `nurse@`, `reception@demo-clinic.example.test`),
@@ -300,27 +306,36 @@ staging workflow, the schedules and the CI comparisons in one step.
   version(s) with no file"), so `migrate` does not start; `supabase db push` refuses it again.
 - A re-run keeps the default branch its first run saw. After the change, start a new run instead of re-running an old one.
 
-**Steps for the PO, in this order. Merge nothing from step 1 until step 6 is green.**
+**Steps for the PO, in this order. Merge nothing from step 1 until step 6 is green.** Until step 1
+is done, every PR into `feature/v2` runs all CI lanes (CI also compares with `main`).
 
-1. Merge `feature/v2` into `main` through a PR (it runs every CI lane). Check that `main` holds everything:
-   `git fetch && git rev-list --count origin/main..origin/feature/v2` prints `0`. Actions → Staging: no run is waiting or
+1. Merge `feature/v2` into `main` through a PR (it runs every CI lane) with **Create a merge commit**, never squash or
+   rebase: those give `main` new commits, and CI and staging would no longer see that it holds `feature/v2`.
+   Check that `main` holds everything: `git fetch && git rev-list --count origin/main..origin/feature/v2` prints `0`. Actions → Staging: no run is waiting or
    queued (approve it and let it finish, or cancel it).
 2. GitHub → Settings → Environments: **add** `main` to the deployment branches of `staging` and `staging-readonly`, keeping
-   `feature/v2`. Give `staging-backup` the same two (it must not stay open to every branch). Do the same for `ai-eval` and
-   `demo-reset` if they exist. `production*`, `demo` and `demo-readonly` stay `main` only.
+   `feature/v2`. Give `staging-backup` the same two (it must not stay open to every branch). Create `ai-eval` and
+   `demo-reset` with the same two branches **before their first use**: GitHub creates a missing Environment by itself, open
+   to every branch. `production*`, `demo` and `demo-readonly` stay `main` only.
 3. Vercel → `clinicos-staging` → production branch → `main`. Change nothing on the production and demo projects; check that
    auto-assign of the custom domain is **off** on both, because every merge now builds them.
 4. Vercel → `clinicos-staging` → Deployments → create a deployment of `main`. Wait until
    `https://staging.<domain>/api/health` shows `main`'s commit as `release` and `/api/ready` answers `ready`.
-5. GitHub → Settings → General → default branch → `main`.
+5. GitHub → Settings → General → default branch → `main`. Right after it: Settings → Rules → `protect main` → turn on
+   **Require branches to be up to date before merging**, so two PRs cannot bring the same migration number.
 6. Actions → Staging → Run workflow → `main`, task `migrate`. `plan` must list **0 pending**; approve; the run must end green.
    Then run Staging drift from `main`.
-7. Change the base of every open PR from `feature/v2` to `main` (GitHub closes a PR when its base branch is deleted), then
-   push to it or close and reopen it, so CI runs against the new base. Dependabot follows the default branch by itself.
+7. Remove `feature/v2` from the deployment branches of every Environment now, not at the deletion: nothing uses it any more.
+8. Change the base of every open PR from `feature/v2` to `main` (GitHub closes a PR when its base branch is deleted). The
+   change starts CI again by itself; merge only after that new run is green. Dependabot follows the default branch by itself.
 
-**To go back before step 7:** set the Vercel branch and the default branch to `feature/v2` again; both are still allowed.
+**To go back** (before step 7, or after adding `feature/v2` to the Environments again): set the Vercel branch and
+the default branch to `feature/v2`; the code still allows both.
 Once a migration has merged into `main` only, do not go back: the `feature/v2` build is older than the schema.
 
-**Deleting `feature/v2`:** remove it from the deployment branches of step 2, disable the ruleset `feature-v2-ci` and take
+**When the repository goes private:** open every Environment again right away and check that its deployment branches are
+still the ones of step 2 (production and demo: `main` only). Required reviewers disappear; that is expected (§5).
+
+**Deleting `feature/v2`:** disable the ruleset `feature-v2-ci` and take
 `feature/v2` out of `v2rules` (both block the deletion), check the count of step 1 again, then delete the branch. A small
 change then removes the allowance: search the repository for `feature/v2`.

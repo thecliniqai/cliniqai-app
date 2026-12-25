@@ -26,9 +26,14 @@
  *     database is a fresh project: no table in `public` and no applied migration in the history table (absent or
  *     empty). So a first-run migrate can never be pointed at a database that already holds an application.
  *
+ * PO 2026-12-25 (review of PR #111): two files with one version number are drift (the history holds the number once, so the
+ * CLI would silently never apply the second). On a runner the summary names the commit (`GITHUB_SHA`), the step output
+ * `pending` holds the count (written only when the plan is good), and for production and demo the plan prints the exact
+ * value to type into `confirm` to start a write task.
+ *
  * Usage: node scripts/staging/migration-plan.mjs [--env staging|production|demo] [--first-run | --expect-empty --var <NAME>]
- * Exit 0 = plan listed (0 or more pending) / database empty, 1 = history drift (an applied version without a file, or a
- * pending file older than the newest applied one, which `db push` refuses) / database not empty, 2 = refused, usage,
+ * Exit 0 = plan listed (0 or more pending) / database empty, 1 = history drift (an applied version without a file, two
+ * files with one version, or a pending file older than the newest applied one, which `db push` refuses) / database not empty, 2 = refused, usage,
  * or the history could not be read.
  */
 import { spawnSync } from "node:child_process";
@@ -67,6 +72,19 @@ export function localMigrations(dir = MIGRATIONS_DIR) {
     .sort((a, b) => (a.version < b.version ? -1 : a.version > b.version ? 1 : 0));
 }
 
+/** The files that share a version number with another file: the history records a number once, so one never applies. */
+export function duplicateVersions(files) {
+  return files.filter((f) => files.some((o) => o !== f && BigInt(o.version) === BigInt(f.version)));
+}
+
+/** The commit this run is about, and for a hand-started environment the value its write tasks need in `confirm`. */
+function commitLines(environment, vars) {
+  const sha = vars.GITHUB_SHA ?? "";
+  if (!/^[0-9a-f]{40}$/.test(sha)) return [];
+  if (environment === "staging") return [`Commit: \`${sha}\``];
+  return [`Commit: \`${sha}\``, `To start a write task, run the workflow again from \`main\` and type this into **confirm**: \`${sha}\``];
+}
+
 /**
  * Compares the applied versions with the files.
  * @param {string[]} applied
@@ -79,11 +97,11 @@ export function comparePlan(applied, files) {
   const unknown = [...appliedSet].filter((v) => !fileVersions.has(v)).sort();
   const newestApplied = [...appliedSet].filter((v) => fileVersions.has(v)).sort().at(-1);
   const outOfOrder = newestApplied === undefined ? [] : pending.filter((f) => f.version < newestApplied);
-  return { pending, unknown, outOfOrder };
+  return { pending, unknown, outOfOrder, duplicates: duplicateVersions(files) };
 }
 
 /**
- * @param {{ vars?: Record<string, string | undefined>, migrationsDir?: string, summaryFile?: string,
+ * @param {{ vars?: Record<string, string | undefined>, migrationsDir?: string, summaryFile?: string, outputFile?: string,
  *   spawnImpl?: (cmd: string, args: string[], opts: object) => { status: number | null, stdout: string, stderr: string, error?: Error },
  *   environment?: string, mode?: "plan" | "first-run" | "expect-empty", urlVar?: string }} [options]
  * @returns {{ exitCode: number, lines: string[] }}
@@ -92,6 +110,7 @@ export function runMigrationPlan({
   vars = process.env,
   migrationsDir = MIGRATIONS_DIR,
   summaryFile,
+  outputFile,
   spawnImpl = spawnSync,
   environment = "staging",
   mode = "plan",
@@ -101,12 +120,16 @@ export function runMigrationPlan({
   if (mode === "first-run") {
     // No connection: the read-only role does not exist on a new project yet. `migrate --expect-empty` checks the target.
     const files = localMigrations(migrationsDir);
+    const twice = duplicateVersions(files);
+    if (twice.length) return { exitCode: 1, lines: [`migration-plan: DRIFT files with the same version number: ${twice.map((f) => f.file).join(", ")}`] };
     const lines = [
       `migration-plan: FIRST RUN on ${environment}: the history is not read; every file is pending (${files.length}); migrate refuses unless the database is empty`,
       ...files.map((f) => `migration-plan: pending ${f.file}`),
+      ...commitLines(environment, vars).map((l) => `migration-plan: ${l.replace(/[`*]/g, "")}`),
     ];
+    if (outputFile) fs.appendFileSync(outputFile, `pending=${files.length}\n`);
     if (summaryFile) {
-      fs.appendFileSync(summaryFile, [`### ${title} (first run)`, "", `${files.length} pending: every file (the history is not read on a first run)`, "", ""].join("\n"));
+      fs.appendFileSync(summaryFile, [`### ${title} (first run)`, "", `${files.length} pending: every file (the history is not read on a first run)`, "", ...commitLines(environment, vars).flatMap((l) => [l, ""]), ""].join("\n"));
     }
     return { exitCode: 0, lines };
   }
@@ -171,13 +194,17 @@ export function runMigrationPlan({
   if (bad.length) return { exitCode: 2, lines: [`migration-plan: the history returned ${bad.length} row(s) that are not a version number`] };
 
   const files = localMigrations(migrationsDir);
-  const { pending, unknown, outOfOrder } = comparePlan(rows, files);
+  const { pending, unknown, outOfOrder, duplicates } = comparePlan(rows, files);
   const lines = [`migration-plan: ${rows.length} applied on ${environment}, ${files.length} file(s) in supabase/migrations, ${pending.length} pending`];
   for (const f of pending) lines.push(`migration-plan: pending ${f.file}`);
   let exitCode = 0;
   if (unknown.length) {
     exitCode = 1;
     lines.push(`migration-plan: DRIFT ${unknown.length} applied version(s) with no file: ${unknown.join(", ")} (applied outside supabase/migrations)`);
+  }
+  if (duplicates.length) {
+    exitCode = 1;
+    lines.push(`migration-plan: DRIFT files with the same version number (only one would ever be applied): ${duplicates.map((f) => f.file).join(", ")}`);
   }
   if (outOfOrder.length) {
     exitCode = 1;
@@ -186,6 +213,10 @@ export function runMigrationPlan({
     );
   }
 
+  const commit = exitCode === 0 ? commitLines(environment, vars) : [];
+  for (const l of commit) lines.push(`migration-plan: ${l.replace(/[`*]/g, "")}`);
+  // Written only for a good plan: a job that needs `pending` = 0 refuses an empty value.
+  if (outputFile && exitCode === 0) fs.appendFileSync(outputFile, `pending=${pending.length}\n`);
   if (summaryFile) {
     const md = [
       `### ${title}`,
@@ -194,6 +225,7 @@ export function runMigrationPlan({
       "",
       ...pending.map((f) => `- \`${f.file}\``),
       "",
+      ...commit.flatMap((l) => [l, ""]),
     ].join("\n");
     fs.appendFileSync(summaryFile, md);
   }
@@ -229,7 +261,7 @@ function main() {
     console.error(USAGE);
     return 2;
   }
-  const { exitCode, lines } = runMigrationPlan({ ...args, summaryFile: process.env.GITHUB_STEP_SUMMARY || undefined });
+  const { exitCode, lines } = runMigrationPlan({ ...args, summaryFile: process.env.GITHUB_STEP_SUMMARY || undefined, outputFile: process.env.GITHUB_OUTPUT || undefined });
   for (const line of lines) (exitCode === 0 ? console.log : console.error)(line);
   return exitCode;
 }

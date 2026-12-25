@@ -9,6 +9,9 @@ on:
     types: [completed]
 permissions:
   contents: read
+concurrency:
+  group: fixture
+  cancel-in-progress: false
 jobs:
   exfil:
     runs-on: ubuntu-24.04

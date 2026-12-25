@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: fixture
+  cancel-in-progress: false
 jobs:
   exfil:
     if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') }}

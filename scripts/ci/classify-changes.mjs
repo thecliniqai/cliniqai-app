@@ -21,9 +21,15 @@
  * Base switch (review 2026-12-11): a PR's base can be edited (B → the default branch) without a new run, so a docs-only verdict
  * against B alone would let B's untested code merge. With `--against-branch <default branch>` the classifier fetches that
  * branch and requires the diff from merge-base(origin/<default branch>, HEAD) to HEAD to be docs-only too; a fetch or git
- * error is a full run. SECURITY-SENSITIVE: changes to this file get the adversarial review (TEST_STRATEGY §8).
+ * error is a full run. The flag may be repeated: ci.yml also passes `main`, because GitHub keeps the old green checks of a
+ * retargeted PR until the new run's gates finish, so the first verdict must already hold against `main` (PR #111 review).
+ * While feature/v2 is ahead of main this makes every PR into feature/v2 a full run; it ends with the release merge.
  *
- * Usage: node scripts/ci/classify-changes.mjs --event <name> [--base <sha>] [--against-branch <branch>] [--output <file>]
+ * Unreleased commits (PR #111 review): a PR into `main` whose head holds commits that are on origin/feature/v2 but not on
+ * origin/main is a release under any branch name and runs everything, docs-only or not. Once feature/v2 is deleted on
+ * origin there is nothing to compare and the check is skipped; any other git error is a full run. SECURITY-SENSITIVE: changes to this file get the adversarial review (TEST_STRATEGY §8).
+ *
+ * Usage: node scripts/ci/classify-changes.mjs --event <name> [--base <sha>] [--against-branch <branch>]... [--output <file>]
  *        [--summary <file>]
  *        node scripts/ci/classify-changes.mjs --paths <file>     (one path per line; prints the verdict, for local checks)
  *        [--base-ref <branch>] [--head-ref <branch>] [--full-label true|false] [--draft true|false]
@@ -115,18 +121,32 @@ export const DB_PATHS = [
 ];
 
 /**
+ * Why a pull request must run everything whatever it changed (null = no such reason). `release`: the head holds commits of
+ * feature/v2 that main does not have; null = could not be determined.
+ * @param {{ baseRef?: string, headRef?: string, release?: boolean | null }} input
+ */
+export function releaseReason({ baseRef = "", headRef = "", release = false }) {
+  if (baseRef !== "main") return null;
+  if (headRef === "") return "the head branch of a pull request into `main` is not known";
+  if (headRef === RELEASE_HEAD) return `a pull request from \`${RELEASE_HEAD}\` into \`main\` is a release`;
+  if (release === null) return `the unreleased commits of \`${RELEASE_HEAD}\` could not be checked`;
+  if (release) return `the pull request carries commits of \`${RELEASE_HEAD}\` that are not on \`main\``;
+  return null;
+}
+
+/**
  * Which lanes a run needs. While a pull request is a DRAFT, a full-lane change runs the smoke lane and reports `pending`:
  * the `e2e` gate then fails, so the full lane runs once, when the pull request is marked ready, and never goes missing.
  * Fail-closed: an unknown or empty diff, a pull request into `main` whose head branch is not known, or any event but a
  * pull request, runs everything.
- * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, label?: boolean, baseRef?: string, headRef?: string, draft?: boolean }} input
+ * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, label?: boolean, baseRef?: string, headRef?: string, draft?: boolean, release?: boolean | null }} input
  * @returns {{ e2e: "smoke" | "full", db: boolean, pending: boolean, reason: string }}
  */
-export function lanes({ event, paths, againstPaths, label = false, baseRef = "", headRef = "", draft = false }) {
+export function lanes({ event, paths, againstPaths, label = false, baseRef = "", headRef = "", draft = false, release = false }) {
   const full = (reason) => ({ e2e: /** @type {const} */ ("full"), db: true, pending: false, reason });
   if (event !== "pull_request") return full(`event \`${event}\` runs every lane`);
-  if (baseRef === "main" && headRef === "") return full("the head branch of a pull request into `main` is not known: every lane");
-  if (baseRef === "main" && headRef === RELEASE_HEAD) return full(`the pull request from \`${RELEASE_HEAD}\` into \`main\` runs every lane`);
+  const whole = releaseReason({ baseRef, headRef, release });
+  if (whole) return full(`${whole}: every lane`);
   if (!Array.isArray(paths) || paths.length === 0) return full("the changed files are not known: every lane");
   if (againstPaths === null) return full("the diff against the protected branch is not known: every lane");
   const all = [...new Set([...paths, ...(againstPaths ?? [])])];
@@ -160,11 +180,12 @@ export function isDocsPath(path) {
 /**
  * The verdict for one run. `paths` is the changed-file list, or null when it could not be computed; `againstPaths` (when
  * given) is the diff against the protected branch, or null when it could not be computed.
- * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, againstLabel?: string }} input
+ * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, againstLabel?: string, whole?: string | null }} input `whole`: {@link releaseReason}
  * @returns {{ docsOnly: boolean, reason: string, offending: string[] }}
  */
-export function classify({ event, paths, againstPaths, againstLabel = "the protected branch" }) {
+export function classify({ event, paths, againstPaths, againstLabel = "the protected branch", whole = null }) {
   if (event !== "pull_request") return { docsOnly: false, reason: `event \`${event}\` always runs in full`, offending: [] };
+  if (whole) return { docsOnly: false, reason: `${whole}: full run`, offending: [] };
   if (!Array.isArray(paths)) return { docsOnly: false, reason: "the changed files could not be listed: full run", offending: [] };
   if (paths.length === 0) return { docsOnly: false, reason: "no changed files found: full run", offending: [] };
   const offending = paths.filter((p) => !isDocsPath(p));
@@ -206,6 +227,33 @@ function pathsAgainstBranch(branch) {
   }
 }
 
+/** The union of the diffs against every branch, or null when one could not be computed. */
+function pathsAgainstBranches(branches) {
+  const all = new Set();
+  for (const branch of new Set(branches)) {
+    const paths = pathsAgainstBranch(branch);
+    if (paths === null) return null;
+    paths.forEach((p) => all.add(p));
+  }
+  return [...all];
+}
+
+/**
+ * Whether HEAD holds commits that are on origin's feature/v2 but not on its main: true, false (also when feature/v2 no
+ * longer exists there), or null when git could not tell. Common commits are the ancestors of the merge bases.
+ */
+function carriesRelease() {
+  try {
+    const remote = git(["ls-remote", "origin", `refs/heads/${RELEASE_HEAD}`]).trim();
+    if (remote === "") return false; // git answered and the branch is gone; a failed request throws
+    git(["fetch", "--no-tags", "--quiet", "origin", `+refs/heads/${RELEASE_HEAD}:refs/remotes/origin/${RELEASE_HEAD}`, "+refs/heads/main:refs/remotes/origin/main"]);
+    const bases = git(["merge-base", "--all", "HEAD", `refs/remotes/origin/${RELEASE_HEAD}`]).split("\n").filter(Boolean);
+    return Number(git(["rev-list", "--count", ...bases, "^refs/remotes/origin/main"]).trim()) > 0;
+  } catch {
+    return null;
+  }
+}
+
 /** Changed paths between the merge base of `base` and HEAD, or null on any git problem. */
 function changedPaths(base) {
   if (!base || !/^[0-9a-f]{7,64}$/i.test(base)) return null;
@@ -224,6 +272,10 @@ function arg(name) {
   return i > -1 ? process.argv[i + 1] : undefined;
 }
 
+function args(name) {
+  return process.argv.flatMap((a, i) => (a === name ? [process.argv[i + 1] ?? ""] : []));
+}
+
 function main() {
   const pathsFile = arg("--paths");
   let verdict;
@@ -234,7 +286,7 @@ function main() {
   const draft = arg("--draft") === "true";
   if (pathsFile !== undefined) {
     const paths = readFileSync(pathsFile, "utf8").split("\n").map((l) => l.trim()).filter((l) => l !== "");
-    verdict = classify({ event: "pull_request", paths });
+    verdict = classify({ event: "pull_request", paths, whole: releaseReason({ baseRef, headRef }) });
     lane = lanes({ event: "pull_request", paths, label, baseRef, headRef, draft });
   } else {
     const event = arg("--event");
@@ -242,15 +294,16 @@ function main() {
       console.error("usage: classify-changes.mjs --event <name> [--base <sha>] [--against-branch <branch>] [--output <file>] [--summary <file>] | --paths <file>");
       process.exit(2);
     }
-    const against = arg("--against-branch");
+    const against = args("--against-branch");
     const isPr = event === "pull_request";
     const input = {
       event,
       paths: isPr ? changedPaths(arg("--base")) : [],
-      ...(against !== undefined ? { againstPaths: isPr ? pathsAgainstBranch(against) : [], againstLabel: `origin/${against}` } : {}),
+      ...(against.length > 0 ? { againstPaths: isPr ? pathsAgainstBranches(against) : [], againstLabel: [...new Set(against)].map((b) => `origin/${b}`).join(" or ") } : {}),
     };
-    verdict = classify(input);
-    lane = lanes({ ...input, label, baseRef, headRef, draft });
+    const release = isPr && baseRef === "main" ? carriesRelease() : false;
+    verdict = classify({ ...input, whole: isPr ? releaseReason({ baseRef, headRef, release }) : null });
+    lane = lanes({ ...input, label, baseRef, headRef, draft, release });
   }
 
   const lines = [

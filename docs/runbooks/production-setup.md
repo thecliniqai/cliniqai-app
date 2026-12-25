@@ -76,7 +76,7 @@ also refuses `APP_ENV=production` from any branch but `main`. Claude reads the b
    `SEND_EMAIL_HOOK_SECRET`, redeploy. Customize Access Token → Postgres `private.session_age_token_hook` (only after
    the migration, or every sign-in fails).
 4. **Realtime**: public access off (as on staging).
-5. **Reference data**: `production.yml` task `reference-data` (approval).
+5. **Reference data**: `production.yml` task `reference-data`, with the commit in `confirm` (`production-migrate.md` §6).
 6. **Platform admin and plan price**: `docs/runbooks/platform-admin-bootstrap.md` with
    `docs/runbooks/production-bootstrap.sql` (fill the placeholders in the SQL editor only).
 7. **Domain**: remove `app.thecliniqai.com` from the old v1 Vercel project, add it to `clinicos-production`, update the

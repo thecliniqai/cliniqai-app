@@ -26,9 +26,10 @@ name: CI
 
 on:
   # All base branches, so stacked phase PRs (into v2/** branches, OA-2) and PRs into main both run.
-  # `labeled`: the `full-e2e` label starts a full run.
+  # `labeled`: the `full-e2e` label starts a full run. `edited`: a changed base branch needs a new verdict (a title edit
+  # starts a repeated run too; the run it cancels leaves its gates failed, never skipped).
   pull_request:
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    types: [opened, synchronize, reopened, labeled, ready_for_review, edited]
   # Tiered checks (PO 2026-12-25): no run on the push of a merge; nightly.yml calls this workflow on the branch head
   # (every lane), and the PR from feature/v2 into `main` runs every lane.
   workflow_call:
@@ -63,12 +64,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # the diff needs the PR base and the merge base
-      # Docs-only needs BOTH diffs to be docs-only: against the PR base, and against the freshly fetched default
-      # branch (a PR's base can be switched to it without a new run; review 2026-12-11). A fetch or git error is a full run.
+      # The verdict counts three diffs: against the PR base, the freshly fetched default branch and `main` (a PR's base can
+      # be switched to either, and the old checks stay green until the new run's gates finish; reviews 2026-12-11 and
+      # 2026-12-25). A PR into `main` that carries unreleased commits of feature/v2 runs everything. A fetch or git error
+      # is a full run.
       - name: Classify the change (docs-only or full run)
         id: classify
         run: >-
-          node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch "$DEFAULT_BRANCH"
+          node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch "$DEFAULT_BRANCH" --against-branch main
           --base-ref "$BASE_REF" --head-ref "$HEAD_REF" --full-label "$FULL_LABEL" --draft "$DRAFT"
           --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
         env:
@@ -436,35 +439,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  build:
-    name: build
+  # The build itself; `build` below is the required check.
+  build-app:
+    name: build-app
     needs: changes
-    # Runs unless the run is cancelled, so a failed `changes` fails this required check instead of skipping it.
-    if: ${{ !cancelled() }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # R3: on a docs-only change every later step is skipped and the job passes with the line below.
-      - name: Change classification (docs-only skips the build)
-        run: |
-          if [ "$CHANGES_RESULT" != "success" ]; then echo "\`changes\` did not succeed ($CHANGES_RESULT): cannot classify the run" >&2; exit 1; fi
-          if [ "$DOCS_ONLY" = "true" ]; then echo "**skipped: docs-only change**" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "full run: building"; fi
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           node-version-file: .nvmrc
           cache: npm
-      - if: ${{ needs.changes.outputs.docs_only != 'true' }}
-        run: npm ci
+      - run: npm ci
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'features/**', 'lib/**', 'proxy.ts', 'instrumentation.ts', 'next.config.ts', 'postcss.config.mjs') }}
@@ -473,7 +464,6 @@ jobs:
       # V2-03 03-01 (R-11, K-6): a production build with offline providers is the `ci` tier of the env schema
       # (loopback URLs only); next.config.ts refuses the build if any tier rule breaks.
       - name: next build (production, APP_ENV=ci, loopback Supabase URL, placeholder key, offline messaging)
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: npm run build
         env:
           NODE_ENV: production
@@ -487,15 +477,30 @@ jobs:
       # blocking (V2-14 14-PLAN D-7, --enforce-ceilings): /consultation/[id] over 480.5 kB gz, or a ceiling route missing
       # from the build, fails the job. Exit 2 (a manifest or chunk missing from the build) fails it too.
       - name: Route JS report (budgets report-only; consult ceiling blocking)
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: node scripts/ci/route-js.mjs --enforce-ceilings --out route-js --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           name: route-js
           path: route-js/
           if-no-files-found: error
           retention-days: 14
+
+  # Required check. A gate like `test` and `e2e`: `always()`, so a cancelled run (an edited title starts a new one) or a
+  # failed `changes` leaves it failed, never skipped, which GitHub would count as passed.
+  build:
+    name: build
+    needs: [changes, build-app]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The build passed (or was skipped on a docs-only change)
+        run: node scripts/ci/needs-gate.mjs --gate build --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
 
   # V2-14 14-02 (SVP §7, plan D-1, CTO-1): OWASP ZAP baseline (passive scan + a two-minute spider, signed out) against
   # the LOCAL e2e server only: the guarded `e2e:build` output served on 127.0.0.1:3100 with the loopback stack. Never
