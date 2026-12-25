@@ -169,7 +169,7 @@ function enabledButtons(html: string): string[] {
  * (its own record), the dentition view toggle, the growth calculator's sex toggle and the immunization milestones' expand/collapse headers.
  */
 const NON_MUTATING =
-  /^(Patient|Summary|Amend|WhatsApp Rx & Bill|Rx & Bill Sent ✓|(?:Complaints|Exam|Diagnosis|Rx|Plan)(?: \d+)?|Refer Patient|\+ Refer to Specialist|Adult \(32 Teeth\)|Deciduous \(20 Teeth\)|Male|Female|Boy|Girl|.+ \d+ \/ \d+ given)$/;
+  /^(Patient|Summary|Amend|WhatsApp Rx & Bill|Rx & Bill queued ✓|(?:Complaints|Exam|Diagnosis|Rx|Plan)(?: \d+)?|Refer Patient|\+ Refer to Specialist|Adult \(32 Teeth\)|Deciduous \(20 Teeth\)|Male|Female|Boy|Girl|.+ \d+ \/ \d+ given)$/;
 /**
  * The pediatric growth calculator's own inputs (age in months, a weight and a height to look up a WHO percentile): local state of the calculator,
  * never saved to the record (components/consultation/specialty/pediatrics-tools.tsx). Every other input must be disabled.

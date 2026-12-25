@@ -5,8 +5,9 @@ import { clinicalNotesEmbed, withClinicalNotes } from "@/lib/db/clinical-notes";
 import { resolveTimeZone, ymdOf } from "@/lib/datetime";
 import { examPrintLines } from "@/features/consultation/exam-text";
 import { recordState } from "@/features/consultation/record-state";
-import { loadClinicLogoDataUri } from "@/features/clinics/logo-server";
-import { loadSignatureDataUri } from "./signature-image";
+import { readClinicLogo } from "@/features/clinics/logo-server";
+import { PrescriptionIncompleteError } from "./incomplete";
+import { readSignatureImage } from "./signature-image";
 import type { PrescriptionPdfPayload, RxPaperSize } from "./types";
 
 /**
@@ -41,8 +42,16 @@ export interface PrescriptionPdfSource {
   header: PrescriptionPdfHeader | null;
   /** `signed_by`: the visit's signer, the only one who archives its Rx (ruling R-A, 09A-06a). */
   visit: { status: string; signed_at: string | null; signed_by: string | null };
-  /** False when one of the reads failed: the payload may lack what the doctor wrote (a line, a diagnosis), so it is never archived (the archive is write-once). */
+  /**
+   * False when a read of the content failed or the clinic's or the patient's row is not there: the payload may lack what the doctor wrote (a line, a
+   * diagnosis) or whom it is for, so it is neither drawn for anybody nor archived.
+   */
   complete: boolean;
+  /**
+   * False when the logo or the doctor's signature image could not be downloaded now. The content is whole, so it is drawn (no logo; the electronic
+   * signature's text in place of the image, or the blank pen space in print), but it is not archived: the archive is write-once.
+   */
+  imagesRead: boolean;
 }
 
 export interface PrescriptionPdfSourceOptions {
@@ -61,9 +70,12 @@ export interface PrescriptionPdfSourceOptions {
   output?: "pdf" | "print";
 }
 
+const NO_IMAGE = { dataUri: null, unavailable: false };
+
 /**
  * Loads the visit's prescription and everything the PDF prints, under the caller's own client (RLS applies). Null when the visit is not
- * visible in the acting clinic, or when `version` is given and the header is at another one.
+ * visible in the acting clinic, or when `version` is given and the header is at another one. Throws {@link PrescriptionIncompleteError} when the visit (or a
+ * header asked for by id) could not be read: that is not "not there".
  */
 export async function loadPrescriptionPdfSource(
   ctx: ServiceContext,
@@ -98,16 +110,20 @@ export async function loadPrescriptionPdfSource(
   const { data: visitRow } = visitRead;
   const { data: rx } = headerRead;
   const { data: tenant } = tenantRead;
+  if (visitRead.error) throw new PrescriptionIncompleteError();
   if (!visitRow) return null;
   // The clinical content comes from clinical_notes (V2-05 05-02a).
   const visit = withClinicalNotes(visitRow);
-  if (options.prescriptionId && !rx) return null;
+  if (options.prescriptionId && !rx) {
+    if (headerRead.error) throw new PrescriptionIncompleteError();
+    return null;
+  }
   if (options.version !== undefined && rx && Number(rx.version) !== options.version) return null;
 
   // CLQ-33: the images, each read from its private bucket with the caller's session and checked (bytes and SHA-256); never a URL.
   const output = options.output ?? "pdf";
   const signatureMode: "image" | "stamp" = rx?.signature_mode === "image" && typeof rx?.signature_id === "string" ? "image" : "stamp";
-  const [patientRead, doctorRead, diagnosesRead, followUpRead, itemsRead, logoDataUri, printSignature] = await Promise.all([
+  const [patientRead, doctorRead, diagnosesRead, followUpRead, itemsRead, logo, printSignature] = await Promise.all([
     db
       .from("patients")
       .select("full_name, age, date_of_birth, sex, phone, address, abha_id")
@@ -134,7 +150,7 @@ export async function loadPrescriptionPdfSource(
           .eq("prescription_id", rx.id)
           .order("sort_order", { ascending: true })
       : { data: null, error: null },
-    tenant?.logo_path ? loadClinicLogoDataUri(db, tenantId, tenant.logo_path, tenant.logo_sha256) : Promise.resolve(null),
+    tenant?.logo_path ? readClinicLogo(db, tenantId, tenant.logo_path, tenant.logo_sha256) : NO_IMAGE,
     output === "print" && signatureMode === "image" ? readPrintSignature(db, tenantId, visit.doctor_id) : Promise.resolve(false),
   ]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -143,7 +159,8 @@ export async function loadPrescriptionPdfSource(
   const { data: doctorMember } = doctorRead;
   const { data: diagnoses } = diagnosesRead;
   const { data: followUp } = followUpRead;
-  const complete = ![headerRead, tenantRead, patientRead, doctorRead, diagnosesRead, followUpRead, itemsRead].some((read) => read.error);
+  const complete =
+    ![headerRead, tenantRead, patientRead, doctorRead, diagnosesRead, followUpRead, itemsRead].some((read) => read.error) && Boolean(tenant) && Boolean(patient);
 
   const headerLetterhead: "blank_paper" | "preprinted_letterhead" =
     rx?.letterhead_mode === "preprinted_letterhead" ? "preprinted_letterhead" : "blank_paper";
@@ -156,7 +173,7 @@ export async function loadPrescriptionPdfSource(
   const sealed = recordState({ status: visit.status as string | null, signed_at: visit.signed_at as string | null }) === "sealed";
   const signedByDoctor = Boolean(visit.signed_by) && visit.signed_by === visit.doctor_id;
   const wantsImage = sealed && signedByDoctor && signatureMode === "image" && Boolean(rx?.signed_at) && (output === "pdf" || printSignature);
-  const signatureImage = wantsImage ? await loadSignatureDataUri(db, tenantId, visit.doctor_id, rx.signature_id) : null;
+  const signature = wantsImage ? await readSignatureImage(db, tenantId, visit.doctor_id, rx.signature_id) : NO_IMAGE;
 
   const payload: PrescriptionPdfPayload = {
     tenant_id: tenantId,
@@ -181,7 +198,7 @@ export async function loadPrescriptionPdfSource(
       phone: tenant?.phone || null,
       registration_number: tenant?.registration_number || null,
       logo_url: tenant?.logo_url || null,
-      logo_data_uri: logoDataUri,
+      logo_data_uri: logo.dataUri,
       clinical_establishment_reg_no: tenant?.clinical_establishment_reg_no ?? null,
       state_medical_council_reg_no: tenant?.state_medical_council_reg_no ?? null,
       gstin: tenant?.gstin ?? null,
@@ -191,7 +208,7 @@ export async function loadPrescriptionPdfSource(
       name: doctorMember?.full_name || "Doctor",
       qualifications: doctorMember?.qualifications || null,
       medical_council_reg_no: doctorMember?.medical_council_reg_no || null,
-      signature_image: signatureImage,
+      signature_image: signature.dataUri,
     },
     patient: {
       full_name: patient?.full_name || "Patient",
@@ -249,6 +266,7 @@ export async function loadPrescriptionPdfSource(
       : null,
     visit: { status: visit.status, signed_at: visit.signed_at ?? null, signed_by: visit.signed_by ?? null },
     complete,
+    imagesRead: !logo.unavailable && !signature.unavailable,
   };
 }
 

@@ -4,7 +4,7 @@ import { serverEnv } from "@/lib/env-server";
 
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
-import { recordAudit } from "@/lib/audit/audit";
+import { recordAudit, recordQueuedMessageAudit } from "@/lib/audit/audit";
 import { visitInTenant } from "@/lib/auth/tenant-refs";
 import { Referral } from "@/lib/db/types";
 import { getSignedUrl, getStorageProviderForDb, VIEW_LINK_TTL_SECONDS } from "@/lib/storage";
@@ -668,7 +668,7 @@ export async function shareReferralLetterViaWhatsApp(
     }
 
     // 4. Record audit log
-    await recordAudit(ctx, {
+    await recordQueuedMessageAudit(ctx, {
       action: "referral.share_whatsapp",
       entityType: "referral",
       entityId: referralId,

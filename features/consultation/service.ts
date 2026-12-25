@@ -9,7 +9,8 @@ import {
   ChiefComplaintItem,
   type SaveDraftCommandInput,
 } from "./schema";
-import { archivePrescriptionPdf, isArchivable, isVisitSigner } from "../prescriptions/pdf/generator";
+import { archivePrescriptionPdf, isArchivable, isReadyToArchive, isVisitSigner } from "../prescriptions/pdf/generator";
+import { PrescriptionIncompleteError } from "../prescriptions/pdf/incomplete";
 import { loadPrescriptionPdfSource } from "../prescriptions/pdf/payload";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -517,10 +518,10 @@ export async function archiveSealedPrescriptionPdf(
   try {
     const source = await loadPrescriptionPdfSource(ctx, visitId);
     // The caller has just signed or can see this visit: no row, or a read that failed, is not "nothing to archive".
-    if (!source || (!source.header && !source.complete)) throw new ArchiveIncompleteError();
+    if (!source || (!source.header && !source.complete)) throw new PrescriptionIncompleteError();
     if (options.version !== undefined && source.header && source.header.version !== options.version) return "not_needed";
     if (!source.header || source.header.pdf_sha256 || !isArchivable(ctx, source) || !isVisitSigner(ctx, source)) return "not_needed";
-    if (!source.complete) throw new ArchiveIncompleteError();
+    if (!isReadyToArchive(source)) throw new PrescriptionIncompleteError();
     await archivePrescriptionPdf(ctx, source.payload);
     return "archived";
   } catch (pdfErr) {
@@ -531,11 +532,6 @@ export async function archiveSealedPrescriptionPdf(
 
 /** `archived`: the PDF is stored and recorded; `not_needed`: there is nothing (or nothing more, or nothing of this caller's) to archive; `failed`: it is still missing. */
 export type ArchiveOutcome = "archived" | "not_needed" | "failed";
-
-/** A read behind the PDF failed, so its content may be incomplete: it is not archived (the archive is write-once). */
-class ArchiveIncompleteError extends Error {
-  readonly code = "RX_SOURCE_INCOMPLETE";
-}
 
 /** What {@link runAfterResponse} logs for an archive. */
 export function archiveTaskResult(outcome: ArchiveOutcome): "done" | "failed" {

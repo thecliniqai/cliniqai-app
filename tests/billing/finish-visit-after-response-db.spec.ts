@@ -365,20 +365,19 @@ describe("the log says what really happened", () => {
     expect(res).toMatchObject({ success: true, whatsAppQueued: true, whatsAppError: null });
     expect(await documentsMessages(v.visitId)).toHaveLength(1);
     expect(await auditRows(clinic.tenantId, "consultation.share_consolidated_whatsapp", v.visitId)).toHaveLength(0);
-    expect(lines.filter((l) => l.event === "billing.consolidated_whatsapp.audit_missing").map((l) => l.level)).toEqual(["error"]);
+    expect(lines.filter((l) => l.event === "messaging.queued_audit_missing").map((l) => l.level)).toEqual(["error"]);
     crash();
   }, 60_000);
 });
 
 describe("what is archived is complete", () => {
-  it("a read that failed (the medicines) archives nothing, by the task or by Print; Print still answers; the next try archives it", async () => {
+  it("a read that failed (the medicines) archives nothing, by the task or by Print, and nothing is drawn; the next try archives it", async () => {
     const v = await seedVisit();
     await finish(request(v, { send_whatsapp: false }));
     crash();
     const broken = ctxWith({ items: true });
     expect(await archiveSealedPrescriptionPdf(broken, v.visitId)).toBe("failed");
-    const served = await resolvePrescriptionPdf(broken, (await loadPrescriptionPdfSource(broken, v.visitId))!);
-    expect(served).toMatchObject({ regenerated: true, storagePath: null });
+    await expect(resolvePrescriptionPdf(broken, (await loadPrescriptionPdfSource(broken, v.visitId))!)).rejects.toMatchObject({ code: "RX_SOURCE_INCOMPLETE" });
     expect(await stored(rxKey(v.visitId))).toBeNull();
     expect((await header(v.visitId)).pdf_sha256).toBeNull();
 

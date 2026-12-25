@@ -957,7 +957,7 @@ export function ConsultWorkspace({
                   title="Send Prescription & Bill via WhatsApp (1 message)"
                   startIcon={isSendingWa ? <Loader2 className="animate-spin" /> : isWaSent ? <CheckCircle2 /> : <MessageSquare />}
                 >
-                  {isWaSent ? "Rx & Bill Sent ✓" : "WhatsApp Rx & Bill"}
+                  {isWaSent ? "Rx & Bill queued ✓" : "WhatsApp Rx & Bill"}
                 </Button>
                 {printPayload && (
                   <Button type="button" variant="soft" title="Print the prescription on the clinic's paper" startIcon={<Printer />} onClick={() => window.print()}>

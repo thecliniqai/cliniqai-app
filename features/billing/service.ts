@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { assertPerm, hasPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
-import { recordAudit } from "@/lib/audit/audit";
+import { recordAudit, recordQueuedMessageAudit } from "@/lib/audit/audit";
 import { visitInTenant } from "@/lib/auth/tenant-refs";
 import { Invoice, InvoiceItem, Payment } from "@/lib/db/types";
 import {
@@ -1514,7 +1514,7 @@ export async function shareReceiptViaWhatsApp(
     }
 
     // 4. Record audit log
-    await recordAudit(ctx, {
+    await recordQueuedMessageAudit(ctx, {
       action: "invoice.share_whatsapp",
       entityType: "invoice",
       entityId: invoiceId,
@@ -1543,6 +1543,9 @@ export interface SendConsolidatedConsultationWhatsAppInput {
   dedupeKey?: string;
 }
 
+/** The visit is saved whatever this says; the person can send again from the same screen. */
+export const CONSOLIDATED_WHATSAPP_INCOMPLETE_TEXT = "The WhatsApp message was not queued: the prescription and bill could not be read just now. Please send it again.";
+
 /**
  * Dispatches a single consolidated WhatsApp message containing BOTH prescription and invoice links,
  * avoiding double Meta template message charges for the clinic.
@@ -1570,7 +1573,7 @@ export async function sendConsolidatedConsultationWhatsApp(
     const visitRead: Promise<{ data: { id: string; doctor_id: string | null; patient_id: string | null } | null; error: unknown }> = (async () =>
       table("visits").select("id, doctor_id, patient_id").eq("id", input.visitId).eq("tenant_id", session.tenantId).single())();
     const readPatient = async (id: string | null | undefined) =>
-      id ? table("patients").select("id, full_name, phone").eq("id", id).eq("tenant_id", session.tenantId).maybeSingle() : { data: null };
+      id ? table("patients").select("id, full_name, phone").eq("id", id).eq("tenant_id", session.tenantId).maybeSingle() : { data: null, error: null };
     const readDoctor = async (id: string | null | undefined) =>
       id ? table("memberships").select("full_name").eq("user_id", id).eq("tenant_id", session.tenantId).maybeSingle() : { data: null };
     let invQuery = table("invoices").select("id, invoice_number, total_amount").eq("tenant_id", session.tenantId);
@@ -1578,7 +1581,7 @@ export async function sendConsolidatedConsultationWhatsApp(
       ? invQuery.eq("id", input.invoiceId)
       : invQuery.eq("visit_id", input.visitId).order("created_at", { ascending: false }).limit(1);
 
-    const [{ data: visit, error: visitErr }, { data: pt }, { data: tenant }, { data: rx }, { data: inv }] = await Promise.all([
+    const [{ data: visit, error: visitErr }, patientRead, tenantRead, rxRead, invoiceRead] = await Promise.all([
       visitRead,
       input.patientId ? readPatient(input.patientId) : visitRead.then((v) => readPatient(v.data?.patient_id)),
       table("tenants").select("name, phone").eq("id", session.tenantId).single(),
@@ -1592,9 +1595,20 @@ export async function sendConsolidatedConsultationWhatsApp(
       invQuery.maybeSingle(),
     ]);
 
-    if (visitErr || !visit) {
+    const visitMissing = (visitErr as { code?: string } | null)?.code === "PGRST116"; // `.single()` found no row
+    // A read that failed is not "there is none": the message would go out without the prescription or the bill, look whole, and spend its one key. Nothing is
+    // minted or queued; a visit that really has no prescription or no bill goes on below.
+    if ((visitErr && !visitMissing) || [patientRead, tenantRead, rxRead, invoiceRead].some((read) => read.error)) {
+      log.warn({ event: "billing.consolidated_whatsapp.incomplete", requestId: await getRequestId(), tenantId: ctx.tenantId });
+      return { success: false, error: CONSOLIDATED_WHATSAPP_INCOMPLETE_TEXT };
+    }
+    if (!visit) {
       return { success: false, error: "Visit not found." };
     }
+    const { data: pt } = patientRead;
+    const { data: tenant } = tenantRead;
+    const { data: rx } = rxRead;
+    const { data: inv } = invoiceRead;
     const patientId = input.patientId || visit.patient_id;
     const patientPhone: string = pt?.phone || "";
     const patientName: string = pt?.full_name || "Patient";
@@ -1682,22 +1696,16 @@ export async function sendConsolidatedConsultationWhatsApp(
       return { success: false, error: messageBlockCopy(queueItem.reason) };
     }
     if (!queueItem.deduped) {
-      try {
-        await recordAudit(ctx, {
-          action: "consultation.share_consolidated_whatsapp",
-          entityType: "visit",
-          entityId: input.visitId,
-          metadata: {
-            prescription_id: rx?.id,
-            invoice_id: invoiceId,
-            queue_id: queueItem?.id,
-          },
-        });
-      } catch (auditErr) {
-        // The message is in the queue and will go out: saying it failed would make the doctor send a second one. The missing audit row is an error of ours
-        // (the queue row itself still records who queued what for which visit).
-        log.error({ event: "billing.consolidated_whatsapp.audit_missing", code: errorTag(auditErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
-      }
+      await recordQueuedMessageAudit(ctx, {
+        action: "consultation.share_consolidated_whatsapp",
+        entityType: "visit",
+        entityId: input.visitId,
+        metadata: {
+          prescription_id: rx?.id,
+          invoice_id: invoiceId,
+          queue_id: queueItem?.id,
+        },
+      });
     }
 
     return {

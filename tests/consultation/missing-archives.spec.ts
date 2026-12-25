@@ -5,12 +5,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServiceContext } from "@/lib/auth/context";
 
-const service = vi.hoisted(() => ({ loads: 0, tried: [] as string[], outcome: new Map<string, string>() }));
+const service = vi.hoisted(() => ({ loads: 0, tried: [] as string[], outcome: new Map<string, string>(), gate: null as Promise<void> | null }));
 vi.mock("@/features/consultation/service", () => {
   service.loads += 1;
   return {
     archiveSealedPrescriptionPdf: async (_ctx: unknown, id: string) => {
       service.tried.push(id);
+      await service.gate;
       return service.outcome.get(id) ?? "archived";
     },
   };
@@ -21,7 +22,7 @@ const MIN = 60_000;
 
 /** A database holding the visits with no PDF (newest first is the highest number); it applies the exclusion and the limit the query asks for. */
 function world(missing: number[]) {
-  const state = { missing: new Set(missing.map(id)), queries: 0 };
+  const state = { missing: new Set(missing.map(id)), queries: 0, skipped: [] as number[], broken: false };
   const db = {
     from: () => {
       state.queries += 1;
@@ -36,7 +37,11 @@ function world(missing: number[]) {
           expect(o.ascending, "newest first").toBe(false);
           return q;
         },
-        limit: async (n: number) => ({ data: [...state.missing].filter((v) => !excluded.includes(v)).sort().reverse().slice(0, n).map((v) => ({ id: v })), error: null }),
+        limit: async (n: number) => {
+          state.skipped.push(excluded.length);
+          if (state.broken) throw new Error("synthetic network failure");
+          return { data: [...state.missing].filter((v) => !excluded.includes(v)).sort().reverse().slice(0, n).map((v) => ({ id: v, signed_at: `2026-12-25T00:00:00.${v.slice(-3)}Z` })), error: null };
+        },
       };
       return q;
     },
@@ -49,6 +54,7 @@ beforeEach(async () => {
   vi.resetModules();
   service.loads = 0;
   service.tried = [];
+  service.gate = null;
   service.outcome.clear();
   for (const stream of [process.stdout, process.stderr]) vi.spyOn(stream, "write").mockImplementation(() => true);
   repair = (await import("@/features/consultation/missing-archives")).archiveMissingPrescriptionPdfs;
@@ -99,5 +105,35 @@ describe("the archive repair", () => {
     expect(await tries("u1", 89)).toEqual([0, 0]);
     expect(await tries("u1", 90)).toEqual([1, 1]);
     expect(await tries("u2", 91)).toEqual([1, 1]);
+  });
+
+  it("checks that overlap make one repair; another member's goes on; the next check works again, also after a failure that threw", async () => {
+    const w = world([1]);
+    let open = () => {};
+    service.gate = new Promise((resolve) => (open = resolve));
+    const first = repair(w.ctx(), 0);
+    await vi.waitFor(() => expect(service.tried).toEqual([id(1)]));
+    expect(await Promise.all([repair(w.ctx(), 0), repair(w.ctx(), 1)])).toEqual([{ archived: 0, failed: 0 }, { archived: 0, failed: 0 }]);
+    expect(service.tried).toEqual([id(1)]);
+    const other = repair(w.ctx("u2"), 0);
+    await vi.waitFor(() => expect(service.tried).toEqual([id(1), id(1)]));
+    open();
+    expect(await first).toEqual({ archived: 1, failed: 0 });
+    await other;
+
+    w.state.broken = true;
+    await expect(repair(w.ctx(), MIN)).rejects.toThrow("synthetic");
+    w.state.broken = false;
+    expect(await repair(w.ctx(), 2 * MIN)).toEqual({ archived: 1, failed: 0 });
+  });
+
+  it("names at most 100 visits in one query, and a waiting visit beyond them is still not tried again", async () => {
+    const w = world(Array.from({ length: 150 }, (_, i) => i + 1));
+    for (let n = 1; n <= 150; n++) service.outcome.set(id(n), "failed");
+    // All inside the first half hour, so every visit that failed is still waiting.
+    for (let i = 0; i < 60; i++) await repair(w.ctx(), i * 1_000);
+    expect(Math.max(...w.state.skipped)).toBe(100);
+    expect(service.tried.length).toBeGreaterThanOrEqual(100);
+    expect(new Set(service.tried).size, "nobody twice").toBe(service.tried.length);
   });
 });
