@@ -123,3 +123,21 @@ describe("nightly-failed-jobs.mjs (the jobs named in the Nightly failing issue)"
     expect(run(jobs(["x`$(id)` @someone [a](http://b) <img>\n#1", "failure"])).out).toBe("x(id) someone a(http//b) img1");
   });
 });
+
+describe("assert-playwright-report.mjs --nightly (the merged nightly device lane)", () => {
+  const DEVICES = ["iphone-se-3", "galaxy-tab-s4", "galaxy-tab-s4-landscape", "android-tablet-800", "ipad-gen7", "ipad-gen7-landscape", "ipad-mini-744"];
+  const gate = (devices: string[], perDevice: number) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "nightly-gate-")), "results.json");
+    const tests = devices.flatMap((projectName) => Array.from({ length: perDevice }, () => ({ projectName })));
+    fs.writeFileSync(file, JSON.stringify({ suites: [{ specs: [{ tests }] }] }));
+    return runNodeChecker("assert-playwright-report.mjs", [file, "--nightly"]);
+  };
+
+  it("passes the whole lane, and fails when a device is missing or the lane shrank", () => {
+    expect(gate(DEVICES, 182).status).toBe(0);
+    const missing = gate(DEVICES.slice(1), 250);
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("project iphone-se-3 has no test");
+    expect(gate(DEVICES, 100).status).toBe(1);
+  });
+});
