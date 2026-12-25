@@ -8,10 +8,12 @@ import {
   markAllNotificationsRead,
 } from "@/features/notifications/actions";
 import { InAppNotificationItem, NotificationCategory } from "@/lib/db/types";
+import { onLiveChange, startUnreadPoll } from "./unread-poll";
 
 export type FilterCategory = NotificationCategory | "all";
 
-export function useNotifications(pollIntervalMs = 30000) {
+/** The bell's unread count (`unread-poll.ts` says when it is read) and the list, which is read when the drawer opens ({@link open}), not on every page. */
+export function useNotifications() {
   const [notifications, setNotifications] = useState<InAppNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
@@ -49,36 +51,30 @@ export function useNotifications(pollIntervalMs = 30000) {
     await Promise.all([fetchCount(), fetchList(activeCategory)]);
   }, [fetchCount, fetchList, activeCategory]);
 
-  // Initial load: the answers are applied in the promise callbacks, so the effect itself sets no state (11-06, the V2-11
-  // React Compiler waiver removed). A category change fetches through selectCategory (an event).
   useEffect(() => {
-    let live = true;
-    getUnreadNotificationCount()
-      .then((res) => {
-        if (live && res.success) setUnreadCount(res.count);
-      })
-      .catch(() => undefined);
-    getInAppNotifications({ limit: 50 }) // the first category is "all"
-      .then((res) => {
-        if (live && res.success) setNotifications(res.notifications);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (live) setLoading(false);
-      });
+    const poll = startUnreadPoll({
+      now: () => Date.now(),
+      isVisible: () => document.visibilityState === "visible",
+      schedule: (fn, ms) => {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+      read: () => void fetchCount(),
+    });
+    const unsubscribe = onLiveChange(poll.moved);
+    document.addEventListener("visibilitychange", poll.visibilityChanged);
     return () => {
-      live = false;
+      poll.stop();
+      unsubscribe();
+      document.removeEventListener("visibilitychange", poll.visibilityChanged);
     };
-  }, []);
+  }, [fetchCount]);
 
-  // Periodic polling for unread count
-  useEffect(() => {
-    if (pollIntervalMs <= 0) return;
-    const interval = setInterval(() => {
-      fetchCount();
-    }, pollIntervalMs);
-    return () => clearInterval(interval);
-  }, [pollIntervalMs, fetchCount]);
+  /** The drawer opens: its list and the count, read now. */
+  const open = useCallback(() => {
+    setLoading(true);
+    void refresh();
+  }, [refresh]);
 
   // When active category tab changes, fetch matching notifications
   // `loading` is set here (an event), not inside fetchList: the mount effect then sets no state synchronously (11-06,
@@ -121,6 +117,6 @@ export function useNotifications(pollIntervalMs = 30000) {
     selectCategory,
     markAsRead,
     markAllAsRead,
-    refresh,
+    open,
   };
 }

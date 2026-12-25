@@ -17,13 +17,17 @@ export function NotificationBell() {
     selectCategory,
     markAsRead,
     markAllAsRead,
+    open,
   } = useNotifications();
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (!isOpen) open();
+          setIsOpen(!isOpen);
+        }}
         // V2-06 06-04b: re-homed in the top bar; the shell's target size (36 px, 44 on touch) and the focus ring.
         className={cn(
           "relative flex size-control-dense shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-secondary hover:bg-surface-muted hover:text-fg touch:size-control",

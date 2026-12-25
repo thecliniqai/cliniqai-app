@@ -306,6 +306,7 @@ test("I-3: a booking sheet opened away from the Schedule never offers a slot fro
 });
 
 test("I-3: the picker of a booking sheet open on the Schedule follows a booking made elsewhere while it is open", async ({ page, ux }) => {
+  test.setTimeout(120_000);
   const clinic = await ownClinic();
   const date = weekday(3);
   const patientName = `E2E Synthetic Follow ${testTag()}`;
@@ -321,7 +322,7 @@ test("I-3: the picker of a booking sheet open on the Schedule follows a booking 
   await expect(chip(sheet, "10:30 am")).toBeVisible();
 
   await bookElsewhere(clinic, date, "10:30", "WhileOpen");
-  // The signal moves the range within about 2 s; the 12 s heartbeat of the Schedule bounds a lost frame.
-  await expect(chip(sheet, "10:30 am"), "the open picker drops the slot booked elsewhere").toHaveCount(0, { timeout: 15_000 });
+  // The signal moves the range within about 2 s; the heartbeat of a healthy channel (60 s) bounds a lost frame.
+  await expect(chip(sheet, "10:30 am"), "the open picker drops the slot booked elsewhere").toHaveCount(0, { timeout: 70_000 });
   await expect(chip(sheet, "10:45 am")).toBeVisible();
 });
