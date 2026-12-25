@@ -96,3 +96,30 @@ describe("pick-nightly-issue.mjs (AR-L1)", () => {
     expect(r.status).toBe(2);
   });
 });
+
+describe("nightly-failed-jobs.mjs (the jobs named in the Nightly failing issue)", () => {
+  const run = (input: string, needs?: unknown) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts/ci/nightly-failed-jobs.mjs")], {
+      input,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ...(needs === undefined ? {} : { NEEDS_JSON: JSON.stringify(needs) }) } as unknown as NodeJS.ProcessEnv,
+    });
+    return { status: r.status, out: r.stdout.trim() };
+  };
+  const jobs = (...list: Array<[string, string | null]>) => list.map(([name, conclusion]) => JSON.stringify({ name, conclusion })).join("\n");
+
+  it("names every failed job, those inside ci-full too, and marks one stopped at its time limit", () => {
+    expect(
+      run(jobs(["latency", "failure"], ["lhci", "success"], ["ci-full / e2e-shard 3/6", "failure"], ["e2e-nightly-shard 2/6", "cancelled"], ["m0-baseline", "skipped"], ["report-failure", null])),
+    ).toEqual({ status: 0, out: "latency, ci-full / e2e-shard 3/6, e2e-nightly-shard 2/6 (stopped or timed out)" });
+  });
+
+  it("falls back to the reporter's needs when the API gave nothing, and never fails", () => {
+    expect(run("", { design: { result: "failure", outputs: {} }, lhci: { result: "success", outputs: {} } }).out).toBe("design");
+    expect(run("not json\n")).toEqual({ status: 0, out: "unknown (see the run)" });
+  });
+
+  it("prints plain characters only: no markdown, mention or shell text from a name", () => {
+    expect(run(jobs(["x`$(id)` @someone [a](http://b) <img>\n#1", "failure"])).out).toBe("x(id) someone a(http//b) img1");
+  });
+});

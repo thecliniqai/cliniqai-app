@@ -705,7 +705,7 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     const e2eJobs = (name: string) =>
       [...jobsOf(workflow(name))].filter(([, lines]) => lines.some((l) => l.includes(IMAGE_RUN))).map(([job]) => job);
     expect(e2eJobs("ci.yml").sort()).toEqual(["e2e-latency", "e2e-shard", "e2e-smoke"]);
-    expect(e2eJobs("nightly.yml").sort()).toEqual(["design", "e2e-nightly", "latency", "lhci", "sw-update"]);
+    expect(e2eJobs("nightly.yml").sort()).toEqual(["design", "e2e-nightly-shard", "latency", "lhci", "m0-baseline", "sw-update"]);
   });
 
   it("no workflow file installs Playwright browsers or their OS packages anywhere", () => {
@@ -733,7 +733,26 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     expect(smoke).toContain("assert-playwright-report.mjs playwright-report/results.json --smoke");
     const nightly = jobsOf(workflow("nightly.yml"));
     expect(nightly.get("ci-full")!.join("\n")).toContain("uses: ./.github/workflows/ci.yml");
-    expect(nightly.get("report-failure")!.join("\n")).toMatch(/needs: \[ci-full, /);
+    const reporter = nightly.get("report-failure")!.join("\n");
+    expect(reporter).toMatch(/needs: \[ci-full, /);
+    // Every job of the workflow reaches the reporter (the shards through their gate), and a job stopped at its time limit counts.
+    const needs = reporter.match(/needs: \[([^\]]*)\]/)![1].split(",").map((n) => n.trim());
+    expect([...nightly.keys()].filter((job) => job !== "report-failure" && job !== "e2e-nightly-shard").sort()).toEqual([...needs].sort());
+    expect(reporter).toContain("contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')");
+  });
+
+  it("the nightly device lane is sharded like the PR lane, and its gate fails unless every shard passed", () => {
+    const nightly = jobsOf(workflow("nightly.yml"));
+    const shard = nightly.get("e2e-nightly-shard")!.join("\n");
+    expect(shard).toContain("shard: [1, 2, 3, 4, 5, 6]");
+    expect(shard).toContain('npm run e2e:nightly -- --shard="$SHARD/6" --reporter=list,blob');
+    // ci-full merges every `blob-report-*` artifact of the same run: the nightly shards must not match it.
+    expect(shard).toContain("name: nightly-blob-${{ matrix.shard }}");
+    const gate = nightly.get("e2e-nightly")!.join("\n");
+    expect(gate).toContain("needs: e2e-nightly-shard");
+    expect(gate).toContain("pattern: nightly-blob-*");
+    expect(gate).toContain("SHARDS: ${{ needs.e2e-nightly-shard.result }}");
+    expect(gate).toContain("assert-playwright-report.mjs playwright-report/results.json --nightly");
   });
 
   it("catches the regressions: a --with-deps install, an apt-get step, install-deps, a bare Playwright run", () => {
