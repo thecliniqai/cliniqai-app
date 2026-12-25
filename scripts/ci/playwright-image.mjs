@@ -115,12 +115,26 @@ function readLock() {
   }
 }
 
-function findOnPath(name) {
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+/** True when the file starts with the ELF magic, i.e. it is a real Linux binary and not a wrapper script. */
+function isElf(file) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const head = Buffer.alloc(4);
+    return fs.readSync(fd, head, 0, 4, 0) === 4 && head.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The first real binary called `name` on `pathVar`. A managed runner may put a wrapper script first (Avrea does, at
+ *  /usr/local/bin/docker); bound alone into the container it cannot find the CLI it wraps. */
+export function findBinary(name, pathVar = process.env.PATH ?? "") {
+  for (const dir of pathVar.split(path.delimiter)) {
     const p = path.join(dir, name);
     try {
       fs.accessSync(p, fs.constants.X_OK);
-      return fs.realpathSync(p);
+      const real = fs.realpathSync(p);
+      if (isElf(real)) return real;
     } catch {
       /* next */
     }
@@ -170,7 +184,7 @@ function main() {
     check();
     const env = containerEnv(process.env, extra);
     const summaryDir = env.GITHUB_STEP_SUMMARY ? path.dirname(env.GITHUB_STEP_SUMMARY) : undefined;
-    const dockerBin = findOnPath("docker");
+    const dockerBin = findBinary("docker");
     if (!dockerBin) {
       console.error("playwright-image: docker CLI not found on PATH (the e2e helpers run docker exec/logs inside the container)");
       process.exit(2);
