@@ -49,20 +49,34 @@ describe("git mode (a throwaway repository)", () => {
     const { dir, base } = repo({ ".planning/b.md": "b\n", "CLAUDE.md": "c\n" });
     const r = run(dir, ["--event", "pull_request", "--base", base]);
     expect(r.status).toBe(0);
-    expect(r.output).toBe("docs_only=true\n");
+    expect(r.output).toContain("docs_only=true\n");
   });
 
   it("writes docs_only=false when the pull request touches code, and for a push", () => {
     const { dir, base } = repo({ ".planning/b.md": "b\n", "app.ts": "export const x = 1;\n" });
-    expect(run(dir, ["--event", "pull_request", "--base", base]).output).toBe("docs_only=false\n");
+    expect(run(dir, ["--event", "pull_request", "--base", base]).output).toContain("docs_only=false\n");
     const pushDir = repo({ ".planning/b.md": "b\n" });
-    expect(run(pushDir.dir, ["--event", "push", "--base", pushDir.base]).output).toBe("docs_only=false\n");
+    expect(run(pushDir.dir, ["--event", "push", "--base", pushDir.base]).output).toContain("docs_only=false\n");
+  });
+
+  it("writes the lanes: smoke for an ordinary change; full for the label, a PR into main and a push", () => {
+    const { dir, base } = repo({ "features/patients/list.ts": "export {};\n" });
+    const pr = ["--event", "pull_request", "--base", base];
+    expect(run(dir, [...pr, "--base-ref", "feature/v2", "--full-label", "false"]).output).toBe("docs_only=false\ne2e_lane=smoke\ndb_job=false\nfull_pending=false\n");
+    const full = "docs_only=false\ne2e_lane=full\ndb_job=true\nfull_pending=false\n";
+    expect(run(dir, [...pr, "--base-ref", "feature/v2", "--full-label", "true"]).output).toBe(full);
+    expect(run(dir, [...pr, "--base-ref", "main", "--full-label", "false"]).output).toBe(full);
+    expect(run(dir, ["--event", "push", "--base", base]).output).toBe(full);
+    expect(run(dir, [...pr, "--base-ref", "feature/v2", "--full-label", "true", "--draft", "true"]).output).toBe("docs_only=false\ne2e_lane=smoke\ndb_job=true\nfull_pending=true\n");
+    expect(run(dir, [...pr, "--base-ref", "main", "--full-label", "false", "--draft", "true"]).output).toBe(full);
+    expect(run(dir, ["--event", "schedule", "--base", ""]).output).toBe(full);
+    expect(run(dir, ["--event", "pull_request", "--base", ""]).output).toBe(full);
   });
 
   it("writes docs_only=false when the base is missing or unknown", () => {
     const { dir } = repo({ ".planning/b.md": "b\n" });
-    expect(run(dir, ["--event", "pull_request", "--base", ""]).output).toBe("docs_only=false\n");
-    expect(run(dir, ["--event", "pull_request", "--base", "0123456789abcdef0123456789abcdef01234567"]).output).toBe("docs_only=false\n");
+    expect(run(dir, ["--event", "pull_request", "--base", ""]).output).toContain("docs_only=false\n");
+    expect(run(dir, ["--event", "pull_request", "--base", "0123456789abcdef0123456789abcdef01234567"]).output).toContain("docs_only=false\n");
   });
 
   describe("against a fetched feature/v2 (the base-switch bypass, review 2026-12-11)", () => {
@@ -100,9 +114,9 @@ describe("git mode (a throwaway repository)", () => {
 
     it("a docs-only PR into a code branch is a full run (feature/v2 diff holds the code)", () => {
       const { work, b } = stacked();
-      expect(run(work, ["--event", "pull_request", "--base", b]).output).toBe("docs_only=true\n");
+      expect(run(work, ["--event", "pull_request", "--base", b]).output).toContain("docs_only=true\n");
       const r = run(work, ["--event", "pull_request", "--base", b, "--against-branch", "feature/v2"]);
-      expect(r.output).toBe("docs_only=false\n");
+      expect(r.output).toContain("docs_only=false\n");
       expect(r.stdout).toContain("differ from origin/feature/v2 and are not docs-only");
       expect(r.stdout).toContain("- `app.ts`");
     });
@@ -114,14 +128,14 @@ describe("git mode (a throwaway repository)", () => {
       sh(work, "add", ".");
       sh(work, "commit", "-qm", "D: docs");
       const f = sh(work, "rev-parse", "feature/v2");
-      expect(run(work, ["--event", "pull_request", "--base", f, "--against-branch", "feature/v2"]).output).toBe("docs_only=true\n");
+      expect(run(work, ["--event", "pull_request", "--base", f, "--against-branch", "feature/v2"]).output).toContain("docs_only=true\n");
     });
 
     it("a fetch error is a full run", () => {
       const { work, b, sh } = stacked();
       sh(work, "remote", "set-url", "origin", path.join(work, "no-such-remote.git"));
       const r = run(work, ["--event", "pull_request", "--base", b, "--against-branch", "feature/v2"]);
-      expect(r.output).toBe("docs_only=false\n");
+      expect(r.output).toContain("docs_only=false\n");
       expect(r.stdout).toContain("could not be listed");
     });
   });

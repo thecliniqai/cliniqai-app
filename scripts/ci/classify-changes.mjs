@@ -26,7 +26,8 @@
  * Usage: node scripts/ci/classify-changes.mjs --event <name> [--base <sha>] [--against-branch <branch>] [--output <file>]
  *        [--summary <file>]
  *        node scripts/ci/classify-changes.mjs --paths <file>     (one path per line; prints the verdict, for local checks)
- * Writes `docs_only=true|false` to `--output` (GITHUB_OUTPUT). Exit 0 always for a verdict; 2 = usage error.
+ *        [--base-ref <branch>] [--full-label true|false] [--draft true|false]
+ * Writes `docs_only=true|false`, `e2e_lane=smoke|full` and `db_job=true|false` to `--output` (GITHUB_OUTPUT). Exit 0 always for a verdict; 2 = usage error.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -69,6 +70,70 @@ export const TEST_TREE_DOCS = [
 
 /** Extensions that can be docs-only under docs/ and .planning/ (lower case, exact). Anything else is a full run. */
 export const DOC_EXTENSIONS = new Set([".md", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".webm", ".pdf"]);
+
+/**
+ * Tiered PR checks (PO 2026-12-25): a pull request runs the smoke browser lane unless one of these paths changes; then
+ * it runs the full lane, as does the `full-e2e` label, a PR into `main`, and every event that is not a pull request
+ * (the nightly run). Sign-in, sessions, permissions, tenancy, billing, platform admin, privacy, schema, the shared
+ * shell, dependencies, and the test and CI machinery itself.
+ */
+export const FULL_E2E_PATHS = [
+  /^supabase\//,
+  /^\.github\//,
+  /^scripts\/ci\//,
+  /^(package|package-lock)\.json$/,
+  /^\.nvmrc$/,
+  /^[^/]+\.(ts|mjs|js|json)$/, // root config: next, playwright, proxy, instrumentation, tsconfig, vercel
+  /^tests\/(e2e|helpers|setup|fixtures)\//, // a changed browser spec must run in its own PR
+  /^lib\/(api|audit|auth|billing|commands|db|entitlements|env|files|jobs|live|messaging|money|nav|permissions|pwa|query|rate-limit|security|session|storage|supabase|webhooks)/,
+  /^features\/(api-keys|auth|billing|clinics|dpdp|onboarding|platform|privacy|session|settings|sharing|signatures|staff|subscriptions|webhooks)\//,
+  /^features\/patients\/consent/,
+  /^components\/(auth|billing|legal|onboarding|privacy|profile\/security|public|security|settings|shell|signatures|staff|subscription|ui)\//,
+  /^components\/(patients\/profile\/billing-tab|queue\/checkout-drawer|consultation\/sign-and-bill)/,
+  /(^|\/)(layout|middleware|proxy)\.tsx?$/,
+  /^app\/(api|auth|billing|legal|offline|r|reports|reschedule|s|sw\.js|\(auth\)|\(onboarding\)|\(platform\))\//,
+  /^app\/\(dashboard\)\/(billing|settings|profile\/security|patients\/\[id\]\/(consent|billing))\//,
+  /^app\/globals\.css$/,
+  /^(zap|scripts\/security)\//,
+];
+
+/** The database job (pgTAP, types, drift, lints, canary) runs when one of these changes, and always outside a PR. */
+export const DB_PATHS = [
+  /^supabase\//,
+  /^types\/database\.ts$/,
+  /^scripts\//,
+  /^lint-fixtures\//,
+  /^\.github\//,
+  /^(package|package-lock)\.json$/,
+  /^tests\/(security|setup|utils)\//,
+  /^lib\/(auth|datetime|permissions|security|supabase)/,
+  /^lib\/utils\/filter-values/,
+  /^features\/(patients|visits)\/schema/, // read by the clinic-date spec that test-db runs in a non-UTC zone,
+];
+
+/**
+ * Which lanes a run needs. While a pull request is a DRAFT, a full-lane change runs the smoke lane and reports `pending`:
+ * the `e2e` gate then fails, so the full lane runs once, when the pull request is marked ready, and never goes missing.
+ * Fail-closed: an unknown or empty diff, or any event but a pull request, runs everything.
+ * @param {{ event: string, paths: string[] | null, againstPaths?: string[] | null, label?: boolean, baseRef?: string, draft?: boolean }} input
+ * @returns {{ e2e: "smoke" | "full", db: boolean, pending: boolean, reason: string }}
+ */
+export function lanes({ event, paths, againstPaths, label = false, baseRef = "", draft = false }) {
+  const full = (reason) => ({ e2e: /** @type {const} */ ("full"), db: true, pending: false, reason });
+  if (event !== "pull_request") return full(`event \`${event}\` runs every lane`);
+  if (baseRef === "main") return full("a pull request into `main` runs every lane");
+  if (!Array.isArray(paths) || paths.length === 0) return full("the changed files are not known: every lane");
+  if (againstPaths === null) return full("the diff against the protected branch is not known: every lane");
+  const all = [...new Set([...paths, ...(againstPaths ?? [])])];
+  const hit = all.find((p) => FULL_E2E_PATHS.some((re) => re.test(p)));
+  const db = label || all.some((p) => DB_PATHS.some((re) => re.test(p)));
+  if (label || hit) {
+    const why = label ? "the `full-e2e` label is set" : `\`${hit}\` is a full-lane path`;
+    if (draft) return { e2e: "smoke", db, pending: true, reason: `${why}; draft: the full lane runs when the pull request is marked ready` };
+    return { e2e: "full", db, pending: false, reason: why };
+  }
+  return { e2e: "smoke", db, pending: false, reason: "no full-lane path changed: smoke journeys (the full lane runs nightly and before a release)" };
+}
 
 function extensionOf(path) {
   const base = path.slice(path.lastIndexOf("/") + 1);
@@ -157,9 +222,14 @@ function arg(name) {
 function main() {
   const pathsFile = arg("--paths");
   let verdict;
+  let lane;
+  const label = arg("--full-label") === "true";
+  const baseRef = arg("--base-ref") ?? "";
+  const draft = arg("--draft") === "true";
   if (pathsFile !== undefined) {
     const paths = readFileSync(pathsFile, "utf8").split("\n").map((l) => l.trim()).filter((l) => l !== "");
     verdict = classify({ event: "pull_request", paths });
+    lane = lanes({ event: "pull_request", paths, label, baseRef, draft });
   } else {
     const event = arg("--event");
     if (!event) {
@@ -168,18 +238,20 @@ function main() {
     }
     const against = arg("--against-branch");
     const isPr = event === "pull_request";
-    verdict = classify({
+    const input = {
       event,
       paths: isPr ? changedPaths(arg("--base")) : [],
       ...(against !== undefined ? { againstPaths: isPr ? pathsAgainstBranch(against) : [], againstLabel: `origin/${against}` } : {}),
-    });
+    };
+    verdict = classify(input);
+    lane = lanes({ ...input, label, baseRef, draft });
   }
 
   const lines = [
     "### Change classification",
     "",
     `**${verdict.docsOnly ? "DOCS-ONLY" : "FULL RUN"}**: ${verdict.reason}.`,
-    ...(verdict.docsOnly ? ["", "Skipped: Vitest shards, database job, build, e2e shards, latency budgets, zap. static and security run in full."] : []),
+    ...(verdict.docsOnly ? ["", "Skipped: Vitest shards, database job, build, e2e shards, latency budgets, zap. static and security run in full."] : ["", `Browser lane: **${lane.e2e}** (${lane.reason}). Database job: **${lane.db ? "runs" : "skipped, no database path changed"}**.`]),
     ...verdict.offending.slice(0, 20).map((p) => `- \`${p}\``),
     ...(verdict.offending.length > 20 ? [`- … and ${verdict.offending.length - 20} more`] : []),
   ];
@@ -187,7 +259,7 @@ function main() {
   const summary = arg("--summary");
   if (summary) appendFileSync(summary, `${lines.join("\n")}\n`);
   const output = arg("--output");
-  if (output) appendFileSync(output, `docs_only=${verdict.docsOnly}\n`);
+  if (output) appendFileSync(output, `docs_only=${verdict.docsOnly}\ne2e_lane=${lane.e2e}\ndb_job=${lane.db}\nfull_pending=${lane.pending}\n`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

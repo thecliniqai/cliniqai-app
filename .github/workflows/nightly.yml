@@ -26,6 +26,12 @@ env:
   CI: "true"
 
 jobs:
+  # Tiered PR checks (PO 2026-12-25): every CI lane on the branch head (the PR runs only the smoke browser lane).
+  ci-full:
+    name: ci-full
+    if: ${{ (inputs.lane || 'nightly') == 'nightly' }}
+    uses: ./.github/workflows/ci.yml
+
   # Full device matrix (02-03a, `e2e:nightly`: smoke + @golden on the PWA_STRATEGY §9.1 nightly projects) or the M0
   # baseline capture (02-03b, `e2e:baseline`: the six flows on desktop-chrome for interaction counts, screenshots at
   # 360/768/1280, the report-only axe run per route on the PR-lane devices, then scripts/m0-baseline-report.mjs). The
@@ -426,7 +432,7 @@ jobs:
   # One open "Nightly failing" issue opened by this bot: created on the first failure, commented on every later one.
   report-failure:
     name: report-failure
-    needs: [e2e-nightly, lhci, latency, design, sw-update, zap-auth, audit-full, backup-roundtrip, staging-migrate-stall]
+    needs: [ci-full, e2e-nightly, lhci, latency, design, sw-update, zap-auth, audit-full, backup-roundtrip, staging-migrate-stall]
     if: ${{ failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -30,6 +30,7 @@
     "test:e2e": "npm run e2e:pr",
     "e2e:build": "tsx tests/e2e/support/build.ts",
     "e2e:pr": "playwright test --project=desktop-chrome --project=pixel-7 --project=iphone-15 --project=pwa-ipados",
+    "e2e:smoke": "playwright test e2e/journeys/ e2e/m0/ auth/j-a3-login auth/signout consult/rx-allergy consult/rx-print consult/sign-and-bill.spec public/share-link --project=desktop-chrome --project=pixel-7 --project=iphone-15",
     "e2e:nightly": "playwright test --project=iphone-se-3 --project=galaxy-tab-s4 --project=galaxy-tab-s4-landscape --project=android-tablet-800 --project=ipad-gen7 --project=ipad-gen7-landscape --project=ipad-mini-744",
     "e2e:design": "playwright test --project=design-360 --project=design-820 --project=design-1180 --project=design-1280",
     "e2e:g3": "playwright test tests/e2e/design/screens/screenshot-set.spec.ts --project=design-360 --project=design-820 --project=design-1180 --project=design-1280 && node scripts/design/screenshot-index.mjs",

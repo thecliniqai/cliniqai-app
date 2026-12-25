@@ -704,7 +704,7 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     for (const name of ["ci.yml", "nightly.yml"]) expect(playwrightContainerProblems(name, workflow(name))).toEqual([]);
     const e2eJobs = (name: string) =>
       [...jobsOf(workflow(name))].filter(([, lines]) => lines.some((l) => l.includes(IMAGE_RUN))).map(([job]) => job);
-    expect(e2eJobs("ci.yml").sort()).toEqual(["e2e-latency", "e2e-shard"]);
+    expect(e2eJobs("ci.yml").sort()).toEqual(["e2e-latency", "e2e-shard", "e2e-smoke"]);
     expect(e2eJobs("nightly.yml").sort()).toEqual(["design", "e2e-nightly", "latency", "lhci", "sw-update"]);
   });
 
@@ -724,7 +724,16 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
     expect(ci).toContain("npx playwright merge-reports --config playwright.merge.config.ts all-blob-reports");
     expect(ci).toContain("node scripts/ci/playwright-summary.mjs playwright-report/results.json");
     expect(ci).toContain("node scripts/ci/assert-playwright-report.mjs playwright-report/results.json");
-    expect(ci).toContain("needs: [changes, e2e-shard, e2e-latency]");
+    expect(ci).toContain("needs: [changes, e2e-smoke, e2e-shard, e2e-latency]");
+  });
+
+  it("tiered checks (PO 2026-12-25): a flaky smoke test fails the PR; nightly runs every CI lane and reports its failure", () => {
+    const smoke = jobsOf(workflow("ci.yml")).get("e2e-smoke")!.join("\n");
+    expect(smoke).toContain("npm run e2e:smoke -- --fail-on-flaky-tests");
+    expect(smoke).toContain("assert-playwright-report.mjs playwright-report/results.json --smoke");
+    const nightly = jobsOf(workflow("nightly.yml"));
+    expect(nightly.get("ci-full")!.join("\n")).toContain("uses: ./.github/workflows/ci.yml");
+    expect(nightly.get("report-failure")!.join("\n")).toMatch(/needs: \[ci-full, /);
   });
 
   it("catches the regressions: a --with-deps install, an apt-get step, install-deps, a bare Playwright run", () => {
