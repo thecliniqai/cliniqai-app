@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { credentialsPath, derivePassword, passwordsFor, writeCredentials } from "../../scripts/demo/credentials";
-import { demoTargetDecision, parseDemoArgs, type DemoArgs, type Env } from "../../scripts/demo/guard";
+import { demoTargetDecision, parseDemoArgs, type DemoArgs, type Env, seedPlan } from "../../scripts/demo/guard";
 
 const DEMO = "demoaaaaaaaaaaaaaaaa";
 const STAGING = "stagingbbbbbbbbbbbbb";
@@ -185,5 +185,32 @@ describe("demo guard: the job's git ref on a runner", () => {
     for (const ref of ["refs/heads/main", "refs/heads/feature/v2"]) refused(firstRun, onRunner(ref, "schedule"), /a schedule may only reset/);
     refused(reset, onRunner("refs/heads/Main", "workflow_dispatch"), /this job runs from refs\/heads\/Main/);
     refused(reset, onRunner("refs/heads/v2/some-branch", "schedule"), /needs GITHUB_REF/);
+  });
+});
+
+describe("demo seed: what a run does with what is already there", () => {
+  const run = (target: "local" | "demo", flags: Partial<DemoArgs>, clinics: number, logins: number) =>
+    seedPlan(target, { reset: false, wipeOnly: false, firstRun: false, ...flags }, { clinics, logins }, "demo x");
+
+  it("a reset that failed half-way can always be repaired: by reset while a clinic is left, else by the first seed", () => {
+    for (const [clinics, logins] of [[3, 12], [1, 12], [1, 4], [0, 12], [0, 1], [0, 0]]) {
+      const reset = run("demo", { reset: true }, clinics, logins);
+      const first = run("demo", { firstRun: true }, clinics, logins);
+      expect([reset, first].filter((r) => r.refusal === null), `${clinics} clinic(s), ${logins} login(s)`).toHaveLength(1);
+      if (clinics > 0) expect(reset).toEqual({ wipe: true, seed: true, refusal: null });
+      else expect(first).toEqual({ wipe: logins > 0, seed: true, refusal: null });
+    }
+  });
+
+  it("the first seed never deletes a clinic, and nothing seeds a hosted database without demo clinics by accident", () => {
+    expect(run("demo", { firstRun: true }, 1, 4).refusal).toContain("already holds demo clinics");
+    for (const flags of [{ reset: true }, { wipeOnly: true }, {}]) expect(run("demo", flags, 0, 5).refusal, JSON.stringify(flags)).toContain("needs --first-run");
+  });
+
+  it("the local stack keeps its rules", () => {
+    expect(run("local", {}, 0, 0)).toEqual({ wipe: false, seed: true, refusal: null });
+    expect(run("local", {}, 0, 2).refusal).toContain("run with --reset");
+    expect(run("local", { reset: true }, 0, 2)).toEqual({ wipe: true, seed: true, refusal: null });
+    expect(run("local", { wipeOnly: true }, 3, 12)).toEqual({ wipe: true, seed: false, refusal: null });
   });
 });

@@ -27,7 +27,8 @@ Then check `GET /api/ready` → `providers.ai` is `killed`. Record the time and 
 
 ### Switch on (PO action 12B-P4, only after the L3 report is reviewed)
 
-1. The L3 report of `ai-eval.yml` passes every AI §7 threshold and an isolated reviewer has checked it (release rule).
+1. The L3 report of `ai-eval.yml` (Actions → AI L3 eval → Run workflow, type `live-eval` into **confirm**; it makes paid AI
+   calls) passes every AI §7 threshold and an isolated reviewer has checked it (release rule).
 2. Vercel production: `AI_ENABLED=true`, `AI_PROVIDER=vertex`, `GOOGLE_VERTEX_PROJECT=<production AI project>`, `GOOGLE_VERTEX_LOCATION=asia-south1`,
    `AI_MODEL_ID=<the exact model the L3 report ran>`, `GOOGLE_VERTEX_CREDENTIALS=<base64 key JSON>` (Sensitive). Redeploy.
 3. SQL: `update public.platform_settings set ai_features = ai_features || '{"ai.scribe": true}'::jsonb where id;`
