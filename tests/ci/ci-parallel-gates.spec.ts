@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { classify, isDocsPath } from "../../scripts/ci/classify-changes.mjs";
+import { classify, isDocsPath, lanes } from "../../scripts/ci/classify-changes.mjs";
 import { verdict } from "../../scripts/ci/needs-gate.mjs";
 import { ROOT, runChecker } from "./run-checker";
 
@@ -96,6 +96,39 @@ describe("docs-only classifier", () => {
   });
 });
 
+describe("tiered lanes (PO 2026-12-25)", () => {
+  const pr = (paths: string[], extra = {}) => lanes({ event: "pull_request", baseRef: "feature/v2", paths, ...extra });
+
+  it("an ordinary screen change runs the smoke lane without the database job", () => {
+    expect(pr(["features/patients/service.ts", "components/patients/list.tsx", "app/(dashboard)/patients/page.tsx"])).toMatchObject({ e2e: "smoke", db: false });
+  });
+
+  it("schema, sign-in, permissions, billing, platform, privacy, the shell, dependencies and CI run the full lane", () => {
+    for (const p of [
+      "supabase/migrations/000300_x.sql", "lib/auth/hard-sign-out.ts", "lib/permissions/x.ts", "lib/session/x.ts", "lib/env.ts", "lib/env-server.ts",
+      "features/billing/x.ts", "features/platform/x.ts", "features/dpdp/x.ts", "features/subscriptions/x.ts", "features/staff/x.ts",
+      "components/shell/x.tsx", "components/ui/button.tsx", "app/(auth)/login/page.tsx", "app/(platform)/x/page.tsx", "app/(dashboard)/billing/page.tsx",
+      "app/(dashboard)/layout.tsx", "app/api/jobs/run/route.ts", "proxy.ts", "playwright.config.ts", "package-lock.json", ".github/workflows/ci.yml",
+      "scripts/ci/needs-gate.mjs", "tests/e2e/auth.setup.ts", "tests/e2e/support/serve.ts", "tests/setup/teardown.ts",
+    ]) {
+      expect(pr(["features/patients/service.ts", p]).e2e, p).toBe("full");
+    }
+  });
+
+  it("a schema, permission or test-tooling change runs the database job", () => {
+    for (const p of ["supabase/tests/database/x.test.sql", "types/database.ts", "scripts/drift/schema-snapshot.txt", "lib/permissions/x.ts", "tests/security/x.spec.ts"]) {
+      expect(pr([p]).db, p).toBe(true);
+    }
+  });
+
+  it("the diff against the protected branch counts too; an unknown one runs everything", () => {
+    expect(pr(["features/patients/a.ts"], { againstPaths: ["features/patients/a.ts", "supabase/migrations/1.sql"] })).toMatchObject({ e2e: "full", db: true });
+    expect(pr(["features/patients/a.ts"], { againstPaths: null })).toMatchObject({ e2e: "full", db: true });
+    expect(lanes({ event: "pull_request", paths: null })).toMatchObject({ e2e: "full", db: true });
+    expect(pr([])).toMatchObject({ e2e: "full", db: true });
+  });
+});
+
 describe("required-check gate verdict", () => {
   const ok = { result: "success", outputs: {} };
   const changes = (docsOnly: boolean) => ({ result: "success", outputs: { docs_only: String(docsOnly) } });
@@ -121,6 +154,26 @@ describe("required-check gate verdict", () => {
   it("fails a docs-only run when a needed job failed or was cancelled", () => {
     expect(gate({ changes: changes(true), "e2e-shard": { result: "failure" }, "e2e-latency": { result: "skipped" } }).status).toBe(1);
     expect(gate({ changes: changes(true), "e2e-shard": { result: "cancelled" }, "e2e-latency": { result: "skipped" } }).status).toBe(1);
+  });
+
+  it("allows only the skips the classifier named", () => {
+    const skipped = { result: "skipped" };
+    const lane = (outputs: Record<string, string>) => ({ result: "success", outputs: { docs_only: "false", ...outputs } });
+    const e2e = (outputs: Record<string, string>, smoke: unknown, shard: unknown) =>
+      gate({ changes: lane(outputs), "e2e-smoke": smoke, "e2e-shard": shard, "e2e-latency": shard }).status;
+    expect(e2e({ e2e_lane: "smoke" }, ok, skipped)).toBe(0);
+    expect(e2e({ e2e_lane: "full" }, skipped, ok)).toBe(0);
+    expect(e2e({ e2e_lane: "smoke" }, skipped, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "full" }, ok, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "smoke" }, { result: "failure" }, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "smoke" }, ok, { result: "cancelled" })).toBe(1);
+    expect(e2e({}, ok, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "" }, skipped, ok)).toBe(1);
+    const db = (outputs: Record<string, string>, shard: unknown) => gate({ changes: lane(outputs), "test-shard": shard, "test-db": skipped }).status;
+    expect(db({ db_job: "false" }, ok)).toBe(0);
+    expect(db({ db_job: "true" }, ok)).toBe(1);
+    expect(db({}, ok)).toBe(1);
+    expect(db({ db_job: "false" }, skipped)).toBe(1);
   });
 
   it("fails when the classifier did not succeed, even if everything else was skipped", () => {

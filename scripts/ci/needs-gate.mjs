@@ -7,7 +7,10 @@
  *   - `changes` must have succeeded (otherwise nothing below can be trusted): FAIL;
  *   - docs-only change (`changes` output `docs_only` == "true"): every other needed job must be `skipped` (or
  *     `success`): PASS with "skipped: docs-only change";
- *   - otherwise every other needed job must be `success`; `failure`, `cancelled` or `skipped` FAILS.
+ *   - otherwise every other needed job must be `success`; `failure`, `cancelled` or `skipped` FAILS, except a job the
+ *     classifier left out by name (tiered PR checks, PO 2026-12-25): with `e2e_lane` == "smoke" the jobs `e2e-shard` and
+ *     `e2e-latency` may be skipped, with "full" the job `e2e-smoke` may be, with `db_job` == "false" the job `test-db`
+ *     may be. Any other value of those outputs allows no skip.
  *
  * SECURITY-SENSITIVE: changes to this file get the adversarial review (TEST_STRATEGY §8).
  * Input: the `needs` context as JSON in NEEDS_JSON (`${{ toJSON(needs) }}` through `env:`).
@@ -16,6 +19,15 @@
  */
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+
+/** The jobs the classifier's outputs allow to be skipped (exact values only). */
+function skippable(outputs) {
+  const ids = new Set();
+  if (outputs?.e2e_lane === "smoke") ids.add("e2e-shard").add("e2e-latency");
+  if (outputs?.e2e_lane === "full") ids.add("e2e-smoke");
+  if (outputs?.db_job === "false") ids.add("test-db");
+  return ids;
+}
 
 /**
  * @param {Record<string, { result?: string, outputs?: Record<string, string> }>} needs
@@ -32,8 +44,9 @@ export function verdict(needs) {
   const docsOnly = changes.outputs?.docs_only === "true";
   const others = Object.entries(needs).filter(([id]) => id !== "changes");
   if (others.length === 0) return { pass: false, docsOnly, lines: ["no job to gate besides `changes`"] };
-  const ok = docsOnly ? new Set(["skipped", "success"]) : new Set(["success"]);
-  const bad = others.filter(([, n]) => !ok.has(n?.result));
+  const maySkip = skippable(changes.outputs);
+  const passed = ([id, n]) => n?.result === "success" || (n?.result === "skipped" && (docsOnly || maySkip.has(id)));
+  const bad = others.filter((entry) => !passed(entry));
   const lines = others.map(([id, n]) => `- \`${id}\`: ${n?.result ?? "missing"}`);
   if (docsOnly && bad.length === 0) lines.unshift("**skipped: docs-only change** (static and security ran in full)");
   if (bad.length > 0) {
