@@ -26,9 +26,10 @@ export type BudgetKind =
   | "later";
 
 export interface CeilingSource {
-  /** Absent for a row whose work after the answer races with the screen's own reads, so its totals differ from run to run (only the waited ones block). */
-  maxCalls?: number;
-  maxDepth?: number;
+  maxCalls: number;
+  maxDepth: number;
+  /** How much of the two totals above is allowance (a row whose work after the answer runs beside the screen's own reads); the waited ceilings have none. */
+  slack?: number;
   /**
    * What the person may wait for: the calls that end before the row's main mark, and their depth. Also blocking. It is what keeps work the server does after
    * its answer out of the wait: `maxCalls` counts both and cannot tell a document made after "Finish visit" from one the doctor waited for.

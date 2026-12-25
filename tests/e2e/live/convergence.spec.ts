@@ -76,9 +76,11 @@ async function pair(page: Page, browser: import("@playwright/test").Browser, pre
  * socket got the probe's frame, sent nothing and received nothing after it, and A read no board for the 2.4 s until the end: the signal was lost, not late,
  * and no read was slow. The CLI's Realtime ends its tenant 600 s after it started (`support/realtime-tenant.ts`), and the check-in came 600 s after the shard's
  * first join. It is told from a lost signal by asking the same open channel: a stopped tenant delivers NO later change either, until somebody joins; a
- * channel that lost one signal delivers the next. So a single lost signal, a late one, or a slow read all fail the case.
+ * channel that lost one signal delivers the next. And A's own connection must have stayed as it was from the probe until the signals are back: had A's socket
+ * or channel dropped and joined again, the silence and its end would be A's, not Realtime's. So a single lost signal, a late one, a dropped channel, or a slow
+ * read all fail the case.
  */
-async function delivered(p: Pair, frames: { signals: () => readonly unknown[] }): Promise<"shown" | "stopped"> {
+async function delivered(p: Pair, frames: Awaited<ReturnType<typeof recordBroadcasts>>): Promise<"shown" | "stopped"> {
   const admin = getAdminClient();
   let minutes = 20;
   const touch = async () => {
@@ -108,6 +110,7 @@ async function delivered(p: Pair, frames: { signals: () => readonly unknown[] })
       { timeout: 24_000, intervals: [250], message: "a probe change reached A through Realtime" },
     )
     .toBeGreaterThan(0);
+  const connection = frames.changes().length;
   // The heartbeat is a legitimate state read, and on a loaded machine the steps above can take most of 12 s: restart it. Hiding and showing the tab stops the
   // interval and starts a new one (and makes one check, which is made here, before the counting starts), so the whole measured part is within a few seconds of its start.
   const checks = countStateRequests(p.a);
@@ -124,6 +127,9 @@ async function delivered(p: Pair, frames: { signals: () => readonly unknown[] })
   const stateReads = countStateRequests(p.a);
   const heard = frames.signals().length;
   await p.checkInOnB();
+  // B has done its part and leaves: its own live core would find a stopped Realtime too and join again, which starts it for A as well (seen: 2 s after the
+  // check-in), and the silence below would then look like one lost signal.
+  const left = p.b.goto("about:blank").catch(() => undefined);
   try {
     await expect(rowInLane(p.a, "waiting", p.name)).toBeVisible({ timeout: 2_000 });
   } catch (late) {
@@ -135,10 +141,12 @@ async function delivered(p: Pair, frames: { signals: () => readonly unknown[] })
     await expect
       .poll(async () => (await touch(), await p.a.waitForTimeout(500), frames.signals().length), { timeout: 10_000, message: "a join brings the same channel's signals back: Realtime had stopped" })
       .toBeGreaterThan(heard);
+    expect(frames.changes().slice(connection), "A's own socket and channel never changed: only Realtime was silent (else the signal was lost by A's connection)").toEqual([]);
     return "stopped";
   }
   expect(boardReads.count(), "one board read").toBe(1);
   expect(stateReads.count(), "no state read: the signal carries the version").toBe(0);
+  await left;
   return "shown";
 }
 

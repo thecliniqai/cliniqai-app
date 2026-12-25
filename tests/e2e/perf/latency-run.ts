@@ -362,8 +362,8 @@ function enforce(result: RowResult): void {
   const { maxCalls, maxDepth, maxWaitedCalls, maxWaitedDepth, source } = result.ceiling;
   result.samples.forEach((s, i) => {
     const where = `${result.id} sample ${i + 1} (ceiling from ${source})`;
-    if (maxCalls !== undefined) expect(s.calls, `${where}: Supabase calls ${JSON.stringify({ server: s.serverByPath, browser: s.browserByPath })}`).toBeLessThanOrEqual(maxCalls);
-    if (maxDepth !== undefined) expect(s.depth ?? 0, `${where}: round-trip depth${s.chain ? ` CHAIN ${JSON.stringify(s.chain)}` : ""}`).toBeLessThanOrEqual(maxDepth);
+    expect(s.calls, `${where}: Supabase calls ${JSON.stringify({ server: s.serverByPath, browser: s.browserByPath })}`).toBeLessThanOrEqual(maxCalls);
+    expect(s.depth ?? 0, `${where}: round-trip depth${s.chain ? ` CHAIN ${JSON.stringify(s.chain)}` : ""}`).toBeLessThanOrEqual(maxDepth);
     if (maxWaitedCalls !== undefined) expect(s.waited?.calls ?? Infinity, `${where}: calls that ended before "${result.main}" was on screen`).toBeLessThanOrEqual(maxWaitedCalls);
     if (maxWaitedDepth !== undefined) expect(s.waited?.depth ?? Infinity, `${where}: depth of the calls that ended before "${result.main}" was on screen`).toBeLessThanOrEqual(maxWaitedDepth);
   });

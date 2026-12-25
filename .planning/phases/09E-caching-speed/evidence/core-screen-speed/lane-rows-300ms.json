@@ -1,5 +1,5 @@
 {
-  "runTag": "27336272",
+  "runTag": "81868897",
   "latencyMs": 300,
   "samples": 5,
   "note": "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls",
@@ -30,10 +30,10 @@
             "POST /rest/v1/rpc/consult_screen": 1,
             "HEAD /rest/v1/in_app_notifications": 1
           },
-          "shortestMs": 306,
+          "shortestMs": 308,
           "marks": {
-            "data": 937,
-            "responseEnd": 457
+            "data": 710,
+            "responseEnd": 417
           },
           "rsc": 0,
           "serverByPath": {
@@ -61,103 +61,103 @@
             "POST /rest/v1/rpc/consult_screen": 1,
             "HEAD /rest/v1/in_app_notifications": 1
           },
-          "shortestMs": 305,
-          "marks": {
-            "data": 748,
-            "responseEnd": 470
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/visits": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "HEAD /rest/v1/in_app_notifications": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 2,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "HEAD /rest/v1/in_app_notifications": 1
-          },
-          "shortestMs": 305,
-          "marks": {
-            "data": 764,
-            "responseEnd": 450
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/visits": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "HEAD /rest/v1/in_app_notifications": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 2,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "HEAD /rest/v1/in_app_notifications": 1
-          },
-          "shortestMs": 306,
-          "marks": {
-            "data": 920,
-            "responseEnd": 439
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/visits": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "HEAD /rest/v1/in_app_notifications": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 2,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "HEAD /rest/v1/in_app_notifications": 1
-          },
-          "shortestMs": 305,
+          "shortestMs": 307,
           "marks": {
             "data": 728,
-            "responseEnd": 448
+            "responseEnd": 433
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "HEAD /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "HEAD /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "data": 728,
+            "responseEnd": 443
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "HEAD /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "HEAD /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 734,
+            "responseEnd": 431
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "HEAD /rest/v1/in_app_notifications": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "HEAD /rest/v1/in_app_notifications": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 895,
+            "responseEnd": 419
           },
           "rsc": 0,
           "serverByPath": {
@@ -179,15 +179,15 @@
       },
       "waited": null,
       "ms": {
-        "median": 764,
-        "max": 937
+        "median": 728,
+        "max": 895
       },
       "targetMs": 1500,
       "verdict": "within target",
       "ceiling": {
-        "maxCalls": 5,
-        "maxDepth": 3,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.consult-draft"
+        "maxCalls": 4,
+        "maxDepth": 2,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.consult-draft"
       }
     },
     {
@@ -214,104 +214,10 @@
             "GET /rest/v1/visits": 3,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/memberships": 2,
-            "GET /rest/v1/patients": 2,
-            "GET /rest/v1/prescription_items": 2,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "data": 894,
-            "responseEnd": 1025
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/visits": 3,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/memberships": 2,
-            "GET /rest/v1/patients": 2,
-            "GET /rest/v1/prescription_items": 2,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 21,
-          "server": 21,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 6,
-          "waited": null,
-          "recordedServer": 21,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 3,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/memberships": 2,
-            "GET /rest/v1/patients": 2,
-            "GET /rest/v1/prescription_items": 2,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "data": 907,
-            "responseEnd": 1028
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/visits": 3,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/memberships": 2,
-            "GET /rest/v1/patients": 2,
-            "GET /rest/v1/prescription_items": 2,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 21,
-          "server": 21,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 6,
-          "waited": null,
-          "recordedServer": 21,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 3,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/tenants": 2,
             "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
             "GET /rest/v1/prescription_items": 2,
@@ -320,18 +226,18 @@
           },
           "shortestMs": 306,
           "marks": {
-            "data": 691,
-            "responseEnd": 1037
+            "data": 707,
+            "responseEnd": 1022
           },
           "rsc": 0,
           "serverByPath": {
             "GET /rest/v1/visits": 3,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/tenants": 2,
             "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
             "GET /rest/v1/prescription_items": 2,
@@ -355,32 +261,126 @@
             "GET /rest/v1/visits": 3,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/consultation_diagnoses": 2,
+            "GET /rest/v1/tenants": 2,
+            "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
+            "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/prescription_items": 2,
+            "GET /rest/v1/patients": 2,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
+          },
+          "shortestMs": 305,
+          "marks": {
+            "data": 893,
+            "responseEnd": 1016
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/visits": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/tenants": 2,
+            "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
+            "GET /rest/v1/prescription_items": 2,
+            "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/patients": 2,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 21,
+          "server": 21,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "waited": null,
+          "recordedServer": 21,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/tenants": 2,
+            "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
+            "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/patients": 2,
+            "GET /rest/v1/prescription_items": 2,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "data": 864,
+            "responseEnd": 1005
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/visits": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/tenants": 2,
+            "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
+            "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/patients": 2,
+            "GET /rest/v1/prescription_items": 2,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 21,
+          "server": 21,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "waited": null,
+          "recordedServer": 21,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
             "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/patients": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescription_items": 2,
             "HEAD /rest/v1/in_app_notifications": 1,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
           },
           "shortestMs": 305,
           "marks": {
-            "data": 717,
-            "responseEnd": 1044
+            "data": 906,
+            "responseEnd": 1023
           },
           "rsc": 0,
           "serverByPath": {
             "GET /rest/v1/visits": 3,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/tenants": 2,
             "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/patients": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescription_items": 2,
             "HEAD /rest/v1/in_app_notifications": 1,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
@@ -402,10 +402,10 @@
             "GET /rest/v1/visits": 3,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/prescription_items": 2,
             "GET /rest/v1/patients": 2,
@@ -414,18 +414,18 @@
           },
           "shortestMs": 306,
           "marks": {
-            "data": 929,
-            "responseEnd": 1033
+            "data": 723,
+            "responseEnd": 1023
           },
           "rsc": 0,
           "serverByPath": {
             "GET /rest/v1/visits": 3,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/prescription_items": 2,
             "GET /rest/v1/patients": 2,
@@ -445,15 +445,15 @@
       },
       "waited": null,
       "ms": {
-        "median": 894,
-        "max": 929
+        "median": 864,
+        "max": 906
       },
       "targetMs": 1500,
       "verdict": "within target",
       "ceiling": {
-        "maxCalls": 22,
-        "maxDepth": 10,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.consult-sealed"
+        "maxCalls": 21,
+        "maxDepth": 6,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.consult-sealed"
       }
     },
     {
@@ -486,8 +486,8 @@
           },
           "shortestMs": 307,
           "marks": {
-            "data": 642,
-            "responseEnd": 378
+            "data": 886,
+            "responseEnd": 400
           },
           "rsc": 0,
           "serverByPath": {
@@ -521,8 +521,8 @@
           },
           "shortestMs": 307,
           "marks": {
-            "data": 646,
-            "responseEnd": 396
+            "data": 750,
+            "responseEnd": 402
           },
           "rsc": 0,
           "serverByPath": {
@@ -556,43 +556,8 @@
           },
           "shortestMs": 306,
           "marks": {
-            "data": 663,
-            "responseEnd": 418
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/visits": 2,
-            "POST /rest/v1/rpc/my_entitlements": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 7,
-          "server": 7,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 3,
-          "waited": null,
-          "recordedServer": 7,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 2,
-            "POST /rest/v1/rpc/my_entitlements": 1,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "data": 878,
-            "responseEnd": 411
+            "data": 965,
+            "responseEnd": 415
           },
           "rsc": 0,
           "serverByPath": {
@@ -626,8 +591,43 @@
           },
           "shortestMs": 306,
           "marks": {
-            "data": 880,
+            "data": 677,
             "responseEnd": 403
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 7,
+          "server": 7,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "waited": null,
+          "recordedServer": 7,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 939,
+            "responseEnd": 402
           },
           "rsc": 0,
           "serverByPath": {
@@ -651,16 +651,15 @@
       },
       "waited": null,
       "ms": {
-        "median": 663,
-        "max": 880
+        "median": 886,
+        "max": 965
       },
       "targetMs": 1500,
       "verdict": "within target",
       "ceiling": {
-        "maxCalls": 8,
-        "maxDepth": 5,
-        "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.D.today",
-        "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+        "maxCalls": 7,
+        "maxDepth": 3,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.today"
       }
     },
     {
@@ -689,10 +688,10 @@
             "HEAD /rest/v1/in_app_notifications": 1,
             "POST /rest/v1/rpc/clinic_live_state": 1
           },
-          "shortestMs": 308,
+          "shortestMs": 305,
           "marks": {
-            "data": 1250,
-            "responseEnd": 555
+            "data": 1284,
+            "responseEnd": 575
           },
           "rsc": 0,
           "serverByPath": {
@@ -720,10 +719,10 @@
             "HEAD /rest/v1/in_app_notifications": 1,
             "POST /rest/v1/rpc/clinic_live_state": 1
           },
-          "shortestMs": 307,
+          "shortestMs": 308,
           "marks": {
-            "data": 1259,
-            "responseEnd": 545
+            "data": 1316,
+            "responseEnd": 645
           },
           "rsc": 0,
           "serverByPath": {
@@ -753,39 +752,8 @@
           },
           "shortestMs": 306,
           "marks": {
-            "data": 1317,
-            "responseEnd": 551
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/schedule_range": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 3,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/schedule_range": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "shortestMs": 308,
-          "marks": {
-            "data": 1273,
-            "responseEnd": 560
+            "data": 1275,
+            "responseEnd": 576
           },
           "rsc": 0,
           "serverByPath": {
@@ -815,8 +783,39 @@
           },
           "shortestMs": 307,
           "marks": {
-            "data": 1322,
-            "responseEnd": 588
+            "data": 1330,
+            "responseEnd": 572
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1302,
+            "responseEnd": 594
           },
           "rsc": 0,
           "serverByPath": {
@@ -838,16 +837,15 @@
       },
       "waited": null,
       "ms": {
-        "median": 1273,
-        "max": 1322
+        "median": 1302,
+        "max": 1330
       },
       "targetMs": 1500,
       "verdict": "within target",
       "ceiling": {
-        "maxCalls": 5,
-        "maxDepth": 4,
-        "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.schedule-day",
-        "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.schedule-day"
       }
     },
     {
@@ -876,10 +874,72 @@
             "HEAD /rest/v1/in_app_notifications": 1,
             "POST /rest/v1/rpc/clinic_live_state": 1
           },
+          "shortestMs": 308,
+          "marks": {
+            "data": 1319,
+            "responseEnd": 567
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 1312,
+            "responseEnd": 571
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/schedule_range": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
           "shortestMs": 306,
           "marks": {
-            "data": 1283,
-            "responseEnd": 564
+            "data": 1404,
+            "responseEnd": 590
           },
           "rsc": 0,
           "serverByPath": {
@@ -909,8 +969,8 @@
           },
           "shortestMs": 307,
           "marks": {
-            "data": 1296,
-            "responseEnd": 573
+            "data": 1349,
+            "responseEnd": 582
           },
           "rsc": 0,
           "serverByPath": {
@@ -940,70 +1000,8 @@
           },
           "shortestMs": 306,
           "marks": {
-            "data": 1314,
-            "responseEnd": 580
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/schedule_range": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 3,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/schedule_range": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "data": 1307,
-            "responseEnd": 559
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/schedule_range": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 3,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/schedule_range": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "data": 1305,
-            "responseEnd": 576
+            "data": 1370,
+            "responseEnd": 594
           },
           "rsc": 0,
           "serverByPath": {
@@ -1025,16 +1023,15 @@
       },
       "waited": null,
       "ms": {
-        "median": 1305,
-        "max": 1314
+        "median": 1349,
+        "max": 1404
       },
       "targetMs": 1500,
       "verdict": "within target",
       "ceiling": {
-        "maxCalls": 5,
-        "maxDepth": 4,
-        "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.schedule-week",
-        "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.schedule-week"
       }
     },
     {
@@ -1063,10 +1060,103 @@
             "HEAD /rest/v1/in_app_notifications": 1,
             "POST /rest/v1/rpc/clinic_live_state": 1
           },
-          "shortestMs": 308,
+          "shortestMs": 307,
           "marks": {
-            "data": 712,
-            "responseEnd": 443
+            "data": 885,
+            "responseEnd": 407
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 900,
+            "responseEnd": 405
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 869,
+            "responseEnd": 404
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 3,
+          "waited": null,
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/today_board": 1,
+            "HEAD /rest/v1/in_app_notifications": 1,
+            "POST /rest/v1/rpc/clinic_live_state": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "data": 908,
+            "responseEnd": 420
           },
           "rsc": 0,
           "serverByPath": {
@@ -1096,101 +1186,8 @@
           },
           "shortestMs": 306,
           "marks": {
-            "data": 902,
-            "responseEnd": 406
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 3,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "shortestMs": 309,
-          "marks": {
-            "data": 885,
-            "responseEnd": 403
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 3,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "data": 677,
-            "responseEnd": 409
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 3,
-          "waited": null,
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/today_board": 1,
-            "HEAD /rest/v1/in_app_notifications": 1,
-            "POST /rest/v1/rpc/clinic_live_state": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "data": 652,
-            "responseEnd": 405
+            "data": 687,
+            "responseEnd": 408
           },
           "rsc": 0,
           "serverByPath": {
@@ -1212,16 +1209,15 @@
       },
       "waited": null,
       "ms": {
-        "median": 712,
-        "max": 902
+        "median": 885,
+        "max": 908
       },
       "targetMs": 1500,
       "verdict": "within target",
       "ceiling": {
-        "maxCalls": 5,
-        "maxDepth": 4,
-        "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.today",
-        "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+        "maxCalls": 4,
+        "maxDepth": 3,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.today"
       }
     },
     {
@@ -1250,10 +1246,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1
           },
-          "shortestMs": 382,
+          "shortestMs": 370,
           "marks": {
-            "skeleton": 50.4,
-            "data": 525.4
+            "skeleton": 39.7,
+            "data": 487.3
           },
           "rsc": 1,
           "serverByPath": {
@@ -1278,10 +1274,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1
           },
-          "shortestMs": 388,
+          "shortestMs": 369,
           "marks": {
-            "skeleton": 43.8,
-            "data": 513.3
+            "skeleton": 42.7,
+            "data": 483.3
           },
           "rsc": 1,
           "serverByPath": {
@@ -1306,10 +1302,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1
           },
-          "shortestMs": 383,
+          "shortestMs": 357,
           "marks": {
-            "skeleton": 37.9,
-            "data": 505.1
+            "skeleton": 36.6,
+            "data": 468.3
           },
           "rsc": 1,
           "serverByPath": {
@@ -1334,10 +1330,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1
           },
-          "shortestMs": 373,
+          "shortestMs": 366,
           "marks": {
-            "skeleton": 32.3,
-            "data": 492.4
+            "skeleton": 34.8,
+            "data": 468.4
           },
           "rsc": 1,
           "serverByPath": {
@@ -1362,10 +1358,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1
           },
-          "shortestMs": 379,
+          "shortestMs": 370,
           "marks": {
-            "skeleton": 51.3,
-            "data": 511.2
+            "skeleton": 42.3,
+            "data": 482.9
           },
           "rsc": 1,
           "serverByPath": {
@@ -1393,15 +1389,17 @@
         }
       },
       "ms": {
-        "median": 511.2,
-        "max": 525.4
+        "median": 482.9,
+        "max": 487.3
       },
       "targetMs": 1000,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 1,
         "maxDepth": 1,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.consult-draft"
+        "maxWaitedCalls": 1,
+        "maxWaitedDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.consult-draft"
       }
     },
     {
@@ -1430,10 +1428,56 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/visits": 2,
+            "GET /rest/v1/patients": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
+            "GET /rest/v1/prescription_items": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "skeleton": 40.2,
+            "data": 467.6
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/tenants": 2,
+            "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/visits": 2,
+            "GET /rest/v1/patients": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/memberships": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
+            "GET /rest/v1/prescription_items": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 18,
+          "server": 18,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 6,
+          "waited": {
+            "calls": 1,
+            "depth": 1
+          },
+          "recordedServer": 18,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/tenants": 2,
+            "GET /rest/v1/prescriptions": 2,
+            "GET /rest/v1/visits": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
             "GET /rest/v1/prescription_items": 2,
@@ -1441,17 +1485,17 @@
           },
           "shortestMs": 306,
           "marks": {
-            "skeleton": 44.4,
-            "data": 466
+            "skeleton": 34.9,
+            "data": 452.1
           },
           "rsc": 1,
           "serverByPath": {
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/visits": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
             "GET /rest/v1/prescription_items": 2,
@@ -1477,73 +1521,27 @@
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
             "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/visits": 2,
+            "GET /rest/v1/follow_ups": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/memberships": 2,
-            "GET /rest/v1/prescription_items": 2,
             "GET /rest/v1/patients": 2,
+            "GET /rest/v1/prescription_items": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
           },
-          "shortestMs": 307,
+          "shortestMs": 306,
           "marks": {
-            "skeleton": 40.5,
-            "data": 478.4
+            "skeleton": 33.5,
+            "data": 461.1
           },
           "rsc": 1,
           "serverByPath": {
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
             "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/visits": 2,
-            "GET /rest/v1/memberships": 2,
-            "GET /rest/v1/prescription_items": 2,
-            "GET /rest/v1/patients": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 18,
-          "server": 18,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 6,
-          "waited": {
-            "calls": 1,
-            "depth": 1
-          },
-          "recordedServer": 18,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/tenants": 2,
             "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/visits": 2,
-            "GET /rest/v1/memberships": 2,
-            "GET /rest/v1/patients": 2,
-            "GET /rest/v1/prescription_items": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
-          },
-          "shortestMs": 307,
-          "marks": {
-            "skeleton": 49.7,
-            "data": 525.7
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/follow_ups": 2,
-            "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/visits": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
             "GET /rest/v1/prescription_items": 2,
@@ -1568,30 +1566,30 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/visits": 2,
+            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescription_items": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
           },
-          "shortestMs": 307,
+          "shortestMs": 306,
           "marks": {
-            "skeleton": 44.9,
-            "data": 508.1
+            "skeleton": 34.9,
+            "data": 475
           },
           "rsc": 1,
           "serverByPath": {
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/prescriptions": 2,
             "GET /rest/v1/visits": 2,
+            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescription_items": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
           },
@@ -1614,30 +1612,30 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/visits": 2,
+            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescription_items": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
           },
-          "shortestMs": 308,
+          "shortestMs": 305,
           "marks": {
-            "skeleton": 46.8,
-            "data": 509.7
+            "skeleton": 37.5,
+            "data": 468.7
           },
           "rsc": 1,
           "serverByPath": {
             "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/tenants": 2,
-            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescriptions": 2,
-            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/visits": 2,
+            "GET /rest/v1/follow_ups": 2,
             "GET /rest/v1/memberships": 2,
             "GET /rest/v1/patients": 2,
+            "GET /rest/v1/consultation_diagnoses": 2,
             "GET /rest/v1/prescription_items": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 1
           },
@@ -1663,15 +1661,17 @@
         }
       },
       "ms": {
-        "median": 508.1,
-        "max": 525.7
+        "median": 467.6,
+        "max": 475
       },
       "targetMs": 1000,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 18,
-        "maxDepth": 10,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.consult-sealed"
+        "maxDepth": 6,
+        "maxWaitedCalls": 1,
+        "maxWaitedDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.consult-sealed"
       }
     },
     {
@@ -1702,10 +1702,74 @@
             "POST /rest/v1/rpc/my_entitlements": 1,
             "POST /rest/v1/rpc/today_board": 1
           },
-          "shortestMs": 309,
+          "shortestMs": 307,
           "marks": {
-            "skeleton": 38,
-            "data": 472.8
+            "skeleton": 29.8,
+            "data": 446.9
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "waited": {
+            "calls": 3,
+            "depth": 1
+          },
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "skeleton": 31.3,
+            "data": 436.1
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 4,
+          "server": 4,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "waited": {
+            "calls": 3,
+            "depth": 1
+          },
+          "recordedServer": 4,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/visits": 2,
+            "POST /rest/v1/rpc/my_entitlements": 1,
+            "POST /rest/v1/rpc/today_board": 1
+          },
+          "shortestMs": 307,
+          "marks": {
+            "skeleton": 31,
+            "data": 449.5
           },
           "rsc": 1,
           "serverByPath": {
@@ -1736,8 +1800,8 @@
           },
           "shortestMs": 309,
           "marks": {
-            "skeleton": 41.1,
-            "data": 463.3
+            "skeleton": 32.8,
+            "data": 465.9
           },
           "rsc": 1,
           "serverByPath": {
@@ -1766,74 +1830,10 @@
             "POST /rest/v1/rpc/my_entitlements": 1,
             "POST /rest/v1/rpc/today_board": 1
           },
-          "shortestMs": 309,
+          "shortestMs": 307,
           "marks": {
-            "skeleton": 37.4,
-            "data": 469.1
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "GET /rest/v1/visits": 2,
-            "POST /rest/v1/rpc/my_entitlements": 1,
-            "POST /rest/v1/rpc/today_board": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 2,
-          "waited": {
-            "calls": 3,
-            "depth": 1
-          },
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 2,
-            "POST /rest/v1/rpc/my_entitlements": 1,
-            "POST /rest/v1/rpc/today_board": 1
-          },
-          "shortestMs": 309,
-          "marks": {
-            "skeleton": 28.7,
-            "data": 444.3
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "GET /rest/v1/visits": 2,
-            "POST /rest/v1/rpc/my_entitlements": 1,
-            "POST /rest/v1/rpc/today_board": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 4,
-          "server": 4,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 2,
-          "waited": {
-            "calls": 3,
-            "depth": 1
-          },
-          "recordedServer": 4,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/visits": 2,
-            "POST /rest/v1/rpc/my_entitlements": 1,
-            "POST /rest/v1/rpc/today_board": 1
-          },
-          "shortestMs": 308,
-          "marks": {
-            "skeleton": 32.9,
-            "data": 452.2
+            "skeleton": 34.3,
+            "data": 443.7
           },
           "rsc": 1,
           "serverByPath": {
@@ -1863,15 +1863,17 @@
         }
       },
       "ms": {
-        "median": 463.3,
-        "max": 472.8
+        "median": 446.9,
+        "max": 465.9
       },
       "targetMs": 1000,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 4,
-        "maxDepth": 4,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.today"
+        "maxDepth": 2,
+        "maxWaitedCalls": 3,
+        "maxWaitedDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.today"
       }
     },
     {
@@ -1902,8 +1904,8 @@
           },
           "shortestMs": 481,
           "marks": {
-            "skeleton": 34.7,
-            "data": 599.1
+            "skeleton": 32.8,
+            "data": 578.1
           },
           "rsc": 1,
           "serverByPath": {
@@ -1928,10 +1930,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/schedule_range": 1
           },
-          "shortestMs": 489,
+          "shortestMs": 486,
           "marks": {
-            "skeleton": 39.3,
-            "data": 602.7
+            "skeleton": 35,
+            "data": 592.2
           },
           "rsc": 1,
           "serverByPath": {
@@ -1956,10 +1958,38 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/schedule_range": 1
           },
-          "shortestMs": 501,
+          "shortestMs": 482,
           "marks": {
-            "skeleton": 45.1,
-            "data": 603.2
+            "skeleton": 30.6,
+            "data": 582.8
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "POST /rest/v1/rpc/schedule_range": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 1,
+          "server": 1,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "waited": {
+            "calls": 1,
+            "depth": 1
+          },
+          "recordedServer": 1,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/schedule_range": 1
+          },
+          "shortestMs": 484,
+          "marks": {
+            "skeleton": 35.6,
+            "data": 582
           },
           "rsc": 1,
           "serverByPath": {
@@ -1986,36 +2016,8 @@
           },
           "shortestMs": 485,
           "marks": {
-            "skeleton": 37.2,
-            "data": 583.9
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "POST /rest/v1/rpc/schedule_range": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 1,
-          "server": 1,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 1,
-            "depth": 1
-          },
-          "recordedServer": 1,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/schedule_range": 1
-          },
-          "shortestMs": 504,
-          "marks": {
-            "skeleton": 32.7,
-            "data": 620.1
+            "skeleton": 37.8,
+            "data": 577.4
           },
           "rsc": 1,
           "serverByPath": {
@@ -2043,15 +2045,17 @@
         }
       },
       "ms": {
-        "median": 602.7,
-        "max": 620.1
+        "median": 582,
+        "max": 592.2
       },
       "targetMs": 1000,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 1,
         "maxDepth": 1,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.schedule-day"
+        "maxWaitedCalls": 1,
+        "maxWaitedDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.R.schedule-day"
       }
     },
     {
@@ -2080,10 +2084,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/today_board": 1
           },
-          "shortestMs": 363,
+          "shortestMs": 358,
           "marks": {
-            "skeleton": 35,
-            "data": 457.5
+            "skeleton": 33.9,
+            "data": 452.6
           },
           "rsc": 1,
           "serverByPath": {
@@ -2108,10 +2112,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/today_board": 1
           },
-          "shortestMs": 361,
+          "shortestMs": 355,
           "marks": {
-            "skeleton": 45.9,
-            "data": 480.5
+            "skeleton": 33.4,
+            "data": 454.6
           },
           "rsc": 1,
           "serverByPath": {
@@ -2136,10 +2140,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/today_board": 1
           },
-          "shortestMs": 372,
+          "shortestMs": 352,
           "marks": {
-            "skeleton": 40.4,
-            "data": 488.4
+            "skeleton": 37.7,
+            "data": 444
           },
           "rsc": 1,
           "serverByPath": {
@@ -2164,10 +2168,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/today_board": 1
           },
-          "shortestMs": 365,
+          "shortestMs": 351,
           "marks": {
-            "skeleton": 37,
-            "data": 475.3
+            "skeleton": 36.2,
+            "data": 439.7
           },
           "rsc": 1,
           "serverByPath": {
@@ -2192,10 +2196,10 @@
           "recordedServerByPath": {
             "POST /rest/v1/rpc/today_board": 1
           },
-          "shortestMs": 371,
+          "shortestMs": 352,
           "marks": {
-            "skeleton": 32.6,
-            "data": 462.5
+            "skeleton": 32.7,
+            "data": 444.1
           },
           "rsc": 1,
           "serverByPath": {
@@ -2223,15 +2227,17 @@
         }
       },
       "ms": {
-        "median": 475.3,
-        "max": 488.4
+        "median": 444.1,
+        "max": 454.6
       },
       "targetMs": 1000,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 1,
         "maxDepth": 1,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.today"
+        "maxWaitedCalls": 1,
+        "maxWaitedDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.R.today"
       }
     },
     {
@@ -2264,7 +2270,7 @@
           "shortestMs": 309,
           "marks": {
             "shown": 763.5,
-            "response": 366.5,
+            "response": 360.1,
             "confirmed": 763.5
           },
           "rsc": 0,
@@ -2292,11 +2298,73 @@
             "GET /rest/v1/prescriptions": 1,
             "POST /rest/v1/rpc/sign_and_bill_context": 1
           },
-          "shortestMs": 309,
+          "shortestMs": 311,
           "marks": {
-            "shown": 760.4,
-            "response": 359.3,
-            "confirmed": 760.4
+            "shown": 770.2,
+            "response": 364.2,
+            "confirmed": 770.2
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/prescriptions": 1,
+            "POST /rest/v1/rpc/sign_and_bill_context": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "waited": {
+            "calls": 2,
+            "depth": 2
+          },
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/prescriptions": 1,
+            "POST /rest/v1/rpc/sign_and_bill_context": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 773.6,
+            "response": 365,
+            "confirmed": 773.6
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "GET /rest/v1/prescriptions": 1,
+            "POST /rest/v1/rpc/sign_and_bill_context": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 2,
+          "waited": {
+            "calls": 2,
+            "depth": 2
+          },
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/prescriptions": 1,
+            "POST /rest/v1/rpc/sign_and_bill_context": 1
+          },
+          "shortestMs": 310,
+          "marks": {
+            "shown": 764.3,
+            "response": 362.1,
+            "confirmed": 764.3
           },
           "rsc": 0,
           "serverByPath": {
@@ -2325,71 +2393,9 @@
           },
           "shortestMs": 311,
           "marks": {
-            "shown": 787.5,
-            "response": 376.6,
-            "confirmed": 787.5
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/prescriptions": 1,
-            "POST /rest/v1/rpc/sign_and_bill_context": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 2,
-          "server": 2,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 2,
-          "waited": {
-            "calls": 2,
-            "depth": 2
-          },
-          "recordedServer": 2,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/prescriptions": 1,
-            "POST /rest/v1/rpc/sign_and_bill_context": 1
-          },
-          "shortestMs": 311,
-          "marks": {
-            "shown": 796.5,
-            "response": 376.1,
-            "confirmed": 796.5
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "GET /rest/v1/prescriptions": 1,
-            "POST /rest/v1/rpc/sign_and_bill_context": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 2,
-          "server": 2,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 2,
-          "waited": {
-            "calls": 2,
-            "depth": 2
-          },
-          "recordedServer": 2,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/prescriptions": 1,
-            "POST /rest/v1/rpc/sign_and_bill_context": 1
-          },
-          "shortestMs": 311,
-          "marks": {
-            "shown": 782.1,
-            "response": 382.5,
-            "confirmed": 782.1
+            "shown": 783.4,
+            "response": 366.4,
+            "confirmed": 783.4
           },
           "rsc": 0,
           "serverByPath": {
@@ -2418,15 +2424,17 @@
         }
       },
       "ms": {
-        "median": 782.1,
-        "max": 796.5
+        "median": 770.2,
+        "max": 783.4
       },
       "targetMs": 1000,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 2,
         "maxDepth": 2,
-        "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#open.D.sign-and-bill"
+        "maxWaitedCalls": 2,
+        "maxWaitedDepth": 2,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#open.D.sign-and-bill"
       }
     },
     {
@@ -2460,77 +2468,10 @@
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
             "GET /rest/v1/prescriptions": 8,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/patients": 4,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /rest/v1/rpc/log_audit": 2,
-            "GET /rest/v1/invoices": 1,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "shortestMs": 306,
-          "marks": {
-            "shown": 1373.1,
-            "response": 1355,
-            "confirmed": 1373.1
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "GET /rest/v1/memberships": 6,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "GET /rest/v1/visits": 6,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/prescriptions": 8,
             "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/follow_ups": 4,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/patients": 4,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /rest/v1/rpc/log_audit": 2,
-            "GET /rest/v1/invoices": 1,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 57,
-          "server": 57,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 15,
-          "waited": {
-            "calls": 5,
-            "depth": 4
-          },
-          "recordedServer": 57,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/memberships": 6,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "GET /rest/v1/visits": 6,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/prescriptions": 8,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -2543,23 +2484,23 @@
           },
           "shortestMs": 305,
           "marks": {
-            "shown": 1347.3,
-            "response": 1327.1,
-            "confirmed": 1347.3
+            "shown": 1350,
+            "response": 1330.6,
+            "confirmed": 1350
           },
           "rsc": 1,
           "serverByPath": {
             "GET /rest/v1/memberships": 6,
-            "POST /rest/v1/rpc/session_is_live": 1,
             "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -2593,13 +2534,13 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/patients": 4,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/prescription_items": 4,
+            "GET /rest/v1/patients": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
@@ -2610,9 +2551,9 @@
           },
           "shortestMs": 305,
           "marks": {
-            "shown": 1354.4,
-            "response": 1339.3,
-            "confirmed": 1354.4
+            "shown": 1320.7,
+            "response": 1307.7,
+            "confirmed": 1320.7
           },
           "rsc": 1,
           "serverByPath": {
@@ -2622,13 +2563,13 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/patients": 4,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/prescription_items": 4,
+            "GET /rest/v1/patients": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
@@ -2660,11 +2601,78 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/patients": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /rest/v1/rpc/log_audit": 2,
+            "GET /rest/v1/invoices": 1,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "shortestMs": 304,
+          "marks": {
+            "shown": 1341.4,
+            "response": 1320.4,
+            "confirmed": 1341.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 6,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "GET /rest/v1/visits": 6,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/tenants": 4,
+            "GET /rest/v1/prescriptions": 8,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/patients": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /rest/v1/rpc/log_audit": 2,
+            "GET /rest/v1/invoices": 1,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 57,
+          "server": 57,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 15,
+          "waited": {
+            "calls": 5,
+            "depth": 4
+          },
+          "recordedServer": 57,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 6,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 6,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/prescriptions": 8,
+            "GET /rest/v1/tenants": 4,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -2675,25 +2683,25 @@
             "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
             "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
           },
-          "shortestMs": 305,
+          "shortestMs": 304,
           "marks": {
-            "shown": 1343.2,
-            "response": 1341.1,
-            "confirmed": 1343.2
+            "shown": 1337.2,
+            "response": 1322,
+            "confirmed": 1337.2
           },
           "rsc": 1,
           "serverByPath": {
             "GET /rest/v1/memberships": 6,
-            "POST /rest/v1/rpc/session_is_live": 1,
             "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
+            "GET /rest/v1/tenants": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -2727,11 +2735,11 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -2744,9 +2752,9 @@
           },
           "shortestMs": 305,
           "marks": {
-            "shown": 1334.4,
-            "response": 1315.5,
-            "confirmed": 1334.4
+            "shown": 1352.6,
+            "response": 1336.6,
+            "confirmed": 1352.6
           },
           "rsc": 1,
           "serverByPath": {
@@ -2756,11 +2764,11 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -2793,15 +2801,17 @@
         }
       },
       "ms": {
-        "median": 1347.3,
-        "max": 1373.1
+        "median": 1341.4,
+        "max": 1352.6
       },
       "targetMs": 1000,
       "verdict": "over target",
       "ceiling": {
         "maxCalls": 57,
         "maxDepth": 33,
-        "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#save.D.sign-and-bill"
+        "maxWaitedCalls": 5,
+        "maxWaitedDepth": 4,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-and-bill"
       }
     },
     {
@@ -2834,16 +2844,16 @@
             "GET /rest/v1/visits": 7,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 5,
-            "GET /rest/v1/prescriptions": 9,
             "GET /rest/v1/patients": 5,
+            "GET /rest/v1/prescriptions": 9,
             "GET /rest/v1/invoices": 2,
             "POST /rest/v1/rpc/create_share_token": 2,
             "POST /rest/v1/rpc/enqueue_message": 1,
             "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
@@ -2853,9 +2863,9 @@
           },
           "shortestMs": 306,
           "marks": {
-            "shown": 2613.1,
-            "response": 2595.4,
-            "confirmed": 2613.1
+            "shown": 2662.1,
+            "response": 2645.2,
+            "confirmed": 2662.1
           },
           "rsc": 1,
           "serverByPath": {
@@ -2865,16 +2875,16 @@
             "GET /rest/v1/visits": 7,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 5,
-            "GET /rest/v1/prescriptions": 9,
             "GET /rest/v1/patients": 5,
+            "GET /rest/v1/prescriptions": 9,
             "GET /rest/v1/invoices": 2,
             "POST /rest/v1/rpc/create_share_token": 2,
             "POST /rest/v1/rpc/enqueue_message": 1,
             "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
@@ -2911,152 +2921,10 @@
             "POST /rest/v1/rpc/create_share_token": 2,
             "POST /rest/v1/rpc/enqueue_message": 1,
             "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "shortestMs": 305,
-          "marks": {
-            "shown": 2582.2,
-            "response": 2561.3,
-            "confirmed": 2582.2
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "GET /rest/v1/memberships": 7,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "GET /rest/v1/visits": 7,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 5,
-            "GET /rest/v1/prescriptions": 9,
-            "GET /rest/v1/patients": 5,
-            "GET /rest/v1/invoices": 2,
-            "POST /rest/v1/rpc/create_share_token": 2,
-            "POST /rest/v1/rpc/enqueue_message": 1,
-            "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/consultation_diagnoses": 4,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 67,
-          "server": 67,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 19,
-          "waited": {
-            "calls": 15,
-            "depth": 8
-          },
-          "recordedServer": 67,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/memberships": 7,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "GET /rest/v1/visits": 7,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 5,
-            "GET /rest/v1/patients": 5,
-            "GET /rest/v1/prescriptions": 9,
-            "GET /rest/v1/invoices": 2,
-            "POST /rest/v1/rpc/create_share_token": 2,
-            "POST /rest/v1/rpc/enqueue_message": 1,
-            "POST /rest/v1/rpc/log_audit": 3,
             "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "shortestMs": 305,
-          "marks": {
-            "shown": 2610,
-            "response": 2587.5,
-            "confirmed": 2610
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "GET /rest/v1/memberships": 7,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "GET /rest/v1/visits": 7,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 5,
-            "GET /rest/v1/patients": 5,
-            "GET /rest/v1/prescriptions": 9,
-            "GET /rest/v1/invoices": 2,
-            "POST /rest/v1/rpc/create_share_token": 2,
-            "POST /rest/v1/rpc/enqueue_message": 1,
-            "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 67,
-          "server": 67,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 19,
-          "waited": {
-            "calls": 15,
-            "depth": 8
-          },
-          "recordedServer": 67,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/memberships": 7,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "GET /rest/v1/visits": 7,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 5,
-            "GET /rest/v1/prescriptions": 9,
-            "GET /rest/v1/patients": 5,
-            "GET /rest/v1/invoices": 2,
-            "POST /rest/v1/rpc/create_share_token": 2,
-            "POST /rest/v1/rpc/enqueue_message": 1,
-            "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
@@ -3066,9 +2934,9 @@
           },
           "shortestMs": 306,
           "marks": {
-            "shown": 2582.4,
-            "response": 2568.5,
-            "confirmed": 2582.4
+            "shown": 2657.5,
+            "response": 2632.1,
+            "confirmed": 2657.5
           },
           "rsc": 1,
           "serverByPath": {
@@ -3084,10 +2952,10 @@
             "POST /rest/v1/rpc/create_share_token": 2,
             "POST /rest/v1/rpc/enqueue_message": 1,
             "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
@@ -3118,16 +2986,16 @@
             "GET /rest/v1/visits": 7,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 5,
-            "GET /rest/v1/patients": 5,
             "GET /rest/v1/prescriptions": 9,
+            "GET /rest/v1/patients": 5,
             "GET /rest/v1/invoices": 2,
             "POST /rest/v1/rpc/create_share_token": 2,
             "POST /rest/v1/rpc/enqueue_message": 1,
             "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
@@ -3137,9 +3005,151 @@
           },
           "shortestMs": 306,
           "marks": {
-            "shown": 2611.4,
-            "response": 2590.2,
-            "confirmed": 2611.4
+            "shown": 2616,
+            "response": 2597,
+            "confirmed": 2616
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 7,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 7,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/tenants": 5,
+            "GET /rest/v1/prescriptions": 9,
+            "GET /rest/v1/patients": 5,
+            "GET /rest/v1/invoices": 2,
+            "POST /rest/v1/rpc/create_share_token": 2,
+            "POST /rest/v1/rpc/enqueue_message": 1,
+            "POST /rest/v1/rpc/log_audit": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 67,
+          "server": 67,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 19,
+          "waited": {
+            "calls": 15,
+            "depth": 8
+          },
+          "recordedServer": 67,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 7,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 7,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/tenants": 5,
+            "GET /rest/v1/prescriptions": 9,
+            "GET /rest/v1/patients": 5,
+            "GET /rest/v1/invoices": 2,
+            "POST /rest/v1/rpc/create_share_token": 2,
+            "POST /rest/v1/rpc/enqueue_message": 1,
+            "POST /rest/v1/rpc/log_audit": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "shortestMs": 306,
+          "marks": {
+            "shown": 2598.4,
+            "response": 2576.3,
+            "confirmed": 2598.4
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 7,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 7,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/tenants": 5,
+            "GET /rest/v1/prescriptions": 9,
+            "GET /rest/v1/patients": 5,
+            "GET /rest/v1/invoices": 2,
+            "POST /rest/v1/rpc/create_share_token": 2,
+            "POST /rest/v1/rpc/enqueue_message": 1,
+            "POST /rest/v1/rpc/log_audit": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 67,
+          "server": 67,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 19,
+          "waited": {
+            "calls": 15,
+            "depth": 8
+          },
+          "recordedServer": 67,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 7,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 7,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/tenants": 5,
+            "GET /rest/v1/prescriptions": 9,
+            "GET /rest/v1/patients": 5,
+            "GET /rest/v1/invoices": 2,
+            "POST /rest/v1/rpc/create_share_token": 2,
+            "POST /rest/v1/rpc/enqueue_message": 1,
+            "POST /rest/v1/rpc/log_audit": 3,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "shortestMs": 304,
+          "marks": {
+            "shown": 2603.2,
+            "response": 2586.1,
+            "confirmed": 2603.2
           },
           "rsc": 1,
           "serverByPath": {
@@ -3155,10 +3165,10 @@
             "POST /rest/v1/rpc/create_share_token": 2,
             "POST /rest/v1/rpc/enqueue_message": 1,
             "POST /rest/v1/rpc/log_audit": 3,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
@@ -3188,12 +3198,16 @@
         }
       },
       "ms": {
-        "median": 2610,
-        "max": 2613.1
+        "median": 2616,
+        "max": 2662.1
       },
       "targetMs": 1000,
       "verdict": "over target",
-      "ceiling": null
+      "ceiling": {
+        "maxWaitedCalls": 15,
+        "maxWaitedDepth": 8,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-and-bill-whatsapp"
+      }
     },
     {
       "id": "save.D.sign-finish",
@@ -3225,78 +3239,11 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/prescriptions": 8,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/patients": 4,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /rest/v1/rpc/log_audit": 2,
-            "GET /rest/v1/invoices": 1,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "shortestMs": 306,
-          "marks": {
-            "shown": 1373.7,
-            "response": 1354.7,
-            "confirmed": 1373.7
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "GET /rest/v1/memberships": 6,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "GET /rest/v1/visits": 6,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/follow_ups": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/patients": 4,
-            "GET /rest/v1/prescription_items": 4,
-            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
-            "PATCH /rest/v1/prescriptions": 2,
-            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
-            "POST /rest/v1/rpc/log_audit": 2,
-            "GET /rest/v1/invoices": 1,
-            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
-            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 57,
-          "server": 57,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 15,
-          "waited": {
-            "calls": 5,
-            "depth": 4
-          },
-          "recordedServer": 57,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "GET /rest/v1/memberships": 6,
-            "POST /rest/v1/rpc/my_tenant_access": 1,
-            "POST /rest/v1/rpc/session_is_live": 1,
-            "GET /rest/v1/visits": 6,
-            "POST /rest/v1/rpc/complete_and_bill": 1,
-            "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/prescriptions": 8,
             "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/follow_ups": 4,
-            "POST /rest/v1/rpc/session_bootstrap": 1,
-            "POST /rest/v1/rpc/consult_screen": 1,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -3309,9 +3256,9 @@
           },
           "shortestMs": 305,
           "marks": {
-            "shown": 1354.9,
-            "response": 1336.3,
-            "confirmed": 1354.9
+            "shown": 1345.6,
+            "response": 1324.5,
+            "confirmed": 1345.6
           },
           "rsc": 1,
           "serverByPath": {
@@ -3322,10 +3269,10 @@
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
             "GET /rest/v1/prescriptions": 8,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -3359,13 +3306,13 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/prescription_items": 4,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
+            "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
@@ -3374,11 +3321,11 @@
             "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
             "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
           },
-          "shortestMs": 306,
+          "shortestMs": 305,
           "marks": {
-            "shown": 1333.8,
-            "response": 1316.3,
-            "confirmed": 1333.8
+            "shown": 1329.6,
+            "response": 1310.6,
+            "confirmed": 1329.6
           },
           "rsc": 1,
           "serverByPath": {
@@ -3388,13 +3335,13 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
-            "GET /rest/v1/prescription_items": 4,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
+            "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
@@ -3426,11 +3373,11 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -3441,11 +3388,11 @@
             "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
             "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
           },
-          "shortestMs": 306,
+          "shortestMs": 305,
           "marks": {
-            "shown": 1357.2,
-            "response": 1340.4,
-            "confirmed": 1357.2
+            "shown": 1331.9,
+            "response": 1315.2,
+            "confirmed": 1331.9
           },
           "rsc": 1,
           "serverByPath": {
@@ -3455,11 +3402,11 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -3493,11 +3440,11 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
@@ -3508,11 +3455,11 @@
             "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
             "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
           },
-          "shortestMs": 306,
+          "shortestMs": 305,
           "marks": {
-            "shown": 1365.4,
-            "response": 1347.8,
-            "confirmed": 1365.4
+            "shown": 1335.8,
+            "response": 1318,
+            "confirmed": 1335.8
           },
           "rsc": 1,
           "serverByPath": {
@@ -3522,13 +3469,80 @@
             "GET /rest/v1/visits": 6,
             "POST /rest/v1/rpc/complete_and_bill": 1,
             "GET /rest/v1/tenants": 4,
-            "GET /rest/v1/consultation_diagnoses": 4,
-            "GET /rest/v1/follow_ups": 4,
             "GET /rest/v1/prescriptions": 8,
             "POST /rest/v1/rpc/session_bootstrap": 1,
             "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
             "GET /rest/v1/patients": 4,
             "GET /rest/v1/prescription_items": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /rest/v1/rpc/log_audit": 2,
+            "GET /rest/v1/invoices": 1,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 57,
+          "server": 57,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 15,
+          "waited": {
+            "calls": 5,
+            "depth": 4
+          },
+          "recordedServer": 57,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "GET /rest/v1/memberships": 6,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 6,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/tenants": 4,
+            "GET /rest/v1/prescriptions": 8,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "GET /rest/v1/patients": 4,
+            "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
+            "PATCH /rest/v1/prescriptions": 2,
+            "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
+            "POST /rest/v1/rpc/log_audit": 2,
+            "GET /rest/v1/invoices": 1,
+            "POST /storage/v1/object/prescriptions/:id/receipts/inv_:id.pdf": 1,
+            "POST /storage/v1/object/sign/prescriptions/:id/receipts/inv_:id.pdf": 1
+          },
+          "shortestMs": 305,
+          "marks": {
+            "shown": 1346.7,
+            "response": 1327,
+            "confirmed": 1346.7
+          },
+          "rsc": 1,
+          "serverByPath": {
+            "GET /rest/v1/memberships": 6,
+            "POST /rest/v1/rpc/my_tenant_access": 1,
+            "POST /rest/v1/rpc/session_is_live": 1,
+            "GET /rest/v1/visits": 6,
+            "POST /rest/v1/rpc/complete_and_bill": 1,
+            "GET /rest/v1/tenants": 4,
+            "GET /rest/v1/prescriptions": 8,
+            "POST /rest/v1/rpc/session_bootstrap": 1,
+            "POST /rest/v1/rpc/consult_screen": 1,
+            "GET /rest/v1/follow_ups": 4,
+            "GET /rest/v1/consultation_diagnoses": 4,
+            "GET /rest/v1/prescription_items": 4,
+            "GET /rest/v1/patients": 4,
             "POST /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 2,
             "PATCH /rest/v1/prescriptions": 2,
             "GET /storage/v1/object/prescriptions/:id/:id/rx_v1.pdf": 3,
@@ -3559,195 +3573,17 @@
         }
       },
       "ms": {
-        "median": 1357.2,
-        "max": 1373.7
+        "median": 1335.8,
+        "max": 1346.7
       },
       "targetMs": 1000,
       "verdict": "over target",
       "ceiling": {
         "maxCalls": 58,
         "maxDepth": 34,
-        "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.D.sign-finish"
-      }
-    },
-    {
-      "id": "search.R.patients",
-      "kind": "typeahead",
-      "budget": "B-5",
-      "label": "Receptionist: patient search on the Patients register (?q= in the URL)",
-      "owner": "11-01",
-      "main": "option",
-      "latencyMs": 300,
-      "samples": [
-        {
-          "calls": 1,
-          "server": 1,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 1,
-            "depth": 1
-          },
-          "recordedServer": 1,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "shortestMs": 313,
-          "marks": {
-            "gone": 547.8,
-            "option": 548
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 1,
-          "server": 1,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 1,
-            "depth": 1
-          },
-          "recordedServer": 1,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "shortestMs": 314,
-          "marks": {
-            "gone": 548.3,
-            "option": 548.4
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 1,
-          "server": 1,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 1,
-            "depth": 1
-          },
-          "recordedServer": 1,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "shortestMs": 313,
-          "marks": {
-            "gone": 548,
-            "option": 548
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 1,
-          "server": 1,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 1,
-            "depth": 1
-          },
-          "recordedServer": 1,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "shortestMs": 314,
-          "marks": {
-            "gone": 549.5,
-            "option": 549.7
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 1,
-          "server": 1,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 1,
-            "depth": 1
-          },
-          "recordedServer": 1,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "shortestMs": 315,
-          "marks": {
-            "gone": 558,
-            "option": 558
-          },
-          "rsc": 1,
-          "serverByPath": {
-            "POST /rest/v1/rpc/patients_page": 1
-          },
-          "browserByPath": {}
-        }
-      ],
-      "calls": {
-        "median": 1,
-        "max": 1
-      },
-      "depth": {
-        "median": 1,
-        "max": 1
-      },
-      "waited": {
-        "calls": {
-          "median": 1,
-          "max": 1
-        },
-        "depth": {
-          "median": 1,
-          "max": 1
-        }
-      },
-      "ms": {
-        "median": 548.4,
-        "max": 558
-      },
-      "targetMs": 700,
-      "verdict": "within target",
-      "ceiling": {
-        "maxCalls": 1,
-        "maxDepth": 1,
-        "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#search.R.patients"
+        "maxWaitedCalls": 5,
+        "maxWaitedDepth": 4,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-finish"
       }
     },
     {
@@ -3777,10 +3613,10 @@
             "POST /rest/v1/rpc/rate_limit_hit": 1,
             "POST /rest/v1/rpc/search_patients": 1
           },
-          "shortestMs": 321,
+          "shortestMs": 318,
           "marks": {
-            "gone": 3.6,
-            "option": 556.7
+            "gone": 4,
+            "option": 548.6
           },
           "rsc": 0,
           "serverByPath": {
@@ -3809,8 +3645,8 @@
           },
           "shortestMs": 308,
           "marks": {
-            "gone": 5,
-            "option": 539
+            "gone": 4,
+            "option": 537.5
           },
           "rsc": 0,
           "serverByPath": {
@@ -3837,10 +3673,10 @@
             "POST /rest/v1/rpc/rate_limit_hit": 1,
             "POST /rest/v1/rpc/search_patients": 1
           },
-          "shortestMs": 321,
+          "shortestMs": 329,
           "marks": {
-            "gone": 4.3,
-            "option": 550.3
+            "gone": 3.2,
+            "option": 558.7
           },
           "rsc": 0,
           "serverByPath": {
@@ -3869,8 +3705,8 @@
           },
           "shortestMs": 309,
           "marks": {
-            "gone": 3.7,
-            "option": 536.4
+            "gone": 3.9,
+            "option": 539.9
           },
           "rsc": 0,
           "serverByPath": {
@@ -3897,10 +3733,10 @@
             "POST /rest/v1/rpc/rate_limit_hit": 1,
             "POST /rest/v1/rpc/search_patients": 1
           },
-          "shortestMs": 323,
+          "shortestMs": 321,
           "marks": {
-            "gone": 4.3,
-            "option": 552.4
+            "gone": 4.6,
+            "option": 551
           },
           "rsc": 0,
           "serverByPath": {
@@ -3929,16 +3765,17 @@
         }
       },
       "ms": {
-        "median": 550.3,
-        "max": 556.7
+        "median": 548.6,
+        "max": 558.7
       },
       "targetMs": 700,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 2,
-        "maxDepth": 2,
-        "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#type.R.patient-register",
-        "reason": "+1 call, +1 depth: the per-user search limit (rate_limit_hit, 73e9d8e9, V2-12A 12A-02) is counted before search_patients runs; a security control, kept in sequence so a refused caller never reads patients."
+        "maxDepth": 1,
+        "maxWaitedCalls": 2,
+        "maxWaitedDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#type.R.patient-register"
       }
     },
     {
@@ -3946,7 +3783,7 @@
       "kind": "typeahead",
       "budget": "B-5",
       "label": "Receptionist: patient search on Today (walk-in)",
-      "owner": "measured, not changed",
+      "owner": "core-screen-speed",
       "main": "option",
       "latencyMs": 300,
       "samples": [
@@ -3968,10 +3805,10 @@
             "POST /rest/v1/rpc/rate_limit_hit": 1,
             "POST /rest/v1/rpc/search_patients": 1
           },
-          "shortestMs": 310,
+          "shortestMs": 311,
           "marks": {
-            "gone": 3.5,
-            "option": 553.3
+            "gone": 3.7,
+            "option": 541.2
           },
           "rsc": 0,
           "serverByPath": {
@@ -3999,99 +3836,99 @@
             "POST /rest/v1/rpc/search_patients": 1
           },
           "shortestMs": 308,
+          "marks": {
+            "gone": 3.8,
+            "option": 536.8
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "waited": {
+            "calls": 2,
+            "depth": 1
+          },
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "gone": 3.6,
+            "option": 539.9
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "waited": {
+            "calls": 2,
+            "depth": 1
+          },
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 308,
+          "marks": {
+            "gone": 3.6,
+            "option": 538.1
+          },
+          "rsc": 0,
+          "serverByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "browserByPath": {}
+        },
+        {
+          "calls": 2,
+          "server": 2,
+          "browser": 0,
+          "realtime": 0,
+          "background": {},
+          "depth": 1,
+          "waited": {
+            "calls": 2,
+            "depth": 1
+          },
+          "recordedServer": 2,
+          "recordedBrowser": 0,
+          "recordedBackground": 0,
+          "recordedServerByPath": {
+            "POST /rest/v1/rpc/rate_limit_hit": 1,
+            "POST /rest/v1/rpc/search_patients": 1
+          },
+          "shortestMs": 306,
           "marks": {
             "gone": 4.2,
-            "option": 540.3
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/rate_limit_hit": 1,
-            "POST /rest/v1/rpc/search_patients": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 2,
-          "server": 2,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 2,
-            "depth": 1
-          },
-          "recordedServer": 2,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/rate_limit_hit": 1,
-            "POST /rest/v1/rpc/search_patients": 1
-          },
-          "shortestMs": 310,
-          "marks": {
-            "gone": 3.3,
-            "option": 541.1
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/rate_limit_hit": 1,
-            "POST /rest/v1/rpc/search_patients": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 2,
-          "server": 2,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 2,
-            "depth": 1
-          },
-          "recordedServer": 2,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/rate_limit_hit": 1,
-            "POST /rest/v1/rpc/search_patients": 1
-          },
-          "shortestMs": 310,
-          "marks": {
-            "gone": 4.6,
-            "option": 544.7
-          },
-          "rsc": 0,
-          "serverByPath": {
-            "POST /rest/v1/rpc/rate_limit_hit": 1,
-            "POST /rest/v1/rpc/search_patients": 1
-          },
-          "browserByPath": {}
-        },
-        {
-          "calls": 2,
-          "server": 2,
-          "browser": 0,
-          "realtime": 0,
-          "background": {},
-          "depth": 1,
-          "waited": {
-            "calls": 2,
-            "depth": 1
-          },
-          "recordedServer": 2,
-          "recordedBrowser": 0,
-          "recordedBackground": 0,
-          "recordedServerByPath": {
-            "POST /rest/v1/rpc/rate_limit_hit": 1,
-            "POST /rest/v1/rpc/search_patients": 1
-          },
-          "shortestMs": 308,
-          "marks": {
-            "gone": 4.5,
-            "option": 541.7
+            "option": 549.9
           },
           "rsc": 0,
           "serverByPath": {
@@ -4120,16 +3957,17 @@
         }
       },
       "ms": {
-        "median": 541.7,
-        "max": 553.3
+        "median": 539.9,
+        "max": 549.9
       },
       "targetMs": 700,
       "verdict": "within target",
       "ceiling": {
         "maxCalls": 2,
-        "maxDepth": 2,
-        "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#type.R.patient-today",
-        "reason": "+1 call, +1 depth: the per-user search limit (rate_limit_hit, 73e9d8e9, V2-12A 12A-02) is counted before search_patients runs; a security control, kept in sequence so a refused caller never reads patients."
+        "maxDepth": 1,
+        "maxWaitedCalls": 2,
+        "maxWaitedDepth": 1,
+        "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#type.R.patient-today"
       }
     }
   ]
