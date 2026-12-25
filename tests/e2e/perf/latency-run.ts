@@ -17,6 +17,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { expect } from "../fixtures";
 import { ROOT } from "../support/app-env";
 import { countKongCalls } from "../support/kong-calls";
+import { readRunData } from "../support/run-data";
 import { callIntervals, depthOf, setSupabaseLatency, clearSupabaseLatency, resetLatencyRecords, waitForQuiet } from "../support/latency";
 import { budgetRow, ceilingOf, type BudgetRow } from "./latency-budgets";
 
@@ -354,6 +355,15 @@ export function writeReport(): void {
     const mine = new Set(results.map((r) => r.id));
     merged = [...prior.rows.filter((r) => !mine.has(r.id)), ...results];
   }
+  // A failed row ends the worker, and the next one starts with no results: the rows this run has already reported stay in the report, so a red lane
+  // still shows every row it measured.
+  const file = path.join(OUT_DIR, "summary.json");
+  const runTag = readRunData().runTag;
+  if (fs.existsSync(file)) {
+    const prior = JSON.parse(fs.readFileSync(file, "utf8")) as { runTag?: string; rows: RowResult[] };
+    const mine = new Set(merged.map((r) => r.id));
+    if (prior.runTag === runTag) merged = [...prior.rows.filter((r) => !mine.has(r.id)), ...merged];
+  }
   const ordered = merged.sort((a, b) => a.id.localeCompare(b.id));
   const header = [
     `| Row | Budget | Calls (median / max) | Depth (median / max) | ms (median / max) | Target ms | Verdict | Skeleton ms | RSC | Owner | Server calls by path (last sample) |`,
@@ -385,8 +395,8 @@ export function writeReport(): void {
   ].join("\n");
   fs.writeFileSync(path.join(OUT_DIR, "summary.md"), md);
   fs.writeFileSync(
-    path.join(OUT_DIR, "summary.json"),
-    `${JSON.stringify({ latencyMs: LATENCY_MS, samples: SAMPLES, note: "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls", rows: ordered }, null, 2)}\n`,
+    file,
+    `${JSON.stringify({ runTag, latencyMs: LATENCY_MS, samples: SAMPLES, note: "Realtime socket upgrades are not delayed and are counted apart (realtime), not in calls", rows: ordered }, null, 2)}\n`,
   );
   console.log(`\n${md}`);
   const stepSummary = process.env.GITHUB_STEP_SUMMARY;

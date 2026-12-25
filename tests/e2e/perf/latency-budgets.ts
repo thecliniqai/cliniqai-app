@@ -27,6 +27,8 @@ export type BudgetKind =
 export interface CeilingSource {
   maxCalls: number;
   maxDepth: number;
+  /** Why a ceiling rose above its baseline (set by `latency-ceilings.mjs --raise`; the PO approves each one). */
+  reason?: string;
   /** Where the numbers come from: the baseline summary's entry (`summary.json` path#row id). Never typed. */
   source: string;
 }

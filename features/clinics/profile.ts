@@ -7,6 +7,7 @@ import { requirePermission } from "@/lib/permissions/guards";
 import { recordAudit } from "@/lib/audit/audit";
 import { Tenant } from "@/lib/db/types";
 
+import { readClinicRow } from "./clinic-row";
 import { DEFAULT_SPECIALTY, SPECIALTY_COMING_SOON_MESSAGE, SPECIALTY_NOT_AVAILABLE, normaliseEnabled } from "./specialties";
 import { clinicSpecialtiesSchema } from "@/features/settings/schema";
 import { errorTag, log } from "@/lib/log";
@@ -64,8 +65,8 @@ export async function getClinicProfileWithMembership(): Promise<{
 
   // V2-09e 09E-06 (R-9): the clinic row and the caller's own membership are independent: one round trip.
   const [{ data: tenant }, { data: member }, enabled] = await Promise.all([
-    // The clinic's versions ride on the same statement (an embed; no call of their own).
-    supabase.from("tenants").select("*, clinic_versions(domain, version)").eq("id", session.tenantId).single(),
+    // The clinic's versions ride on the same statement (an embed; no call of their own); the page's other cards share the read.
+    readClinicRow(session.tenantId),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (supabase.from("memberships") as any).select("*").eq("tenant_id", session.tenantId).eq("user_id", session.userId).maybeSingle(),
     // CLQ-18: platform-wide, no tenant data; independent of the two reads above.
