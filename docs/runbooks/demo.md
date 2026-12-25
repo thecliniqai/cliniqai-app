@@ -199,10 +199,23 @@ scheduled Nightly, or Actions → CI → Run workflow → `main`.
 4. Run workflow again with task `reset` and the commit in **confirm**, or wait for the 06:00 reset, so the data matches the new schema.
 5. Sign in as one login per clinic and look at Today, a patient's history and the billing register.
 
-`reset` deletes and rebuilds the clinics with the code of the release **demo is running**, not the newest `main`
-(`scripts/demo/use-release.mjs`), and only when `/api/ready` says demo's schema is current. The `confirm` value is still the
-commit the plan prints (the newest `main`). `reference-data` and `seed-first-run` use the newest code, so they refuse
-unless the plan lists 0 pending migrations.
+`reset`, `seed-first-run` and the daily reset build the clinics with the code of the release **demo is running**, not the
+newest `main` (`scripts/demo/use-release.mjs`), and only when `/api/ready` says demo's schema is current. They also stop
+when demo's database is **newer** than that release: after `migrate`, promote the build first, then reset. The `confirm`
+value is still the commit the plan prints (the newest `main`). `reference-data` uses the newest code, so it refuses unless
+the plan lists 0 pending migrations.
+
+**A reset that failed half-way.** Start a new run with task `reset`. If it says that demo holds no demo clinic, the old
+clinics were already deleted: start task `seed-first-run` instead (it also removes demo logins the reset left behind).
+Neither needs a migration first.
+
+**Never re-run a write job; start a new run.** "Re-run jobs" repeats the old run: its old commit, its old workflow file and
+the plan it read then. Do not use it for `migrate`, `seed-first-run`, `reset` or `reference-data`, not even after a
+failure half-way. Start again with task `plan`.
+
+**Before the repository goes private: delete the existing Demo and Production workflow runs** (Actions → Demo, then Production →
+the run's `…` menu → Delete workflow run). Re-running an old run uses the old file without the new checks, and nobody has to
+approve it any more. The Environments stay as they are.
 
 If a release needs a new demo setting, add it to §4 in the same change.
 
@@ -232,7 +245,8 @@ If a release needs a new demo setting, add it to §4 in the same change.
    `first_run`.
 5. Vault and hooks as for production (`docs/runbooks/production-setup.md` §4 steps 1-3, with the demo origin and
    `--print demo`); task `reference-data` (with `confirm`).
-6. Task `seed-first-run` (with `confirm`), check §5 step 5, then set the repository variable `DEMO_RESET_ENABLED` = `true`.
+6. Promote the build in Vercel first (`https://demo.<domain>/api/ready` must answer `ready`), then task `seed-first-run`
+   (with `confirm`), check §5 step 5, then set the repository variable `DEMO_RESET_ENABLED` = `true`.
    For the password manager, write the same logins on a trusted machine without touching any database:
    `DEMO_PASSWORD_SECRET=<the secret> npx tsx scripts/seed-demo.ts --credentials-only --demo-project-ref=<ref>`.
    Share the logins with marketing through the password manager only.
@@ -243,7 +257,7 @@ If a release needs a new demo setting, add it to §4 in the same change.
 `DEMO_RESET_ENABLED` is `true`. The job checks out `main` and then **the commit demo is running** (`release` in the demo's
 `/api/health`, which must be a commit of `main`): `main` moves with every merge, and a reset with code newer than demo's
 schema could delete the clinics and fail to rebuild them. Without `DEMO_ORIGIN`, a valid release and a current schema
-(`/api/ready`) it stops before the reset. It needs no `confirm` and no green run: it repeats code demo already runs. The daily writes also keep
+(`/api/ready`), or with a database newer than that release, it stops before the reset. It needs no `confirm` and no green run: it repeats code demo already runs. The daily writes also keep
 the free project from pausing, on top of the per-minute `jobs-kick` pg_cron call.
 
 After each reset `scripts/demo/quota-check.mjs` reads the database size with the read-only role and fails the run at

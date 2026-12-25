@@ -333,8 +333,14 @@ is done, every PR into `feature/v2` runs all CI lanes (CI also compares with `ma
 the default branch to `feature/v2`; the code still allows both.
 Once a migration has merged into `main` only, do not go back: the `feature/v2` build is older than the schema.
 
+**Before the repository goes private:** delete the existing Demo and Production workflow runs (Actions → Demo, then
+Production → each run's `…` menu → Delete workflow run). Re-running an old run uses the old file without the new checks,
+and no reviewer stops it any more. For the same reason never re-run a write job (migrate, seed, reset, reference data):
+start a new run.
+
 **When the repository goes private:** open every Environment again right away and check that its deployment branches are
-still the ones of step 2 (production and demo: `main` only). Required reviewers disappear; that is expected (§5).
+still the ones of step 2 (production and demo: `main` only). Required reviewers disappear; that is expected (§5):
+the paid AI eval (`ai-eval.yml`) then relies on its typed word `live-eval`.
 
 **Deleting `feature/v2`:** disable the ruleset `feature-v2-ci` and take
 `feature/v2` out of `v2rules` (both block the deletion), check the count of step 1 again, then delete the branch. A small

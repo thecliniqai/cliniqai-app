@@ -5,13 +5,14 @@
 #   plan            (default) read only: the commit, the pending migrations and the exact value to type into `confirm`;
 #   migrate         plan -> migrations applied -> wait until the PO has promoted the build of this commit and /api/ready
 #                   reports the schema current;
-#   seed-first-run  the first seed of the new demo database (three synthetic clinics; refused once demo clinics exist);
+#   seed-first-run  seed a demo database without demo clinics (three synthetic clinics; refused once demo clinics exist);
 #   reset           rebuild the demo clinics for today, on demand, with the code of the release demo runs
 #                   (scripts/demo/use-release.mjs), then the size check;
 #   reference-data  load the medicine catalogue and OPD diagnoses.
 # Every task but plan needs the typed commit SHA (`confirm`) and a green FULL run of that commit
-# (scripts/release/green-run.mjs); seed-first-run and reference-data also need 0 pending migrations. These checks are in
-# the workflow because required reviewers do not exist on a private repository of a GitHub Team organisation.
+# (scripts/release/green-run.mjs); reference-data also needs 0 pending migrations. The three tasks that build clinics run
+# the release demo is on and stop when its database is newer than that release. These checks are in the workflow
+# because required reviewers do not exist on a private repository of a GitHub Team organisation.
 # Every day at 06:00 IST the schedule resets the demo without a reviewer in Environment `demo-reset`. Schedules run on
 # the default branch (feature/v2, then main), so that job checks out `main` and then the commit demo is running (its
 # /api/health `release`): every merge lands on main, and code newer than demo's schema must not rebuild demo. It runs only while the repository variable DEMO_RESET_ENABLED is `true` (set it
@@ -184,10 +185,10 @@ jobs:
           if [ "$FIRST_RUN" = "true" ]; then echo "first run: release wait skipped; promote the build, then check /api/ready by hand"; exit 0; fi
           node scripts/staging/wait-for-release.mjs "$DEMO_ORIGIN" "$RELEASE_SHA" --timeout-ms 3600000
 
-  # The first seed of the empty demo database, then the size check. Needs a schema with nothing pending.
+  # Seeds a demo database without demo clinics (the first time, or after a reset that failed half-way), then the size
+  # check. Like the resets it runs the release demo is on, so a repair never has to migrate demo first.
   seed-first-run:
     name: seed-first-run
-    needs: plan
     if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'seed-first-run' }}
     runs-on: ubuntu-24.04
     # The full seed bills ~6,000 history visits on the smallest compute: about an hour (30 min cut run 50838783616).
@@ -205,13 +206,10 @@ jobs:
         env:
           CONFIRM: ${{ inputs.confirm }}
         run: '[ "$CONFIRM" = "$GITHUB_SHA" ] || { echo "refused: type the full commit SHA the plan printed into confirm; if main moved on, plan again" >&2; exit 1; }'
-      - name: The schema is current (0 pending migrations)
-        env:
-          PENDING: ${{ needs.plan.outputs.pending }}
-        run: '[ "$PENDING" = "0" ] || { echo "refused: the plan lists pending migrations; run task migrate first" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -219,6 +217,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/green-run.mjs
+      - name: Use the release demo is running
+        env:
+          DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}
+        run: node scripts/demo/use-release.mjs
+      # The release's own files against demo's history: a database newer than the release stops here, before any deletion.
+      - name: Demo's database is not newer than its release
+        env:
+          DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL_RO }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: |
+          node scripts/staging/target-guard.mjs --env demo --var DEMO_DB_URL_RO --mask
+          node scripts/staging/migration-plan.mjs --env demo
       - name: npm ci (no install scripts)
         run: npm ci --ignore-scripts
       # The credentials file is written on the runner only (~/.clinicos-demo) and discarded with it; nothing is uploaded.
@@ -280,6 +292,16 @@ jobs:
         env:
           DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}
         run: node scripts/demo/use-release.mjs
+      # The release's own files against demo's history: a database newer than the release stops here, before any deletion.
+      - name: Demo's database is not newer than its release
+        env:
+          DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL_RO }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: |
+          node scripts/staging/target-guard.mjs --env demo --var DEMO_DB_URL_RO --mask
+          node scripts/staging/migration-plan.mjs --env demo
       - name: npm ci (no install scripts)
         run: npm ci --ignore-scripts
       # The credentials file is written on the runner only (~/.clinicos-demo) and discarded with it; nothing is uploaded.
@@ -375,6 +397,16 @@ jobs:
         env:
           DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}
         run: node scripts/demo/use-release.mjs
+      # The release's own files against demo's history: a database newer than the release stops here, before any deletion.
+      - name: Demo's database is not newer than its release
+        env:
+          DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL_RO }}
+          SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
+          SUPABASE_PROJECT_REF_STAGING: ${{ vars.SUPABASE_PROJECT_REF_STAGING }}
+          SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
+        run: |
+          node scripts/staging/target-guard.mjs --env demo --var DEMO_DB_URL_RO --mask
+          node scripts/staging/migration-plan.mjs --env demo
       - name: npm ci (no install scripts)
         run: npm ci --ignore-scripts
       - name: Demo clinics (reset for today)

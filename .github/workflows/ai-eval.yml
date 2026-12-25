@@ -7,12 +7,18 @@
 #     asserts the host).
 #   - Output: artifact `ai-l3-report` (metrics, case ids and failure classes only; never the model's text). The job fails under the AI §7
 #     thresholds. An isolated reviewer checks the report before the PO switches the scribe on (release rule).
+#   - The typed word `live-eval` is required: on a private repository of a GitHub Team organisation the Environment has no reviewer.
 # Same rules as the other privileged workflows (scripts/ci/workflow-policy.mjs): SHA-pinned actions, read-only token, secrets only in the step
 # that needs them, `npm ci --ignore-scripts`, no cache, checkout without persisted credentials.
 name: AI L3 eval
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: "This makes real, paid AI calls (synthetic cases only). Type live-eval to start."
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -32,6 +38,10 @@ jobs:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (the policy's exact-ref rule for Environment jobs).
       - name: Exact ref check (main or feature/v2, case-sensitive)
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref" >&2; exit 1; }'
+      - name: Typed confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$CONFIRM" = "live-eval" ] || { echo "refused: type live-eval into confirm" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

@@ -49,6 +49,14 @@ old build until you promote the new one, after the migration (§3). Migrations f
    On the first run (`first_run` ticked) the job skips the wait: the domain may still point at the old v1 project
    until `production-setup.md` §4 step 7.
 
+**Never re-run a write job; start a new run.** "Re-run jobs" repeats the old run: its old commit, its old workflow file and
+the plan it read then. Do not use it for `migrate` or `reference-data`, not even after a
+failure half-way. Start again with task `plan`.
+
+**Before the repository goes private: delete the existing Production and Demo workflow runs** (Actions → Production, then Demo →
+the run's `…` menu → Delete workflow run). Re-running an old run uses the old file without the new checks, and nobody has to
+approve it any more. The Environments stay as they are.
+
 ## 4. The first run (empty project)
 
 The read-only role does not exist on a new project, so the first run is different:
@@ -115,7 +123,8 @@ proved fresh before the migration).
   repository, GitHub Team has no required reviewers.
 - Environment `production`: deployment branch `main` only (and required reviewer you, while the repository is public).
   `production-readonly`: branch `main` only, read-only credential only (`_RO`).
-- Runs wait in a queue (`queue: max`): a later run never drops a waiting migration.
+- Runs wait in a queue (`queue: max`, group `production`): a later run never drops a waiting migration.
+- The policy check accepts only the exact plan, first-run, backup and migration steps, and refuses `--include-all`.
 - Every job starts with a case-sensitive `main` check and requires a manual dispatch; the policy check
   (`scripts/ci/workflow-policy.mjs`) refuses a production job from feature/v2, a staging or demo secret in a production
   job, a production secret anywhere else, a checkout of another ref, a PR trigger, a `write` token, a cache, or install

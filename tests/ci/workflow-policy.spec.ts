@@ -69,8 +69,11 @@ describe("workflow policy on regressions of the real staging workflows", () => {
     const text = original.replace(/(\n  migrate:[\s\S]*?)\n    environment: staging\n/, "$1\n");
     expect(text).not.toBe(original);
     const found = checkWorkflow(".github/workflows/staging.yml", text);
-    expect(found.length).toBeGreaterThanOrEqual(3);
-    for (const f of found) {
+    // Without an Environment there is no accepted form of its two migration steps either.
+    const secrets = found.filter((f) => f.rule !== "migration-command");
+    expect(found.length - secrets.length).toBe(2);
+    expect(secrets.length).toBeGreaterThanOrEqual(3);
+    for (const f of secrets) {
       expect(f.rule).toBe("staging-secret-needs-environment");
       expect(f.message).toContain("job `migrate` uses secrets.STAGING_DB_URL");
     }
@@ -292,8 +295,8 @@ describe("workflow policy: plan before migrate and password-free CLI URLs (04-00
 
   it("a staging run: that prints the database URL with its password fails (L-7)", () => {
     const found = after((t) => t.replace("--print-db-url --no-password)", "--print-db-url)"));
-    expect(found.map((f) => f.rule)).toEqual(["staging-db-url-no-password"]);
-    expect(found[0].message).toContain("without `--no-password`");
+    expect(found.map((f) => f.rule).sort()).toEqual(["migration-command", "staging-db-url-no-password"]);
+    expect(found.find((f) => f.rule === "staging-db-url-no-password")?.message).toContain("without `--no-password`");
   });
 
   it("the same command in drift.yml (a staging workflow) fails too; outside staging workflows the rule does not apply", () => {
@@ -332,8 +335,8 @@ describe("workflow policy: the read-only ops report (04-06)", () => {
 
   it("the job moved to the reviewed staging Environment (write credentials) -> ops-report-read-only", () => {
     const found = after((t) => t.replace("    environment: staging-readonly\n", "    environment: staging\n"));
-    // The reviewed Environment also needs the default-branch condition the report does not have.
-    expect(found.map((f) => f.rule).sort()).toEqual(["ops-report-read-only", "staging-active-branch"]);
+    // The reviewed Environment also needs the default-branch condition and the staging queue the report does not have.
+    expect(found.map((f) => f.rule).sort()).toEqual(["environment-concurrency", "ops-report-read-only", "staging-active-branch"]);
     expect(found.find((f) => f.rule === "ops-report-read-only")?.message).toContain("must run in Environment `staging-readonly`");
   });
 
@@ -420,7 +423,7 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
     expect(ruleSet(".github/workflows/backup.yml", env("Staging-Backup"))).toEqual(["environment-known"]);
     expect(ruleSet(".github/workflows/backup.yml", env("prod"))).toEqual(["environment-known"]);
     // C4: `production` exists now, but backup.yml (staging secrets, a schedule) cannot use it.
-    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["environment-family", "main-dispatch-only", "main-exact-ref-step", "main-only", "release-confirm", "release-green-run"]);
+    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["environment-concurrency", "environment-family", "main-dispatch-only", "main-exact-ref-step", "main-only", "release-confirm", "release-green-run"]);
     const mapping = backup.replace("    environment: staging-backup\n", "    environment:\n      name: ${{ inputs.env }}\n");
     expect(ruleSet(".github/workflows/backup.yml", mapping)).toEqual(["environment-literal"]);
     // A mixed-case `staging-backup` in another file is caught by the scope rule too (names compared lower-cased).
@@ -856,9 +859,9 @@ describe("workflow policy: production and demo from main (environments plan C4)"
 
   it("a write credential in production-readonly or demo-readonly is refused", () => {
     const text = once(prod, "PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL_RO }}", "PRODUCTION_DB_URL_RO: ${{ secrets.PRODUCTION_DB_URL }}");
-    expect(rulesOf(P, text)).toEqual(["staging-readonly-secrets-ro"]);
+    expect(rulesOf(P, text)).toEqual(["release-plan-step", "staging-readonly-secrets-ro"]);
     const demoText = demo.replace(/(\n  plan:[\s\S]*?)secrets\.DEMO_DB_URL_RO/, "$1secrets.DEMO_SECRET_KEY");
-    expect(rulesOf(D, demoText)).toEqual(["staging-readonly-secrets-ro"]);
+    expect(rulesOf(D, demoText)).toEqual(["release-plan-step", "staging-readonly-secrets-ro"]);
   });
 
   it("secrets stay in their family: no staging or demo secret in production, no production secret anywhere else", () => {
@@ -893,7 +896,7 @@ describe("workflow policy: production and demo from main (environments plan C4)"
     expect(rulesOf(D, dispatched)).toEqual(["demo-reset-scope"]);
     const writer = demo.replace(/(\n  scheduled-reset:[\s\S]*?)DEMO_DB_URL_RO: \$\{\{ secrets\.DEMO_DB_URL_RO \}\}/, "$1DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL }}");
     expect(writer).not.toBe(demo);
-    expect(rulesOf(D, writer)).toEqual(["demo-reset-scope"]);
+    expect(rulesOf(D, writer)).toEqual(["demo-release-code", "demo-reset-scope"]);
     // The reset runs on the default branch, whichever of the two it is: another form is refused.
     const otherBranch = once(demo, `${STAGING_REFS} && github.event_name == 'schedule'`, "github.ref == 'refs/heads/v2/x' && github.event_name == 'schedule'");
     expect(rulesOf(D, otherBranch)).toEqual(["staging-branch-only"]);
@@ -925,7 +928,7 @@ describe("workflow policy: production and demo from main (environments plan C4)"
 
   it("L2: defaults, GITHUB_* env and status-function steps with scripts are refused in Environment jobs", () => {
     expect(rulesOf(P, once(prod, "    environment: production\n", "    environment: production\n    defaults:\n      run:\n        shell: bash\n"))).toEqual(["environment-job-hardening"]);
-    expect(rulesOf(P, once(prod, "          FIRST_RUN: ${{ inputs.first_run }}\n", "          FIRST_RUN: ${{ inputs.first_run }}\n          GITHUB_REF: refs/heads/main\n"))).toEqual(["environment-job-hardening"]);
+    expect(rulesOf(P, once(prod, "          FIRST_RUN: ${{ inputs.first_run }}\n", "          FIRST_RUN: ${{ inputs.first_run }}\n          GITHUB_REF: refs/heads/main\n"))).toEqual(["environment-job-hardening", "release-plan-step"]);
     expect(rulesOf(D, once(demo, RESET_STEP, "      - name: after\n        if: ${{ always() }}\n        run: echo hi\n" + RESET_STEP))).toEqual(["environment-job-hardening"]);
   });
 
@@ -1072,8 +1075,8 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
     expect(ruleSet("production.yml", inJob(prod, "migrate", forced))).toEqual(["production-backup-gate"]);
   });
 
-  it("reference data and the first demo seed need the plan and 0 pending migrations", () => {
-    for (const [name, text, job] of [["production.yml", prod, "reference-data"], ["demo.yml", demo, "reference-data"], ["demo.yml", demo, "seed-first-run"]] as const) {
+  it("reference data needs the plan and 0 pending migrations", () => {
+    for (const [name, text, job] of [["production.yml", prod, "reference-data"], ["demo.yml", demo, "reference-data"]] as const) {
       expect(ruleSet(name, inJob(text, job, cut(PENDING))), job).toEqual(["release-schema-current"]);
       expect(ruleSet(name, inJob(text, job, (t) => t.replace("    needs: plan\n", ""))), job).toEqual(["release-schema-current"]);
       expect(ruleSet(name, inJob(text, job, (t) => t.replace("${{ needs.plan.outputs.pending }}", '"0"'))), job).toEqual(["release-schema-current"]);
@@ -1083,15 +1086,129 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
     expect(["0", "", "1", "216"].map(ok)).toEqual([0, 1, 1, 1]);
   });
 
-  it("both demo resets run the release demo is on: the step cannot go, come late, or be undone by another checkout", () => {
-    for (const job of ["reset", "scheduled-reset"]) {
+  it("the first seed and both demo resets run the release demo is on: the step cannot go, come late, or be undone by another checkout", () => {
+    for (const job of ["seed-first-run", "reset", "scheduled-reset"]) {
       expect(ruleSet("demo.yml", inJob(demo, job, cut(RELEASE))), job).toEqual(["demo-release-code"]);
       expect(ruleSet("demo.yml", inJob(demo, job, last(RELEASE))), job).toEqual(["demo-release-code"]);
       expect(ruleSet("demo.yml", inJob(demo, job, (t) => t.replace("run: npm ci --ignore-scripts", "run: git checkout main && npm ci --ignore-scripts"))), job).toEqual(["demo-release-code"]);
       expect(ruleSet("demo.yml", inJob(demo, job, (t) => t.replace("DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}", "DEMO_ORIGIN: https://staging.example.test"))), job).toEqual(["demo-release-code"]);
     }
-    // The task chosen by a variable is not a first seed: it needs the release step too.
-    expect(ruleSet("demo.yml", inJob(demo, "seed-first-run", (t) => t.replace("seed-demo.ts --first-run", 'seed-demo.ts "$MODE"')))).toEqual(["demo-release-code"]);
+  });
+
+  /** Hardening after PR #111 (its re-review). */
+  const PUSH_LINE = 'npx supabase db push --db-url "$DB_URL" --yes';
+  const addStep = (run: string) => (t: string) => t.replace("      - name: npm ci (no install scripts", `      - name: extra\n        run: |\n          ${run}\n      - name: npm ci (no install scripts`);
+
+  it("a job that builds demo clinics under another name still needs the release step", () => {
+    for (const run of ["npm run seed:demo -- --reset", 'npx tsx scripts/seed-demo "$MODE"', "npm run 'seed:demo'"]) {
+      const text = inJob(demo, "reset", (t) => cut(RELEASE)(t).replace(/run: npx tsx scripts\/seed-demo\.ts [^\n]+/, `run: ${run}`));
+      expect(ruleSet("demo.yml", text), run).toEqual(["demo-release-code"]);
+    }
+  });
+
+  it("after the release step, that release's own plan runs on demo's history before the seed", () => {
+    const plan = "node scripts/staging/migration-plan.mjs --env demo\n";
+    for (const job of ["seed-first-run", "reset", "scheduled-reset"]) {
+      expect(ruleSet("demo.yml", inJob(demo, job, cut(plan))), `${job} without`).toEqual(["demo-release-code"]);
+      expect(ruleSet("demo.yml", inJob(demo, job, last(plan))), `${job} late`).toEqual(["demo-release-code"]);
+      expect(ruleSet("demo.yml", inJob(demo, job, (t) => t.replace(plan, `${plan.trimEnd()} || true\n`))), `${job} ignored`).toEqual(["demo-release-code"]);
+      // Before the release is checked out it would read the files of main.
+      const early = (t: string) => t.replace(step(t, plan), "").replace(step(t, RELEASE), step(t, plan) + step(t, RELEASE));
+      expect(ruleSet("demo.yml", inJob(demo, job, early)), `${job} early`).toEqual(["demo-release-code"]);
+    }
+  });
+
+  it("the plan is the exact migration-plan.mjs step and its count is never written by hand", () => {
+    for (const [name, text, env] of [["production.yml", prod, "production"], ["demo.yml", demo, "demo"]] as const) {
+      const run = `            node scripts/staging/migration-plan.mjs --env ${env}\n`;
+      const edits: [string, (t: string) => string][] = [
+        ["an ignored failure", (t) => t.replace(run, run.replace("\n", " || true\n"))],
+        ["always a first run", (t) => t.replace('if [ "$FIRST_RUN" = "true" ]', "if true")],
+        ["a fixed first_run", (t) => t.replace("FIRST_RUN: ${{ inputs.first_run }}", 'FIRST_RUN: "true"')],
+        ["another plan", (t) => t.replace(run, run.replace(`--env ${env}`, "--env staging"))],
+        ["an echoed count", (t) => t.replace(run, '            echo "pending=0" >> "$GITHUB_OUTPUT"\n')],
+        ["an extra step that writes the count", (t) => t.replace("      - name: Pending migrations", '      - name: x\n        run: echo "pending=0" >> "$GITHUB_OUTPUT"\n      - name: Pending migrations')],
+        ["a replaced node", (t) => t.replace("      - name: Pending migrations", '      - name: x\n        run: echo "$PWD/fake" >> "$GITHUB_PATH"\n      - name: Pending migrations')],
+        ["continue-on-error on the step", (t) => t.replace("        id: plan\n", "        id: plan\n        continue-on-error: true\n")],
+        ["a fixed output", (t) => t.replace("pending: ${{ steps.plan.outputs.pending }}", 'pending: "0"')],
+        ["another step's output", (t) => t.replace("steps.plan.outputs", "steps.other.outputs")],
+        ["an output with a fallback", (t) => t.replace("outputs.pending }}", "outputs.pending || '0' }}")],
+      ];
+      for (const [label, edit] of edits) expect(ruleSet(name, inJob(text, "plan", edit)), `${name}: ${label}`).toEqual(["release-plan-step"]);
+    }
+    expect(ruleSet("staging.yml", inJob(staging, "plan", (t) => t.replace("run: node scripts/staging/migration-plan.mjs", "run: node scripts/staging/migration-plan.mjs || true")))).toEqual(["release-plan-step"]);
+  });
+
+  it("a first run is refused on a database that is not empty: the check stands before the migration", () => {
+    for (const [name, text, env] of [["production.yml", prod, "production"], ["demo.yml", demo, "demo"]] as const) {
+      const expectEmpty = `migration-plan.mjs --env ${env} --expect-empty`;
+      for (const edit of [cut(expectEmpty), last(expectEmpty), (t: string) => t.replace(`${expectEmpty} --var`, `${expectEmpty} || true; echo --var`)]) {
+        expect(ruleSet(name, inJob(text, "migrate", edit)), name).toEqual(["first-run-empty-database"]);
+      }
+    }
+  });
+
+  it("each environment has one literal queue, and no job a second one", () => {
+    for (const [name, text, group] of [["production.yml", prod, "  group: production\n"], ["demo.yml", demo, "  group: demo\n"], ["staging.yml", staging, /  group: \$\{\{ .*\n/]] as const) {
+      for (const other of ["  group: other\n", "  group: ${{ github.run_id }}\n", "  group: staging\n"]) {
+        const edited = text.replace(group, other);
+        expect(edited).not.toBe(text);
+        expect(ruleSet(name, edited), `${name} ${other}`).toEqual(["environment-concurrency"]);
+      }
+      const own = inJob(text, "migrate", (t) => t.replace("    runs-on:", "    concurrency:\n      group: x\n      cancel-in-progress: false\n    runs-on:"));
+      expect(ruleSet(name, own), `${name} job level`).toEqual(["environment-concurrency"]);
+    }
+    // The same Environment used from another file waits in the same queue.
+    expect(rules(".github/workflows/hotfix.yml", prod.replace("  group: production\n", "  group: hotfix\n"))).toContain("environment-concurrency");
+  });
+
+  it("every way to apply migrations counts as one, and only the target guard's exact step is accepted", () => {
+    const forms = [
+      "npx supabase migration up --db-url x",
+      "npx supabase migration --workdir . up",
+      "npx supabase db --workdir . push --yes",
+      "npx supabase db --debug push",
+      'npx supabase "db" --profile=x \\\n            push',
+    ];
+    for (const run of forms) {
+      // In a job without the plan, both rules; in ci.yml too.
+      expect(ruleSet("staging.yml", inJob(staging, "seed", addStep(run))), run).toEqual(["migration-command", "staging-plan-before-migrate"]);
+      expect(ruleSet("staging.yml", inJob(staging, "migrate", addStep(run))), run).toEqual(["migration-command"]);
+      const ci = workflow("ci.yml");
+      expect(ruleSet("ci.yml", ci.replace("run: node scripts/ci/assert-no-env-files.mjs", `run: |\n          ${run}`)), run).toContain("migration-command");
+    }
+    for (const [name, text] of [["production.yml", prod], ["demo.yml", demo], ["staging.yml", staging]] as const) {
+      const weak: [string, (t: string) => string][] = [
+        ["--include-all", (t) => t.replace(PUSH_LINE, `${PUSH_LINE} --include-all`)],
+        ["the raw secret as the URL", (t) => t.replace(PUSH_LINE, PUSH_LINE.replace("$DB_URL", `$${name.split(".")[0].toUpperCase()}_DB_URL`))],
+        ["a URL that did not come from the guard", (t) => t.replaceAll(/DB_URL="\$\(node [^\n]+--print-db-url --no-password\)"/g, 'DB_URL="$OTHER"')],
+        ["the linked project", (t) => t.replace(PUSH_LINE, "npx supabase db push --linked --yes")],
+        ["no TLS", (t) => t.replaceAll("PGSSLMODE: require", "PGSSLMODE: disable")],
+      ];
+      for (const [label, edit] of weak) expect(ruleSet(name, inJob(text, "migrate", edit)), `${name}: ${label}`).toEqual(["migration-command"]);
+    }
+    // --include-all alone, in a variable, in any workflow.
+    const nightly = workflow("nightly.yml");
+    const text = nightly.replace('          case "$LANE" in\n', '          FLAGS="--include-all"\n          case "$LANE" in\n');
+    expect(text).not.toBe(nightly);
+    expect(ruleSet("nightly.yml", text)).toEqual(["migration-command"]);
+  });
+
+  it("the scheduled reset keeps the PO's switch", () => {
+    for (const [from, to] of [[" && vars.DEMO_RESET_ENABLED == 'true'", ""], ["DEMO_RESET_ENABLED == 'true'", "DEMO_RESET_ENABLED != 'false'"]]) {
+      expect(ruleSet("demo.yml", inJob(demo, "scheduled-reset", (t) => t.replace(from, to)))).toEqual(["demo-reset-scope"]);
+    }
+  });
+
+  it("the paid live eval asks for the typed word before it reads a key", () => {
+    const evalYml = workflow("ai-eval.yml");
+    const guard = '[ "$CONFIRM" = "live-eval" ]';
+    for (const edit of [cut(guard), last(guard), (t: string) => t.replace(`${guard} ||`, `${guard} || true ||`)]) {
+      expect(ruleSet("ai-eval.yml", inJob(evalYml, "eval", edit))).toEqual(["release-confirm"]);
+    }
+    const line = /run: '(\[ "\$CONFIRM" = "live-eval" \][^\n]+)'\n/.exec(evalYml)![1];
+    const ok = (confirm: string) => spawnSync("bash", ["-e", "-c", line], { encoding: "utf8", env: { PATH: process.env.PATH, CONFIRM: confirm, NODE_ENV: "test" } }).status;
+    expect(["live-eval", "", "Live-Eval", "yes"].map(ok)).toEqual([0, 1, 1, 1]);
   });
 
   it("`actions: write` is refused everywhere, at the top or in a job", () => {
@@ -1125,7 +1242,7 @@ describe("workflow policy: the gates of a hand-started write (PR #111 review)", 
     // Written across lines or with quotes, in a job that has another name and duty.
     for (const run of ["npx supabase db \\\n            push --db-url x", 'npx supabase "db" "push"']) {
       const hidden = inJob(staging, "seed", (t) => t.replace("run: npm ci --ignore-scripts\n", `run: |\n            npm ci --ignore-scripts\n            ${run}\n`));
-      expect(ruleSet("staging.yml", hidden), run).toEqual(["staging-plan-before-migrate"]);
+      expect(ruleSet("staging.yml", hidden), run).toEqual(["migration-command", "staging-plan-before-migrate"]);
     }
   });
 
