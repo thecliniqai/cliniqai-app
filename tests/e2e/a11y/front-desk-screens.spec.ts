@@ -10,7 +10,7 @@
  *   - the detail of a visit opens in a drawer on a phone and in the pane on a tablet, with `?visit=` in the URL.
  * Runs on desktop-chrome only (a11y specs own their viewport). Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { storageStatePath } from "../support/run-data";

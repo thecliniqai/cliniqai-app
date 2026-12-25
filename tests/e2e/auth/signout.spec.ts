@@ -16,7 +16,7 @@
  *
  * Tokens are compared, never printed.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { BrowserContext, Cookie, Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "../fixtures";

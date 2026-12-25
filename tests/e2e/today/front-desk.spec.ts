@@ -14,7 +14,7 @@
  *   360, 768 and 1280 px (and each phone's own viewport): the actions go under the name on a phone, "₹500 due" stays one line.
  * Synthetic data only; tenant A is shared, so every row is found by its own unique name.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";

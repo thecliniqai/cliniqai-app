@@ -8,7 +8,7 @@
  * run's other specs never share the bucket). Desktop only: nothing here depends on the device.
  */
 import { randomBytes } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import { expect, test } from "../fixtures";
 import { E2E_BASE_URL } from "../support/app-env";
 import { uniqueSyntheticIp } from "../../helpers/rate-limit";

@@ -7,7 +7,7 @@
  *
  * Runs on the desktop-chrome project only (the spec sets its own viewport); see playwright.config.ts.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { clearPassword, freshMember, mailCount, newestCode } from "../support/password-journeys";

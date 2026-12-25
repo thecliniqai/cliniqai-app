@@ -4,7 +4,7 @@
  * public page keeps (`no-store`, no `Set-Cookie`). Seeds use the service role; the run's teardown removes the clinics. Tokens are never
  * attached or logged.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { expect } from "../fixtures";

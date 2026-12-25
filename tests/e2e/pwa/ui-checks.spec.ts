@@ -7,7 +7,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, test, waitForServiceWorker } from "./fixtures";
 import { storageStatePath } from "../support/run-data";

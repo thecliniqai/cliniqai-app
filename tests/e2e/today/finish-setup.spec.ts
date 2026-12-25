@@ -5,7 +5,7 @@
  * hydration; the role gate of the read itself is in tests/onboarding/setup-checklist-db.spec.ts). axe on the card.
  * Synthetic clinics and users only. 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";

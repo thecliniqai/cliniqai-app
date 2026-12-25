@@ -7,7 +7,7 @@
  * - axe (0 serious or critical) on the card at 360, 820 and 1280 px, no horizontal scroll at 360 px.
  * Desktop-chrome only (one clinic setting; the device does not matter). The clinic's messaging row is put back afterwards.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { readRunData, storageStatePath } from "../support/run-data";

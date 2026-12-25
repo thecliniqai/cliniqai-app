@@ -4,7 +4,7 @@
  * SQL actor rule, and axe at the three widths. Synthetic data only.
  */
 import { randomBytes } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import type { Page } from "@playwright/test";
 import { expect } from "../fixtures";
 import { psql } from "../../helpers/sql";

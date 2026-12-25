@@ -19,7 +19,7 @@
  * desktop-chrome sets each width itself; pixel-7 (a real coarse pointer) runs the BottomBar and queue-row checks at
  * its own viewport.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "../fixtures";

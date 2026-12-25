@@ -9,7 +9,7 @@
  * and desktop projects run the same journey); the interaction counts of the booking are written by the `ux` counter
  * (`test-results/m0/counts/journey-04-book-appointment.json`, desktop-chrome) for the evidence. Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import { expect, test } from "../fixtures";
 import { freeBookingDate, istInstant, run, seedPatient, testTag, visitsOf } from "../support/m0-data";
 import { storageStatePath } from "../support/run-data";

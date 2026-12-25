@@ -15,7 +15,7 @@
  * Synthetic data only; the rows are removed after each test.
  */
 import { randomBytes } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Browser, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { run } from "../support/m0-data";

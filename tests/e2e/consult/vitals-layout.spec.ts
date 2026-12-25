@@ -5,7 +5,7 @@
  * sideways. desktop-chrome checks 1280, 1440 and 360 px; the phone projects check their own viewport. On a phone (360 px
  * and the phone projects) the tiles sit two per row. axe (M0 tags) on the vitals block.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { seedClinicalNotes } from "../../helpers/clinical-notes";
