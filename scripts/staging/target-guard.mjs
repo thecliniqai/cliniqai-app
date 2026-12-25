@@ -38,10 +38,10 @@
  * `SUPABASE_PROJECT_REF_PRODUCTION`, `SUPABASE_PROJECT_REF_DEMO`). The target ref must differ from every other
  * environment's ref variable that is set; for `production` and `demo` both other refs must be set (fail closed: the
  * operator has to know them, and a copy-paste of either is refused). On a GitHub Actions runner the job's ref must be the
- * environment's branch: `refs/heads/feature/v2` for staging, `refs/heads/main` for production and demo (staging is
- * never touched from main, production and demo never from feature/v2). The one exception is the scheduled demo reset,
- * which runs on the default branch (feature/v2) and checks out main: a `schedule` event may use the demo guard from
- * feature/v2 to check or mask a URL, never `--print-db-url` / `--print-pgpassword` (the migration path).
+ * environment's branch: `refs/heads/main` for all three, and `refs/heads/feature/v2` for staging only, until that branch is
+ * deleted (PO 2026-12-25). A `schedule` event is refused for production and demo even on main (they are started by hand),
+ * with one exception: the scheduled demo reset, which runs on the default branch (main or feature/v2), may use the demo
+ * guard to check or mask a URL, never `--print-db-url` / `--print-pgpassword` (the migration path).
  * Exit 0 = accepted, 1 = refused, 2 = usage.
  */
 import { pathToFileURL } from "node:url";
@@ -54,14 +54,14 @@ export const REF_VARS = Object.freeze({
   demo: "SUPABASE_PROJECT_REF_DEMO",
 });
 export const ENVIRONMENTS = Object.freeze(Object.keys(REF_VARS));
-/** C3 + PO decision 2026-12-21: the only branch each environment's hosted jobs run from. */
+/** C3 + PO decisions 2026-12-21 and 2026-12-25: the only refs each environment's hosted jobs run from. */
 export const ENV_GIT_REFS = Object.freeze({
-  staging: "refs/heads/feature/v2",
-  production: "refs/heads/main",
-  demo: "refs/heads/main",
+  staging: Object.freeze(["refs/heads/main", "refs/heads/feature/v2"]),
+  production: Object.freeze(["refs/heads/main"]),
+  demo: Object.freeze(["refs/heads/main"]),
 });
-/** The scheduled demo reset runs on the default branch; see {@link gitRefProblem}. */
-export const DEMO_SCHEDULE_REF = "refs/heads/feature/v2";
+/** The scheduled demo reset runs on the default branch (feature/v2 until the PO changes it); see {@link gitRefProblem}. */
+export const DEMO_SCHEDULE_REFS = Object.freeze(["refs/heads/main", "refs/heads/feature/v2"]);
 export const PROJECT_REF = /^[a-z0-9]{20}$/;
 const POOLER_HOST = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/;
 const DB_SCHEMES = new Set(["postgres:", "postgresql:"]);
@@ -121,9 +121,12 @@ export function gitRefProblem(environment, vars, { write = false } = {}) {
   if (vars.GITHUB_ACTIONS !== "true") return null;
   const expected = ENV_GIT_REFS[environment];
   const actual = vars.GITHUB_REF ?? "";
-  if (actual === expected) return null;
-  if (environment === "demo" && actual === DEMO_SCHEDULE_REF && vars.GITHUB_EVENT_NAME === "schedule" && !write) return null;
-  return `${environment} jobs run from ${expected} only (this job runs from ${actual || "an unknown ref"})`;
+  if (environment !== "staging" && vars.GITHUB_EVENT_NAME === "schedule") {
+    if (environment === "demo" && DEMO_SCHEDULE_REFS.includes(actual) && !write) return null;
+    if (expected.includes(actual)) return `${environment} jobs are started by hand, never by a schedule`;
+  }
+  if (expected.includes(actual)) return null;
+  return `${environment} jobs run from ${expected.join(" or ")} only (this job runs from ${actual || "an unknown ref"})`;
 }
 
 /**

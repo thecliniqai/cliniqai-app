@@ -174,15 +174,15 @@ describe("demo guard: the job's git ref on a runner", () => {
   const reset: DemoArgs = { ...demoArgs, reset: true };
   const firstRun: DemoArgs = { ...demoArgs, firstRun: true };
 
-  it("accepts main (dispatched) and the feature/v2 scheduled reset", () => {
+  it("accepts main (dispatched) and the scheduled reset on either default branch", () => {
     expect(demoTargetDecision(reset, onRunner("refs/heads/main", "workflow_dispatch")).target).toBe("demo");
     expect(demoTargetDecision(firstRun, onRunner("refs/heads/main", "workflow_dispatch")).target).toBe("demo");
-    expect(demoTargetDecision(reset, onRunner("refs/heads/feature/v2", "schedule")).target).toBe("demo");
+    for (const ref of ["refs/heads/main", "refs/heads/feature/v2"]) expect(demoTargetDecision(reset, onRunner(ref, "schedule")).target, ref).toBe("demo");
   });
 
   it("refuses feature/v2 outside the scheduled reset, a first seed from the schedule, and any other branch", () => {
     refused(reset, onRunner("refs/heads/feature/v2", "workflow_dispatch"), /needs GITHUB_REF refs\/heads\/main/);
-    refused(firstRun, onRunner("refs/heads/feature/v2", "schedule"), /needs GITHUB_REF refs\/heads\/main/);
+    for (const ref of ["refs/heads/main", "refs/heads/feature/v2"]) refused(firstRun, onRunner(ref, "schedule"), /a schedule may only reset/);
     refused(reset, onRunner("refs/heads/Main", "workflow_dispatch"), /this job runs from refs\/heads\/Main/);
     refused(reset, onRunner("refs/heads/v2/some-branch", "schedule"), /needs GITHUB_REF/);
   });

@@ -1,6 +1,6 @@
 # Staging deploy lane (V2-03 plan 03-08; P1-35a, FT-01; rulings R-9, R-19, R-21, R-26). Runbook: docs/runbooks/staging.md.
 #
-# The staging app deploys through the Vercel Git integration on feature/v2 (R-26). This workflow applies the
+# The staging app deploys through the Vercel Git integration on the staging branch (R-26). This workflow applies the
 # migrations to the staging database and then waits until the deployment whose /api/health `release` equals this
 # commit answers /api/ready with `checks.schema: "current"` (its EXPECTED_MIGRATION, the repository's newest, is applied;
 # 03-13c M-PROBE) ("staging deploys from CI").
@@ -8,7 +8,7 @@
 # Rules for this file (checked by scripts/ci/workflow-policy.mjs in the `static` job):
 # - never runs on pull_request / pull_request_target / workflow_run: PR code never sits next to staging credentials;
 # - every job that touches staging declares `environment: staging` (required reviewer = the PO, deployment branch
-#   feature/v2 only), and also checks the ref itself; agents never dispatch this workflow (R-9);
+#   main or feature/v2), and also checks the ref itself; agents never dispatch this workflow (R-9);
 # - secrets live only in the `env` of the single step that needs them, never at job or workflow level; `npm ci` runs
 #   with `--ignore-scripts` and no npm cache restore in these jobs (no install script or restored cache runs next to
 #   a staging secret);
@@ -25,11 +25,19 @@
 # - the AUTH-00 re-check (03-12c, task `recheck`) runs scripts/staging/auth00-recheck.ts: synthetic users only (created
 #   and deleted by the kit), one burst of at most 40 password grants, read-only catalogue queries; its JSON report is
 #   uploaded as an artifact and holds no key, password, code or token.
+#
+# One long-lived branch (PO 2026-12-25): staging moves from feature/v2 to main. Until feature/v2 is deleted both may start
+# this workflow, but only the one that is the repository's DEFAULT BRANCH does anything (`github.ref_name ==
+# github.event.repository.default_branch`, workflow-policy `staging-active-branch`): changing the default branch moves
+# staging in one step, and the merge of feature/v2 into main before that skips every job, so one release is not migrated
+# twice. A commit older than the database is refused by `plan` (an applied version without a file) and again by
+# `supabase db push`. Skipped runs have their own concurrency group, so they never cancel a queued migration.
+# Runbook, with the owner's steps in order: docs/runbooks/staging.md §14.
 name: Staging
 
 on:
   push:
-    branches: [feature/v2]
+    branches: [main, feature/v2]
     paths:
       - "supabase/migrations/**"
   workflow_dispatch:
@@ -39,6 +47,11 @@ on:
         type: choice
         options: [migrate, seed, seed-reset, recheck]
         default: migrate
+      confirm:
+        description: "seed-reset only: type seed-reset (it deletes the demo clinic and its logins)"
+        type: string
+        required: false
+        default: ""
       captcha_browser_check:
         description: "recheck only: result of your browser sign-in on staging with the live Turnstile widget (PO action E7)"
         type: choice
@@ -64,9 +77,12 @@ permissions:
   contents: read
 
 concurrency:
-  # One staging change at a time; a running migration is never cancelled.
-  group: staging
+  # One staging change at a time; a running migration is never cancelled. A run of the branch that is not the default one
+  # (every job skipped) stays out of the group: GitHub drops a queued run when a newer one joins its group.
+  group: ${{ github.ref_name == github.event.repository.default_branch && 'staging' || format('staging-inactive-{0}', github.ref_name) }}
   cancel-in-progress: false
+  # A queued seed or re-check must not drop a queued migration (GitHub's default keeps only the newest waiting run).
+  queue: max
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -77,14 +93,14 @@ jobs:
   # Needs the 04-P16 grant (docs/runbooks/staging.md §3). File names and a count only, in the log and the job summary.
   plan:
     name: plan
-    if: ${{ github.ref == 'refs/heads/feature/v2' && (github.event_name == 'push' || inputs.task == 'migrate') }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') && github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || inputs.task == 'migrate') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: staging-readonly
     steps:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from feature/v2 only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -111,14 +127,14 @@ jobs:
   migrate:
     name: migrate
     needs: plan
-    if: ${{ github.ref == 'refs/heads/feature/v2' && (github.event_name == 'push' || inputs.task == 'migrate') }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') && github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || inputs.task == 'migrate') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: staging
     steps:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from feature/v2 only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -168,14 +184,19 @@ jobs:
 
   seed:
     name: seed
-    if: ${{ github.ref == 'refs/heads/feature/v2' && github.event_name == 'workflow_dispatch' && (inputs.task == 'seed' || inputs.task == 'seed-reset') }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') && github.ref_name == github.event.repository.default_branch && github.event_name == 'workflow_dispatch' && (inputs.task == 'seed' || inputs.task == 'seed-reset') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: staging
     steps:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from feature/v2 only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
+      - name: Typed confirmation (seed-reset only)
+        env:
+          TASK: ${{ inputs.task }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: '[ "$TASK" = "seed" ] || [ "$CONFIRM" = "seed-reset" ] || { echo "refused: type seed-reset into confirm" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -205,14 +226,14 @@ jobs:
 
   auth00-recheck:
     name: auth00-recheck
-    if: ${{ github.ref == 'refs/heads/feature/v2' && github.event_name == 'workflow_dispatch' && inputs.task == 'recheck' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') && github.ref_name == github.event.repository.default_branch && github.event_name == 'workflow_dispatch' && inputs.task == 'recheck' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: staging
     steps:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from feature/v2 only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -228,7 +249,7 @@ jobs:
           SUPABASE_PROJECT_REF_PRODUCTION: ${{ vars.SUPABASE_PROJECT_REF_PRODUCTION }}
           SUPABASE_PROJECT_REF_DEMO: ${{ vars.SUPABASE_PROJECT_REF_DEMO }}
         run: node scripts/staging/target-guard.mjs --var STAGING_DB_URL --mask
-      # scripts/staging/auth00-recheck.ts refuses unless this is GitHub Actions on feature/v2 with APP_ENV=staging, the
+      # scripts/staging/auth00-recheck.ts refuses unless this is GitHub Actions on main or feature/v2 with APP_ENV=staging, the
       # API URL and database are the staging project's, and both keys are hosted sb_ keys. It prints statuses only.
       - name: AUTH-00 re-check (synthetic users, created and deleted by the kit)
         env:

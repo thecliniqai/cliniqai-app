@@ -63,6 +63,9 @@ describe("reference-data loader: the target", () => {
       const r = referenceDataTarget("demo", { ...REFS, DEMO_SECRET_KEY: secretKey("MARKER"), GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/feature/v2", GITHUB_EVENT_NAME: event });
       expect(r.problems, event).toContain("demo jobs run from refs/heads/main only (this job runs from refs/heads/feature/v2)");
     }
+    // On main too: once main is the default branch a schedule runs there, and the loader is still started by hand only.
+    const scheduled = referenceDataTarget("demo", { ...REFS, DEMO_SECRET_KEY: secretKey("MARKER"), GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "schedule" });
+    expect(scheduled.problems).toContain("demo jobs are started by hand, never by a schedule");
     const prod = referenceDataTarget("production", { ...REFS, PRODUCTION_SECRET_KEY: secretKey("MARKER"), GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/feature/v2", GITHUB_EVENT_NAME: "schedule" });
     expect(prod.problems).toContain("production jobs run from refs/heads/main only (this job runs from refs/heads/feature/v2)");
   });

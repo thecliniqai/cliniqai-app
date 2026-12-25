@@ -14,6 +14,8 @@ import { ROOT, runNodeChecker } from "./run-checker";
 
 const fixture = (name: string) => `lint-fixtures/workflows/${name}`;
 const workflow = (name: string) => fs.readFileSync(path.join(ROOT, ".github/workflows", name), "utf8");
+/** The only branch condition a staging job may start its `if:` with (PO 2026-12-25; feature/v2 until it is deleted). */
+const STAGING_REFS = "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2')";
 const rules = (file: string, text: string) => checkWorkflow(file, text).map((f) => f.rule);
 
 describe("workflow policy checker (CLI, the way the static job runs it)", () => {
@@ -147,8 +149,12 @@ describe("workflow policy enforces every rule the staging/drift headers claim (0
         "staging-plan-before-migrate",
         "staging-read-only-token",
         "staging-secret-step-scope",
-        // 04-06: its staging job has no job-level `if:` limiting it to feature/v2.
-        "staging-feature-v2-only",
+        // 04-06: its staging job has no job-level `if:` limiting it to main or feature/v2.
+        "staging-branch-only",
+        // PR #111 review: nor a concurrency group.
+        "environment-concurrency",
+        // 2026-12-25: nor the condition that keeps the inactive branch out of the reviewed Environment.
+        "staging-active-branch",
         // 04-07c (L-3): nor the case-sensitive ref check as its first step.
         "staging-exact-ref-step",
       ].sort(),
@@ -303,7 +309,7 @@ describe("workflow policy: plan before migrate and password-free CLI URLs (04-00
 /**
  * V2-04 04-06 (R-28; T-04-15, T-04-17): the staging ops report workflow. It is a staging workflow (Environment
  * `staging-readonly`), so every staging rule applies; three rules are new: a `staging-readonly` job reads only `*_RO`
- * secrets, every job in a `staging*` Environment is limited to feature/v2 by its `if:`, and every job of
+ * secrets, every job in a `staging*` Environment is limited to main or feature/v2 by its `if:`, and every job of
  * `ops-report.yml` runs in `staging-readonly`. Each regression is made on the committed file.
  */
 describe("workflow policy: the read-only ops report (04-06)", () => {
@@ -314,10 +320,10 @@ describe("workflow policy: the read-only ops report (04-06)", () => {
     return checkWorkflow(`.github/workflows/${name}`, text);
   };
 
-  it("the committed ops-report.yml passes: staging-readonly, feature/v2 only, read-only token, pinned actions, no PR trigger", () => {
+  it("the committed ops-report.yml passes: staging-readonly, main or feature/v2 only, read-only token, pinned actions, no PR trigger", () => {
     const text = report();
     expect(text).toMatch(/\n    environment: staging-readonly\n/);
-    expect(text).toMatch(/\n    if: \$\{\{ github\.ref == 'refs\/heads\/feature\/v2' \}\}\n/);
+    expect(text).toContain(`\n    if: \${{ ${STAGING_REFS} }}\n`);
     expect(text).toMatch(/\npermissions:\n  contents: read\n\n/);
     expect(text).toContain("run: node scripts/ops/ops-report.mjs --out ops-report/ops-report.json --hours 48");
     expect(text).not.toMatch(/pull_request|workflow_run/);
@@ -326,8 +332,9 @@ describe("workflow policy: the read-only ops report (04-06)", () => {
 
   it("the job moved to the reviewed staging Environment (write credentials) -> ops-report-read-only", () => {
     const found = after((t) => t.replace("    environment: staging-readonly\n", "    environment: staging\n"));
-    expect(found.map((f) => f.rule)).toEqual(["ops-report-read-only"]);
-    expect(found[0].message).toContain("must run in Environment `staging-readonly`");
+    // The reviewed Environment also needs the default-branch condition the report does not have.
+    expect(found.map((f) => f.rule).sort()).toEqual(["ops-report-read-only", "staging-active-branch"]);
+    expect(found.find((f) => f.rule === "ops-report-read-only")?.message).toContain("must run in Environment `staging-readonly`");
   });
 
   it("the write database URL in the staging-readonly job -> staging-readonly-secrets-ro (any workflow)", () => {
@@ -345,22 +352,27 @@ describe("workflow policy: the read-only ops report (04-06)", () => {
   });
 
   it.each([
-    ["no job-level if", (t: string) => t.replace("    if: ${{ github.ref == 'refs/heads/feature/v2' }}\n", ""), "has no job-level `if:`"],
-    ["another branch", (t: string) => t.replace("refs/heads/feature/v2' }}", "refs/heads/main' }}"), "does not start with"],
-    ["an || that bypasses the branch", (t: string) => t.replace("refs/heads/feature/v2' }}", "refs/heads/feature/v2' && github.actor == 'x' || github.event_name == 'workflow_dispatch' }}"), "top-level `||`"],
-    ["the branch check second", (t: string) => t.replace("if: ${{ github.ref == 'refs/heads/feature/v2' }}", "if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/feature/v2' }}"), "does not start with"],
-  ])("%s -> staging-feature-v2-only", (_label, edit, detail) => {
+    ["no job-level if", (t: string) => t.replace(`    if: \${{ ${STAGING_REFS} }}\n`, ""), "has no job-level `if:`"],
+    ["a third branch", (t: string) => t.replace(STAGING_REFS, STAGING_REFS.replace(")", " || github.ref == 'refs/heads/v2/x')")), "does not start with"],
+    ["another branch in place of main", (t: string) => t.replace("(github.ref == 'refs/heads/main' ||", "(github.ref == 'refs/heads/v2/x' ||"), "does not start with"],
+    ["the two branches without parentheses", (t: string) => t.replace(STAGING_REFS, STAGING_REFS.slice(1, -1)), "does not start with"],
+    ["a branch prefix", (t: string) => t.replace(STAGING_REFS, "startsWith(github.ref, 'refs/heads/')"), "does not start with"],
+    ["the default branch instead of the two names", (t: string) => t.replace(STAGING_REFS, "github.ref_name == github.event.repository.default_branch"), "does not start with"],
+    ["a second expression around the guard", (t: string) => t.replace(`${STAGING_REFS} }}`, `${STAGING_REFS} && false }} \${{ true }}`), "does not start with"],
+    ["an || that bypasses the branch", (t: string) => t.replace(`${STAGING_REFS} }}`, `${STAGING_REFS} && github.actor == 'x' || github.event_name == 'workflow_dispatch' }}`), "top-level `||`"],
+    ["the branch check second", (t: string) => t.replace(STAGING_REFS, `github.event_name == 'schedule' && ${STAGING_REFS}`), "does not start with"],
+  ])("%s -> staging-branch-only", (_label, edit, detail) => {
     const found = after(edit);
-    expect(found.map((f) => f.rule)).toEqual(["staging-feature-v2-only"]);
+    expect(found.map((f) => f.rule)).toEqual(["staging-branch-only"]);
     expect(found[0].message).toContain(detail);
   });
 
   it("an || inside parentheses after the branch check passes (staging.yml's form); the rule covers backup.yml and drift.yml jobs", () => {
-    expect(after((t) => t.replace("refs/heads/feature/v2' }}", "refs/heads/feature/v2' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}"))).toEqual([]);
+    expect(after((t) => t.replace(`${STAGING_REFS} }}`, `${STAGING_REFS} && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}`))).toEqual([]);
     for (const name of ["backup.yml", "drift.yml", "staging.yml"]) {
       const original = workflow(name);
-      const found = after((t) => t.replace("if: ${{ github.ref == 'refs/heads/feature/v2'", "if: ${{ github.ref != 'refs/heads/feature/v2'"), name, original);
-      expect(found.map((f) => f.rule), name).toEqual(["staging-feature-v2-only"]);
+      const found = after((t) => t.replace("|| github.ref == 'refs/heads/feature/v2')", "|| github.ref != 'refs/heads/feature/v2')"), name, original);
+      expect(found.map((f) => f.rule), name).toEqual(["staging-branch-only"]);
     }
   });
 
@@ -387,7 +399,7 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
   it.each([
     [
       "bypass-environment-expression.yml",
-      ["environment-literal", "no-dynamic-secret", "staging-exact-ref-step", "staging-feature-v2-only", "staging-no-pr-trigger", "workflow-run-pinned"],
+      ["environment-literal", "no-dynamic-secret", "staging-branch-only", "staging-exact-ref-step", "staging-no-pr-trigger", "workflow-run-pinned"],
     ],
     ["bypass-environment-matrix.yml", ["environment-literal", "no-dynamic-secret", "staging-exact-ref-step"]],
     ["bypass-environment-case.yml", ["environment-known", "staging-backup-environment-scope"]],
@@ -407,8 +419,8 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
     expect(ruleSet(".github/workflows/backup.yml", env("${{ matrix.e }}"))).toEqual(["environment-literal"]);
     expect(ruleSet(".github/workflows/backup.yml", env("Staging-Backup"))).toEqual(["environment-known"]);
     expect(ruleSet(".github/workflows/backup.yml", env("prod"))).toEqual(["environment-known"]);
-    // C4: `production` exists now, but backup.yml (feature/v2, staging secrets, a schedule) cannot use it.
-    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["environment-family", "main-dispatch-only", "main-exact-ref-step", "main-only"]);
+    // C4: `production` exists now, but backup.yml (staging secrets, a schedule) cannot use it.
+    expect(ruleSet(".github/workflows/backup.yml", env("production"))).toEqual(["environment-family", "main-dispatch-only", "main-exact-ref-step", "main-only", "release-confirm", "release-green-run"]);
     const mapping = backup.replace("    environment: staging-backup\n", "    environment:\n      name: ${{ inputs.env }}\n");
     expect(ruleSet(".github/workflows/backup.yml", mapping)).toEqual(["environment-literal"]);
     // A mixed-case `staging-backup` in another file is caught by the scope rule too (names compared lower-cased).
@@ -432,7 +444,7 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
     expect(withEnv, "the edit did not apply").not.toBe(ci);
     const found = ruleSet(".github/workflows/ci.yml", withEnv);
     expect(found).toContain("staging-no-pr-trigger");
-    expect(found).toContain("staging-feature-v2-only");
+    expect(found).toContain("staging-branch-only");
     expect(found).toContain("staging-exact-ref-step");
     const report = workflow("ops-report.yml").replace("  workflow_dispatch:\n", "  workflow_dispatch:\n  workflow_run:\n    workflows: [CI]\n");
     expect(ruleSet(".github/workflows/ops-report.yml", report)).toEqual(["staging-no-pr-trigger", "workflow-run-pinned"]);
@@ -442,30 +454,43 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
     for (const name of ["staging.yml", "drift.yml", "ops-report.yml", "backup.yml"]) {
       const text = workflow(name);
       const jobs = (text.match(/\n {4}environment: /g) ?? []).length;
-      expect((text.match(/\n {6}- name: Exact ref check \(feature\/v2, case-sensitive\)\n {8}run: '\[ "\$GITHUB_REF" = "refs\/heads\/feature\/v2" \] \|\| /g) ?? []).length, name).toBe(jobs);
+      expect((text.match(/\n {6}- name: Exact ref check \(main or feature\/v2, case-sensitive\)\n {8}run: '\[ "\$GITHUB_REF" = "refs\/heads\/main" \] \|\| \[ "\$GITHUB_REF" = "refs\/heads\/feature\/v2" \] \|\| \{ echo/g) ?? []).length, name).toBe(jobs);
       expect(checkWorkflow(`.github/workflows/${name}`, text), name).toEqual([]);
     }
     const ops = workflow("ops-report.yml");
-    const step = /      - name: Exact ref check \(feature\/v2, case-sensitive\)\n        run: [^\n]+\n/;
+    const step = /      - name: Exact ref check \(main or feature\/v2, case-sensitive\)\n        run: [^\n]+\n/;
     expect(ruleSet(".github/workflows/ops-report.yml", ops.replace(step, ""))).toEqual(["staging-exact-ref-step"]);
-    expect(ruleSet(".github/workflows/ops-report.yml", ops.replace("      - name: Exact ref check (feature/v2, case-sensitive)\n", "      - name: Exact ref check (feature/v2, case-sensitive)\n        if: ${{ false }}\n"))).toEqual(["staging-exact-ref-step"]);
-    expect(ruleSet(".github/workflows/ops-report.yml", ops.replace("      - name: Exact ref check (feature/v2, case-sensitive)\n", "      - name: Exact ref check (feature/v2, case-sensitive)\n        continue-on-error: true\n"))).toEqual(["staging-exact-ref-step"]);
+    expect(ruleSet(".github/workflows/ops-report.yml", ops.replace("      - name: Exact ref check (main or feature/v2, case-sensitive)\n", "      - name: Exact ref check (main or feature/v2, case-sensitive)\n        if: ${{ false }}\n"))).toEqual(["staging-exact-ref-step"]);
+    expect(ruleSet(".github/workflows/ops-report.yml", ops.replace("      - name: Exact ref check (main or feature/v2, case-sensitive)\n", "      - name: Exact ref check (main or feature/v2, case-sensitive)\n        continue-on-error: true\n"))).toEqual(["staging-exact-ref-step"]);
     expect(ruleSet(".github/workflows/ops-report.yml", ops.replace('= "refs/heads/feature/v2" ] ||', '== "refs/heads/feature/v2" ] ||'))).toEqual(["staging-exact-ref-step"]);
     expect(ruleSet(".github/workflows/ops-report.yml", ops.replace('exit 1; }\'', 'exit 0; }\''))).toEqual(["staging-exact-ref-step"]);
+    // Only the exact two-branch form: a third branch, a pattern, one branch alone or the reverse order is refused.
+    const test = '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] ||';
+    for (const weak of [
+      `${test} [ "$GITHUB_REF" = "refs/heads/v2/x" ] ||`,
+      '[[ "$GITHUB_REF" == refs/heads/* ]] ||',
+      '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] ||',
+      '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || [ "$GITHUB_REF" = "refs/heads/main" ] ||',
+      `${test} true ||`,
+    ]) {
+      const text = ops.replace(test, weak);
+      expect(text, weak).not.toBe(ops);
+      expect(ruleSet(".github/workflows/ops-report.yml", text), weak).toEqual(["staging-exact-ref-step"]);
+    }
   });
 
   it("the exact-ref step is case-sensitive where GitHub's == is not: Feature/V2 passes the if: but fails the step", () => {
     const line = /\n {8}run: '(\[ "\$GITHUB_REF" = [^\n]+)'\n/.exec(workflow("backup.yml"))?.[1];
     expect(line).toBeDefined();
     const step = (ref: string) => spawnSync("bash", ["-e", "-c", line!], { encoding: "utf8", env: { PATH: process.env.PATH, GITHUB_REF: ref, NODE_ENV: "test" } });
-    expect(step("refs/heads/feature/v2").status).toBe(0);
-    for (const ref of ["refs/heads/Feature/V2", "refs/heads/FEATURE/v2", "refs/heads/feature/v2-x", "refs/tags/feature/v2"]) {
+    for (const ref of ["refs/heads/main", "refs/heads/feature/v2"]) expect(step(ref).status, ref).toBe(0);
+    for (const ref of ["refs/heads/Main", "refs/heads/main-x", "refs/tags/main", "main", "", "refs/heads/Feature/V2", "refs/heads/FEATURE/v2", "refs/heads/feature/v2-x", "refs/tags/feature/v2"]) {
       const r = step(ref);
       expect(r.status, ref).toBe(1);
       expect(r.stderr).toContain("wrong ref");
     }
     // The job `if:` alone would have let the mixed-case branch through (GitHub compares strings case-insensitively).
-    expect(evaluateIf("github.ref == 'refs/heads/feature/v2'", { github: { ref: "refs/heads/Feature/V2" } })).toBe(true);
+    expect(evaluateIf(STAGING_REFS, { github: { ref: "refs/heads/Feature/V2" } })).toBe(true);
   });
 
   it("backup-alert.yml: each pinned condition is required and a top-level || is refused", () => {
@@ -529,8 +554,11 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
       }
     }
 
-    it("a genuine failed scheduled or dispatched run of backup.yml opens the issue", () => {
+    it("a genuine failed scheduled or dispatched run of backup.yml opens the issue, from either staging branch", () => {
       expect(evaluateIf(ifExpr, ctx(genuine))).toBe(true);
+      const onMain = { ...genuine, head_branch: "main" };
+      expect(evaluateIf(ifExpr, ctx(onMain))).toBe(true);
+      expect(runStep(onMain)).toMatchObject({ status: 0, stderr: "", gh: expect.stringContaining("issue create --title Staging backup failing") });
       expect(evaluateIf(ifExpr, ctx({ ...genuine, event: "workflow_dispatch", conclusion: "timed_out" }))).toBe(true);
       const r = runStep(genuine);
       expect(r.stderr).toBe("");
@@ -545,13 +573,14 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
       ["a workflow at another path that copies the name", { path: ".github/workflows/fake-backup.yml" }],
       ["a fork's run of the real file path under workflow_dispatch", { head_repository: { full_name: "attacker/clinicOS" }, event: "workflow_dispatch" }],
       ["a pull_request run", { event: "pull_request" }],
-      ["another branch", { head_branch: "main" }],
+      ["another branch", { head_branch: "v2/some-branch" }],
     ])("refuses %s at the job condition", (_label, spoof) => {
       expect(evaluateIf(ifExpr, ctx({ ...genuine, ...spoof }))).toBe(false);
     });
 
     it.each([
       ["a mixed-case branch Feature/V2", { head_branch: "Feature/V2" }],
+      ["a mixed-case branch Main", { head_branch: "Main" }],
       ["a mixed-case workflow path", { path: ".github/workflows/Backup.yml" }],
       ["a mixed-case repository owner", { head_repository: { full_name: "Clinicos/clinicOS" } }],
     ])("%s passes GitHub's case-insensitive if: but the step refuses it and opens nothing", (_label, spoof) => {
@@ -559,7 +588,7 @@ describe("workflow policy: environment, secret-name and workflow_run bypasses (0
       expect(evaluateIf(ifExpr, ctx(run))).toBe(true);
       const r = runStep(run);
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("not a feature/v2 run of this repository's backup.yml");
+      expect(r.stderr).toContain("not a main or feature/v2 run of this repository's backup.yml");
       expect(r.gh).toBe("");
     });
   });
@@ -762,7 +791,7 @@ describe("workflow policy: Playwright in the digest-pinned container, no apt in 
 });
 
 /**
- * Environments plan C4 (PO decision 2026-12-21: feature/v2 -> staging automatically; main -> demo and production, each
+ * Environments plan C4 (PO decisions 2026-12-21 and 2026-12-25: merges update staging; main -> demo and production, each
  * started by hand behind a reviewer-gated Environment). Each regression is applied to the committed production.yml or
  * demo.yml and must be refused by name.
  */
@@ -789,9 +818,14 @@ describe("workflow policy: production and demo from main (environments plan C4)"
     expect(rulesOf(P, fromFeature)).toEqual(["main-only"]);
     const stepToo = fromFeature.replaceAll('[ "$GITHUB_REF" = "refs/heads/main" ]', '[ "$GITHUB_REF" = "refs/heads/feature/v2" ]');
     expect(rulesOf(P, stepToo)).toEqual(["main-exact-ref-step", "main-only"]);
-    // And a staging job may not run from main.
-    const staging = workflow("staging.yml").replaceAll("github.ref == 'refs/heads/feature/v2'", "github.ref == 'refs/heads/main'");
-    expect(rulesOf(".github/workflows/staging.yml", staging)).toEqual(["staging-feature-v2-only"]);
+    // Nor with the two-branch form staging uses: production and demo stay main-only.
+    const twoBranches = prod.replaceAll("github.ref == 'refs/heads/main'", STAGING_REFS);
+    expect(rulesOf(P, twoBranches)).toEqual(["main-only"]);
+    const twoBranchStep = prod.replaceAll('[ "$GITHUB_REF" = "refs/heads/main" ] ||', '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] ||');
+    expect(twoBranchStep).not.toBe(prod);
+    expect(rulesOf(P, twoBranchStep)).toEqual(["main-exact-ref-step"]);
+    const demoStep = once(demo, '[ "$GITHUB_REF" = "refs/heads/main" ] ||', '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] ||');
+    expect(rulesOf(D, demoStep)).toEqual(["main-exact-ref-step"]);
   });
 
   it("a top-level || after the main check is refused", () => {
@@ -805,7 +839,7 @@ describe("workflow policy: production and demo from main (environments plan C4)"
       "",
     );
     expect(rulesOf(P, pushed)).toEqual(["main-dispatch-only"]);
-    const scheduled = demo.replace(/(\n  seed:\n[\s\S]*?)github\.event_name == 'workflow_dispatch'/, "$1github.event_name == 'schedule'");
+    const scheduled = demo.replace(/(\n  reset:\n[\s\S]*?)github\.event_name == 'workflow_dispatch'/, "$1github.event_name == 'schedule'");
     expect(scheduled).not.toBe(demo);
     expect(rulesOf(D, scheduled)).toEqual(["main-dispatch-only"]);
   });
@@ -836,7 +870,8 @@ describe("workflow policy: production and demo from main (environments plan C4)"
   });
 
   it("a production secret in a job without an Environment is refused like a staging one", () => {
-    const text = once(prod, "    environment: production\n    steps:\n      # GitHub's `==` ignores case, bash `=` does not; first, before any secret (main-exact-ref-step).\n      - name: Exact ref check (main, case-sensitive)\n        run: '[ \"$GITHUB_REF\" = \"refs/heads/main\" ] || { echo \"wrong ref: production jobs run from main only\" >&2; exit 1; }'\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - uses", "    steps:\n      - uses");
+    const text = prod.replace(/(\n  reference-data:\n[\s\S]*?)    environment: production\n/, "$1");
+    expect(text).not.toBe(prod);
     expect(rulesOf(P, text)).toContain("staging-secret-needs-environment");
   });
 
@@ -859,9 +894,9 @@ describe("workflow policy: production and demo from main (environments plan C4)"
     const writer = demo.replace(/(\n  scheduled-reset:[\s\S]*?)DEMO_DB_URL_RO: \$\{\{ secrets\.DEMO_DB_URL_RO \}\}/, "$1DEMO_DB_URL_RO: ${{ secrets.DEMO_DB_URL }}");
     expect(writer).not.toBe(demo);
     expect(rulesOf(D, writer)).toEqual(["demo-reset-scope"]);
-    // The reset job is a feature/v2 job: a main if: is refused like any other branch mismatch.
-    const onMain = once(demo, "github.ref == 'refs/heads/feature/v2' && github.event_name == 'schedule'", "github.ref == 'refs/heads/main' && github.event_name == 'schedule'");
-    expect(rulesOf(D, onMain)).toEqual(["staging-feature-v2-only"]);
+    // The reset runs on the default branch, whichever of the two it is: another form is refused.
+    const otherBranch = once(demo, `${STAGING_REFS} && github.event_name == 'schedule'`, "github.ref == 'refs/heads/v2/x' && github.event_name == 'schedule'");
+    expect(rulesOf(D, otherBranch)).toEqual(["staging-branch-only"]);
   });
 
   it("an unknown or variant Environment name is still refused", () => {
@@ -899,6 +934,252 @@ describe("workflow policy: production and demo from main (environments plan C4)"
     expect(rulesOf(D, once(demo, co, `${co}          repository: someone/fork\n`))).toEqual(["environment-job-hardening"]);
     expect(rulesOf(D, once(demo, RESET_STEP, "      - uses: ./.github/actions/x\n" + RESET_STEP))).toEqual(["environment-job-hardening"]);
     expect(rulesOf(D, once(demo, "    environment: demo-reset\n", "    environment: demo-reset\n    container: node:22\n"))).toEqual(["environment-job-hardening"]);
+  });
+});
+
+/**
+ * One long-lived branch (PO 2026-12-25). While main and feature/v2 both exist, staging.yml's own conditions are evaluated
+ * as GitHub evaluates them: only the repository's default branch migrates, seeds or re-checks staging.
+ */
+describe("staging.yml during the move from feature/v2 to main", () => {
+  const text = workflow("staging.yml");
+  const S = ".github/workflows/staging.yml";
+  const jobIf = (job: string) => new RegExp(`\\n {2}${job}:\\n(?: {4}[^\\n]*\\n)*? {4}if: ([^\\n]+)\\n`).exec(text)![1];
+  const jobs = { migrate: ["plan", "migrate"], seed: ["seed"], recheck: ["auth00-recheck"] };
+  const runs = (job: string, branch: string, defaultBranch: string, event: string, task?: string) =>
+    evaluateIf(jobIf(job), {
+      github: { ref: `refs/heads/${branch}`, ref_name: branch, event_name: event, event: { repository: { default_branch: defaultBranch } } },
+      inputs: { task },
+    });
+
+  it("a push or a dispatch acts from the default branch only, so the merge of feature/v2 into main migrates nothing twice", () => {
+    for (const [active, other] of [["feature/v2", "main"], ["main", "feature/v2"]]) {
+      for (const job of jobs.migrate) {
+        expect(runs(job, active, active, "push"), `${job} ${active}`).toBe(true);
+        expect(runs(job, active, active, "workflow_dispatch", "migrate"), `${job} ${active}`).toBe(true);
+        expect(runs(job, other, active, "push"), `${job} ${other}`).toBe(false);
+        expect(runs(job, other, active, "workflow_dispatch", "migrate"), `${job} ${other}`).toBe(false);
+      }
+      for (const [task, names] of [["seed", jobs.seed], ["recheck", jobs.recheck]] as const) {
+        for (const job of names) {
+          expect(runs(job, active, active, "workflow_dispatch", task), `${job} ${active}`).toBe(true);
+          expect(runs(job, other, active, "workflow_dispatch", task), `${job} ${other}`).toBe(false);
+          expect(runs(job, active, active, "push"), `${job} push`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("no other branch runs a job, even as the default branch", () => {
+    for (const job of Object.values(jobs).flat()) {
+      for (const task of ["migrate", "seed", "recheck"]) expect(runs(job, "v2/x", "v2/x", "workflow_dispatch", task), job).toBe(false);
+    }
+  });
+
+  it("a push starts it from exactly main and feature/v2; a run of the inactive branch cannot drop a queued migration", () => {
+    expect(text).toContain("  push:\n    branches: [main, feature/v2]\n");
+    const group = /\nconcurrency:\n(?: +#[^\n]*\n)* {2}group: \$\{\{ (.+) && 'staging' \|\| format\('staging-inactive-\{0\}', github\.ref_name\) \}\}\n {2}cancel-in-progress: false\n/.exec(text);
+    expect(group?.[1]).toBe("github.ref_name == github.event.repository.default_branch");
+  });
+
+  it("a job of the reviewed staging Environment without the default-branch condition is refused", () => {
+    const active = " && github.ref_name == github.event.repository.default_branch";
+    for (const job of ["migrate", "seed", "auth00-recheck"]) {
+      const cut = text.replace(jobIf(job), jobIf(job).replace(active, ""));
+      const found = checkWorkflow(S, job === "migrate" ? text.replaceAll(jobIf(job), jobIf(job).replace(active, "")) : cut);
+      // plan and migrate share one condition, and both are named.
+      expect(found.map((f) => f.rule), job).toEqual(job === "migrate" ? ["staging-active-branch", "staging-active-branch"] : ["staging-active-branch"]);
+      expect(found.at(-1)!.message).toContain(`job \`${job}\``);
+    }
+    const either = text.replaceAll(active, " && (github.ref_name == github.event.repository.default_branch || github.event_name == 'push')");
+    expect([...new Set(rules(S, either))]).toEqual(["staging-active-branch"]);
+  });
+});
+
+/**
+ * PR #111 review (2026-12-25): required reviewers do not exist on a private repository of a GitHub Team organisation, so
+ * the workflows carry the gates. Each gate is removed or weakened in the committed file and must be refused by name.
+ */
+describe("workflow policy: the gates of a hand-started write (PR #111 review)", () => {
+  const prod = workflow("production.yml");
+  const demo = workflow("demo.yml");
+  const staging = workflow("staging.yml");
+  const ruleSet = (name: string, text: string) => [...new Set(rules(`.github/workflows/${name}`, text))].sort();
+  /** One job's text replaced by `edit(job)`; fails when the edit changes nothing. */
+  const inJob = (text: string, job: string, edit: (t: string) => string) => {
+    const m = new RegExp(`\\n {2}${job}:\\n(?: {4}.*\\n| *\\n)*`).exec(text)!;
+    const out = edit(m[0]);
+    expect(out, `${job}: the edit did not apply`).not.toBe(m[0]);
+    return text.slice(0, m.index) + out + text.slice(m.index + m[0].length);
+  };
+  const step = (text: string, run: string) => {
+    const at = text.indexOf(run);
+    expect(at, run).toBeGreaterThan(-1);
+    const start = text.lastIndexOf("\n      - ", at) + 1;
+    return text.slice(start, text.indexOf("\n", at) + 1);
+  };
+  const cut = (run: string) => (t: string) => t.replace(step(t, run), "");
+  /** The guard step moved to the end of the job (after the secrets). */
+  const last = (run: string) => (t: string) => `${t.replace(step(t, run), "").trimEnd()}\n${step(t, run)}\n`;
+  const CONFIRM = '[ "$CONFIRM" = "$GITHUB_SHA" ]';
+  const GREEN = "run: node scripts/release/green-run.mjs";
+  const PENDING = '[ "$PENDING" = "0" ]';
+  const RELEASE = "run: node scripts/demo/use-release.mjs";
+  const WRITES: [string, string, string][] = [
+    ["production.yml", prod, "migrate"],
+    ["production.yml", prod, "reference-data"],
+    ["demo.yml", demo, "migrate"],
+    ["demo.yml", demo, "seed-first-run"],
+    ["demo.yml", demo, "reset"],
+    ["demo.yml", demo, "reference-data"],
+  ];
+
+  it.each(WRITES)("%s: %#: the typed confirmation and the green run cannot be removed, moved, conditioned or faked (%#)", (name, text, job) => {
+    for (const [guard, rule] of [[CONFIRM, "release-confirm"], [GREEN, "release-green-run"]]) {
+      expect(ruleSet(name, inJob(text, job, cut(guard))), `${job} without ${guard}`).toEqual([rule]);
+      expect(ruleSet(name, inJob(text, job, last(guard))), `${job} late ${guard}`).toEqual([rule]);
+      for (const extra of ["if: ${{ inputs.task != 'migrate' }}", "continue-on-error: true", "shell: sh"]) {
+        expect(ruleSet(name, inJob(text, job, (t) => t.replace(step(t, guard), `${step(t, guard)}        ${extra}\n`))), `${job} ${extra}`).toEqual([rule]);
+      }
+    }
+    expect(ruleSet(name, inJob(text, job, (t) => t.replace("CONFIRM: ${{ inputs.confirm }}", "CONFIRM: ${{ github.sha }}")))).toEqual(["release-confirm"]);
+    expect(ruleSet(name, inJob(text, job, (t) => t.replace(`${CONFIRM} ||`, '[ -n "$CONFIRM" ] ||')))).toEqual(["release-confirm"]);
+    expect(ruleSet(name, inJob(text, job, (t) => t.replace(GREEN, `${GREEN} || true`)))).toEqual(["release-green-run"]);
+  });
+
+  it("the typed commit is compared exactly by the shell: a prefix, another case, a space or nothing is refused", () => {
+    const line = /run: '(\[ "\$CONFIRM" = "\$GITHUB_SHA" \][^\n]+)'\n/.exec(prod)![1];
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const ok = (confirm: string) => spawnSync("bash", ["-e", "-c", line], { encoding: "utf8", env: { PATH: process.env.PATH, GITHUB_SHA: sha, CONFIRM: confirm, NODE_ENV: "test" } }).status;
+    expect(ok(sha)).toBe(0);
+    for (const bad of ["", sha.slice(0, 7), sha.toUpperCase(), `${sha} `, "*", 'x" ] || true; [ "x" = "x'] ) expect(ok(bad), bad).toBe(1);
+  });
+
+  it("seed-reset on staging asks for the typed word; a plain seed does not", () => {
+    const line = /run: '(\[ "\$TASK" = "seed" \][^\n]+)'\n/.exec(staging)![1];
+    const ok = (task: string, confirm: string) => spawnSync("bash", ["-e", "-c", line], { encoding: "utf8", env: { PATH: process.env.PATH, TASK: task, CONFIRM: confirm, NODE_ENV: "test" } }).status;
+    expect([ok("seed", ""), ok("seed-reset", "seed-reset")]).toEqual([0, 0]);
+    expect([ok("seed-reset", ""), ok("seed-reset", "yes"), ok("", "")]).toEqual([1, 1, 1]);
+    expect(ruleSet("staging.yml", inJob(staging, "seed", cut('[ "$TASK" = "seed" ]')))).toEqual(["release-confirm"]);
+  });
+
+  it("production never migrates without the enforcing backup gate, before the push and with the real first_run input", () => {
+    const gate = "run: node scripts/prod/backup-gate.mjs\n";
+    expect(ruleSet("production.yml", inJob(prod, "migrate", cut(gate)))).toEqual(["production-backup-gate"]);
+    expect(ruleSet("production.yml", inJob(prod, "migrate", last(gate)))).toEqual(["production-backup-gate"]);
+    expect(ruleSet("production.yml", inJob(prod, "migrate", (t) => t.replace(gate, "run: node scripts/prod/backup-gate.mjs --advisory\n")))).toEqual(["production-backup-gate"]);
+    const forced = (t: string) => t.replace(step(t, gate), step(t, gate).replace("FIRST_RUN: ${{ inputs.first_run }}", 'FIRST_RUN: "true"'));
+    expect(ruleSet("production.yml", inJob(prod, "migrate", forced))).toEqual(["production-backup-gate"]);
+  });
+
+  it("reference data and the first demo seed need the plan and 0 pending migrations", () => {
+    for (const [name, text, job] of [["production.yml", prod, "reference-data"], ["demo.yml", demo, "reference-data"], ["demo.yml", demo, "seed-first-run"]] as const) {
+      expect(ruleSet(name, inJob(text, job, cut(PENDING))), job).toEqual(["release-schema-current"]);
+      expect(ruleSet(name, inJob(text, job, (t) => t.replace("    needs: plan\n", ""))), job).toEqual(["release-schema-current"]);
+      expect(ruleSet(name, inJob(text, job, (t) => t.replace("${{ needs.plan.outputs.pending }}", '"0"'))), job).toEqual(["release-schema-current"]);
+    }
+    const line = /run: '(\[ "\$PENDING" = "0" \][^\n]+)'\n/.exec(prod)![1];
+    const ok = (pending: string) => spawnSync("bash", ["-e", "-c", line], { encoding: "utf8", env: { PATH: process.env.PATH, PENDING: pending, NODE_ENV: "test" } }).status;
+    expect(["0", "", "1", "216"].map(ok)).toEqual([0, 1, 1, 1]);
+  });
+
+  it("both demo resets run the release demo is on: the step cannot go, come late, or be undone by another checkout", () => {
+    for (const job of ["reset", "scheduled-reset"]) {
+      expect(ruleSet("demo.yml", inJob(demo, job, cut(RELEASE))), job).toEqual(["demo-release-code"]);
+      expect(ruleSet("demo.yml", inJob(demo, job, last(RELEASE))), job).toEqual(["demo-release-code"]);
+      expect(ruleSet("demo.yml", inJob(demo, job, (t) => t.replace("run: npm ci --ignore-scripts", "run: git checkout main && npm ci --ignore-scripts"))), job).toEqual(["demo-release-code"]);
+      expect(ruleSet("demo.yml", inJob(demo, job, (t) => t.replace("DEMO_ORIGIN: ${{ vars.DEMO_ORIGIN }}", "DEMO_ORIGIN: https://staging.example.test"))), job).toEqual(["demo-release-code"]);
+    }
+    // The task chosen by a variable is not a first seed: it needs the release step too.
+    expect(ruleSet("demo.yml", inJob(demo, "seed-first-run", (t) => t.replace("seed-demo.ts --first-run", 'seed-demo.ts "$MODE"')))).toEqual(["demo-release-code"]);
+  });
+
+  it("`actions: write` is refused everywhere, at the top or in a job", () => {
+    const ci = workflow("ci.yml");
+    expect(ruleSet("ci.yml", ci.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  actions: write\n"))).toEqual(["managed-runner-scope", "no-actions-write"]);
+    const nightly = workflow("nightly.yml");
+    const text = nightly.replace("      issues: write\n", "      issues: write\n      actions: write\n");
+    expect(text).not.toBe(nightly);
+    expect(ruleSet("nightly.yml", text)).toEqual(["no-actions-write"]);
+    const quoted = nightly.replace("      issues: write\n", '      issues: write\n      "actions": "write"\n');
+    expect(ruleSet("nightly.yml", quoted)).toEqual(["no-actions-write"]);
+  });
+
+  it("an Environment job has no status function in its if: and no continue-on-error", () => {
+    for (const [name, text, job] of [["production.yml", prod, "migrate"], ["demo.yml", demo, "reference-data"], ["staging.yml", staging, "migrate"]] as const) {
+      for (const fn of ["always()", "!cancelled()", "failure ()", "Success()"]) {
+        expect(ruleSet(name, inJob(text, job, (t) => t.replace(/(\n {4}if: \$\{\{ [^\n]*?) \}\}\n/, `$1 && ${fn} }}\n`))), `${job} ${fn}`).toEqual(["environment-job-if"]);
+      }
+      expect(ruleSet(name, inJob(text, job, (t) => t.replace("    runs-on:", "    continue-on-error: true\n    runs-on:")))).toEqual(["environment-job-if"]);
+    }
+  });
+
+  it("any job that runs `db push` needs the plan, whatever the job or the file is called", () => {
+    const renamed = staging.replace("\n  migrate:\n    name: migrate\n    needs: plan\n", "\n  apply:\n    name: apply\n");
+    expect(renamed).not.toBe(staging);
+    for (const name of ["staging.yml", "hotfix.yml"]) {
+      const found = checkWorkflow(`.github/workflows/${name}`, renamed);
+      expect(found.map((f) => f.rule), name).toEqual(["staging-plan-before-migrate"]);
+      expect(found[0].message).toContain("job `apply` must declare `needs: plan`");
+    }
+    // Written across lines or with quotes, in a job that has another name and duty.
+    for (const run of ["npx supabase db \\\n            push --db-url x", 'npx supabase "db" "push"']) {
+      const hidden = inJob(staging, "seed", (t) => t.replace("run: npm ci --ignore-scripts\n", `run: |\n            npm ci --ignore-scripts\n            ${run}\n`));
+      expect(ruleSet("staging.yml", hidden), run).toEqual(["staging-plan-before-migrate"]);
+    }
+  });
+
+  it("the staging plan needs the default-branch condition too", () => {
+    const text = inJob(staging, "plan", (t) => t.replace(" && github.ref_name == github.event.repository.default_branch", ""));
+    expect(ruleSet("staging.yml", text)).toEqual(["staging-active-branch"]);
+  });
+
+  it("an Environment workflow queues: a concurrency group, never cancelled, and every waiting run kept when it migrates", () => {
+    for (const name of ["staging.yml", "production.yml", "demo.yml", "drift.yml", "backup.yml", "ops-report.yml", "ai-eval.yml"]) {
+      const text = workflow(name);
+      const without = text.replace(/\nconcurrency:\n(?: {2}.*\n)+/, "\n");
+      expect(without, name).not.toBe(text);
+      expect(ruleSet(name, without), name).toEqual(["environment-concurrency"]);
+      expect(ruleSet(name, text.replace("  cancel-in-progress: false\n", "  cancel-in-progress: true\n")), name).toEqual(["environment-concurrency"]);
+      expect(ruleSet(name, text.replace("  cancel-in-progress: false\n", "")), name).toEqual(["environment-concurrency"]);
+    }
+    for (const [name, text] of [["staging.yml", staging], ["production.yml", prod], ["demo.yml", demo]]) {
+      expect(ruleSet(name, text.replace("  queue: max\n", "")), name).toEqual(["environment-concurrency"]);
+    }
+    const own = inJob(prod, "migrate", (t) => t.replace("    runs-on:", "    concurrency:\n      group: x\n      cancel-in-progress: true\n    runs-on:"));
+    expect(ruleSet("production.yml", own)).toEqual(["environment-concurrency"]);
+  });
+
+  it("task plan is the default and writes nothing: with it only the read-only plan job runs", () => {
+    for (const [text, jobs] of [[prod, ["migrate", "reference-data"]], [demo, ["migrate", "seed-first-run", "reset", "reference-data", "scheduled-reset"]]] as const) {
+      expect(text).toMatch(/\n {6}task:\n(?: {8}.*\n)*? {8}options: \[plan, [^\]]+\]\n {8}default: plan\n/);
+      const jobIf = (job: string) => new RegExp(`\\n {2}${job}:\\n(?: {4}[^\\n]*\\n)*? {4}if: ([^\\n]+)\\n`).exec(text)![1];
+      const runs = (job: string, task: string) => evaluateIf(jobIf(job), { github: { ref: "refs/heads/main", event_name: "workflow_dispatch" }, inputs: { task }, vars: { DEMO_RESET_ENABLED: "true" } });
+      expect(jobs.filter((job) => runs(job, "plan"))).toEqual([]);
+      for (const task of ["plan", ...jobs.filter((j) => j !== "scheduled-reset")]) {
+        expect(runs("plan", task), task).toBe(true);
+        expect(jobs.filter((job) => runs(job, task))).toEqual(task === "plan" ? [] : [task]);
+      }
+    }
+  });
+});
+
+describe("ci.yml: an edited pull request (PR #111 review)", () => {
+  const ci = workflow("ci.yml");
+  it("a changed base starts a run, and no required check can be skipped by a cancelled one", () => {
+    expect(ci).toMatch(/\n {4}types: \[[^\]]*\bedited\b[^\]]*\]\n/);
+    // GitHub counts a skipped required check as passed. A job without `if:` and `needs:` is never skipped; a gate must be always().
+    for (const job of ["static", "security", "test", "build", "e2e"]) {
+      const text = new RegExp(`\\n {2}${job}:\\n(?: {4}.*\\n)*`).exec(ci)![0];
+      const condition = /\n {4}if: (.*)\n/.exec(text)?.[1];
+      const needs = /\n {4}needs: (.*)\n/.exec(text)?.[1];
+      if (needs === undefined) expect(condition, job).toBeUndefined();
+      else {
+        expect(condition, job).toBe("${{ always() }}");
+        expect(needs, job).toContain("changes");
+        expect(text, job).toContain(`run: node scripts/ci/needs-gate.mjs --gate ${job} `);
+      }
+    }
   });
 });
 

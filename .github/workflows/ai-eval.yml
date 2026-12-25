@@ -1,5 +1,5 @@
 # AI L3 live eval (V2-12B 12B-04; AI_STRATEGY §7 "L3 Live eval"; 12B-PLAN C-1, PO action 12B-P3). The ONLY place a real AI call is made.
-#   - Runs only when the PO starts it (workflow_dispatch), from feature/v2. Never on a pull request, a push or a schedule.
+#   - Runs only when the PO starts it (workflow_dispatch), from main or feature/v2. Never on a pull request, a push or a schedule.
 #   - The job runs in the GitHub Environment `ai-eval`, which holds the PO's budget-capped eval key for the separate, synthetic-only eval GCP
 #     project (AI §3.2 item 8): AI_EVAL_VERTEX_PROJECT, AI_EVAL_MODEL_ID and AI_EVAL_VERTEX_CREDENTIALS (base64 service-account key JSON,
 #     roles/aiplatform.user). Never the production project or key.
@@ -24,14 +24,14 @@ concurrency:
 jobs:
   eval:
     name: eval
-    if: ${{ github.ref == 'refs/heads/feature/v2' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: ai-eval
     steps:
       # GitHub's `==` ignores case, bash `=` does not; first, before any secret (the policy's exact-ref rule for Environment jobs).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

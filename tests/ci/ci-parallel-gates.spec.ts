@@ -79,7 +79,7 @@ describe("docs-only classifier", () => {
     expect(isDocsPath(".planning/dev-messages.txt")).toBe(false);
   });
 
-  it("a docs-only PR diff is a full run when the diff against feature/v2 holds code (base switch)", () => {
+  it("a docs-only PR diff is a full run when the diff against the default branch holds code (base switch)", () => {
     const base = { event: "pull_request", paths: [".planning/STATE.md"] };
     expect(classify({ ...base, againstPaths: [".planning/STATE.md"] }).docsOnly).toBe(true);
     const switched = classify({ ...base, againstPaths: [".planning/STATE.md", "features/patients/service.ts"] });
@@ -97,8 +97,9 @@ describe("docs-only classifier", () => {
   });
 });
 
-describe("tiered lanes (PO 2026-12-25)", () => {
-  const pr = (paths: string[], extra = {}) => lanes({ event: "pull_request", baseRef: "feature/v2", paths, ...extra });
+// The same tiers on either base: feature/v2 until it is deleted, and main, where every pull request now goes.
+describe.each(["feature/v2", "main"])("tiered lanes, base %s (PO 2026-12-25)", (baseRef) => {
+  const pr = (paths: string[], extra = {}) => lanes({ event: "pull_request", baseRef, headRef: "v2/some-change", paths, ...extra });
 
   it("an ordinary screen change runs the smoke lane without the database job", () => {
     expect(pr(["features/patients/service.ts", "components/patients/list.tsx", "app/(dashboard)/patients/page.tsx"])).toMatchObject({ e2e: "smoke", db: false });
@@ -129,7 +130,7 @@ describe("tiered lanes (PO 2026-12-25)", () => {
     expect(pr(["lib/auth/x.ts"], { draft: true })).toMatchObject({ e2e: "smoke", pending: true });
     expect(pr(["lib/auth/x.ts"], { draft: false })).toMatchObject({ e2e: "full", pending: false });
     expect(pr(["features/patients/service.ts"], { draft: true })).toMatchObject({ e2e: "smoke", pending: false });
-    expect(pr(["features/patients/service.ts"], { draft: true, baseRef: "main" })).toMatchObject({ e2e: "full", pending: false });
+    expect(pr(["features/patients/service.ts"], { draft: true, baseRef: "main", headRef: "feature/v2" })).toMatchObject({ e2e: "full", pending: false });
     expect(lanes({ event: "pull_request", paths: null, draft: true })).toMatchObject({ e2e: "full", pending: false });
   });
 
@@ -138,6 +139,26 @@ describe("tiered lanes (PO 2026-12-25)", () => {
     expect(pr(["features/patients/a.ts"], { againstPaths: null })).toMatchObject({ e2e: "full", db: true });
     expect(lanes({ event: "pull_request", paths: null })).toMatchObject({ e2e: "full", db: true });
     expect(pr([])).toMatchObject({ e2e: "full", db: true });
+  });
+});
+
+describe("a pull request into main (PO 2026-12-25)", () => {
+  const ordinary = { event: "pull_request", baseRef: "main", paths: ["features/patients/service.ts"], againstPaths: ["features/patients/service.ts"] };
+
+  it("runs every lane from feature/v2, draft or not, whatever changed", () => {
+    for (const draft of [true, false]) {
+      expect(lanes({ ...ordinary, headRef: "feature/v2", draft })).toMatchObject({ e2e: "full", db: true, pending: false });
+    }
+  });
+
+  it("runs every lane when the head branch is not known (fail closed)", () => {
+    expect(lanes(ordinary)).toMatchObject({ e2e: "full", db: true, pending: false });
+    expect(lanes({ ...ordinary, headRef: "" })).toMatchObject({ e2e: "full", db: true, pending: false });
+  });
+
+  it("is tiered for any other branch, by name exactly; feature/v2's untested content still counts through the diff", () => {
+    for (const headRef of ["v2/fix-x", "Feature/V2", "feature/v2-x", "main"]) expect(lanes({ ...ordinary, headRef }), headRef).toMatchObject({ e2e: "smoke", db: false });
+    expect(lanes({ ...ordinary, headRef: "v2/copy-of-release", paths: [...ordinary.paths, "supabase/migrations/000300_x.sql"] })).toMatchObject({ e2e: "full", db: true });
   });
 });
 

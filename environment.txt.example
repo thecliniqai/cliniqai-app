@@ -74,14 +74,14 @@ API_V1_ENABLED=false
 ########################################################################################################
 # D. GITHUB — repo → Settings → Environments
 ########################################################################################################
-# Environment "staging"  (Required reviewer: you; Deployment branches: feature/v2 only)
+# Environment "staging"  (Required reviewer: you; Deployment branches: main; also feature/v2 until docs/runbooks/staging.md §14 is done)
 #   Secret   STAGING_DB_URL         = <Supabase → Connect → Session pooler URL, port 5432, password percent-encoded, no ?params except sslmode=require>
 #   Secret   STAGING_SECRET_KEY     = <same Secret key as in B>
 #   Secret   STAGING_SEED_PASSWORD  = <16+ character password for the synthetic staging logins>
 #   Variable SUPABASE_PROJECT_REF_STAGING = <staging-project-ref>
 #   Variable STAGING_ORIGIN               = https://staging.thecliniqai.com
 #   Variable STAGING_PUBLISHABLE_KEY      = <same Publishable key as in B>
-# Environment "staging-readonly"  (no reviewer; Deployment branches: feature/v2 only)
+# Environment "staging-readonly"  (no reviewer; Deployment branches: as "staging")
 #   Secret   SUPABASE_ACCESS_TOKEN_STAGING_RO = <Supabase → Account → Access Tokens → fine-grained, Auth config: read>
 #   Secret   STAGING_DB_URL_RO                = <Session pooler URL with user clinicos_drift_ro.<ref> — role SQL in docs/runbooks/staging.md §3>
 
@@ -93,7 +93,7 @@ API_V1_ENABLED=false
 # R2 → Manage API tokens → "clinicos-staging-backup", Object Read & Write, this bucket only
 # Supabase (staging) → Storage → S3 Connection: enable, create an access key (the backup reads every bucket with it)
 # GitHub → Settings → Environments → New environment "staging-backup" (ruling R-48): NO required reviewer,
-#   Deployment branches: feature/v2 only. Used only by .github/workflows/backup.yml (workflow-policy enforces it).
+#   Deployment branches: as "staging". Used only by .github/workflows/backup.yml (workflow-policy enforces it).
 #   Secret   BACKUP_S3_ENDPOINT          = https://<account-id>.r2.cloudflarestorage.com
 #   Secret   BACKUP_S3_BUCKET            = clinicos-staging-backups
 #   Secret   BACKUP_S3_ACCESS_KEY_ID     = <R2 token access key id>
@@ -117,21 +117,21 @@ API_V1_ENABLED=false
 #   SUPABASE_PROJECT_REF_DEMO       = <demo-project-ref>
 #   DEMO_RESET_ENABLED              = true   (only after the first demo seed)
 #
-# GitHub Environment "production" (required reviewer: you; deployment branches: main only):
+# GitHub Environment "production" (deployment branches: main only; required reviewer: you, public repository only):
 #   Secret   PRODUCTION_DB_URL      = <Session pooler URL, user postgres.<production ref>>
 #   Secret   PRODUCTION_SECRET_KEY  = <sb_secret_... of the production project>
 #   Variable PRODUCTION_ORIGIN      = https://app.<domain>
 # GitHub Environment "production-readonly" (no reviewer; main only):
 #   Secret   PRODUCTION_DB_URL_RO   = <Session pooler URL, user clinicos_drift_ro.<production ref>>
 #
-# GitHub Environment "demo" (required reviewer: you; main only):
+# GitHub Environment "demo" (main only; required reviewer: you, public repository only):
 #   Secret   DEMO_DB_URL, DEMO_SECRET_KEY, DEMO_PASSWORD_SECRET, DEMO_DB_URL_RO
 #   Variable DEMO_ORIGIN = https://demo.<domain>,  DEMO_PUBLISHABLE_KEY = <sb_publishable_... of the demo project>
 # GitHub Environment "demo-readonly" (no reviewer; main only):
 #   Secret   DEMO_DB_URL_RO
-# GitHub Environment "demo-reset" (no reviewer; deployment branches: feature/v2 only, for the 06:00 IST schedule):
+# GitHub Environment "demo-reset" (no reviewer; deployment branches: as "staging", for the 06:00 IST schedule):
 #   Secret   DEMO_SECRET_KEY, DEMO_PASSWORD_SECRET, DEMO_DB_URL_RO   (never DEMO_DB_URL)
-#   Variable DEMO_PUBLISHABLE_KEY
+#   Variable DEMO_ORIGIN, DEMO_PUBLISHABLE_KEY
 #
 # Vercel "clinicos-production": production branch main, auto-assign custom domain OFF, previews off, Skew Protection on,
 #   APP_ENV=production, MESSAGING_PROVIDER=msg91 (see production-setup.md §3 for every name).
