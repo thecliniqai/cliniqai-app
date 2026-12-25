@@ -10,7 +10,7 @@
  *   5. CLQ-37: the owner of a clinic whose owner IS the practising doctor (the default) has the card and keeps their own signature.
  * Synthetic data only. 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

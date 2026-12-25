@@ -13,7 +13,7 @@
  * project's width (phone, tablet, desktop projects run the same journey); the interaction counts are written by the `ux`
  * counter (`test-results/m0/counts/journey-03-register-patient.json`, desktop-chrome) for the evidence.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";

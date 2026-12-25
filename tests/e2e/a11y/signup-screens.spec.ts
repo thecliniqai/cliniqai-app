@@ -8,7 +8,7 @@
  * Under a11y/: owns its viewports, runs once on desktop Chromium. Synthetic users only. 0 retries.
  */
 import { randomBytes } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { settleAnimations } from "../support/settle";

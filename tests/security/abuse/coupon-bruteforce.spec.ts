@@ -111,7 +111,7 @@ describe("enumeration: one refusal for every unusable code", () => {
     }
     expect(answers).toEqual(Array(5).fill(UNIFORM));
     expect(reservations(owner.tenantId)).toBe("0");
-  }, 60_000);
+  }, 120_000); // awaitWindowRoom(900, 60) may wait 60 s
 
   it("an existing-but-unusable code takes about as long as an unknown one (median gap under 150 ms)", async () => {
     const samples: Record<"unknown" | "exists", number[]> = { unknown: [], exists: [] };
@@ -152,7 +152,7 @@ describe("the limiters trip at the documented thresholds", () => {
       clearBucket("coupon.user", o.userId);
       clearBucket("coupon.tenant", o.tenantId);
     }
-  }, 60_000);
+  }, 120_000); // awaitWindowRoom(900, 60) may wait 60 s
 
   it("coupon.user: one owner on six addresses; the sixth check is refused even for a valid code", async () => {
     await awaitWindowRoom(900, 60);
@@ -165,7 +165,7 @@ describe("the limiters trip at the documented thresholds", () => {
     expect(await validateCouponAction({ code: CODES.good })).toEqual(UNIFORM);
     clearBucket("coupon.user", owner.userId);
     clearBucket("coupon.tenant", owner.tenantId);
-  }, 60_000);
+  }, 120_000); // awaitWindowRoom(900, 60) may wait 60 s
 
   it("coupon.tenant: with the clinic's 20 a day spent, a fresh user and address get the same uniform refusal", async () => {
     const owner = owners[3];
@@ -198,5 +198,5 @@ describe("Start trial with a typed code", () => {
       clearBucket("coupon.user", owner.userId);
       clearBucket("coupon.tenant", owner.tenantId);
     }
-  }, 60_000);
+  }, 120_000); // awaitWindowRoom(900, 60) may wait 60 s
 });

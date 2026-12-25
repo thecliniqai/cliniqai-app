@@ -15,7 +15,7 @@
  * - CLQ-34: on today a red line marks the clinic's current time.
  * Each test has its own clinic (the owner practises with the default hours: 10:00 am to 1:00 pm and 5:00 pm to 9:00 pm). Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { seedBlock } from "../../helpers/front-desk-commands";

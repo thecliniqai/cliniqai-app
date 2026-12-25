@@ -9,7 +9,7 @@
  * phone projects check their own viewport. Every check ends in a real outcome: the tapped complaint is in the
  * "Complaints added" list, the tapped investigation is pressed and saved to the visit's notes.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

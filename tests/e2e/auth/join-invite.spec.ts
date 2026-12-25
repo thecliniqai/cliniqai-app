@@ -12,7 +12,7 @@
  * The invitation belongs to a clinic this spec creates (teardown removes it), so no shared e2e clinic gains a member.
  * Synthetic data only; the password is built at run time.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page, TestInfo } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "../fixtures";

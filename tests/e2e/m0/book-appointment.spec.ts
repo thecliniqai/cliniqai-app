@@ -21,7 +21,7 @@
  * The sheet's times are the clinic's (IST) whatever zone the browser runs in; this file runs in Asia/Kolkata,
  * `shell/clinic-zone-hydration.spec.ts` in other zones. `ux` records the interaction counts of flow 1 and 2.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";

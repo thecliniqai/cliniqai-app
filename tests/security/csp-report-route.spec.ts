@@ -155,5 +155,6 @@ describe("POST /api/csp-report → ops.error_events", () => {
     } finally {
       clearBucket("public.token_ip", cspReportRateKey(ip));
     }
-  });
+    // awaitWindowRoom may wait 20 s for a fresh minute: the lane's 20 s default timed out there (run 51770254807).
+  }, 60_000);
 });

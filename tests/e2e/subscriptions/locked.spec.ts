@@ -19,7 +19,7 @@
  *
  * Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page, Response, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import {

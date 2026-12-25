@@ -920,3 +920,37 @@ describe("workflow policy: production and demo from main (environments plan C4)"
     expect(rulesOf(D, once(demo, "    environment: demo-reset\n", "    environment: demo-reset\n    container: node:22\n"))).toEqual(["environment-job-hardening"]);
   });
 });
+
+describe("workflow policy: a third-party managed runner never sees a credential (2026-12-25)", () => {
+  const MANAGED = "runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}";
+  const found = (name: string, edit: (t: string) => string) => {
+    const text = workflow(name);
+    const edited = edit(text);
+    expect(edited).not.toBe(text);
+    return [...new Set(rules(`.github/workflows/${name}`, edited))];
+  };
+
+  it("ci.yml uses it and passes", () => {
+    expect(workflow("ci.yml")).toContain(MANAGED);
+    expect(rules(".github/workflows/ci.yml", workflow("ci.yml"))).toEqual([]);
+  });
+
+  it("a staging, production, demo or drift job moved to it is refused", () => {
+    for (const name of ["staging.yml", "production.yml", "demo.yml", "drift.yml"]) {
+      expect(found(name, (t) => t.replaceAll("runs-on: ubuntu-24.04", MANAGED)), name).toContain("managed-runner-scope");
+    }
+  });
+
+  it("a secret in the job or at the workflow level, or a write permission, is refused", () => {
+    const secret = "${{ secrets.ANY_KEY }}";
+    expect(found("ci.yml", (t) => t.replace(MANAGED, `${MANAGED}\n    env:\n      K: ${secret}`))).toEqual(["managed-runner-scope"]);
+    expect(found("ci.yml", (t) => t.replace(/^env:\n/m, `env:\n  K: ${secret}\n`))).toEqual(["managed-runner-scope"]);
+    expect(found("ci.yml", (t) => t.replace(MANAGED, `${MANAGED}\n    permissions:\n      contents: write`))).toContain("managed-runner-scope");
+  });
+
+  it("any other label, literal or computed, is refused", () => {
+    for (const label of ["avrea-ubuntu-24.04-4-vcpu", "self-hosted", "${{ vars.OTHER }}", "${{ inputs.runner || 'ubuntu-24.04' }}"]) {
+      expect(found("ci.yml", (t) => t.replace(MANAGED, `runs-on: ${label}`)), label).toContain("managed-runner-scope");
+    }
+  });
+});

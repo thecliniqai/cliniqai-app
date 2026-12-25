@@ -7,7 +7,7 @@
  * axe on every step (no serious/critical violation). 0 retries.
  */
 import { randomBytes } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { settleAnimations } from "../support/settle";

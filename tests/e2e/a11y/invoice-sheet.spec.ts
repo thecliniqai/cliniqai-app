@@ -3,7 +3,7 @@
  * serious or critical axe violation inside the sheet, and the corrections have their accessible names. Runs on desktop-chrome only (a11y specs own their
  * viewport). Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { run, seedPatient, seedQueueToken, seedVisit, testTag } from "../support/m0-data";

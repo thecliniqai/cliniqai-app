@@ -11,7 +11,7 @@
  */
 import { addCustomMedicine } from "../support/rx-entry";
 import { createHash } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

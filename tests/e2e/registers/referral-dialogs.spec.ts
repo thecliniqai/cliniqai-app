@@ -6,7 +6,7 @@
  * second `patient.view` row (no revalidation re-renders the record). Both dialogs are named by their title, trap
  * focus (Radix), and have no serious or critical axe violation at 360, 820 and 1280 px. Synthetic data only. 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";
