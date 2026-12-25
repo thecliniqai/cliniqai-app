@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveMembership } from "@/lib/auth/tenant";
+import { readConsultScreen } from "@/features/consultation/screen-read";
 import { hasPerm } from "@/lib/permissions";
 import { navForRoles } from "@/lib/nav/nav-for-role";
 import { RECORD_ID, RecordLookupError, redirectIfTenantLocked, redirectIfUnauthenticated, withPageAuth } from "@/lib/auth/page";
@@ -29,6 +31,9 @@ async function ConsultationLayout({ children, params }: { children: ReactNode; p
       homeIfDenied = navForRoles(membership.roles).home;
       throw new ConsultationDenied();
     }
+    // A document load: the page's own read, started now (after the permission check) and taken by the page; its failure is the page's to report. Never for a
+    // link prefetch, which renders this layout alone (every "Open consult" on Today would read a whole consult); an in-app click has this layout already.
+    if ((await headers()).get("sec-fetch-dest") === "document") void readConsultScreen(membership.tenantId, id).catch(() => undefined);
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("visits")

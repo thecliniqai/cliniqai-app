@@ -7,7 +7,7 @@ import { hasPerm } from "@/lib/permissions";
 import { resolveTodayMode } from "@/features/today/mode";
 import { getPatientSnapshot } from "@/features/consultation/service";
 import { activeEntitlements } from "@/lib/entitlements/require-entitlement";
-import type { SnapshotPanelData } from "@/components/today/patient-snapshot-panel";
+import type { SnapshotPanelSource } from "@/components/today/patient-snapshot-panel";
 import { TodayBoardView } from "@/components/today/today-board";
 import { InstallCard } from "@/components/shell/install-card";
 import { FinishSetupCard } from "@/components/today/finish-setup-card";
@@ -47,28 +47,28 @@ async function TodayPage(props: { searchParams: Promise<{ mode?: string }> }) {
   const setupChecklistRead = hasPerm(ctx.roles, "clinic:manage") ? readSetupChecklist(ctx).catch(() => null) : Promise.resolve(null);
   // 09E-06 (R-9, R-12): one SQL read (`today_board`) answers the board and the clinic versions it reflects in the same snapshot, so the versions are the
   // exact basis of the live core (no lower bound, no second call). A read whose versions could not be given hands the screen no basis (one extra re-read).
-  const result = await getTodayBoard(ctx, { mode, doctorId: mode === "doctor" ? ctx.userId : undefined });
+  // Doctor mode (V2-09b 09B-04a): the doctor's open amendments and the clinic's Smart Assist, read beside the board (none of the three needs another).
+  const doctorMode = mode === "doctor";
+  const openAmendmentsRead = doctorMode ? getOpenAmendments(ctx).catch(() => []) : Promise.resolve([]);
+  const entitledRead = doctorMode ? activeEntitlements().catch(() => null) : Promise.resolve(null);
+  const result = await getTodayBoard(ctx, { mode, doctorId: doctorMode ? ctx.userId : undefined });
   if (!result.ok) throw new Error("Today could not be loaded.");
   const { board, versions } = result;
+  const [openAmendments, entitled] = await Promise.all([openAmendmentsRead, entitledRead]);
 
-  // Doctor mode (V2-09b 09B-04a): the Next patient's snapshot when the clinic has `assist.snapshot`, and the doctor's open amendments. Both are read on the
-  // session's own context under RLS; a failed or refused read leaves the panel out.
-  let snapshotPanel: SnapshotPanelData | null = null;
-  let openAmendments: Awaited<ReturnType<typeof getOpenAmendments>> = [];
-  if (mode === "doctor") {
-    openAmendments = await getOpenAmendments(ctx);
-    let entitled = new Map<string, { enabled: boolean }>();
-    try {
-      entitled = await activeEntitlements();
-    } catch {
-      // no Smart Assist for this clinic
-    }
-    const next = nextUp(groupIntoLanes(board.rows, "doctor"));
-    if (next && entitled.get("assist.snapshot")?.enabled === true) {
-      const snapshot = await getPatientSnapshot(ctx, next.patientId, next.visitId);
-      if (snapshot) snapshotPanel = { patientId: next.patientId, snapshot, flags: entitled.get("assist.vitals")?.enabled === true };
-    }
-  }
+  // The Next patient's snapshot when the clinic has `assist.snapshot`: it needs the board (who is next), so the page does not wait for it: the queue is on
+  // screen and the panel fills in. Read on the session's own context under RLS; a failed or refused read leaves the panel out.
+  const next = doctorMode ? nextUp(groupIntoLanes(board.rows, "doctor")) : null;
+  const flags = entitled?.get("assist.vitals")?.enabled === true;
+  const snapshotPanel: SnapshotPanelSource | null =
+    next && entitled?.get("assist.snapshot")?.enabled === true
+      ? {
+          patientId: next.patientId,
+          data: getPatientSnapshot(ctx, next.patientId, next.visitId)
+            .then((snapshot) => (snapshot ? { snapshot, flags } : null))
+            .catch(() => null),
+        }
+      : null;
 
   const setupChecklist = await setupChecklistRead;
 

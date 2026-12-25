@@ -1,13 +1,13 @@
 import { notFound, redirect } from "next/navigation";
 import { HydrationBoundary } from "@tanstack/react-query";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
 import { getActiveMembership } from "@/lib/auth/tenant";
 import { hasPerm, hasRole } from "@/lib/permissions";
 import { navForRoles } from "@/lib/nav/nav-for-role";
 import { ConsultWorkspace } from "@/components/consultation/workspace/consult-workspace";
 import { withPageAuth } from "@/lib/auth/page";
 import { recordState } from "@/features/consultation/record-state";
+import { readConsultScreen } from "@/features/consultation/screen-read";
 import { buildConsultScreen, consultQueryData } from "@/features/consultation/screen";
 import { resolveServiceContext } from "@/lib/auth/context";
 import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload";
@@ -64,9 +64,7 @@ async function ConsultationPage(props: ConsultationPageProps) {
   // Not a visit id: the same answer as a visit that is not there (no call).
   if (!z.string().guid().safeParse(id).success) notFound();
 
-  const supabase = await createClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any).rpc("consult_screen", { p_tenant_id: membership.tenantId, p_visit_id: id });
+  const { data, error } = await readConsultScreen(membership.tenantId, id);
   if (error) {
     log.error({ event: "consultation.screen.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: membership.tenantId });
     throw new Error("The consultation could not be loaded.");

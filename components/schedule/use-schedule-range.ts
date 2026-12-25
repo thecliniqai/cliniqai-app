@@ -37,7 +37,7 @@ export async function fetchScheduleRange(
 
 /**
  * The range query's options (09E-12, R-10, R-18): live (its domains are `schedule` and `queue`), and fresh until the live core says otherwise. A newer
- * version of a domain, from a signal or the 12 s heartbeat, re-reads the visible range and REMOVES the others (a prefetched week is never shown once
+ * version of a domain, from a signal or the heartbeat, re-reads the visible range and REMOVES the others (a prefetched week is never shown once
  * behind), so the range needs no time-based staleness: `staleTime: Infinity` keeps a prefetched week at 0 calls when it is opened (B-9).
  */
 export function scheduleRangeOptions(tenantId: string, range: { from: string; to: string }, prefetch = false, withSlots = true) {
@@ -73,11 +73,27 @@ export function useScheduleRange(tenantId: string, range: RangeRequest, ahead: r
   const aheadKey = ahead.map((r) => `${r.from}:${r.to}:${r.withSlots}`).join("|");
   // Once per set of ranges (review M-4): a live change removes the ranges no screen shows, and reading them all again after every change would cost four
   // range reads (two of them 42 days) per change per open tab. After a change, the next switch is one read instead of none.
-  const prefetched = useRef<string | null>(null);
+  // One at a time, never beside a read of the visible range: read together, they were three or four heavy reads that slowed one another and whatever the
+  // person did next. A pause (the visible range is read again, another set is asked for) ends the turn; the rest go on when it has settled.
+  const read = useRef<{ key: string; asked: Set<string> }>({ key: "", asked: new Set() });
   useEffect(() => {
-    if (!settled || prefetched.current === `${tenantId}|${aheadKey}`) return;
-    prefetched.current = `${tenantId}|${aheadKey}`;
-    for (const next of ahead) void prefetchRange(queryClient, tenantId, next, next.withSlots);
+    if (!settled) return;
+    const key = `${tenantId}|${aheadKey}`;
+    if (read.current.key !== key) read.current = { key, asked: new Set() };
+    const { asked } = read.current;
+    let paused = false;
+    void (async () => {
+      for (const next of ahead) {
+        const id = `${next.from}:${next.to}:${next.withSlots}`;
+        if (asked.has(id)) continue;
+        if (paused) return;
+        asked.add(id);
+        await prefetchRange(queryClient, tenantId, next, next.withSlots);
+      }
+    })();
+    return () => {
+      paused = true;
+    };
   }, [settled, queryClient, tenantId, aheadKey]); // eslint-disable-line react-hooks/exhaustive-deps
   return query;
 }

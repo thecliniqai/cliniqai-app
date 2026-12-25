@@ -72,27 +72,17 @@ export async function loadPrescriptionPdfSource(
   const db = ctx.db as any;
   const tenantId = ctx.tenantId;
 
-  const { data: visitRow } = await db
-    .from("visits")
-    .select(`*, ${clinicalNotesEmbed()}`)
-    .eq("id", visitId)
-    .eq("tenant_id", tenantId)
-    .maybeSingle();
-  if (!visitRow) return null;
-  // The clinical content comes from clinical_notes (V2-05 05-02a).
-  const visit = withClinicalNotes(visitRow);
-
   let headerQuery = db
     .from("prescriptions")
     .select("id, version, status, letterhead_mode, paper_size, amendment_reason, signed_at, pdf_storage_path, pdf_sha256, signature_id, signature_mode")
     .eq("visit_id", visitId)
     .eq("tenant_id", tenantId);
   if (options.prescriptionId) headerQuery = headerQuery.eq("id", options.prescriptionId);
-  const { data: rx } = await headerQuery.order("version", { ascending: false }).limit(1).maybeSingle();
-  if (options.prescriptionId && !rx) return null;
-  if (options.version !== undefined && rx && Number(rx.version) !== options.version) return null;
 
-  const [{ data: tenant }, { data: patient }, { data: doctorMember }, { data: diagnoses }, { data: followUp }] = await Promise.all([
+  // Everything that needs only the visit's id is read together; the patient, the doctor, the lines and the images need its answers.
+  const [{ data: visitRow }, { data: rx }, { data: tenant }, { data: diagnoses }, { data: followUp }] = await Promise.all([
+    db.from("visits").select(`*, ${clinicalNotesEmbed()}`).eq("id", visitId).eq("tenant_id", tenantId).maybeSingle(),
+    headerQuery.order("version", { ascending: false }).limit(1).maybeSingle(),
     db
       .from("tenants")
       .select(
@@ -100,6 +90,24 @@ export async function loadPrescriptionPdfSource(
       )
       .eq("id", tenantId)
       .maybeSingle(),
+    db
+      .from("consultation_diagnoses")
+      .select("diagnosis_name, icd11_code, snomed_concept_id")
+      .eq("visit_id", visitId)
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: true }),
+    db.from("follow_ups").select("follow_up_date").eq("visit_id", visitId).eq("tenant_id", tenantId).maybeSingle(),
+  ]);
+  if (!visitRow) return null;
+  // The clinical content comes from clinical_notes (V2-05 05-02a).
+  const visit = withClinicalNotes(visitRow);
+  if (options.prescriptionId && !rx) return null;
+  if (options.version !== undefined && rx && Number(rx.version) !== options.version) return null;
+
+  // CLQ-33: the images, each read from its private bucket with the caller's session and checked (bytes and SHA-256); never a URL.
+  const output = options.output ?? "pdf";
+  const signatureMode: "image" | "stamp" = rx?.signature_mode === "image" && typeof rx?.signature_id === "string" ? "image" : "stamp";
+  const [{ data: patient }, { data: doctorMember }, { data: rxItems }, logoDataUri, printSignature] = await Promise.all([
     db
       .from("patients")
       .select("full_name, age, date_of_birth, sex, phone, address, abha_id")
@@ -112,25 +120,18 @@ export async function loadPrescriptionPdfSource(
       .eq("tenant_id", tenantId)
       .eq("user_id", visit.doctor_id)
       .maybeSingle(),
-    db
-      .from("consultation_diagnoses")
-      .select("diagnosis_name, icd11_code, snomed_concept_id")
-      .eq("visit_id", visitId)
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: true }),
-    db.from("follow_ups").select("follow_up_date").eq("visit_id", visitId).eq("tenant_id", tenantId).maybeSingle(),
+    rx?.id
+      ? db
+          .from("prescription_items")
+          .select("medicine_name, generic_name, dose_form, dosage, timing, duration, special_instructions, sort_order")
+          .eq("prescription_id", rx.id)
+          .order("sort_order", { ascending: true })
+      : { data: null },
+    tenant?.logo_path ? loadClinicLogoDataUri(db, tenantId, tenant.logo_path, tenant.logo_sha256) : Promise.resolve(null),
+    output === "print" && signatureMode === "image" ? readPrintSignature(db, tenantId, visit.doctor_id) : Promise.resolve(false),
   ]);
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let items: any[] = [];
-  if (rx?.id) {
-    const { data: rxItems } = await db
-      .from("prescription_items")
-      .select("medicine_name, generic_name, dose_form, dosage, timing, duration, special_instructions, sort_order")
-      .eq("prescription_id", rx.id)
-      .order("sort_order", { ascending: true });
-    items = rxItems || [];
-  }
+  const items: any[] = rxItems || [];
 
   const headerLetterhead: "blank_paper" | "preprinted_letterhead" =
     rx?.letterhead_mode === "preprinted_letterhead" ? "preprinted_letterhead" : "blank_paper";
@@ -138,13 +139,6 @@ export async function loadPrescriptionPdfSource(
   const headerPaper: RxPaperSize = rx?.paper_size === "A5" ? "A5" : "A4";
   const zone = resolveTimeZone(tenant?.timezone);
 
-  // CLQ-33: the images, each read from its private bucket with the caller's session and checked (bytes and SHA-256); never a URL.
-  const output = options.output ?? "pdf";
-  const signatureMode: "image" | "stamp" = rx?.signature_mode === "image" && typeof rx?.signature_id === "string" ? "image" : "stamp";
-  const [logoDataUri, printSignature] = await Promise.all([
-    tenant?.logo_path ? loadClinicLogoDataUri(db, tenantId, tenant.logo_path, tenant.logo_sha256) : Promise.resolve(null),
-    output === "print" && signatureMode === "image" ? readPrintSignature(db, tenantId, visit.doctor_id) : Promise.resolve(false),
-  ]);
   // Review HIGH-1 / MEDIUM-1: only a sealed record is signed (an open amendment renders as DRAFT, never with a signature), and the image is
   // used only when the prescribing doctor signed the visit themself (anyone else signing gets the stamp; the trigger freezes the same).
   const sealed = recordState({ status: visit.status as string | null, signed_at: visit.signed_at as string | null }) === "sealed";
