@@ -224,7 +224,7 @@ run_drill() { # <archive> <identity>
 
   # 04-07e (N-2b): the expected counts from the validated copy, used quoted (`:'name'`) by the checks file.
   drill_checks "$VALID_MANIFEST" "$WORK/tap.out" \
-    || { grep -E "^(not ok|#)|ERROR" "$WORK/tap.out" | head -n 20 >&2; die "restore_drill_checks.sql failed"; }
+    || { grep -m 20 -E "^(not ok|#)|ERROR" "$WORK/tap.out" >&2; die "restore_drill_checks.sql or the authorisation matrix failed"; }
   PGTAP_TESTS="$(grep -c '^ok ' "$WORK/tap.out" || true)"
   grep -q '^not ok' "$WORK/tap.out" && die "restore_drill_checks.sql reported a failure"
   CHECK_SQL=true
