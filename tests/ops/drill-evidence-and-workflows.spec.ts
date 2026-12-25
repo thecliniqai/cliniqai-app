@@ -34,6 +34,7 @@ function evidence(): Record<string, unknown> {
       migration_history: true,
       objects_verified: true,
       manifest_compare: true,
+      privileges_equal: true,
       drill_checks_sql: true,
       breakglass_decrypt: true,
       failed_run_recorded: true,
@@ -68,9 +69,9 @@ describe("check-evidence.ts (restore drill)", () => {
     expect(checkDrillEvidence(archive).ok).toBe(true);
   });
 
-  it("04-07c (M-BACKUPAUTH): a drill without the digest check or the SQL guard fails, in either mode", () => {
+  it("04-07c (M-BACKUPAUTH): a drill without the digest check, the SQL guard or the privilege comparison fails, in either mode", () => {
     for (const mode of ["self-test", "archive"]) {
-      for (const check of ["archive_digest", "sql_guard"]) {
+      for (const check of ["archive_digest", "sql_guard", "privileges_equal"]) {
         const e: Record<string, unknown> = { ...evidence(), mode };
         const checks = { ...(e.checks as Record<string, boolean>) };
         delete checks[check];

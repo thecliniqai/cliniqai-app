@@ -28,6 +28,8 @@ const REQUIRED_CHECKS = [
   "migration_history",
   "objects_verified",
   "manifest_compare",
+  // 2026-12-25: every privilege, owner, RLS flag and policy of the restored database equals the source's.
+  "privileges_equal",
   "drill_checks_sql",
 ] as const;
 const SELF_TEST_CHECKS = ["breakglass_decrypt", "failed_run_recorded", "tampered_archive_refused"] as const;

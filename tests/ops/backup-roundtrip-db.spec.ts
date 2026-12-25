@@ -162,7 +162,7 @@ describe("backup.sh BACKUP_ENV=local (dump + Storage sync + age + upload to the 
         encoding: "utf8",
         maxBuffer: LISTING_BUFFER,
       });
-      for (const entry of ["manifest.json", "roles.sql", "schema.sql", "storage_policies.sql", "data.sql", "history_schema.sql", "history_data.sql"]) {
+      for (const entry of ["manifest.json", "roles.sql", "schema.sql", "storage_policies.sql", "privileges.txt", "data.sql", "history_schema.sql", "history_data.sql"]) {
         expect(listing, `${k}: ${entry}`).toMatch(new RegExp(`(^|\\n)(\\./)?${entry.replace(".", "\\.")}\\n`));
       }
       expect(listing).toContain(`storage/${SRC_BUCKET}/${OBJECT_NAME}`);

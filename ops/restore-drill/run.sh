@@ -103,7 +103,7 @@ WORK="$(mktemp -d)"
 DRILL_STARTED=0
 SELFTEST_BUCKETS=0
 CHECK_DECRYPT=false CHECK_WRONG_KEY=false CHECK_RESTORE=false CHECK_HISTORY=false CHECK_SQL=false
-CHECK_DIGEST=false CHECK_SQL_GUARD=false
+CHECK_DIGEST=false CHECK_SQL_GUARD=false CHECK_PRIVILEGES=false
 PGTAP_TESTS=0 MIGRATIONS=0 ARCHIVE_BYTES=0
 cleanup() {
   local code=$?
@@ -177,6 +177,8 @@ run_drill() { # <archive> <identity>
     "$plain/storage_policies.sql" "$plain/data.sql" "$plain/history_schema.sql" "$plain/history_data.sql") \
     || die "the archive's SQL holds a psql meta-command or a refused COPY form: refused before restore"
   CHECK_SQL_GUARD=true
+  [[ -s "$plain/privileges.txt" ]] \
+    || die "the archive has no privileges.txt (a backup taken before 2026-12-25): take a new backup; its restored privileges cannot be proven"
 
   # A key that is not a recipient must not open the archive.
   "$AGE_KEYGEN" -o "$WORK/unrelated.key" 2> /dev/null
@@ -197,12 +199,15 @@ run_drill() { # <archive> <identity>
   restore_psql() { drill_psql "$@"; }
 
   log "restore-drill.restore"
+  # The target's default privileges back to PostgreSQL's built-in ones, which the dump's GRANT/REVOKE are relative to:
+  # without it anon and authenticated keep what a new Supabase project gives them. The real restore runs the same file.
+  cp "$HERE/before_schema.sql" "$plain/restore/before_schema.sql"
   # Parameter privileges granted to Supabase-managed roles are platform state the target already manages (and only a
   # superuser may grant them), like the managed-role lines the CLI itself comments out of a role dump: skip them.
   sed -E 's/^GRANT (SET|ALTER SYSTEM)( ?, ?(SET|ALTER SYSTEM))? ON PARAMETER .* TO "(anon|authenticated|authenticator|dashboard_user|pgbouncer|postgres|service_role|supabase_[a-z_]*|pgsodium_[a-z]*|pgtle_admin)"( WITH GRANT OPTION)?;$/-- (managed by the platform) &/' \
     "$plain/restore/roles.sql" > "$plain/restore/roles.restore.sql"
   (cd "$plain/restore" && restore_psql --single-transaction \
-    -f roles.restore.sql -f schema.sql -f storage_policies.sql \
+    -f roles.restore.sql -f before_schema.sql -f schema.sql -f storage_policies.sql \
     -c 'SET session_replication_role = replica' -f data.sql > "$WORK/restore.log" 2>&1) \
     || { grep -E "ERROR" "$WORK/restore.log" | head -n 3 >&2; die "restore failed (Supabase-documented order: roles, schema, data)"; }
   CHECK_RESTORE=true
@@ -221,6 +226,12 @@ run_drill() { # <archive> <identity>
     --storage-dir "$plain/storage" --out "$WORK/compare.json")
   CHECK_OBJECTS="$(json_get "$WORK/compare.json" ok)"
   CHECK_MANIFEST="$CHECK_OBJECTS"
+
+  # Privileges, owners, RLS and policies: the restored database equals the source at the dump, line by line.
+  drill_privileges "$plain/privileges.txt" "$WORK/privileges.json" \
+    || die "the restored privileges differ from the source's (- lost, + gained)"
+  CHECK_PRIVILEGES=true
+  log "restore-drill.privileges_equal facts=$(json_get "$WORK/privileges.json" facts)"
 
   # 04-07e (N-2b): the expected counts from the validated copy, used quoted (`:'name'`) by the checks file.
   drill_checks "$VALID_MANIFEST" "$WORK/tap.out" \
@@ -260,6 +271,7 @@ const checks = {
   migration_history: $CHECK_HISTORY,
   objects_verified: c.ok === true,
   manifest_compare: c.ok === true,
+  privileges_equal: $CHECK_PRIVILEGES,
   drill_checks_sql: $CHECK_SQL,
 };
 if (mode === "self-test") {

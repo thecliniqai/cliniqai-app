@@ -114,6 +114,11 @@ On the PO's machine (Docker running, repo at `feature/v2`, never inside an agent
 5. Delete the archive and key files. Claude verifies with `npx tsx ops/restore-drill/check-evidence.ts <evidence>`
    (all checks green, RPO ≤ 12 h, RTO ≤ 4 h, counts only) and records it in VERIFICATION_LOG.
 
+The drill also compares every privilege, owner, RLS flag, policy and default privilege of the restored database with the
+source's at the dump (`privileges.txt` in the archive, written by `ops/restore-drill/privileges.sql`) and fails on, and
+prints, any difference. The archive must be from 2026-12-25 or later; production archives carry the file once the backup
+image has been rebuilt with this version (`setup.sh build`, then `setup.sh deploy`).
+
 What the drill checks (`supabase/tests/restore_drill_checks.sql`, pgTAP in `BEGIN … ROLLBACK`; V2-05 swaps in its
 generated matrix, R-11): RLS on every public table; policy (public + storage), function (public, private, ops) and
 `auth.users` counts equal the manifest; `cron.job` and `net.http_request_queue` empty; `ops.ensure_schedules()` then
@@ -142,13 +147,24 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
    `restore/` (pg_dump's own `\restrict` lines as comments). Restore **those copies** with psql in restricted mode
    (`ops/bin/psql-restricted.sh`, which takes `PSQL_DB_URL` and first runs `\restrict` with a fresh random key, so psql
    refuses every meta-command), in Supabase's documented order in one transaction, with `-X` (no `psqlrc`), from inside
-   `restore/`: `ops/bin/psql-restricted.sh -X --single-transaction -v ON_ERROR_STOP=1 -f roles.sql -f schema.sql -f
-   storage_policies.sql -c 'SET session_replication_role = replica' -f data.sql` (skip the managed-role parameter grants
-   as the drill does), then `ops/bin/psql-restricted.sh -X … -f history_schema.sql -f history_data.sql`. Never feed the
+   `restore/`. First copy two files of this repository there (psql sees only that directory): `cp
+   <repo>/ops/restore-drill/before_schema.sql <repo>/ops/restore-drill/privileges.sql restore/`. Then `ops/bin/psql-restricted.sh
+   -X --single-transaction -v ON_ERROR_STOP=1 -f roles.sql -f before_schema.sql -f schema.sql -f storage_policies.sql
+   -c 'SET session_replication_role = replica' -f data.sql` (skip the managed-role parameter grants
+   as the drill does). **Never leave out `before_schema.sql`**: a new project gives `anon`, `authenticated` and
+   `service_role` every privilege on each table, sequence and function the restore creates, the dump does not take that
+   back, and only RLS would be left. Then `ops/bin/psql-restricted.sh -X … -f history_schema.sql -f history_data.sql`. Never feed the
    archive's SQL to a plain `psql`, and run any later check against the restored database through
    `psql-restricted.sh` too (it forces `standard_conforming_strings` on and client encoding UTF8 whatever a restored
    role or database setting says; 04-07e, N-2b). Values from the archive's `manifest.json` go in only as `-v` variables
    used quoted (`:'name'`), after `npx tsx ops/restore-drill/manifest-guard.ts --in manifest.json --out <copy>` PASS.
+   Prove the privileges before the app is pointed at the project, still from inside `restore/`:
+   `ops/bin/psql-restricted.sh -X -v ON_ERROR_STOP=1 -At -f privileges.sql -o restored_privileges.txt`, then
+   `node <repo>/ops/restore-drill/compare-privileges.mjs --source <archive directory>/privileges.txt --restored
+   restored_privileges.txt` must print PASS. It lists every difference (`-` lost, `+` gained) in grants, owners, default
+   privileges, RLS and policies; stop on any. An archive from before 2026-12-25 has no `privileges.txt` and no
+   `realtime.messages` policy: compare the restored schema with `scripts/drift/schema-snapshot.txt` of the release that
+   made it, and re-create the policy `today_signals_select` from the migrations (without it there are no live updates).
 3. Objects: `aws s3 sync storage/<bucket> s3://<bucket> --endpoint-url https://<new-ref>.storage.supabase.co/storage/v1/s3`
    per bucket (buckets already exist from `storage.buckets` in `data.sql`).
 4. Re-create the schedules (04-07c, M-RESTORE): `cron.job` is not in the dump and the restored migration history

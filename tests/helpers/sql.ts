@@ -82,6 +82,8 @@ export interface PsqlFileOptions {
   container?: string;
   /** Statements run first in the same session, each its own `-c` (e.g. `begin` and a fault to install). */
   before?: string[];
+  /** Statements run after the file in the same session, each its own `-c`. */
+  after?: string[];
 }
 
 export interface PsqlFileResult {
@@ -101,6 +103,7 @@ export function psqlFile(file: string, vars: Record<string, string | number> = {
   for (const [name, value] of Object.entries(vars)) args.push("-v", `${name}=${value}`);
   for (const s of options.before ?? []) args.push("-c", s);
   args.push("-f", "-");
+  for (const s of options.after ?? []) args.push("-c", s);
   const r = spawnSync("docker", args, { input: fs.readFileSync(file), encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 10 * CALL_TIMEOUT_MS, killSignal: "SIGKILL" });
   return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 }

@@ -317,7 +317,8 @@ log "backup.start env=$BACKUP_ENV recipients=${#recipients[@]} cli=$SUPABASE_CLI
 
 # ---------------------------------------------------------------------------------------------------------------------
 # 3. Database: roles, schema, data (cron/net queues and vector tables excluded, pitfall 8), migration history, and the
-#    storage.objects policies (the CLI's schema dump excludes the storage schema, so they are generated here).
+#    policies the app's migrations put on the platform's storage.objects and realtime.messages (the CLI's schema dump
+#    excludes both schemas, so they are generated here; without the realtime one a restored clinic gets no live updates).
 # ---------------------------------------------------------------------------------------------------------------------
 STEP=connect
 psql_db -At -c "select 1" > /dev/null
@@ -342,9 +343,13 @@ select format(
   coalesce(' using (' || qual || ')', ''),
   coalesce(' with check (' || with_check || ')', ''))
 from pg_policies
-where schemaname = 'storage'
-order by tablename, policyname;
+where schemaname in ('storage', 'realtime')
+order by schemaname, tablename, policyname;
 SQL
+
+# Every privilege, owner, RLS flag and policy of the source, one line each: the restore compares the restored database
+# with it (ops/restore-drill/privileges.sql, compare-privileges.mjs).
+psql_db -At -o "$STAGE/privileges.txt" -f - < "$HERE/../restore-drill/privileges.sql"
 
 psql_db -At -F $'\t' -o "$WORK/db_facts.tsv" -f - <<'SQL'
 select 'server_version', current_setting('server_version')

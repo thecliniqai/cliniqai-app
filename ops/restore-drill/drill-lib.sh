@@ -40,6 +40,13 @@ process.stdout.write(JSON.stringify(keys));' "$1")" || { echo "restore-drill: ma
   drill_psql -At -F $'\t' -v tables="$tables" -f "$WORK/counts.sql" -o "$2"
 }
 
+# The restored database's privileges against the source's (`privileges.txt` of the archive): every difference is printed.
+drill_privileges() { # <source listing> <out json>
+  cp "$ROOT/ops/restore-drill/privileges.sql" "$WORK/privileges.sql"
+  drill_psql -At -f "$WORK/privileges.sql" -o "$WORK/restored_privileges.txt" || return 1
+  node "$ROOT/ops/restore-drill/compare-privileges.mjs" --source "$1" --restored "$WORK/restored_privileges.txt" --out "$2"
+}
+
 # The pgTAP restore checks with the manifest's expected counts, then the generated authorisation matrix: TAP (and any
 # error) to <out>.
 drill_checks() { # <validated manifest> <out tap>
