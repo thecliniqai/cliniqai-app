@@ -129,11 +129,24 @@
  *   release-confirm             every job in Environment `production` or `demo` compares the typed `confirm` input with
  *                               GITHUB_SHA, and a job that runs `seed-staging.ts --reset` asks for `seed-reset`;
  *   release-green-run           every job in Environment `production` or `demo` runs scripts/release/green-run.mjs;
- *   release-schema-current      a job that runs `reference-data.ts` or `seed-demo.ts --first-run` needs the plan and stops
- *                               unless it listed 0 pending migrations;
- *   production-backup-gate      a production job that runs `db push` runs scripts/prod/backup-gate.mjs (enforcing) first;
- *   demo-release-code           every other job that runs `seed-demo.ts` first checks out the release demo is running
- *                               (scripts/demo/use-release.mjs: on main, schema current), with no checkout after it.
+ *   release-schema-current      a job that runs `reference-data.ts` needs the plan and stops unless it listed 0 pending
+ *                               migrations;
+ *   production-backup-gate      a production job that migrates runs scripts/prod/backup-gate.mjs (enforcing) first;
+ *   demo-release-code           every job that runs `seed-demo` (or `npm run seed:demo`) first checks out the release demo is running
+ *                               (scripts/demo/use-release.mjs: on main, schema current), with no checkout after it, and then that
+ *                               release's migration-plan.mjs, so a database newer than the release is refused.
+ *   Hardening after PR #111:
+ *   release-plan-step           the `plan` job runs the exact migration-plan.mjs step, its only output is that step's
+ *                               `pending`, and none of its scripts writes an output, variable or path;
+ *   first-run-empty-database    a production or demo job that migrates first runs the exact `--expect-empty` step;
+ *   migration-command           `db push` (flags between the words or not) and `migration up` count as migrations; each
+ *                               must be the exact step that takes its URL from the target guard's `--print-db-url`;
+ *                               `--include-all` is refused in every workflow, and `db reset`, `migration down`, `migration
+ *                               repair` and `migration squash` in every Environment job;
+ *   environment-concurrency     the group is the literal `production` or `demo`, or staging's default-branch form, and no
+ *                               job of those workflows has a `concurrency:` of its own;
+ *   release-confirm             also covers the paid live eval (Environment `ai-eval`, word `live-eval`);
+ *   demo-reset-scope            the scheduled reset keeps its `vars.DEMO_RESET_ENABLED == 'true'` condition.
  *   Each guard is its own step with exactly the listed `run:` and `env:` and nothing else, before the job's first secret
  *   (the backup gate, which needs the database URL, before the first `db push`).
  *
@@ -340,8 +353,84 @@ const GUARDS = {
   },
 };
 const STATUS_FUNCTION = /\b(always|success|failure|cancelled)\s*\(/i;
-/** `db push` in a script, across spaces, quotes and line continuations. */
-const DB_PUSH = /\bdb["']?(?:\s|\\\n)+["']?push\b/;
+/** Hardening after PR #111: the plan, migration and first-run steps, by exact text for each environment. */
+const FAMILY_ENV = { staging: "", production: "--env production ", demo: "--env demo " };
+const urlVar = (family) => `${family.toUpperCase()}_DB_URL`;
+const refEnv = (family, extra = []) => ({
+  ...Object.fromEntries(["PRODUCTION", "STAGING", "DEMO"].map((n) => [`SUPABASE_PROJECT_REF_${n}`, `\${{ vars.SUPABASE_PROJECT_REF_${n} }}`])),
+  ...Object.fromEntries(extra),
+});
+const roUrl = (family) => [`${urlVar(family)}_RO`, `\${{ secrets.${urlVar(family)}_RO }}`];
+const ownerUrl = (family) => [urlVar(family), `\${{ secrets.${urlVar(family)} }}`];
+const FIRST_RUN_INPUT = ["FIRST_RUN", "${{ inputs.first_run }}"];
+/** A step's script must equal `text`; the reader drops each line's indentation, so it is dropped here too. */
+const exactText = (text) => ({ test: (run) => run === text.replace(/^ +/gm, "") });
+const maskLine = (family) => `node scripts/staging/target-guard.mjs --env ${family} --var ${urlVar(family)}_RO --mask`;
+/** The one step whose `pending` output the write jobs trust. */
+const planGuard = (family) => {
+  const text =
+    family === "staging"
+      ? "node scripts/staging/migration-plan.mjs"
+      : [
+          'if [ "$FIRST_RUN" = "true" ]; then',
+          `  node scripts/staging/migration-plan.mjs --env ${family} --first-run`,
+          "else",
+          `  ${maskLine(family)}`,
+          `  node scripts/staging/migration-plan.mjs --env ${family}`,
+          "fi",
+        ].join("\n");
+  return { run: exactText(text), env: refEnv(family, family === "staging" ? [roUrl(family)] : [roUrl(family), FIRST_RUN_INPUT]), keys: family === "staging" ? {} : { id: "plan" } };
+};
+const firstRunGuard = (family) => ({
+  rule: "first-run-empty-database",
+  run: exactText(
+    [
+      'if [ "$FIRST_RUN" = "true" ]; then',
+      `  node scripts/staging/migration-plan.mjs --env ${family} --expect-empty --var ${urlVar(family)}`,
+      "else",
+      '  echo "not a first run: the plan job read the history with the read-only role"',
+      "fi",
+    ].join("\n"),
+  ),
+  shown: `migration-plan.mjs --env ${family} --expect-empty (when first_run is ticked)`,
+  env: refEnv(family, [ownerUrl(family), FIRST_RUN_INPUT]),
+});
+const migrationText = (family, last) =>
+  [
+    `DB_URL="$(node scripts/staging/target-guard.mjs ${FAMILY_ENV[family]}--var ${urlVar(family)} --print-db-url --no-password)"`,
+    `PGPASSWORD="$(node scripts/staging/target-guard.mjs ${FAMILY_ENV[family]}--var ${urlVar(family)} --print-pgpassword)"`,
+    "export PGPASSWORD",
+    `npx supabase db push --db-url "$DB_URL" ${last}`,
+  ].join("\n");
+const migrationGuard = (family) => {
+  const texts = ["--dry-run", "--yes"].map((last) => migrationText(family, last));
+  return { run: { test: (run) => texts.includes(run) }, env: refEnv(family, [ownerUrl(family), ["PGSSLMODE", "require"]]) };
+};
+/** After use-release.mjs: the release's own migration files against demo's history. */
+const DEMO_RELEASE_PLAN = {
+  rule: "demo-release-code",
+  run: exactText(`${maskLine("demo")}\nnode scripts/staging/migration-plan.mjs --env demo`),
+  env: refEnv("demo", [roUrl("demo")]),
+};
+const AI_EVAL_CONFIRM = {
+  rule: "release-confirm",
+  run: /^\[ "\$CONFIRM" = "live-eval" \] \|\| \{ echo "[^"`$\\]*" >&2; exit 1; \}$/,
+  shown: '[ "$CONFIRM" = "live-eval" ] || { echo "…" >&2; exit 1; }',
+  env: { CONFIRM: "${{ inputs.confirm }}" },
+};
+/** The one queue each environment's changes wait in: two workflows with other groups could change it at once. */
+const STAGING_GROUP = "${{ github.ref_name == github.event.repository.default_branch && 'staging' || format('staging-inactive-{0}', github.ref_name) }}";
+const PENDING_OUTPUT = "${{ steps.plan.outputs.pending }}";
+/** Flags (with or without a value) between two words of a CLI command. */
+const FLAGS = String.raw`(?:\s+-[^\s]*(?:\s+[^\s-][^\s]*)?)*`;
+const MIGRATES = new RegExp(String.raw`\bdb${FLAGS}\s+push\b|\bmigrations?${FLAGS}\s+up\b`);
+/** A script with line continuations joined and quotes and backslashes removed, as the shell would split it into words. */
+const plainWords = (script) => script.replace(/\\\r?\n/g, " ").replace(/["'\\]/g, "");
+/** True when a script applies migrations with the Supabase CLI: `db push` or `migration up`, flags between the words or not. */
+// The whole script, not line by line: a folded `run: >-` block is one command written over several lines.
+const migrates = (script) => MIGRATES.test(plainWords(script));
+/** CLI commands that wipe a database or rewrite its migration history; never next to an Environment's credentials. */
+const REWRITES = new RegExp(String.raw`\bdb${FLAGS}\s+reset\b|\bmigrations?${FLAGS}\s+(?:down|repair|squash)\b`);
 
 /** The expression inside an `if:` value (a `${{ … }}` wrapper removed). */
 // C4 review (L1): an `if:` with more than one `${{`, or text around a wrapper, renders as a (truthy) string; it is read as
@@ -875,6 +964,9 @@ export function checkWorkflow(file, text) {
       if (!conjuncts.some((c) => SCHEDULE_CONJUNCT.test(c))) {
         fail(ifLine, "demo-reset-scope", `job \`${job.id}\` in Environment \`${DEMO_RESET_ENVIRONMENT}\` must require \`github.event_name == 'schedule'\` in its \`if:\` (a dispatched reset goes through the reviewed \`demo\` Environment)`);
       }
+      if (!conjuncts.includes("vars.DEMO_RESET_ENABLED == 'true'")) {
+        fail(ifLine, "demo-reset-scope", `job \`${job.id}\` in Environment \`${DEMO_RESET_ENVIRONMENT}\` must require \`vars.DEMO_RESET_ENABLED == 'true'\` in its \`if:\` (the PO's switch for the daily reset)`);
+      }
     }
   }
   if (READONLY_ONLY_FILES.has(base)) {
@@ -894,7 +986,7 @@ export function checkWorkflow(file, text) {
   };
   const runOf = (step) => scalarOf(entryOf(step.value, "run")?.value) ?? "";
   const scriptOf = (job) => stepsOf(job).map(runOf).join("\n");
-  const pushes = jobs.filter((j) => DB_PUSH.test(scriptOf(j)));
+  const pushes = jobs.filter((j) => stepsOf(j).some((s) => migrates(runOf(s))));
   const PLAN_ENVIRONMENT = PLAN_ENVIRONMENTS.get(base) ?? pushes.map((j) => `${ENVIRONMENT_FAMILY.get(j.environment) ?? "staging"}-readonly`)[0];
   if (PLAN_ENVIRONMENT) {
     const plan = jobs.find((j) => j.id === PLAN_JOB);
@@ -913,6 +1005,36 @@ export function checkWorkflow(file, text) {
     }
   }
 
+  // Hardening after PR #111: the plan's verdict and count come from migration-plan.mjs and nothing else.
+  const matches = (step, guard) => {
+    const env = entryOf(step.value, "env")?.value;
+    const entries = env?.kind === "map" ? env.entries : [];
+    return (
+      step.value?.kind === "map" &&
+      step.value.entries.every((e) => ["name", "env", "run"].includes(e.key) || (e.key in (guard.keys ?? {}) && scalarOf(e.value) === guard.keys[e.key])) &&
+      Object.keys(guard.keys ?? {}).every((k) => entryOf(step.value, k)) &&
+      guard.run.test(runOf(step).trim()) &&
+      entries.length === Object.keys(guard.env).length &&
+      entries.every((e) => scalarOf(e.value) === guard.env[e.key])
+    );
+  };
+  for (const plan of jobs.filter((j) => j.id === PLAN_JOB && (PLAN_ENVIRONMENT || READONLY_ENVIRONMENTS.has(j.environment)))) {
+    const family = ENVIRONMENT_FAMILY.get(PLAN_ENVIRONMENT ?? plan.environment);
+    const steps = stepsOf(plan);
+    if (!steps.some((s) => matches(s, planGuard(family)))) {
+      fail(plan.start, "release-plan-step", `job \`${PLAN_JOB}\` must run the exact migration-plan.mjs step for ${family} (its \`env:\` and${family === "staging" ? "" : " \`id: plan\` and"} script unchanged, no other key)`);
+    }
+    const outputs = entryOf(plan.node, "outputs");
+    const entries = outputs?.value?.kind === "map" ? outputs.value.entries : [];
+    const wanted = family === "staging" ? 0 : 1;
+    if (entries.length !== wanted || entries.some((e) => e.key !== "pending" || scalarOf(e.value) !== PENDING_OUTPUT)) {
+      fail(outputs?.line ?? plan.start, "release-plan-step", `job \`${PLAN_JOB}\` must have ${wanted ? `exactly one output, \`pending: ${PENDING_OUTPUT}\`` : "no outputs"} (the count is never written by hand)`);
+    }
+    for (const s of steps.filter((s) => /GITHUB_(?:OUTPUT|ENV|PATH)\b|::(?:set-output|set-env|add-path)/i.test(runOf(s)))) {
+      fail(s.line, "release-plan-step", `job \`${PLAN_JOB}\` writes a step output, variable or path in \`run:\`; only migration-plan.mjs reports the count`);
+    }
+  }
+
   // PR #111 review: queueing. The workflow level only: a job-level group would let the plan and the write interleave.
   const concurrencyProblem = (node, where) => {
     const cancel = scalarOf(entryOf(node, "cancel-in-progress")?.value);
@@ -928,9 +1050,15 @@ export function checkWorkflow(file, text) {
     else if (pushes.length && scalarOf(entryOf(entry.value, "queue")?.value) !== "max") {
       fail(line, "environment-concurrency", "a workflow that migrates must set `queue: max`: by default a newer run drops the waiting one, a queued migration included");
     }
+    // One literal queue per hosted environment, whatever the file, and no second one inside a job.
+    const wanted = families.has("production") ? "production" : families.has("demo") ? "demo" : jobs.some((j) => j.environment === STAGING_ENVIRONMENT) ? STAGING_GROUP : undefined;
+    const group = scalarOf(entryOf(entry?.value, "group")?.value);
+    if (!problem && wanted !== undefined && group !== wanted) {
+      fail(line, "environment-concurrency", `the concurrency group must be exactly \`${wanted}\`, not \`${group}\`: another group could change the same environment at the same time`);
+    }
     for (const job of jobs) {
       const own = entryOf(job.node, "concurrency");
-      const ownProblem = own && concurrencyProblem(own.value, `job \`${job.id}\``);
+      const ownProblem = own && (wanted !== undefined ? `job \`${job.id}\` sets its own \`concurrency:\`; the workflow's group is the only queue` : concurrencyProblem(own.value, `job \`${job.id}\``));
       if (ownProblem) fail(own.line, "environment-concurrency", ownProblem);
     }
   }
@@ -944,23 +1072,13 @@ export function checkWorkflow(file, text) {
       const i = steps.findIndex(test);
       return i === -1 ? steps.length : i;
     };
+    const firstMigration = indexOf((s) => migrates(runOf(s)));
     const firstSecret = indexOf((s) => /\bsecrets\b/i.test(textOf(s)));
-    const matches = (step, guard) => {
-      const env = entryOf(step.value, "env")?.value;
-      const entries = env?.kind === "map" ? env.entries : [];
-      return (
-        step.value?.kind === "map" &&
-        step.value.entries.every((e) => ["name", "env", "run"].includes(e.key)) &&
-        guard.run.test(runOf(step).trim()) &&
-        entries.length === Object.keys(guard.env).length &&
-        entries.every((e) => scalarOf(e.value) === guard.env[e.key])
-      );
-    };
     const require = (guard, before, why) => {
       const at = steps.findIndex((s) => matches(s, guard));
       if (at === -1 || at >= before) {
         const env = Object.entries(guard.env).map(([k, v]) => `${k}: ${v}`).join(", ");
-        fail(job.start, guard.rule, `job \`${job.id}\` ${why}: it must run the step \`${guard.shown}\` (env ${env}; no other key) before ${guard === GUARDS.backupGate ? "its first `db push`" : "its first secret"}`);
+        fail(job.start, guard.rule, `job \`${job.id}\` ${why}: it must run the step \`${guard.shown}\` (env ${env}; no other key) before ${before === firstMigration && before !== firstSecret ? "its first migration command" : "its first secret"}`);
       }
       return at;
     };
@@ -971,18 +1089,39 @@ export function checkWorkflow(file, text) {
       require(GUARDS.confirm, firstSecret, "writes to a hosted environment by hand without the typed confirmation");
       require(GUARDS.greenRun, firstSecret, "writes to a hosted environment by hand without checking for a green full run");
     }
-    if (/seed-staging\.ts[^\n]*--reset/.test(script)) require(GUARDS.confirmStagingReset, firstSecret, "deletes the staging demo clinic without the typed confirmation");
-    if (ENVIRONMENT_FAMILY.get(job.environment) === "production" && pushes.includes(job)) {
-      require(GUARDS.backupGate, indexOf((s) => DB_PUSH.test(runOf(s))), "migrates production without the fresh-backup gate");
+    if (job.environment === "ai-eval") require(AI_EVAL_CONFIRM, firstSecret, "makes paid AI calls without the typed confirmation");
+    if (/\bseed-staging\b/.test(script)) require(GUARDS.confirmStagingReset, firstSecret, "deletes the staging demo clinic without the typed confirmation");
+    const family = ENVIRONMENT_FAMILY.get(job.environment);
+    // Migrations: one exact step per environment, so the URL always comes from the target guard and no flag is added.
+    for (const step of steps.filter((s) => migrates(runOf(s)))) {
+      if (!(family in FAMILY_ENV) || !matches(step, migrationGuard(family))) {
+        fail(step.line, "migration-command", `job \`${job.id}\` runs a migration command that is not the exact \`db push --db-url\` step of its environment (URL and password from target-guard.mjs, then --dry-run or --yes)`);
+      }
     }
-    const seedsDemo = /seed-demo\.ts/.test(script);
-    const firstSeedOnly = seedsDemo && !/--(?:reset|wipe-only)\b/.test(script) && script.split("\n").filter((l) => /seed-demo\.ts/.test(l)).every((l) => /--first-run\b/.test(l));
-    if (/reference-data\.ts/.test(script) || firstSeedOnly) {
+    for (const step of job.environment ? steps.filter((s) => REWRITES.test(plainWords(runOf(s)))) : []) {
+      fail(step.line, "migration-command", `job \`${job.id}\` (Environment \`${job.environment}\`) runs \`db reset\`, \`migration down\`, \`migration repair\` or \`migration squash\`; a hosted database is only ever migrated forward`);
+    }
+    for (const step of steps.filter((s) => /--include-all\b/.test(plainWords(runOf(s))))) {
+      fail(step.line, "migration-command", `job \`${job.id}\` uses \`--include-all\`, which applies migrations older than the newest applied one`);
+    }
+    if ((family === "production" || family === "demo") && pushes.includes(job)) {
+      require(firstRunGuard(family), firstMigration, "migrates without checking that a first run meets an empty database");
+    }
+    if (family === "production" && pushes.includes(job)) {
+      require(GUARDS.backupGate, firstMigration, "migrates production without the fresh-backup gate");
+    }
+    // `seed:demo` is the npm script of the same file; tsx also runs it without the extension.
+    const seedsDemo = (text) => /\bseed[-:]demo\b/.test(plainWords(text));
+    if (/\breference-data\b/.test(script)) {
       require(GUARDS.schemaCurrent, firstSecret, "loads data with the newest code without checking that 0 migrations are pending");
       if (!needs.includes(PLAN_JOB)) fail(job.start, "release-schema-current", `job \`${job.id}\` must declare \`needs: ${PLAN_JOB}\` (it reads the plan's pending count)`);
     }
-    if (seedsDemo && !firstSeedOnly) {
-      const at = require(GUARDS.demoRelease, firstSecret, "rebuilds the demo clinics without the code of the release demo runs");
+    if (seedsDemo(script) || job.environment === DEMO_RESET_ENVIRONMENT) {
+      const at = require(GUARDS.demoRelease, firstSecret, "builds the demo clinics without the code of the release demo runs");
+      const checked = steps.findIndex((s) => matches(s, DEMO_RELEASE_PLAN));
+      if (checked <= at || checked >= indexOf((s) => seedsDemo(runOf(s)))) {
+        fail(job.start, "demo-release-code", `job \`${job.id}\` must run \`migration-plan.mjs --env demo\` (read-only URL) after \`${GUARDS.demoRelease.shown}\` and before the seed: a database newer than the release is refused before anything is deleted`);
+      }
       if (at !== -1 && steps.slice(at + 1).some((s) => /^actions\/checkout@/.test(scalarOf(entryOf(s.value, "uses")?.value) ?? "") || /\bgit\b/.test(runOf(s)))) {
         fail(job.start, "demo-release-code", `job \`${job.id}\` changes the checked-out commit after \`${GUARDS.demoRelease.shown}\``);
       }

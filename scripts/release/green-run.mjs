@@ -12,7 +12,9 @@
  * Every field is checked again on the answer, not only in the query. Any API error, timeout or unexpected answer is a
  * refusal. Reads only, with the job's own token (`actions: read`, `contents: read`), which it never prints.
  *
- * Usage: GH_TOKEN=… node scripts/release/green-run.mjs      (GITHUB_REPOSITORY and GITHUB_SHA come from the runner)
+ * A re-run (`GITHUB_RUN_ATTEMPT` other than 1) is refused too: write tasks are started again, never repeated.
+ *
+ * Usage: GH_TOKEN=… node scripts/release/green-run.mjs      (the GITHUB_* values come from the runner)
  * Exit 0 = a green full run exists, 1 = none, 2 = refused (environment or API).
  */
 import { pathToFileURL } from "node:url";
@@ -52,6 +54,8 @@ export async function findGreenRun({ vars = process.env, fetchImpl = globalThis.
   if (!SHA.test(sha)) return refuse("GITHUB_SHA is not a full commit SHA");
   if (!REPOSITORY.test(repository)) return refuse("GITHUB_REPOSITORY is not owner/name");
   if (token === "") return refuse("GH_TOKEN is not set");
+  // A re-run repeats the old commit, the old workflow file and the old plan.
+  if (vars.GITHUB_RUN_ATTEMPT !== "1") return refuse("this is a re-run; start a new run with task plan");
   for (const kind of FULL_RUNS) {
     const url = `${API}/repos/${repository}/actions/workflows/${kind.file}/runs?head_sha=${sha}&event=${kind.event}&status=success&per_page=100`;
     let body;

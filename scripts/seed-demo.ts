@@ -24,7 +24,7 @@ import { assertLocalTestEnv, loadLocalStackKeys, loadTestEnv } from "../tests/se
 import { CLINICS } from "./demo/clinics";
 import { credentialsPath, passwordsFor, writeCredentials } from "./demo/credentials";
 import { generateDemoPlans, planCounts } from "./demo/generate";
-import { demoTargetDecision, parseDemoArgs, PROJECT_REF } from "./demo/guard";
+import { demoTargetDecision, parseDemoArgs, PROJECT_REF, seedPlan } from "./demo/guard";
 import { adminClient, demoLogins, findDemoTenants, foreignTenantCount, seedDemo, wipeDemo, type Target } from "./demo/load";
 
 const TAG = "[seed:demo]";
@@ -86,25 +86,15 @@ async function main(): Promise<number> {
       console.error(`${TAG} REFUSED: the target holds ${foreign} clinic(s) that are not demo clinics; this is not a demo database.`);
       return 1;
     }
-    // A database with no demo clinic is seeded only on purpose (never by the scheduled reset): an empty project could be
-    // a new production database.
-    if (existing.tenantIds.length === 0 && !args.firstRun) {
-      console.error(`${TAG} REFUSED: ${label} holds no demo clinic; the very first seed of a demo database needs --first-run.`);
-      return 1;
-    }
-    if (existing.tenantIds.length > 0 && args.firstRun) {
-      console.error(`${TAG} REFUSED: --first-run on a database that already holds demo clinics.`);
-      return 1;
-    }
   }
 
-  if (args.wipeOnly || args.reset) {
-    await wipeDemo(admin, log);
-    if (args.wipeOnly) return 0;
-  } else if (existing.tenantIds.length || existing.demoUserIds.length) {
-    console.error(`${TAG} demo clinics already exist on ${label}; run with --reset to rebuild them.`);
+  const step = seedPlan(decision.target, args, { clinics: existing.tenantIds.length, logins: existing.demoUserIds.length }, label);
+  if (step.refusal) {
+    console.error(`${TAG} ${step.refusal}`);
     return 1;
   }
+  if (step.wipe) await wipeDemo(admin, log);
+  if (!step.seed) return 0;
 
   const now = new Date();
   const seed = args.seed ?? DEFAULT_SEED;

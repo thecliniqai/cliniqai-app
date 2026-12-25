@@ -49,6 +49,14 @@ old build until you promote the new one, after the migration (§3). Migrations f
    On the first run (`first_run` ticked) the job skips the wait: the domain may still point at the old v1 project
    until `production-setup.md` §4 step 7.
 
+**Never re-run a write job; start a new run.** "Re-run jobs" repeats the old run: its old commit, its old workflow file and
+the plan it read then. Do not use it for `migrate` or `reference-data`, not even after a
+failure half-way: the workflow refuses a re-run. Start again with task `plan`.
+
+**Before the repository goes private: delete the existing Production and Demo workflow runs** (Actions → Production, then Demo →
+the run's `…` menu → Delete workflow run). Re-running an old run uses the old file without the new checks, and nobody has to
+approve it any more. The Environments stay as they are.
+
 ## 4. The first run (empty project)
 
 The read-only role does not exist on a new project, so the first run is different:
@@ -62,9 +70,10 @@ The read-only role does not exist on a new project, so the first run is differen
    password, and store `PRODUCTION_DB_URL_RO` (Session pooler, user `clinicos_drift_ro.<ref>`) in Environment
    `production-readonly`.
 4. Every later run leaves `first_run` unticked.
-5. If the first run fails midway (some migrations applied), a re-run with `first_run` is refused (the database is no
-   longer empty). Do step 3 (read-only role, `PRODUCTION_DB_URL_RO`), then run `migrate` without `first_run`: `plan`
-   lists the remaining files and `migrate` applies them.
+5. If the first run fails midway (some migrations applied), `first_run` is refused from then on (the database is no
+   longer empty). Do step 3 (read-only role, `PRODUCTION_DB_URL_RO`), then start a new run without `first_run`: `plan`
+   lists the remaining files and `migrate` applies them. Without `first_run` the fresh-backup gate (§5) applies: on a
+   rebuilt production project run the backup job first, or recreate the still-empty project and start at step 1.
 
 ## 5. Fresh-backup gate (FT-02, C9)
 
@@ -115,7 +124,8 @@ proved fresh before the migration).
   repository, GitHub Team has no required reviewers.
 - Environment `production`: deployment branch `main` only (and required reviewer you, while the repository is public).
   `production-readonly`: branch `main` only, read-only credential only (`_RO`).
-- Runs wait in a queue (`queue: max`): a later run never drops a waiting migration.
+- Runs wait in a queue (`queue: max`, group `production`): a later run never drops a waiting migration.
+- The policy check accepts only the exact plan, first-run, backup and migration steps, and refuses `--include-all`.
 - Every job starts with a case-sensitive `main` check and requires a manual dispatch; the policy check
   (`scripts/ci/workflow-policy.mjs`) refuses a production job from feature/v2, a staging or demo secret in a production
   job, a production secret anywhere else, a checkout of another ref, a PR trigger, a `write` token, a cache, or install
