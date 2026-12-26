@@ -11,7 +11,7 @@
  * Synthetic data only.
  */
 import { createHash } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";
@@ -66,7 +66,7 @@ async function pdfOf(page: Page, visitId: string, query = ""): Promise<{ status:
 test.describe("the clinic's printing settings", () => {
   test.use({ storageState: storageStatePath("owner") });
 
-  test("@golden the card saves A5, pre-printed and a 40 mm top margin; a consult started after it is A5 and its archived PDF is A5 with the stored hash; one signed before stays A4", async ({ page, viewport }, testInfo) => {
+  test("@golden the card saves A5, pre-printed and a 40 mm top margin; a consult started after it is A5 and its archived PDF is A5 with the stored hash; one signed before stays A4", async ({ page, viewport, browserName }, testInfo) => {
     test.skip(!viewport || viewport.width < 1024, "Desktop case; the phone case below covers the card at 360 px");
     test.setTimeout(180_000);
     const { tenantA } = run();
@@ -175,12 +175,15 @@ test.describe("the clinic's printing settings", () => {
       const pageRule = await page.locator("[data-rx-print-root] style").textContent();
       expect(pageRule).toContain("size: A5 portrait");
       expect(pageRule).toMatch(/margin: 113pt 32\.4pt 57pt 32\.4pt/);
-      const chromePdf = await page.pdf({ preferCSSPageSize: true });
-      const chromeSizes = pdfPageSizes(chromePdf);
-      expect(chromeSizes.length).toBeGreaterThanOrEqual(1);
-      for (const s of chromeSizes) {
-        expect(near(s.width, PAGE_A5.width), `width ${s.width}`).toBe(true);
-        expect(near(s.height, PAGE_A5.height), `height ${s.height}`).toBe(true);
+      // The browser's own PDF of the page exists only in headless Chromium (Playwright); on the WebKit iPad the @page rule above is the check.
+      if (browserName === "chromium") {
+        const chromePdf = await page.pdf({ preferCSSPageSize: true });
+        const chromeSizes = pdfPageSizes(chromePdf);
+        expect(chromeSizes.length).toBeGreaterThanOrEqual(1);
+        for (const s of chromeSizes) {
+          expect(near(s.width, PAGE_A5.width), `width ${s.width}`).toBe(true);
+          expect(near(s.height, PAGE_A5.height), `height ${s.height}`).toBe(true);
+        }
       }
       await page.emulateMedia({ media: "screen" });
       await expect(page.locator("[data-rx-print-root]")).toBeHidden();

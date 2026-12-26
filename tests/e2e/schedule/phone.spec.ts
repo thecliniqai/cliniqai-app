@@ -13,7 +13,7 @@
  * Each test has its own clinic: the owner practises (default hours 10:00 am to 1:00 pm and 5:00 pm to 9:00 pm, Sunday off) and a second doctor joins.
  * Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";

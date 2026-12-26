@@ -8,7 +8,7 @@
  *
  * PR lane, desktop-chrome only (an `*axe*` spec under design/ sets its own viewport; playwright.config.ts).
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

@@ -10,7 +10,7 @@
  * - The patient record's Consent tab shows the box as ticked for the first patient; unticking records a withdrawal.
  * - axe (0 serious or critical) on the register sheet and on the record's reminder card at 360, 820 and 1280 px.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { getAdminClient } from "../../helpers/supabase-admin";
 import { expect, test } from "../fixtures";

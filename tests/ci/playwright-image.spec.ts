@@ -4,6 +4,7 @@
  * keeps the loopback-only setup (host network, no published ports) and passes only an allowlisted environment.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +12,7 @@ import {
   checkImage,
   containerEnv,
   dockerRunArgs,
+  findBinary,
   lockfileVersions,
   parseImageRef,
 } from "@/scripts/ci/playwright-image.mjs";
@@ -151,5 +153,23 @@ describe("playwright-image: the docker run it builds", () => {
     expect(runNodeChecker("playwright-image.mjs", ["run", "--"]).status).toBe(2);
     expect(runNodeChecker("playwright-image.mjs", ["run", "--env", "lower", "--", "true"]).status).toBe(2);
     expect(runNodeChecker("playwright-image.mjs", ["nope"]).status).toBe(2);
+  });
+});
+
+describe("playwright-image: the docker CLI bound into the container", () => {
+  it("skips a wrapper script earlier on PATH and returns the real binary; none found is null", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "docker-bin-"));
+    try {
+      const [wrapper, real] = ["wrapper", "real"].map((d) => path.join(root, d));
+      fs.mkdirSync(wrapper);
+      fs.mkdirSync(real);
+      fs.writeFileSync(path.join(wrapper, "docker"), "#!/usr/bin/env bash\nexec /usr/bin/docker \"$@\"\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(real, "docker"), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1]), { mode: 0o755 });
+      const expected = fs.realpathSync(path.join(real, "docker"));
+      expect(findBinary("docker", [path.join(root, "missing"), wrapper, real].join(path.delimiter))).toBe(expected);
+      expect(findBinary("docker", wrapper)).toBeNull();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

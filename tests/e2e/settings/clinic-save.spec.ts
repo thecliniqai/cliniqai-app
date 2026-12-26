@@ -10,7 +10,7 @@
  * - axe (0 serious or critical) after the save; no horizontal scroll at 360 px.
  * Every PR device (desktop-chrome, pixel-7, iphone-15). A clinic of the test's own (synthetic).
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";
@@ -32,6 +32,8 @@ async function openSettings(page: Page) {
 }
 
 async function axeClean(page: Page) {
+  // From the top of the page: scrolled, whichever field happens to lie half under the sticky top bar at this height counts as a small target.
+  await page.evaluate(() => window.scrollTo(0, 0));
   const axe = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }

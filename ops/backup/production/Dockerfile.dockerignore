@@ -8,4 +8,5 @@
 !ops/backup/backup.sh
 !ops/backup/gcs-upload.mjs
 !ops/backup/production/entrypoint.sh
+!ops/restore-drill/privileges.sql
 !scripts/staging/target-guard.mjs

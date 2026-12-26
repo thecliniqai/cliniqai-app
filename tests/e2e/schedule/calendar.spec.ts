@@ -15,7 +15,7 @@
  * - CLQ-34: on today a red line marks the clinic's current time.
  * Each test has its own clinic (the owner practises with the default hours: 10:00 am to 1:00 pm and 5:00 pm to 9:00 pm). Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { seedBlock } from "../../helpers/front-desk-commands";
@@ -473,9 +473,12 @@ test("@golden CLQ-34: the legend's i says which appointments drag, on hover, on 
   if (test.info().project.use.hasTouch) {
     // Touch has no hover: a tap opens it, and it stays open.
     await info.tap();
-    await expect(bubble).toHaveText(sentence);
+    await expect(bubble.getByText(sentence, { exact: true })).toBeVisible();
     await page.waitForTimeout(600);
-    await expect(bubble).toHaveText(sentence);
+    await expect(bubble.getByText(sentence, { exact: true })).toBeVisible();
+    // CLQ-38: the keyboard hint is not shown on a touch screen (it stays in the button's description).
+    await expect(bubble.locator("[data-legend-info-keys]")).toBeHidden();
+    await expect(info).toHaveAccessibleDescription(/press M to move.*Esc to cancel/);
   } else {
     await info.hover();
     await expect(bubble).toContainText(sentence);

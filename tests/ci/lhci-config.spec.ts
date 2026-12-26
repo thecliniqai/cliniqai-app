@@ -13,6 +13,7 @@ import {
   HOST_RESOLVER_RULES,
   REDACTED,
   buildLhciConfig,
+  chromeArgs,
   cookieHeaderFor,
   readBaseConfig,
   scrubLhr,
@@ -64,10 +65,22 @@ describe("buildLhciConfig", () => {
     expect(ci.collect.settings).toMatchObject({ formFactor: "mobile", throttlingMethod: "simulate" });
   });
 
-  it("puts the role's Cookie header in extraHeaders for a signed-in group, and --no-sandbox only when asked", () => {
-    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, cookieHeader: COOKIE, noSandbox: true, base });
-    expect(ci.collect.settings.extraHeaders).toEqual({ Cookie: COOKIE });
+  it("attaches to the started Chromium's port, never carries a header, and passes --no-sandbox only when asked", () => {
+    const withHeader = structuredClone(base);
+    withHeader.ci.collect.settings.extraHeaders = { Cookie: COOKIE };
+    const { ci } = buildLhciConfig({ urls, chromePath: CHROME, outputDir: OUT, port: 40123, noSandbox: true, base: withHeader });
+    expect(ci.collect.settings.port).toBe(40123);
+    expect(ci.collect.settings).not.toHaveProperty("extraHeaders");
     expect(ci.collect.settings.chromeFlags).toBe(`--host-resolver-rules="${HOST_RESOLVER_RULES}" --no-sandbox`);
+  });
+
+  it("starts Chromium with the loopback-only resolver, a port of its own and a fresh profile", () => {
+    const args = chromeArgs({ userDataDir: "/work/profile" });
+    expect(args).toContain(`--host-resolver-rules=${HOST_RESOLVER_RULES}`);
+    expect(args).toContain("--remote-debugging-port=0");
+    expect(args).toContain("--user-data-dir=/work/profile");
+    expect(args).not.toContain("--no-sandbox");
+    expect(chromeArgs({ userDataDir: "/work/profile", noSandbox: true })).toContain("--no-sandbox");
   });
 
   it("keeps every assertion at warn with the PWA_STRATEGY §3.9 numbers (report-only)", () => {

@@ -24,7 +24,7 @@
  *     shows exactly which grants and policies changed.
  *   - `drift.yml` `schema` job (hosted half, through scripts/staging/schema-drift.mjs): the same query runs read-only
  *     against staging (`STAGING_DB_URL_RO`, `clinicos_drift_ro`; catalogue reads only) and is compared with the
- *     snapshot of the checked-out `feature/v2`, so a dashboard grant to `anon` or an `ops` change on staging is drift.
+ *     snapshot of the checked-out default branch, so a dashboard grant to `anon` or an `ops` change on staging is drift.
  *
  * Usage:
  *   node scripts/drift/schema-snapshot.mjs --local --write              regenerate the committed snapshot

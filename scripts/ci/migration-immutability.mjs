@@ -14,10 +14,12 @@
  *
  * 03-13b (review IND L-4): `--base auto` picks the base from the GitHub event: a pull request compares with
  * `origin/<base branch>`; a push compares with the push's `before` commit (from `GITHUB_EVENT_PATH`), falling back to
- * `HEAD~1` when that commit is unknown (new branch, force-push). Before, a push to feature/v2 compared
- * `origin/feature/v2` with itself, so an edited applied migration landed unchecked on the branch staging migrates from.
+ * `HEAD~1` when that commit is unknown (new branch, force-push). Before, a push compared
+ * the branch with itself, so an edited applied migration landed unchecked on the branch staging migrates from.
  *
- * 03-13b (review IND Low): `--against <ref>` (CI: `origin/feature/v2`) also fails when a migration this change adds
+ * Any other event (nightly, dispatch, a local run) compares with `--against`, or `origin/main` without it.
+ *
+ * 03-13b (review IND Low): `--against <ref>` (CI: `origin/<default branch>`) also fails when a migration this change adds
  * would collide once both land there: its number is already used on `<ref>` by a different file, or is not above the
  * highest number on `<ref>` (two branches, or a branch that fell behind, picking the same or a lower number). A file
  * that `<ref>` already has under the same name (a stacked branch whose parent merged) is fine.
@@ -85,7 +87,8 @@ function autoBase(env) {
     if (/^[0-9a-f]{40}$/.test(before) && !/^0+$/.test(before) && isCommit(before)) return { ref: before, how: "push: the commit before the push" };
     return { ref: "HEAD~1", how: "push: before-commit unknown, HEAD~1" };
   }
-  return { ref: "origin/feature/v2", how: "no GitHub event: origin/feature/v2" };
+  const ref = against ?? "origin/main";
+  return { ref, how: `no pull request or push: ${ref}` };
 }
 
 const { ref: base, how } = baseArg === "auto" ? autoBase(process.env) : { ref: baseArg, how: "--base" };

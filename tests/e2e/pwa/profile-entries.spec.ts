@@ -8,7 +8,7 @@
  * - the App section is axe clean (0 serious/critical) at 360, 820 and 1280 px.
  * desktop-chrome and pixel-7 for the Profile cases; the menu and axe cases on desktop Chromium. 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { E2E_DEPLOYMENT_ID } from "../../setup/test-env";

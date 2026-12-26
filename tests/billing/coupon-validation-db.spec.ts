@@ -95,7 +95,7 @@ describe("validateCouponAction", () => {
     // The malformed input was refused before the limiter: this is the fifth counted check, the sixth is limited.
     expect(await validateCouponAction({ code: GOOD })).toMatchObject({ ok: true });
     expect(await validateCouponAction({ code: GOOD })).toEqual({ ok: false, message: UNIFORM });
-  }, 60_000);
+  }, 120_000); // awaitWindowRoom(900, 60) may wait 60 s
 
   it("the clinic's daily budget: the 21st preview of the day answers limited", () => {
     const answers = psql(

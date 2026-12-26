@@ -206,7 +206,24 @@ describe("migration immutability on pushes to feature/v2 (03-13b, review IND L-4
   });
 });
 
-describe("migration number collisions against origin/feature/v2 (03-13b, review IND Low)", () => {
+describe("--base auto without a pull request or a push (nightly, dispatch, a local run)", () => {
+  it("compares with --against, else with origin/main, and never needs origin/feature/v2", () => {
+    const repo = fixtureRepo();
+    git(repo, "update-ref", "refs/remotes/origin/main", "base");
+    git(repo, "update-ref", "refs/remotes/origin/other", "HEAD");
+    write(repo, `${MIGRATIONS}/000002_second.sql`, "create table b (id int, sneaky text);\n");
+    commitAll(repo);
+    for (const [args, ref] of [[[], "origin/main"], [["--against", "origin/other"], "origin/other"]] as const) {
+      const r = gate(repo, ["--base", "auto", ...args], { GITHUB_EVENT_NAME: "schedule" });
+      expect(r.stderr, ref).toContain("applied migration modified (M): supabase/migrations/000002_second.sql");
+      expect(r.status, ref).toBe(1);
+    }
+    git(repo, "checkout", "-q", "base");
+    expect(gate(repo, ["--base", "auto", "--against", "origin/main"], { GITHUB_EVENT_NAME: "schedule" }).stdout).toContain("[no pull request or push: origin/main]");
+  });
+});
+
+describe("migration number collisions against the default branch (03-13b, review IND Low)", () => {
   /** `feature` adds 000003_feature; `integration` (from base) is what another branch merged meanwhile. */
   function collision(integrationFile: string | null) {
     const repo = fixtureRepo();

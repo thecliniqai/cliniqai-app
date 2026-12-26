@@ -657,7 +657,7 @@ grant execute on function ops.report_all(integer) to clinicos_drift_ro;
 ```
 
 **Workflow `.github/workflows/ops-report.yml`** (daily 05:00 GMT = 10:30 IST, or Actions → "Staging ops report" → Run
-workflow; schedules fire once the default branch is `feature/v2`, RL-3). Environment `staging-readonly`, secret
+workflow; schedules fire on the default branch, RL-3). Environment `staging-readonly`, secret
 `STAGING_DB_URL_RO`, variable `SUPABASE_PROJECT_REF_STAGING`. Steps: the target guard (`--mask`);
 `scripts/ops/ops-report.mjs` refuses any user but `clinicos_drift_ro` (or `clinicos_drift_ro.<ref>` on the pooler), then
 runs psql 17 from the digest-pinned image with the connection passed as `PG*` variables by name, inside one read-only

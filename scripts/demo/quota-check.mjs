@@ -7,7 +7,7 @@
  * critical level, so the failed-run issue (`demo-alert.yml`) tells the PO before the free plan restricts the project.
  *
  *   1. the target guard (`--env demo`): `DEMO_DB_URL_RO` must be the demo project (`SUPABASE_PROJECT_REF_DEMO`), never
- *      staging's or production's, and on a runner the job's branch is main (or feature/v2 for the scheduled reset);
+ *      staging's or production's, and on a runner the job's branch is main (or the default branch, for the scheduled reset);
  *   2. `psql` in one read-only transaction, connection from `PG*` variables only (no URL or password in argv);
  *   3. the size against the Free plan limit (500 MB, decimal, as `ops.quota_limits` seeds it): warning at 60 %, critical
  *      at 70 % (the levels of `ops.quota_level`). Bytes and the level only; no row of any table is read.

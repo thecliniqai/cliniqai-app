@@ -1,7 +1,7 @@
 /**
  * V2-11 11-01: shared pieces of the register specs: a clinic of the test's own (owner signed in), axe at the three widths.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect } from "../fixtures";
 import { uiSignIn } from "../support/password-journeys";

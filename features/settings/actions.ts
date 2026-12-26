@@ -9,6 +9,7 @@ import { Membership, ScheduleBlock } from "@/lib/db/types";
 import { ClinicSettingsInput, StatutorySettingsInput, RxPrintSettingsInput, UserProfileInput, StaffEditInput } from "./schema";
 import * as settingsService from "./service";
 import * as schedulingService from "@/features/visits/scheduling-service";
+import { readClinicRow } from "@/features/clinics/clinic-row";
 import * as remindersService from "./reminders-service";
 import type { ReminderSettingsInput } from "./schema";
 import type { ReminderSettings, UpdateReminderSettingsResult } from "./reminders-service";
@@ -92,7 +93,8 @@ export async function getReminderSettings(): Promise<ReminderSettings | null> {
   await markAction("settings.get_reminder_settings");
   const resolved = await resolveServiceContext("clinic:manage");
   if (!resolved.ok) return null;
-  return remindersService.getReminderSettings(resolved.ctx);
+  const { tenantId } = resolved.ctx;
+  return remindersService.getReminderSettings(resolved.ctx, async () => (await readClinicRow(tenantId)).data?.timezone ?? null);
 }
 
 export async function updateReminderSettings(input: ReminderSettingsInput): Promise<UpdateReminderSettingsResult> {

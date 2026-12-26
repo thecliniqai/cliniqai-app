@@ -7,7 +7,7 @@
  * - spec 9: Today open, the access ends → the heartbeat sends the device to /billing/locked within the poll interval (page clock).
  * axe (serious/critical) on the billing page and the locked page. Synthetic data only. 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { settleAnimations } from "../support/settle";

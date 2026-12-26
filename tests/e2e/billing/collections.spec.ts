@@ -10,7 +10,7 @@
  *   and the download is the receipt.
  * Desktop Chromium (page.pdf, the a11y widths). Synthetic data only. 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { uiSignIn } from "../support/password-journeys";

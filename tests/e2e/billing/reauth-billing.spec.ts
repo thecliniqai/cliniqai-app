@@ -12,7 +12,7 @@
  * The page's own browser context is aged (not a second context), so each project's device emulation applies. axe (serious/critical)
  * on the open dialog. Synthetic data only. 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

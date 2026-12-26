@@ -11,7 +11,7 @@
  *   - on a phone the review fits 360 px.
  * Each test owns its doctor, clinic data and patient (three projects share one database). Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { validateManifest } from "../../ops/restore-drill/manifest-guard";
+import { ALLOWED_SCHEMAS, validateManifest } from "../../ops/restore-drill/manifest-guard";
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -76,6 +76,19 @@ describe("manifest-guard.ts: archive-controlled manifest values are validated be
     const p = problems({ ...valid(), tables: { "public.tenants": 1, [key]: 1 } });
     expect(p).toEqual(["tables: 1 key(s) not of the form schema.table (lower-case identifiers)"]);
     expect(p.join(" ")).not.toContain("echo");
+  });
+
+  it("accepts every schema the migrations create: a backup of this app is never refused for a table the app itself has (nightly backup-roundtrip)", () => {
+    const dir = path.join(ROOT, "supabase/migrations");
+    const created = new Set<string>();
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql"))) {
+      for (const m of fs.readFileSync(path.join(dir, file), "utf8").matchAll(/^\s*create\s+schema\s+(?:if\s+not\s+exists\s+)?"?([a-z_][a-z0-9_]*)"?/gim)) created.add(m[1]);
+    }
+    expect([...created]).toEqual(expect.arrayContaining(["ops", "private", "billing_internal"]));
+    // `authz` and `platform` hold functions only; a table added to one of them has to be allowed here too.
+    const withoutTables = new Set(["authz", "platform"]);
+    expect([...created].filter((s) => !ALLOWED_SCHEMAS.has(s) && !withoutTables.has(s))).toEqual([]);
+    expect(problems({ ...valid(), tables: { "billing_internal.coupons": 0 } })).toEqual([]);
   });
 
   it("refuses tables outside the dumped schemas and table counts that are not integers", () => {

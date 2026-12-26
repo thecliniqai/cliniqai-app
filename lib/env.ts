@@ -138,8 +138,11 @@ export const SECRET_KEY_PREFIX = "sb_secret_";
  * development deployment never runs with staging or production secrets; off Vercel `VERCEL_ENV` is unset.
  */
 export const DEPLOY_VERCEL_ENV = "production";
-/** 03-13 M-PREVIEW: staging deploys only from this branch (the Vercel staging project's production branch, PO E4). */
-export const STAGING_GIT_BRANCH = "feature/v2";
+/**
+ * 03-13 M-PREVIEW: the only branches staging deploys from (the Vercel staging project's production branch, PO E4). PO
+ * 2026-12-25: staging moves to `main`; `feature/v2` is accepted only until that branch is deleted, then remove it here.
+ */
+export const STAGING_GIT_BRANCHES: readonly string[] = ["main", "feature/v2"];
 /**
  * Environments plan C2 + PO decision 2026-12-21: `main` is the production branch; production and demo deploy only from
  * it (Vercel production branch `main`, each started by hand after the PO-approved migration).
@@ -412,7 +415,7 @@ export interface Env {
   VERCEL_GIT_COMMIT_SHA?: string;
   /** Set by Vercel (production | preview | development); a deploy tier requires `production` when it is set. */
   VERCEL_ENV?: string;
-  /** Set by Vercel (the deployed branch); staging requires `feature/v2` when it is set. */
+  /** Set by Vercel (the deployed branch); staging requires `main` or `feature/v2` when it is set. */
   VERCEL_GIT_COMMIT_REF?: string;
   /** V2-06 06-06 (R-21): the deployment id Next stamps on the build (`deploymentId`); wins over VERCEL_DEPLOYMENT_ID. */
   NEXT_DEPLOYMENT_ID?: string;
@@ -921,8 +924,8 @@ function tierIssues(raw: EnvSource, tier: AppEnv): string[] {
     if (present(raw[name]) && !DEPLOYMENT_ID_PATTERN.test(raw[name])) add(name, DEPLOYMENT_ID_RULE);
   }
   // The demo deployment (staging tier, C1) is bound to main by demoIssues instead.
-  if (tier === "staging" && raw.APP_ENV !== DEMO_APP_ENV && present(raw.VERCEL_GIT_COMMIT_REF) && raw.VERCEL_GIT_COMMIT_REF !== STAGING_GIT_BRANCH) {
-    add("VERCEL_GIT_COMMIT_REF", `must be ${STAGING_GIT_BRANCH} when APP_ENV=staging (staging deploys only that branch)`);
+  if (tier === "staging" && raw.APP_ENV !== DEMO_APP_ENV && present(raw.VERCEL_GIT_COMMIT_REF) && !STAGING_GIT_BRANCHES.includes(raw.VERCEL_GIT_COMMIT_REF)) {
+    add("VERCEL_GIT_COMMIT_REF", `must be ${STAGING_GIT_BRANCHES.join(" or ")} when APP_ENV=staging (staging deploys no other branch)`);
   }
   // C2 (PO decision 2026-12-21): production deploys only main, never a stray branch.
   if (tier === "production" && present(raw.VERCEL_GIT_COMMIT_REF) && raw.VERCEL_GIT_COMMIT_REF !== PRODUCTION_GIT_BRANCH) {
@@ -1499,6 +1502,6 @@ export const PLATFORM_NAMES: Readonly<Record<string, string>> = {
   VERCEL_REGION: "set by Vercel at runtime; reported by /api/health as region (R-30)",
   VERCEL_GIT_COMMIT_SHA: "set by Vercel; reported by /api/health as release (R-26)",
   VERCEL_ENV: "set by Vercel; staging/production refuse anything but production (no preview with deploy secrets, 03-13)",
-  VERCEL_GIT_COMMIT_REF: "set by Vercel; staging refuses any branch but feature/v2 (03-13)",
+  VERCEL_GIT_COMMIT_REF: "set by Vercel; staging refuses any branch but main and feature/v2 (03-13)",
   VERCEL_DEPLOYMENT_ID: "set by Vercel; the deployment id (Next deploymentId, /api/session-status) unless NEXT_DEPLOYMENT_ID is set (06-06)",
 };

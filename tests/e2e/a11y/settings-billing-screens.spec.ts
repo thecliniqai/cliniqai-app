@@ -7,7 +7,7 @@
  * sidebar/header carry pre-existing v1 findings owned by V2-06, attached but not blocking, as in the 04-03b spec), no
  * horizontal scroll at 360 px, screenshots attached for the visual check. Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { storageStatePath } from "../support/run-data";

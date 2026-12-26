@@ -1,8 +1,8 @@
 /**
- * Environments plan C3 (PO decision 2026-12-21: feature/v2 -> staging; main -> demo and production): the generalised
+ * Environments plan C3 (PO decisions 2026-12-21 and 2026-12-25: main or feature/v2 -> staging; main -> demo and production): the generalised
  * target guard and migration plan refuse a target that is another environment's project, and on a GitHub runner a job
- * whose branch belongs to another environment (staging never from main, production and demo never from feature/v2; the
- * scheduled demo reset may only check or mask a URL from feature/v2, never print one for a migration). Synthetic refs and
+ * whose branch belongs to another environment (production and demo never from feature/v2 or a schedule; the
+ * scheduled demo reset may only check or mask a URL, never print one for a migration). Synthetic refs and
  * passwords only; no connection is made (psql is a fake).
  */
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { gitRefProblem, otherRefProblems, targetProblems } from "@/scripts/staging/target-guard.mjs";
-import { parsePlanArgs, runMigrationPlan } from "@/scripts/staging/migration-plan.mjs";
+import { comparePlan, localMigrations, parsePlanArgs, runMigrationPlan } from "@/scripts/staging/migration-plan.mjs";
 import { ROOT } from "./run-checker";
 
 const STAGING = "stagingrefaaaaaaaaaa";
@@ -33,6 +33,7 @@ function guard(args: string[], env: Record<string, string | undefined>) {
 describe("target-guard: one guard, three environments", () => {
   it.each([
     ["staging", "STAGING_DB_URL", STAGING, FEATURE],
+    ["staging", "STAGING_DB_URL", STAGING, MAIN],
     ["production", "PRODUCTION_DB_URL", PRODUCTION, MAIN],
     ["demo", "DEMO_DB_URL", DEMO, MAIN],
   ])("%s accepts its own project from its own branch and prints the password-free URL", (env, urlVar, ref, gitRef) => {
@@ -49,7 +50,8 @@ describe("target-guard: one guard, three environments", () => {
   });
 
   it.each([
-    ["staging", "STAGING_DB_URL", STAGING, MAIN],
+    ["staging", "STAGING_DB_URL", STAGING, "refs/heads/v2/some-branch"],
+    ["staging", "STAGING_DB_URL", STAGING, "refs/heads/Feature/V2"],
     ["production", "PRODUCTION_DB_URL", PRODUCTION, FEATURE],
     ["demo", "DEMO_DB_URL", DEMO, FEATURE],
     ["production", "PRODUCTION_DB_URL", PRODUCTION, "refs/heads/Main"],
@@ -65,13 +67,13 @@ describe("target-guard: one guard, three environments", () => {
       });
       expect(r.status, mode.join(" ")).toBe(1);
       expect(r.stdout.replace(/^::add-mask::.*\n/gm, "")).toBe("");
-      expect(r.stderr).toContain(`${env} jobs run from ${env === "staging" ? FEATURE : MAIN} only`);
+      expect(r.stderr).toContain(`${env} jobs run from ${env === "staging" ? `${MAIN} or ${FEATURE}` : MAIN} only`);
       expect(r.stderr).not.toContain(PW);
     }
   });
 
-  it("the scheduled demo reset (feature/v2, schedule) may check or mask the demo URL but never print it for a CLI", () => {
-    const base = { ...REFS, GITHUB_ACTIONS: "true", GITHUB_REF: FEATURE, DEMO_DB_URL_RO: pooler("clinicos_drift_ro", DEMO) };
+  it.each([MAIN, FEATURE])("the scheduled demo reset (default branch %s) may check or mask the demo URL but never print it for a CLI", (gitRef) => {
+    const base = { ...REFS, GITHUB_ACTIONS: "true", GITHUB_REF: gitRef, DEMO_DB_URL_RO: pooler("clinicos_drift_ro", DEMO) };
     expect(guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", "--mask"], { ...base, GITHUB_EVENT_NAME: "schedule" }).status).toBe(0);
     for (const mode of [["--print-pgpassword"], ["--print-db-url", "--no-password"]]) {
       const r = guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", ...mode], { ...base, GITHUB_EVENT_NAME: "schedule" });
@@ -79,9 +81,11 @@ describe("target-guard: one guard, three environments", () => {
       expect(r.stdout).toBe("");
     }
     // A dispatched run from feature/v2 is not the schedule: refused even for --mask.
-    expect(guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", "--mask"], { ...base, GITHUB_EVENT_NAME: "workflow_dispatch" }).status).toBe(1);
+    expect(guard(["--env", "demo", "--var", "DEMO_DB_URL_RO", "--mask"], { ...base, GITHUB_REF: FEATURE, GITHUB_EVENT_NAME: "workflow_dispatch" }).status).toBe(1);
     // The schedule exception is demo's alone.
-    expect(gitRefProblem("production", { GITHUB_ACTIONS: "true", GITHUB_REF: FEATURE, GITHUB_EVENT_NAME: "schedule" })).toMatch(/production jobs run from refs\/heads\/main only/);
+    expect(gitRefProblem("production", { GITHUB_ACTIONS: "true", GITHUB_REF: gitRef, GITHUB_EVENT_NAME: "schedule" })).toMatch(
+      gitRef === MAIN ? /production jobs are started by hand, never by a schedule/ : /production jobs run from refs\/heads\/main only/,
+    );
   });
 
   it.each([
@@ -188,6 +192,47 @@ describe("migration-plan: production and demo, first run", () => {
     const psql = fakePsql(["0|false"]);
     expect(runMigrationPlan({ vars: wrong, environment: "demo", mode: "expect-empty", urlVar: "DEMO_DB_URL", spawnImpl: psql.spawnImpl }).exitCode).toBe(2);
     expect(psql.calls).toEqual([]);
+  });
+
+  it("the summary names the commit, the count and the exact value to type; the step output holds the count of a good plan only", () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "migration-plan-out-"));
+    const summaryFile = path.join(out, "summary.md");
+    const outputFile = path.join(out, "output.txt");
+    const read = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
+    const sha = "c".repeat(40);
+    const vars = { ...REFS, PRODUCTION_DB_URL_RO: pooler("clinicos_drift_ro", PRODUCTION), GITHUB_SHA: sha };
+    const r = runMigrationPlan({ vars, environment: "production", migrationsDir: files, summaryFile, outputFile, spawnImpl: fakePsql(["000001"]).spawnImpl });
+    expect(r.exitCode).toBe(0);
+    expect(r.lines.at(-1)).toBe(`migration-plan: To start a write task, run the workflow again from main and type this into confirm: ${sha}`);
+    expect(read(summaryFile)).toContain(`Commit: \`${sha}\``);
+    expect(read(summaryFile)).toContain("1 pending (1 applied, 2 files)");
+    expect(read(summaryFile)).toContain(`type this into **confirm**: \`${sha}\``);
+    expect(read(outputFile)).toBe("pending=1\n");
+    // A plan with drift gives neither a count nor a value to type.
+    fs.rmSync(outputFile);
+    fs.rmSync(summaryFile);
+    const drift = runMigrationPlan({ vars, environment: "production", migrationsDir: files, summaryFile, outputFile, spawnImpl: fakePsql(["000009"]).spawnImpl });
+    expect(drift.exitCode).toBe(1);
+    expect(read(outputFile)).toBe("");
+    expect(read(summaryFile) + drift.lines.join("\n")).not.toContain(sha);
+    // A first run lists every file, so a task that needs 0 pending stays refused.
+    runMigrationPlan({ vars: { GITHUB_SHA: sha }, environment: "demo", mode: "first-run", migrationsDir: files, outputFile });
+    expect(read(outputFile)).toBe("pending=2\n");
+    fs.rmSync(out, { recursive: true, force: true });
+  });
+
+  it("two files with one version number stop the plan, applied or not, on a first run too", () => {
+    const twice = dir(["000001_a.sql", "000002_b.sql", "000002_other.sql", "000003_c.sql"]);
+    const vars = { ...REFS, DEMO_DB_URL_RO: pooler("clinicos_drift_ro", DEMO) };
+    for (const applied of [["000001"], ["000001\n000002\n000003"]]) {
+      const r = runMigrationPlan({ vars, environment: "demo", migrationsDir: twice, spawnImpl: fakePsql([...applied]).spawnImpl });
+      expect(r.exitCode).toBe(1);
+      expect(r.lines.join("\n")).toContain("same version number (only one would ever be applied): 000002_b.sql, 000002_other.sql");
+    }
+    expect(runMigrationPlan({ vars: {}, environment: "demo", mode: "first-run", migrationsDir: twice }).exitCode).toBe(1);
+    // 000004 and 4 are the same number to a reader; the CLI would store them apart. Refused as well.
+    expect(comparePlan([], localMigrations(dir(["000004_a.sql", "4_b.sql"]))).duplicates).toHaveLength(2);
+    expect(comparePlan([], localMigrations()).duplicates).toEqual([]);
   });
 
   it("parses its arguments strictly", () => {

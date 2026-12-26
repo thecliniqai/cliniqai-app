@@ -41,9 +41,13 @@ Storage) via @supabase/ssr · zod · Vitest · Playwright. Code: `app/` (routes)
 - Gate evidence: `node scripts/phase-evidence.mjs <phase>/evidence 2` (two full runs + static checks) and
   `node scripts/phase-evidence.mjs <phase>/evidence --ci-run <id>`. Never hand-type results.
 - CI: `.github/workflows/ci.yml` runs static, security, test, build and e2e on every PR; all five are
-  required to merge into `feature/v2`. `test` and `e2e` are gate jobs over parallel work (Vitest 3 shards +
-  `test-db`; e2e 6 shards + `e2e-latency`) that merge the shard reports; a docs-only PR (`changes` job) skips the
-  heavy jobs and the gates pass with "skipped: docs-only change". A test that only passes on retry is a defect: root-cause it.
+  required to merge into `feature/v2`. Tiered (PO 2026-12-25): a normal PR runs the Vitest shards and one browser job,
+  `e2e-smoke` (`npm run e2e:smoke`: patient journeys, sign-in, isolation, Rx, billing). The full lanes (6 e2e shards,
+  `e2e-latency`, `zap`, `test-db`) run on a PR that touches a risky path (`FULL_E2E_PATHS`/`DB_PATHS` in
+  `scripts/ci/classify-changes.mjs`), carries the `full-e2e` label or targets `main`, and every night. A docs-only PR skips
+  the heavy jobs. Open risky PRs as DRAFTS: pushes run the
+  smoke lane and `e2e` stays red until the PR is marked ready, which runs the full lane once. Never retarget a PR to
+  `main`: open a new one. "Nightly failing" blocks the next release. A test that only passes on retry is a defect: root-cause it.
 - GSD is installed project-local and pinned: `npx -y @opengsd/gsd-core@1.16.0 --claude --local`
   (`.claude/*` other than `settings.json` is git-ignored, so the pin is recorded here).
 

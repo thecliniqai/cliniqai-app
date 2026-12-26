@@ -7,7 +7,13 @@
 # gates need them, run `if: always()`, fail unless every needed job succeeded (scripts/ci/needs-gate.mjs), merge the
 # shard reports and run the same report gates on the whole run. `changes` classifies the diff
 # (scripts/ci/classify-changes.mjs): on a docs-only PR the heavy jobs are skipped and `test`, `e2e` and `build` pass with
-# "skipped: docs-only change"; static and security always run. push and workflow_dispatch always run in full.
+# "skipped: docs-only change"; static and security always run. Tiered (PO 2026-12-25): a normal PR runs `e2e-smoke`
+# instead of `e2e-shard`, `e2e-latency` and `zap`, and skips `test-db` when no database path changed; risky paths, the
+# `full-e2e` label, the PR feature/v2 -> `main`, nightly.yml (workflow_call) and workflow_dispatch run every lane. A DRAFT with a risky
+# path runs the smoke lane and its `e2e` check stays red until the PR is marked ready, which runs the full lane once.
+#
+# Heavy jobs (a local Supabase stack) run on the runner named by the repository variable HEAVY_RUNNER (a managed 4 vCPU,
+# 16 GB runner; PO 2026-12-25), or on ubuntu-24.04 when it is unset: changing provider is a change of that variable.
 #
 # Rules for this file (rulings RL-2, RL-8):
 # - no repository secrets, no pull_request_target: every lane runs on the local Supabase stack's demo keys and
@@ -19,10 +25,14 @@
 name: CI
 
 on:
-  # All base branches, so stacked phase PRs (into v2/** branches, OA-2) and PRs into feature/v2 both run.
+  # All base branches, so stacked phase PRs (into v2/** branches, OA-2) and PRs into main both run.
+  # `labeled`: the `full-e2e` label starts a full run. `edited`: a changed base branch needs a new verdict (a title edit
+  # starts a repeated run too; the run it cancels leaves its gates failed, never skipped).
   pull_request:
-  push:
-    branches: [feature/v2]
+    types: [opened, synchronize, reopened, labeled, ready_for_review, edited]
+  # Tiered checks (PO 2026-12-25): no run on the push of a merge; nightly.yml calls this workflow on the branch head
+  # (every lane), and the PR from feature/v2 into `main` runs every lane.
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -30,7 +40,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Superseded PR runs are cancelled; pushes to feature/v2 always finish (their results are merge evidence).
+  # Superseded PR runs are cancelled; nightly and dispatched runs always finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -46,20 +56,31 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
+      e2e_lane: ${{ steps.classify.outputs.e2e_lane }}
+      db_job: ${{ steps.classify.outputs.db_job }}
+      full_pending: ${{ steps.classify.outputs.full_pending }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # the diff needs the PR base and the merge base
-      # Docs-only needs BOTH diffs to be docs-only: against the PR base, and against a freshly fetched origin/feature/v2
-      # (a PR's base can be switched to feature/v2 without a new run; review 2026-12-11). A fetch or git error is a full run.
+      # The verdict counts three diffs: against the PR base, the freshly fetched default branch and `main` (a PR's base can
+      # be switched to either, and the old checks stay green until the new run's gates finish; reviews 2026-12-11 and
+      # 2026-12-25). A PR into `main` that carries unreleased commits of feature/v2 runs everything. A fetch or git error
+      # is a full run.
       - name: Classify the change (docs-only or full run)
         id: classify
         run: >-
-          node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch feature/v2
+          node scripts/ci/classify-changes.mjs --event "$EVENT" --base "$BASE_SHA" --against-branch "$DEFAULT_BRANCH" --against-branch main
+          --base-ref "$BASE_REF" --head-ref "$HEAD_REF" --full-label "$FULL_LABEL" --draft "$DRAFT"
           --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
         env:
           EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-e2e') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
   static:
@@ -74,10 +95,13 @@ jobs:
       - name: No env files besides the template and the local-stack test defaults
         run: node scripts/ci/assert-no-env-files.mjs
       # V2-03 03-03 (B2, R-4): applied migrations are immutable; new ones continue the zero-padded sequence.
-      # 03-13b: `--base auto` = the PR base, or on a push the commit before the push (so a push to feature/v2 is
-      # checked too); `--against` fails when a new migration's number is taken on (or not above) feature/v2.
-      - name: Migration immutability (vs the PR base or the pre-push commit; no number collision with feature/v2)
-        run: node scripts/ci/migration-immutability.mjs --base auto --against origin/feature/v2
+      # 03-13b: `--base auto` = the PR base, or on a push the commit before the push (so a push is
+      # checked too); `--against` fails when a new migration's number is taken on (or not above) the default branch. A
+      # schedule event carries no repository data, but it runs on the default branch itself.
+      - name: Migration immutability (vs the PR base or the pre-push commit; no number collision with the default branch)
+        run: node scripts/ci/migration-immutability.mjs --base auto --against "origin/$DEFAULT_BRANCH"
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -222,7 +246,7 @@ jobs:
     name: test-shard ${{ matrix.shard }}/3
     needs: changes
     if: ${{ needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -275,8 +299,8 @@ jobs:
   test-db:
     name: test-db
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.db_job != 'false' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -362,7 +386,8 @@ jobs:
     name: test
     needs: [changes, test-shard, test-db]
     if: ${{ always() }}
-    runs-on: ubuntu-24.04
+    # Same runner as the shards: the blob reports hold absolute paths, and the checkout path differs between providers.
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -414,35 +439,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  build:
-    name: build
+  # The build itself; `build` below is the required check.
+  build-app:
+    name: build-app
     needs: changes
-    # Runs unless the run is cancelled, so a failed `changes` fails this required check instead of skipping it.
-    if: ${{ !cancelled() }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # R3: on a docs-only change every later step is skipped and the job passes with the line below.
-      - name: Change classification (docs-only skips the build)
-        run: |
-          if [ "$CHANGES_RESULT" != "success" ]; then echo "\`changes\` did not succeed ($CHANGES_RESULT): cannot classify the run" >&2; exit 1; fi
-          if [ "$DOCS_ONLY" = "true" ]; then echo "**skipped: docs-only change**" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "full run: building"; fi
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           node-version-file: .nvmrc
           cache: npm
-      - if: ${{ needs.changes.outputs.docs_only != 'true' }}
-        run: npm ci
+      - run: npm ci
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'features/**', 'lib/**', 'proxy.ts', 'instrumentation.ts', 'next.config.ts', 'postcss.config.mjs') }}
@@ -451,7 +464,6 @@ jobs:
       # V2-03 03-01 (R-11, K-6): a production build with offline providers is the `ci` tier of the env schema
       # (loopback URLs only); next.config.ts refuses the build if any tier rule breaks.
       - name: next build (production, APP_ENV=ci, loopback Supabase URL, placeholder key, offline messaging)
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: npm run build
         env:
           NODE_ENV: production
@@ -465,15 +477,30 @@ jobs:
       # blocking (V2-14 14-PLAN D-7, --enforce-ceilings): /consultation/[id] over 480.5 kB gz, or a ceiling route missing
       # from the build, fails the job. Exit 2 (a manifest or chunk missing from the build) fails it too.
       - name: Route JS report (budgets report-only; consult ceiling blocking)
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: node scripts/ci/route-js.mjs --enforce-ceilings --out route-js --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           name: route-js
           path: route-js/
           if-no-files-found: error
           retention-days: 14
+
+  # Required check. A gate like `test` and `e2e`: `always()`, so a cancelled run (an edited title starts a new one) or a
+  # failed `changes` leaves it failed, never skipped, which GitHub would count as passed.
+  build:
+    name: build
+    needs: [changes, build-app]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The build passed (or was skipped on a docs-only change)
+        run: node scripts/ci/needs-gate.mjs --gate build --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
 
   # V2-14 14-02 (SVP §7, plan D-1, CTO-1): OWASP ZAP baseline (passive scan + a two-minute spider, signed out) against
   # the LOCAL e2e server only: the guarded `e2e:build` output served on 127.0.0.1:3100 with the loopback stack. Never
@@ -482,8 +509,8 @@ jobs:
   zap:
     name: zap
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -531,8 +558,8 @@ jobs:
   e2e-shard:
     name: e2e-shard ${{ matrix.shard }}/6
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -592,6 +619,63 @@ jobs:
         if: ${{ always() }}
         run: npx supabase stop --no-backup
 
+  # Tiered PR checks (PO 2026-12-25): the patient journeys, sign-in, clinic isolation, prescription and billing on one
+  # runner, for a pull request that changes no full-lane path (classify-changes.mjs FULL_E2E_PATHS).
+  e2e-smoke:
+    name: e2e-smoke
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane == 'smoke' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # R4 (PR-1 lane A1): Playwright runs in the digest-pinned official image (scripts/ci/playwright-image.mjs; the tag must
+      # equal @playwright/test in package-lock.json), via `docker run --network host --ipc host`: browsers and their OS
+      # libraries come from the image, so no apt step runs, and the stack and the e2e server stay on the runner's loopback.
+      - name: Playwright image (digest-pinned, tag matches the lockfile)
+        run: node scripts/ci/playwright-image.mjs check && node scripts/ci/retry.mjs --attempts 3 --delay 30 -- node scripts/ci/playwright-image.mjs pull
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: nextjs-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'features/**', 'lib/**', 'proxy.ts', 'instrumentation.ts', 'next.config.ts', 'postcss.config.mjs') }}
+          restore-keys: |
+            nextjs-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Start the local Supabase stack (same services as npm run test:db)
+        # IR-F8: image pulls hit registry rate limits; retry with cleanup and backoff (bounded: 3 attempts).
+        run: >-
+          node scripts/ci/retry.mjs --attempts 3 --delay 30 --cleanup "npx supabase stop --no-backup"
+          -- npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor
+      - name: e2e build (guarded env, output marker scan, build stamp)
+        run: npm run e2e:build
+      # A test that passes only on retry fails this job; the retry still records its trace.
+      - name: Playwright smoke lane
+        run: node scripts/ci/playwright-image.mjs run -- npm run e2e:smoke -- --fail-on-flaky-tests --global-timeout=1200000
+      - name: Run summary (retried and failed tests; report only)
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
+      - name: Lane size gate (smoke tests >= floor, every smoke project present)
+        run: node scripts/ci/assert-playwright-report.mjs playwright-report/results.json --smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: e2e-smoke
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: Stop the local stack
+        if: ${{ always() }}
+        run: npx supabase stop --no-backup
+
   # V2-09e 09E-01 (R-4, decision 8): the latency budgets, now their own job (R1) on their own runner, stack and e2e build.
   # 300 ms is added to every Supabase call (tests/e2e/support/server-latency.cjs, the browser route); the @budget subset
   # measures Today, Patients, the consult in draft and the Schedule day in-app, check in and Rx add, and the calibration
@@ -602,8 +686,8 @@ jobs:
   e2e-latency:
     name: e2e-latency
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -654,7 +738,7 @@ jobs:
   # of the WHOLE lane: per project counts, "Retried to pass (flaky)", failed tests and the KNOWN-BUG expected failures.
   e2e:
     name: e2e
-    needs: [changes, e2e-shard, e2e-latency]
+    needs: [changes, e2e-smoke, e2e-shard, e2e-latency]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -667,31 +751,31 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
         with:
           node-version-file: .nvmrc
           cache: npm
-      - if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+      - if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
         run: npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
         with:
           pattern: blob-report-*
           path: all-blob-reports
           merge-multiple: true
       - name: Merge the shard reports (playwright-report/results.json and html)
-        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
         run: npx playwright merge-reports --config playwright.merge.config.ts all-blob-reports
       - name: Run summary (retried and failed tests; report only)
-        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
         run: node scripts/ci/playwright-summary.mjs playwright-report/results.json
       # A shard that finds no test passes (`--shard` turns "No tests found" into a pass), so the merged lane must still
       # hold at least the floor of tests and every PR-lane project (scripts/ci/assert-playwright-report.mjs).
       - name: Lane size gate (PR-lane tests >= floor, every PR project present)
-        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
         run: node scripts/ci/assert-playwright-report.mjs playwright-report/results.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.e2e_lane != 'smoke' }}
         with:
           name: playwright-pr
           path: playwright-report/

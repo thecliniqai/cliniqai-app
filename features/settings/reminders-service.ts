@@ -30,26 +30,35 @@ export const DEFAULT_REMINDER_LIMIT = 300;
 /** CLQ-16: the share of the limit from which the clinic is warned (and the owner emailed once a month). */
 export const REMINDER_WARNING_PERCENT = 80;
 
+async function zoneOf(ctx: ServiceContext): Promise<string | null> {
+  const { data } = await ctx.db.from("tenants").select("timezone").eq("id", ctx.tenantId).maybeSingle();
+  return (data as { timezone?: string | null } | null)?.timezone ?? null;
+}
+
 /**
  * The clinic's settings and this month's reminder count: the rule of `private.reminders_sent_this_month` and
- * `private.reminder_month_limit` (migration 000198), read through RLS.
+ * `private.reminder_month_limit` (migration 000198), read through RLS. `readZone` gives the clinic's zone when the caller already reads the
+ * clinic row (Settings → Clinic); by default it is read here.
  */
-export async function getReminderSettings(ctx: ServiceContext): Promise<ReminderSettings | null> {
+export async function getReminderSettings(
+  ctx: ServiceContext,
+  readZone: () => PromiseLike<string | null> = () => zoneOf(ctx),
+): Promise<ReminderSettings | null> {
   assertPerm(ctx.roles, "clinic:manage");
   const db = ctx.db;
-  const [{ data: config, error: configError }, { data: tenant }] = await Promise.all([
+  const [{ data: config, error: configError }, zone] = await Promise.all([
     db
       .from("tenant_messaging_config")
       .select("reminders_enabled, reminder_windows_h, monthly_quota, reminder_credits, reminder_credits_month")
       .eq("tenant_id", ctx.tenantId)
       .maybeSingle(),
-    db.from("tenants").select("timezone").eq("id", ctx.tenantId).maybeSingle(),
+    readZone(),
   ]);
   if (configError) {
     log.error({ event: "settings.reminders_read.failed", code: errorTag(configError), requestId: await getRequestId(), tenantId: ctx.tenantId });
     return null;
   }
-  const tz = resolveTimeZone((tenant as { timezone?: string | null } | null)?.timezone ?? null);
+  const tz = resolveTimeZone(zone);
   const month = startOfMonthYmd(todayInTz(tz));
   const monthStart = dayWindowUtc(month, tz).startIso;
   // Accepted this month plus claimed and in flight (processing), as the sending rule counts them.

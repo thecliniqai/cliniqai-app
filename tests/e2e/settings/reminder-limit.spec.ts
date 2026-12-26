@@ -9,7 +9,7 @@
  *    name, the time, the reason and the phone; an appointment whose reminder was not needed (VISIT_CHANGED) is not listed.
  * axe (0 serious or critical) on the card and the list; no horizontal scroll at 360 px. Synthetic data only; 0 retries.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { getAdminClient } from "../../helpers/supabase-admin";

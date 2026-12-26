@@ -8,8 +8,8 @@ and never change hosted settings (R-9).
 
 | Piece | Where | How it changes |
 |---|---|---|
-| App | Vercel project `clinicos-staging` in the team "The CliniQ AI" (moved from the personal account, environments plan Phase A), production branch `feature/v2`, functions in `bom1` (`vercel.json`), Skew Protection on | Vercel Git integration on every push to `feature/v2` (R-26) |
-| Database + Auth | Supabase project `clinicos-staging` (organisation `clinicos-staging`, Free plan, `ap-south-1`) | Migrations: `.github/workflows/staging.yml` job `migrate`, run in Environment `staging` after PO approval. Auth settings: applied by the PO from the checklist (R-20) |
+| App | Vercel project `clinicos-staging` in the team "The CliniQ AI" (moved from the personal account, environments plan Phase A), production branch `main` (`feature/v2` until the move of §14), functions in `bom1` (`vercel.json`), Skew Protection on | Vercel Git integration on every merge into that branch (R-26) |
+| Database + Auth | Supabase project `clinicos-staging` (organisation `clinicos-staging`, Free plan, `ap-south-1`) | Migrations: `.github/workflows/staging.yml` job `migrate`, run in Environment `staging` (after PO approval while the repository is public). Auth settings: applied by the PO from the checklist (R-20) |
 | Demo data | The synthetic demo clinic (`scripts/seed/demo-clinic.ts`) | `staging.yml`, dispatched with task `seed` / `seed-reset` |
 | Nightly checks | `.github/workflows/drift.yml` in Environment `staging-readonly` | Read-only: auth config, `public`/`ops`/`private` schema and privileges (03-13b), function region |
 
@@ -69,13 +69,13 @@ grant?") and `migrate` does not start.
 ## 4. Vercel project (PO action E4)
 
 Follow E4 in `.planning/phases/03-platform-hygiene/03-PLAN.md`. In short: a new project from the repository, named
-`clinicos-staging`, with production branch `feature/v2`, the custom domain `staging.<domain>` and the functions
+`clinicos-staging`, with production branch `main` (`feature/v2` until §14), the custom domain `staging.<domain>` and the functions
 region `bom1` (`vercel.json` pins it too). Turn Deployment Protection off for the production domain, because the Send
 Email hook must reach it. Disable preview deployments. Turn on Skew Protection (Settings → Advanced), as on production and demo, so an open
 tab keeps talking to the build it loaded during a deploy. Use the environment variables listed in E4, and scope **every**
 variable to the **Production** environment only (not Preview, not Development): a preview build would otherwise run
 any pushed branch with the staging secrets and no approval. The app refuses to build or boot with `APP_ENV=staging`
-when Vercel reports `VERCEL_ENV` other than `production` or a branch other than `feature/v2` (03-13b M-PREVIEW). Paste
+when Vercel reports `VERCEL_ENV` other than `production` or a branch other than `main` or `feature/v2` (03-13b M-PREVIEW). Paste
 the publishable key (`sb_publishable_…`) and the secret key (`sb_secret_…`) into the right fields: the schema
 refuses a secret key in `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Next would inline it into every page) and the
 reverse, in every tier (03-13b H-ENV). The env schema
@@ -89,8 +89,8 @@ Repository → Settings → Environments:
 
 | Environment | Protection | Secrets | Variables |
 |---|---|---|---|
-| `staging` | required reviewer: the PO; deployment branches: `feature/v2` only | `STAGING_DB_URL` (owner URL, §2), `STAGING_SECRET_KEY` (`sb_secret_…`), `STAGING_SEED_PASSWORD` (at least 16 characters) | `SUPABASE_PROJECT_REF_STAGING`, `STAGING_ORIGIN` (`https://staging.<domain>`, no trailing slash) |
-| `staging-readonly` | no reviewer; deployment branches: `feature/v2` only | `SUPABASE_ACCESS_TOKEN_STAGING_RO` (E11: fine-grained token, "Auth config: read", organisation `clinicos-staging`, 90-day expiry), `STAGING_DB_URL_RO` (read-only URL, §3) | `SUPABASE_PROJECT_REF_STAGING`, `STAGING_ORIGIN` |
+| `staging` | required reviewer: the PO; deployment branches: `main` (and `feature/v2` until §14 is done) | `STAGING_DB_URL` (owner URL, §2), `STAGING_SECRET_KEY` (`sb_secret_…`), `STAGING_SEED_PASSWORD` (at least 16 characters) | `SUPABASE_PROJECT_REF_STAGING`, `STAGING_ORIGIN` (`https://staging.<domain>`, no trailing slash) |
+| `staging-readonly` | no reviewer; deployment branches: `main` (and `feature/v2` until §14 is done) | `SUPABASE_ACCESS_TOKEN_STAGING_RO` (E11: fine-grained token, "Auth config: read", organisation `clinicos-staging`, 90-day expiry), `STAGING_DB_URL_RO` (read-only URL, §3) | `SUPABASE_PROJECT_REF_STAGING`, `STAGING_ORIGIN` |
 
 **If Supabase does not offer a scoped read-only token (E11 fallback, 03-13b M-TOKEN):** do **not** create a classic
 personal access token for `staging-readonly`. A classic token carries full Management API rights over every
@@ -113,19 +113,25 @@ Since V2-04 04-07c (review C M-1, L-2, L-3) it also refuses: an `environment:` t
 Environment names case-insensitively, so `Staging-Backup` would be the reviewer-free backup Environment); a computed
 index into `secrets` (`secrets[matrix.n]`, `secrets[format(…)]`); and any trigger but push/schedule/dispatch in a
 workflow where **any** job has an Environment. Every job in an Environment must start with the step
-`[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "…" >&2; exit 1; }`: GitHub's `==` in the job `if:` ignores case
+`[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "…" >&2; exit 1; }`: GitHub's `==` in the job `if:` ignores case
 (a branch `Feature/V2` passes it), bash `=` does not, and the step runs before any step that holds a secret. A
 `workflow_run` workflow (only `backup-alert.yml`) must require the triggering run's path, head repository and a
 schedule/dispatch event in its `if:` (the trigger matches by the copyable workflow `name:`).
 
-**Production and demo (environments plan, PO decisions 2026-12-21).** `feature/v2` deploys staging; `main` deploys
-production and demo, each started by hand (`production.yml`, `demo.yml`; `docs/runbooks/production-migrate.md`,
+**Production and demo (environments plan, PO decisions 2026-12-21 and 2026-12-25).** Every merge into `main` updates
+staging only; production and demo run commits of `main` too, each started by hand (`production.yml`, `demo.yml`; `docs/runbooks/production-migrate.md`,
 `docs/runbooks/demo.md`). The same policy check binds every `production*`/`demo*` job to `refs/heads/main` and a manual
-dispatch (only `demo-reset` runs on the schedule, read-only URL only), refuses staging secrets in a production or demo
+dispatch (only `demo-reset` runs on the schedule, read-only URL only; the target guard refuses a schedule for production, and
+for any write to demo, even on `main`), refuses staging secrets in a production or demo
 job and the reverse, and `scripts/staging/target-guard.mjs --env staging` refuses on a runner any branch but
-`feature/v2` (so staging is never migrated from `main`), and, in the `staging.yml` guard and plan
+`main` and `feature/v2`, and, in the `staging.yml` guard and plan
 steps, refuses a staging ref equal to `SUPABASE_PROJECT_REF_PRODUCTION` or `SUPABASE_PROJECT_REF_DEMO` (the seed,
 drift, backup and ops-report scripts keep the staging-only host check).
+
+**A private repository on GitHub Team has no required reviewers.** Branch rules of the Environments stay. Production and
+demo then rely on the typed commit and the green full run (`production-migrate.md` §3); staging `migrate` runs without
+approval (synthetic data, PO decision 2026-12-25), after `plan` has passed; `seed-reset` needs a typed word (§7). Below,
+"approve" applies while the repository is public.
 
 **Never share secrets across environments.** Staging and production get separately generated values for every secret
 (runner secret, database passwords, keys); `docs/runbooks/jobs.md` §2 explains why for the runner secret (its tokens are
@@ -133,7 +139,7 @@ not bound to an environment).
 
 ## 6. Deploying (migrations)
 
-**Order: expand, then migrate, then contract.** Vercel deploys a push to `feature/v2` straight away, while
+**Order: expand, then migrate, then contract.** Vercel deploys a merge into `main` straight away, while
 `staging.yml` waits for your approval before it migrates. For a short time, then, the new app can run against the
 old schema, or the old app against the new schema. That window is safe only when:
 
@@ -143,8 +149,9 @@ old schema, or the old app against the new schema. That window is safe only when
 
 `supabase/migrations` is append-only (`scripts/ci/migration-immutability.mjs`), so there are no down migrations.
 
-**Run:** a push to `feature/v2` that touches `supabase/migrations/**` starts `staging.yml`. You can also start it
-yourself: Actions → Staging → Run workflow → branch `feature/v2`, task `migrate`.
+**Run:** a push to the default branch that touches `supabase/migrations/**` starts `staging.yml`. You can also start it
+yourself: Actions → Staging → Run workflow → the default branch (`main`), task `migrate`. From the other
+staging branch every job is skipped (§14).
 
 **Plan first (V2-04 04-00, review A L-5).** The `plan` job runs at once in Environment `staging-readonly` (no
 reviewer, the read-only role of §3): `scripts/staging/migration-plan.mjs` checks `STAGING_DB_URL_RO` with the target
@@ -156,7 +163,7 @@ approve `staging`: `migrate` `needs: plan`, so it waits for the plan and then fo
 | `plan` exit | Meaning | Action |
 |---|---|---|
 | 0 | the list is what `migrate` will apply (`0 pending` is possible: a re-run) | approve `staging` if the list is what you merged |
-| 1 | history drift: staging holds a version with no file in `supabase/migrations` (applied outside the repository), or a pending file is older than the newest applied one (`db push` refuses it) | do not approve; find who applied it, then capture or reverse it in a new migration |
+| 1 | history drift: staging holds a version with no file in `supabase/migrations` (applied outside the repository), two files share a number (only one would ever be applied), or a pending file is older than the newest applied one (`db push` refuses it) | do not approve; find who applied it, then capture or reverse it in a new migration |
 | 2 | refused (URL, ref) or the history could not be read: usually the 04-P16 grant (§3) is missing, or the project is paused (§9) | fix the grant or restore the project, then re-run |
 
 Approve the `staging` deployment. The `migrate` job then:
@@ -172,7 +179,7 @@ Approve the `staging` deployment. The `migrate` job then:
    returns no version number (03-13c M-PROBE): the build asks the database whether its own `EXPECTED_MIGRATION`
    (`app/api/ready/expected-migration.ts`, bumped with every new migration and pinned to the newest file by a spec)
    is applied, and step 1 proved the deployed build is this commit.
-   **A newer deploy (04-00, review A L-6):** if another commit reached `feature/v2` (and Vercel) while this run waited
+   **A newer deploy (04-00, review A L-6):** if another commit reached the branch (and Vercel) while this run waited
    for your approval, `/api/health` reports that newer SHA. The job checks out the full history (`fetch-depth: 0`) and
    accepts a release that **descends** from this run's commit (`git merge-base --is-ancestor`); the readiness check is
    unchanged, so if the newer commit carries its own migration that is still pending, this run fails on
@@ -210,7 +217,8 @@ proves the `behind` answer.
 
 ## 7. Seeding and demo-data reset
 
-Actions → Staging → Run workflow → branch `feature/v2`, task `seed` (create or refresh) or `seed-reset` (remove).
+Actions → Staging → Run workflow → the default branch (`main`), task `seed` (create or refresh) or `seed-reset` (remove; type
+`seed-reset` into **confirm**).
 Approve the deployment. `scripts/seed-staging.ts` refuses to run unless `APP_ENV=staging`, the URL is
 `https://<ref>.supabase.co`, the key is an `sb_secret_…` key and the password has at least 16 characters. It creates
 "Synthetic Demo Clinic" with five logins (`owner@`, `admin@`, `doctor@`, `nurse@`, `reception@demo-clinic.example.test`),
@@ -280,3 +288,60 @@ values and schema statements, never a secret.
 - **Agents:** may read workflow results (`gh run list/view`) and run the verify commands in PO-ACTIONS. Agents never
   dispatch `staging.yml` or `drift.yml`, never run `scripts/seed-staging.ts`, `scripts/staging/*` or
   `scripts/drift/auth-config-hosted.mjs` with real values, and never use `--linked` or `db push` from a workstation.
+
+## 14. Moving staging from `feature/v2` to `main` (PO decision 2026-12-25)
+
+One long-lived branch: work starts from `main` and merges into `main`; every merge updates staging only; demo and
+production change only when the PO starts them. During the move staging accepts exactly two branches, `main` and
+`feature/v2`, in the app (`STAGING_GIT_BRANCHES`, `lib/env.ts`), the workflows, the workflow policy and the target guard.
+
+**Which of the two is active: the repository's default branch.** The jobs of `staging.yml` run only when
+`github.ref_name` is the default branch (policy rule `staging-active-branch`), so changing the default branch moves the
+staging workflow, the schedules and the CI comparisons in one step.
+
+- *No release is migrated twice.* The merge of `feature/v2` into `main` starts `staging.yml` on `main`, and every job is
+  skipped because `feature/v2` is still the default. (A second run would apply nothing: `db push` skips applied versions.)
+  Skipped runs are in their own concurrency group, so they never drop a queued migration.
+- *Never from an older commit than the database.* A commit that lacks an applied migration fails `plan` ("applied
+  version(s) with no file"), so `migrate` does not start; `supabase db push` refuses it again.
+- A re-run keeps the default branch its first run saw. After the change, start a new run instead of re-running an old one.
+
+**Steps for the PO, in this order. Merge nothing from step 1 until step 6 is green.** Until step 1
+is done, every PR into `feature/v2` runs all CI lanes (CI also compares with `main`).
+
+1. Merge `feature/v2` into `main` through a PR (it runs every CI lane) with **Create a merge commit**, never squash or
+   rebase: those give `main` new commits, and CI and staging would no longer see that it holds `feature/v2`.
+   Check that `main` holds everything: `git fetch && git rev-list --count origin/main..origin/feature/v2` prints `0`. Actions → Staging: no run is waiting or
+   queued (approve it and let it finish, or cancel it).
+2. GitHub → Settings → Environments: **add** `main` to the deployment branches of `staging` and `staging-readonly`, keeping
+   `feature/v2`. Give `staging-backup` the same two (it must not stay open to every branch). Create `ai-eval` and
+   `demo-reset` with the same two branches **before their first use**: GitHub creates a missing Environment by itself, open
+   to every branch. `production*`, `demo` and `demo-readonly` stay `main` only.
+3. Vercel → `clinicos-staging` → production branch → `main`. Change nothing on the production and demo projects; check that
+   auto-assign of the custom domain is **off** on both, because every merge now builds them.
+4. Vercel → `clinicos-staging` → Deployments → create a deployment of `main`. Wait until
+   `https://staging.<domain>/api/health` shows `main`'s commit as `release` and `/api/ready` answers `ready`.
+5. GitHub → Settings → General → default branch → `main`. Right after it: Settings → Rules → `protect main` → turn on
+   **Require branches to be up to date before merging**, so two PRs cannot bring the same migration number.
+6. Actions → Staging → Run workflow → `main`, task `migrate`. `plan` must list **0 pending**; approve; the run must end green.
+   Then run Staging drift from `main`.
+7. Remove `feature/v2` from the deployment branches of every Environment now, not at the deletion: nothing uses it any more.
+8. Change the base of every open PR from `feature/v2` to `main` (GitHub closes a PR when its base branch is deleted). The
+   change starts CI again by itself; merge only after that new run is green. Dependabot follows the default branch by itself.
+
+**To go back** (before step 7, or after adding `feature/v2` to the Environments again): set the Vercel branch and
+the default branch to `feature/v2`; the code still allows both.
+Once a migration has merged into `main` only, do not go back: the `feature/v2` build is older than the schema.
+
+**Before the repository goes private:** delete the existing Demo and Production workflow runs (Actions → Demo, then
+Production → each run's `…` menu → Delete workflow run). Re-running an old run uses the old file without the new checks,
+and no reviewer stops it any more. For the same reason never re-run a write job (migrate, seed, reset, reference data):
+start a new run.
+
+**When the repository goes private:** open every Environment again right away and check that its deployment branches are
+still the ones of step 2 (production and demo: `main` only). Required reviewers disappear; that is expected (§5):
+the paid AI eval (`ai-eval.yml`) then relies on its typed word `live-eval`.
+
+**Deleting `feature/v2`:** disable the ruleset `feature-v2-ci` and take
+`feature/v2` out of `v2rules` (both block the deletion), check the count of step 1 again, then delete the branch. A small
+change then removes the allowance: search the repository for `feature/v2`.

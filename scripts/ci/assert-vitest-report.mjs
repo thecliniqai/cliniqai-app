@@ -318,6 +318,7 @@ const REQUIRED_FILES = [
   "tests/ops/restore-guards.spec.ts",
   "tests/ops/manifest-guard.spec.ts",
   "tests/ops/restore-psql-restricted-db.spec.ts",
+  "tests/ops/restore-privileges-db.spec.ts",
   // V2-05 05a (05-PLAN.md "05a gate" step 1 plus each plan record's close note): every spec 05a added outside tests/e2e.
   // 05-01a pgTAP harness and gate.
   "tests/ci/pgtap-report.spec.ts",

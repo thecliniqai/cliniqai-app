@@ -152,11 +152,38 @@ export function demoTargetDecision(args: DemoArgs, env: Env): GuardDecision {
   if (!(env.DEMO_PUBLISHABLE_KEY ?? "").startsWith("sb_publishable_")) problems.push("DEMO_PUBLISHABLE_KEY must be the demo project's publishable key (sb_publishable_...)");
   problems.push(...liveProviderProblems(env, "demo"));
   // Environments plan C4 review (L5): on a GitHub runner the hosted demo is written from main only, or by the daily
-  // scheduled reset (which runs on the default branch feature/v2 and checks out main), never a first seed from it.
+  // scheduled reset (which runs on the default branch, main or feature/v2, and checks out demo's own release), never a first
+  // seed from a schedule.
   if (env.GITHUB_ACTIONS === "true") {
     const gitRef = env.GITHUB_REF ?? "";
-    const scheduledReset = gitRef === "refs/heads/feature/v2" && env.GITHUB_EVENT_NAME === "schedule" && args.reset && !args.firstRun;
-    if (gitRef !== "refs/heads/main" && !scheduledReset) problems.push(`a hosted demo run on a runner needs GITHUB_REF refs/heads/main (or the scheduled reset on feature/v2); this job runs from ${gitRef || "an unknown ref"}`);
+    const allowed =
+      env.GITHUB_EVENT_NAME === "schedule"
+        ? (gitRef === "refs/heads/main" || gitRef === "refs/heads/feature/v2") && args.reset && !args.firstRun
+        : gitRef === "refs/heads/main";
+    if (!allowed) problems.push(`a hosted demo run on a runner needs GITHUB_REF refs/heads/main (a schedule may only reset, from the default branch); this job runs from ${gitRef || "an unknown ref"}`);
   }
   return { target: problems.length ? null : "demo", problems };
+}
+
+/**
+ * What a seed run does with what the target already holds. On the hosted demo a database without demo clinics is seeded
+ * only with --first-run (an empty project could be a new production database), and --first-run never touches existing
+ * clinics. A reset that stopped after deleting the clinics can leave demo logins behind: --first-run removes those first,
+ * otherwise neither flag could repair the demo.
+ */
+export function seedPlan(
+  target: "local" | "demo",
+  args: Pick<DemoArgs, "reset" | "wipeOnly" | "firstRun">,
+  existing: { clinics: number; logins: number },
+  label: string,
+): { wipe: boolean; seed: boolean; refusal: string | null } {
+  const refuse = (refusal: string) => ({ wipe: false, seed: false, refusal });
+  if (target === "demo") {
+    if (existing.clinics === 0 && !args.firstRun) return refuse(`REFUSED: ${label} holds no demo clinic; the very first seed of a demo database needs --first-run.`);
+    if (existing.clinics > 0 && args.firstRun) return refuse("REFUSED: --first-run on a database that already holds demo clinics.");
+    if (args.firstRun && !args.wipeOnly) return { wipe: existing.logins > 0, seed: true, refusal: null };
+  }
+  if (args.wipeOnly || args.reset) return { wipe: true, seed: !args.wipeOnly, refusal: null };
+  if (existing.clinics > 0 || existing.logins > 0) return refuse(`demo clinics already exist on ${label}; run with --reset to rebuild them.`);
+  return { wipe: false, seed: true, refusal: null };
 }

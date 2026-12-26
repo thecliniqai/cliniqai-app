@@ -9,7 +9,7 @@
  * Every PR device. `platform_settings.enabled_specialties` is global: the file sets the platform default before each test and after the file.
  * Clinics of the test's own (synthetic).
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { awaitHydrated } from "../support/hydrated";

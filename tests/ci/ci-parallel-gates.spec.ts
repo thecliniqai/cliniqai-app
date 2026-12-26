@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { classify, isDocsPath } from "../../scripts/ci/classify-changes.mjs";
+import { classify, isDocsPath, lanes } from "../../scripts/ci/classify-changes.mjs";
+import { SMOKE_REQUIRED } from "../../scripts/ci/assert-playwright-report.mjs";
 import { verdict } from "../../scripts/ci/needs-gate.mjs";
 import { ROOT, runChecker } from "./run-checker";
 
@@ -78,7 +79,7 @@ describe("docs-only classifier", () => {
     expect(isDocsPath(".planning/dev-messages.txt")).toBe(false);
   });
 
-  it("a docs-only PR diff is a full run when the diff against feature/v2 holds code (base switch)", () => {
+  it("a docs-only PR diff is a full run when the diff against the default branch holds code (base switch)", () => {
     const base = { event: "pull_request", paths: [".planning/STATE.md"] };
     expect(classify({ ...base, againstPaths: [".planning/STATE.md"] }).docsOnly).toBe(true);
     const switched = classify({ ...base, againstPaths: [".planning/STATE.md", "features/patients/service.ts"] });
@@ -93,6 +94,71 @@ describe("docs-only classifier", () => {
     expect(classify({ event: "pull_request", paths: null }).docsOnly).toBe(false);
     expect(classify({ event: "pull_request", paths: [] }).docsOnly).toBe(false);
     expect(isDocsPath("docs/../app/x.md")).toBe(false);
+  });
+});
+
+// The same tiers on either base: feature/v2 until it is deleted, and main, where every pull request now goes.
+describe.each(["feature/v2", "main"])("tiered lanes, base %s (PO 2026-12-25)", (baseRef) => {
+  const pr = (paths: string[], extra = {}) => lanes({ event: "pull_request", baseRef, headRef: "v2/some-change", paths, ...extra });
+
+  it("an ordinary screen change runs the smoke lane without the database job", () => {
+    expect(pr(["features/patients/service.ts", "components/patients/list.tsx", "app/(dashboard)/patients/page.tsx"])).toMatchObject({ e2e: "smoke", db: false });
+  });
+
+  it("schema, sign-in, permissions, billing, platform, privacy, the shell, dependencies and CI run the full lane", () => {
+    for (const p of [
+      "supabase/migrations/000300_x.sql", "lib/auth/hard-sign-out.ts", "lib/permissions/x.ts", "lib/session/x.ts", "lib/env.ts", "lib/env-server.ts",
+      "features/billing/x.ts", "features/platform/x.ts", "features/dpdp/x.ts", "features/subscriptions/x.ts", "features/staff/x.ts",
+      "components/shell/x.tsx", "components/ui/button.tsx", "app/(auth)/login/page.tsx", "app/(platform)/x/page.tsx", "app/(dashboard)/billing/page.tsx",
+      "app/(dashboard)/layout.tsx", "app/api/jobs/run/route.ts", "proxy.ts", "playwright.config.ts", "package-lock.json", ".github/workflows/ci.yml",
+      "scripts/ci/needs-gate.mjs", "tests/e2e/auth.setup.ts", "tests/e2e/live/clinic-changed.spec.ts", "tests/e2e/perf/latency-ceilings.json", "tests/helpers/sql.ts",
+      "features/clinics/switch.ts", "features/signatures/x.ts", "features/patients/consent-actions.ts", "lib/query/x.ts", "lib/live/x.ts", "lib/messaging/x.ts",
+      "app/sw.js/route.ts", "app/s/[token]/page.tsx", "app/r/[token]/page.tsx", "app/reschedule/[token]/page.tsx", "app/(dashboard)/settings/team/page.tsx",
+      "app/(dashboard)/patients/[id]/consent/page.tsx", "components/public/x.tsx", "components/settings/team/x.tsx", "components/queue/checkout-drawer.tsx", "zap/baseline.conf", "tests/e2e/support/serve.ts", "tests/setup/teardown.ts",
+    ]) {
+      expect(pr(["features/patients/service.ts", p]).e2e, p).toBe("full");
+    }
+  });
+
+  it("a schema, permission or test-tooling change runs the database job", () => {
+    for (const p of ["supabase/tests/database/x.test.sql", "types/database.ts", "scripts/drift/schema-snapshot.txt", "lib/permissions/x.ts", "tests/security/x.spec.ts", "lib/datetime/format.ts"]) {
+      expect(pr([p]).db, p).toBe(true);
+    }
+  });
+
+  it("a draft with a risky path runs smoke and stays pending; ready runs the full lane; an ordinary draft is not pending", () => {
+    expect(pr(["lib/auth/x.ts"], { draft: true })).toMatchObject({ e2e: "smoke", pending: true });
+    expect(pr(["lib/auth/x.ts"], { draft: false })).toMatchObject({ e2e: "full", pending: false });
+    expect(pr(["features/patients/service.ts"], { draft: true })).toMatchObject({ e2e: "smoke", pending: false });
+    expect(pr(["features/patients/service.ts"], { draft: true, baseRef: "main", headRef: "feature/v2" })).toMatchObject({ e2e: "full", pending: false });
+    expect(lanes({ event: "pull_request", paths: null, draft: true })).toMatchObject({ e2e: "full", pending: false });
+  });
+
+  it("the diff against the protected branch counts too; an unknown one runs everything", () => {
+    expect(pr(["features/patients/a.ts"], { againstPaths: ["features/patients/a.ts", "supabase/migrations/1.sql"] })).toMatchObject({ e2e: "full", db: true });
+    expect(pr(["features/patients/a.ts"], { againstPaths: null })).toMatchObject({ e2e: "full", db: true });
+    expect(lanes({ event: "pull_request", paths: null })).toMatchObject({ e2e: "full", db: true });
+    expect(pr([])).toMatchObject({ e2e: "full", db: true });
+  });
+});
+
+describe("a pull request into main (PO 2026-12-25)", () => {
+  const ordinary = { event: "pull_request", baseRef: "main", paths: ["features/patients/service.ts"], againstPaths: ["features/patients/service.ts"] };
+
+  it("runs every lane from feature/v2, draft or not, whatever changed", () => {
+    for (const draft of [true, false]) {
+      expect(lanes({ ...ordinary, headRef: "feature/v2", draft })).toMatchObject({ e2e: "full", db: true, pending: false });
+    }
+  });
+
+  it("runs every lane when the head branch is not known (fail closed)", () => {
+    expect(lanes(ordinary)).toMatchObject({ e2e: "full", db: true, pending: false });
+    expect(lanes({ ...ordinary, headRef: "" })).toMatchObject({ e2e: "full", db: true, pending: false });
+  });
+
+  it("is tiered for any other branch, by name exactly; feature/v2's untested content still counts through the diff", () => {
+    for (const headRef of ["v2/fix-x", "Feature/V2", "feature/v2-x", "main"]) expect(lanes({ ...ordinary, headRef }), headRef).toMatchObject({ e2e: "smoke", db: false });
+    expect(lanes({ ...ordinary, headRef: "v2/copy-of-release", paths: [...ordinary.paths, "supabase/migrations/000300_x.sql"] })).toMatchObject({ e2e: "full", db: true });
   });
 });
 
@@ -121,6 +187,28 @@ describe("required-check gate verdict", () => {
   it("fails a docs-only run when a needed job failed or was cancelled", () => {
     expect(gate({ changes: changes(true), "e2e-shard": { result: "failure" }, "e2e-latency": { result: "skipped" } }).status).toBe(1);
     expect(gate({ changes: changes(true), "e2e-shard": { result: "cancelled" }, "e2e-latency": { result: "skipped" } }).status).toBe(1);
+  });
+
+  it("allows only the skips the classifier named", () => {
+    const skipped = { result: "skipped" };
+    const lane = (outputs: Record<string, string>) => ({ result: "success", outputs: { docs_only: "false", ...outputs } });
+    const e2e = (outputs: Record<string, string>, smoke: unknown, shard: unknown) =>
+      gate({ changes: lane(outputs), "e2e-smoke": smoke, "e2e-shard": shard, "e2e-latency": shard }).status;
+    expect(e2e({ e2e_lane: "smoke" }, ok, skipped)).toBe(0);
+    expect(e2e({ e2e_lane: "full" }, skipped, ok)).toBe(0);
+    expect(e2e({ e2e_lane: "smoke" }, skipped, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "full" }, ok, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "smoke" }, { result: "failure" }, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "smoke" }, ok, { result: "cancelled" })).toBe(1);
+    expect(e2e({}, ok, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "" }, skipped, ok)).toBe(1);
+    expect(e2e({ e2e_lane: "smoke", full_pending: "true" }, ok, skipped)).toBe(1);
+    expect(e2e({ e2e_lane: "smoke", full_pending: "false" }, ok, skipped)).toBe(0);
+    const db = (outputs: Record<string, string>, shard: unknown) => gate({ changes: lane(outputs), "test-shard": shard, "test-db": skipped }).status;
+    expect(db({ db_job: "false" }, ok)).toBe(0);
+    expect(db({ db_job: "true" }, ok)).toBe(1);
+    expect(db({}, ok)).toBe(1);
+    expect(db({ db_job: "false" }, skipped)).toBe(1);
   });
 
   it("fails when the classifier did not succeed, even if everything else was skipped", () => {
@@ -170,6 +258,15 @@ describe("e2e lane-size gate (merged report)", () => {
     const empty = gate({ suites: [] });
     expect(empty.status).toBe(1);
     expect(empty.stderr).toContain("PR-lane tests 0 < floor 1902");
+  });
+
+  it("smoke: fails when a required journey file has no test, whatever the count", () => {
+    const suites = SMOKE_REQUIRED.map((file) => ({ file, specs: [{ title: "t", tests: ["desktop-chrome", "pixel-7", "iphone-15"].map(test) }], suites: [] }));
+    expect(gate({ suites }, ["--smoke", "--min-total", "1"]).status).toBe(0);
+    const r = gate({ suites: suites.filter((s) => !s.file.includes("clinic-isolation")) }, ["--smoke", "--min-total", "1"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("required file journeys/journey-09-clinic-isolation.spec.ts has no test");
+    expect(gate({ suites }, ["--smoke"]).stderr).toContain("< floor 149");
   });
 
   it("fails when the merged report is missing", () => {

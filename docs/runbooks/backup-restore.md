@@ -10,9 +10,9 @@ GCP project, written by a Cloud Run job inside Google Cloud, never by a GitHub r
 
 | Piece | Where | What it does |
 |---|---|---|
-| `.github/workflows/backup.yml` ("Staging backup") | GitHub Actions, Environment `staging-backup` (no reviewer, R-48), `feature/v2` only | 02:00 and 14:00 IST: `ops/backup/backup.sh` with `BACKUP_ENV=staging`, then a names-and-sizes listing of `staging/` as the `backup-evidence` artifact |
+| `.github/workflows/backup.yml` ("Staging backup") | GitHub Actions, Environment `staging-backup` (no reviewer, R-48), `main` or `feature/v2` only | 02:00 and 14:00 IST: `ops/backup/backup.sh` with `BACKUP_ENV=staging`, then a names-and-sizes listing of `staging/` as the `backup-evidence` artifact |
 | `ops/backup/backup.sh` | the workflow; locally with `BACKUP_ENV=local` | validates config (exit 2 on anything unsafe, naming the variable only) → `supabase db dump` (roles, schema, data with `cron.job`, `cron.job_run_details`, `net.*` queues and vector tables excluded, migration history) + `storage_policies.sql` (the CLI's schema dump skips the `storage` schema) → `aws s3 sync` of every Storage bucket → `manifest.json` (row counts from the dump, per-object size and SHA-256) → `tar` → `age` to every recipient → header check → upload `staging/<UTC yyyy-mm-ddTHHMMSSZ>.tar.age` → the archive's **SHA-256** in the job summary and the `backup-evidence` artifact (`archive-digest.json`, 04-07c) → `ops.backup_runs` row (counts and the digest) → dead-man check |
-| `.github/workflows/backup-alert.yml` | GitHub Actions on `workflow_run` of "Staging backup" | any non-success run of this repository's `.github/workflows/backup.yml` on `feature/v2` from a schedule or a dispatch (04-07c: matched by path, repository and event, not by the copyable name; re-checked case-sensitively in the step) → opens or comments on the bot's **"Staging backup failing"** issue (GitHub emails watchers) |
+| `.github/workflows/backup-alert.yml` | GitHub Actions on `workflow_run` of "Staging backup" | any non-success run of this repository's `.github/workflows/backup.yml` on `main` or `feature/v2` from a schedule or a dispatch (04-07c: matched by path, repository and event, not by the copyable name; re-checked case-sensitively in the step) → opens or comments on the bot's **"Staging backup failing"** issue (GitHub emails watchers) |
 | `ops.backup_runs` (migrations 000032, 000042) | staging and local DB | one row per run: `ok` with key/size/duration/counts and `archive_sha256` (000042), or `failed` with a machine code (`dump_failed`, `storage_failed`, `encrypt_failed`, `upload_failed`, …); read by 04-04's `backup_stale` alert and 04-06's report |
 | `ops/restore-drill/run.sh` | the PO's machine (staging archive), nightly CI and locally (`--self-test`, synthetic) | archive SHA-256 = the digest the green GitHub `backup.yml` run recorded (`--expect-sha256`, else refused before decrypting) → decrypt → `sql-guard.ts` (no psql meta-command in any SQL file; writes the restore copies) → second local stack `clinicos-drill` (ports 553xx) → restore with psql in restricted mode (`ops/bin/psql-restricted.sh`: every meta-command refused, 04-07d) → verify → evidence JSON (counts, verdicts, RPO, RTO) → stack stopped with `--no-backup`, plaintext deleted |
 | `nightly.yml` job `backup-roundtrip` | GitHub runner, local synthetic data | `run.sh --self-test`: backup → encrypt → local Storage S3 stand-in → restore into the drill stack → checks |
@@ -36,7 +36,7 @@ R2 additionally encrypts at rest. Names carry no tenant or patient data.
 4. **Supabase Storage S3 access (staging).** Supabase staging → Storage → S3 Connection: enable, create an access key;
    note the region shown.
 5. **GitHub Environment `staging-backup`** (ruling R-48; repo → Settings → Environments → New environment): **no**
-   required reviewer, deployment branches **`feature/v2` only**. Secrets: `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`
+   required reviewer, deployment branches **`main`** (and `feature/v2` until `staging.md` §14 is done). Secrets: `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`
    (= `clinicos-staging-backups`), `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_AGE_RECIPIENTS`
    (the two `age1…` lines, space separated), `STAGING_STORAGE_S3_KEY_ID`, `STAGING_STORAGE_S3_SECRET`,
    `STAGING_BACKUP_DB_URL` (same value as `STAGING_DB_URL`: the session pooler URL for `postgres.<ref>`; a read-only
@@ -45,7 +45,7 @@ R2 additionally encrypts at rest. Names carry no tenant or patient data.
    See `environment.txt.example` §E. `workflow-policy.mjs` refuses `staging-backup` in any workflow but `backup.yml`,
    in any spelling (Environment names are case-insensitive), and refuses a computed Environment name, a computed
    `secrets[…]` index and a `workflow_run`/PR trigger next to any Environment (04-07c, M-POLICY). Every staging job
-   starts with a case-sensitive `feature/v2` ref check (GitHub's `==` ignores case).
+   starts with a case-sensitive ref check (`main` or `feature/v2`) (GitHub's `==` ignores case).
 6. **Why no reviewer (R-48).** Scheduled backups must not wait for a human. The job reads synthetic staging data and
    writes age-encrypted objects; migrations and seeds stay behind the reviewed `staging` Environment.
 7. **Ops inbox (04-P7).** Watch the repository (or at least Issues) with the ops inbox account so the
@@ -57,9 +57,9 @@ keys_ok,retention_ok,twice_daily_ok` (two full IST days after the first schedule
 
 ## 3. Schedule and on-demand backups
 
-Cron `30 20 * * *` and `30 8 * * *` UTC = 02:00 and 14:00 IST. Schedules run only from the default branch, so they
-start once the default branch is `feature/v2` (RL-3). **On demand** (before a staging migration with data risk or a
-purge batch): Actions → Staging backup → Run workflow (branch `feature/v2`, `force_fail` off).
+Cron `30 20 * * *` and `30 8 * * *` UTC = 02:00 and 14:00 IST. Schedules run only from the default branch and
+follow it from `feature/v2` to `main` (RL-3). **On demand** (before a staging migration with data risk or a
+purge batch): Actions → Staging backup → Run workflow (the default branch, `force_fail` off).
 
 ## 4. Failed-run drill (04-P11)
 
@@ -86,21 +86,22 @@ after the drill.
    a URL, key or password.
 2. `config` refusals (exit 2): fix the named secret or variable. `connect`/`dump_failed`: check the session pooler URL
    (`STAGING_DB_URL`) and that staging is not paused. `storage_failed`: Storage S3 key revoked or region wrong.
-   `upload_failed`: R2 token expired or scoped to another bucket. Exit 3: the job runner is down (see
+   `upload_failed`: R2 token expired or scoped to another bucket. `privileges_failed`: the dump worked, but the listing of the
+   database's privileges (`ops/restore-drill/privileges.sql`) did not: a psql error or a file missing from the image. Exit 3: the job runner is down (see
    `docs/runbooks/jobs.md`), the backup itself was uploaded.
 3. Re-run (Run workflow). Close the issue when a run is green. Two consecutive failed runs or a failed drill is an
    early-upgrade trigger (roadmap §9.1 item 3, R-4): tell the PO.
 
 ## 7. Monthly restore drill (04-P13 first, then monthly)
 
-On the PO's machine (Docker running, repo at `feature/v2`, never inside an agent session, R-29):
+On the PO's machine (Docker running, repo at `main`, or `feature/v2` until `staging.md` §14 is done, never inside an agent session, R-29):
 
 1. Download the newest `staging/*.tar.age` from R2 (dashboard → bucket → object → Download) to a folder **outside**
    the repository; export the primary key from the password manager to a file outside the repository.
 2. Take its digest **only** from GitHub (04-07c M-BACKUPAUTH, 04-07d N-2): open the green "Staging backup" run whose
    job summary names that object key (Actions → Staging backup → the run → Summary, table "Backup archive"), or
    `gh run download <id> -n backup-evidence` and read `archive-digest.json`. Check the run is
-   `.github/workflows/backup.yml` on `feature/v2` and green. Never take it from the bucket (age gives confidentiality
+   `.github/workflows/backup.yml` on `main` or `feature/v2` and green. Never take it from the bucket (age gives confidentiality
    only, and the R2 token can replace an object) and never from `ops.backup_runs.archive_sha256` (the `staging-backup`
    Environment's `postgres` URL can write that table, so whoever can plant an archive could plant its digest there; the
    row is a record, not an authority).
@@ -113,6 +114,11 @@ On the PO's machine (Docker running, repo at `feature/v2`, never inside an agent
 4. `ops/restore-drill/run.sh --dump <archive> --identity <break-glass key> --expect-sha256 <digest> --decrypt-only`
 5. Delete the archive and key files. Claude verifies with `npx tsx ops/restore-drill/check-evidence.ts <evidence>`
    (all checks green, RPO ≤ 12 h, RTO ≤ 4 h, counts only) and records it in VERIFICATION_LOG.
+
+The drill also compares every privilege, owner, RLS flag, policy and default privilege of the restored database with the
+source's at the dump (`privileges.txt` in the archive, written by `ops/restore-drill/privileges.sql`) and fails on, and
+prints, any difference. An archive without that file (staging before 2026-12-25, production until the image is rebuilt,
+§12.10) is still restored and checked, but the drill ends as failed with `privileges_equal: false`.
 
 What the drill checks (`supabase/tests/restore_drill_checks.sql`, pgTAP in `BEGIN … ROLLBACK`; V2-05 swaps in its
 generated matrix, R-11): RLS on every public table; policy (public + storage), function (public, private, ops) and
@@ -136,19 +142,81 @@ drill stack's service versions with staging's by writing them to `ops/restore-dr
 2. Authenticate the archive before anything reads it (04-07c M-BACKUPAUTH, 04-07d N-2): `shasum -a 256 <archive>` must
    equal the digest of the green GitHub `backup.yml` run, taken exactly as in §7 step 2 (its job summary or
    `archive-digest.json`; **never** from the bucket or from `ops.backup_runs`); stop on any difference. Decrypt outside
-   the repository, then `npx tsx ops/restore-drill/sql-guard.ts --emit-dir restore roles.sql schema.sql
-   storage_policies.sql data.sql history_schema.sql history_data.sql` must print PASS (no psql meta-command such as
-   `\!` or `\copy`, no change of `standard_conforming_strings` / `client_encoding`) and writes the restore copies to
-   `restore/` (pg_dump's own `\restrict` lines as comments). Restore **those copies** with psql in restricted mode
-   (`ops/bin/psql-restricted.sh`, which takes `PSQL_DB_URL` and first runs `\restrict` with a fresh random key, so psql
-   refuses every meta-command), in Supabase's documented order in one transaction, with `-X` (no `psqlrc`), from inside
-   `restore/`: `ops/bin/psql-restricted.sh -X --single-transaction -v ON_ERROR_STOP=1 -f roles.sql -f schema.sql -f
-   storage_policies.sql -c 'SET session_replication_role = replica' -f data.sql` (skip the managed-role parameter grants
-   as the drill does), then `ops/bin/psql-restricted.sh -X … -f history_schema.sql -f history_data.sql`. Never feed the
-   archive's SQL to a plain `psql`, and run any later check against the restored database through
+   the repository. The commands below use two absolute paths: `REPO` (this repository) and `ARCHIVE` (the directory with
+   the decrypted files). Guard the files first; it must print PASS (no psql meta-command such as `\!` or `\copy`, no change
+   of `standard_conforming_strings` / `client_encoding`) and writes the restore copies to `$ARCHIVE/restore/` (pg_dump's
+   own `\restrict` lines as comments):
+
+   ```bash
+   cd "$REPO" && npx tsx ops/restore-drill/manifest-guard.ts --in "$ARCHIVE/manifest.json" --out "$ARCHIVE/manifest.validated.json"
+   npx tsx ops/restore-drill/sql-guard.ts --emit-dir "$ARCHIVE/restore" "$ARCHIVE"/{roles,schema,storage_policies,data,history_schema,history_data}.sql
+   cp ops/restore-drill/before_schema.sql ops/restore-drill/privileges.sql supabase/tests/database/authz_matrix.test.sql "$ARCHIVE/restore/"
+   ```
+
+   Restore **those copies**, from inside `restore/` (psql sees only that directory), with `PSQL_DB_URL` exported and psql
+   in restricted mode (`psql-restricted.sh` first runs `\restrict` with a fresh random key, so psql refuses every
+   meta-command), in Supabase's documented order in one transaction, without `psqlrc` (`-X`). Remove the managed-role
+   parameter grants from `roles.sql` first, as `run.sh` does (`GRANT SET ON PARAMETER … TO "postgres"` and the like):
+
+   ```bash
+   cd "$ARCHIVE/restore"
+   "$REPO/ops/bin/psql-restricted.sh" -X --single-transaction -v ON_ERROR_STOP=1 -f roles.sql -f before_schema.sql -f schema.sql \
+     -f storage_policies.sql -c 'SET session_replication_role = replica' -f data.sql
+   "$REPO/ops/bin/psql-restricted.sh" -X --single-transaction -v ON_ERROR_STOP=1 -f history_schema.sql -f history_data.sql
+   ```
+
+   **Never leave out `before_schema.sql`**: a new project gives `anon`, `authenticated` and `service_role` every privilege
+   on each table, sequence and function the restore creates, the dump does not take that back, and only RLS would be left.
+   It refuses to run on a database whose `public` schema already holds a table: restore into a new, empty project only.
+   Never feed the archive's SQL to a plain `psql`, and run any later check against the restored database through
    `psql-restricted.sh` too (it forces `standard_conforming_strings` on and client encoding UTF8 whatever a restored
    role or database setting says; 04-07e, N-2b). Values from the archive's `manifest.json` go in only as `-v` variables
-   used quoted (`:'name'`), after `npx tsx ops/restore-drill/manifest-guard.ts --in manifest.json --out <copy>` PASS.
+   used quoted (`:'name'`), from the validated copy.
+
+   Then prove the privileges, before the app is pointed at the project (still in `$ARCHIVE/restore`):
+
+   ```bash
+   "$REPO/ops/bin/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -At -f privileges.sql -o restored_privileges.txt
+   node "$REPO/ops/restore-drill/compare-privileges.mjs" --source ../privileges.txt --restored restored_privileges.txt
+   "$REPO/ops/bin/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -At -c begin -c "create extension if not exists pgtap with schema extensions" \
+     -c "set local search_path = extensions, public" -f authz_matrix.test.sql > authz.tap; echo "exit $?"; grep -c '^not ok' authz.tap
+   ```
+
+   The comparison must print PASS; it lists every difference (`-` lost, `+` gained) in grants, owners, default privileges,
+   RLS, policies and roles (what it does not cover is in the header of `privileges.sql`). Stop on any. A WARNING about
+   `platform-default` lines is Supabase's own and does not stop the restore. **PASS means "the same as the source", not
+   "correct"**: a wrong grant on the source is restored faithfully. The authorisation matrix (the second check; use the file
+   of the release that made the backup) tests the rules themselves, inside a transaction it rolls back: it must end with
+   `exit 0` and `0` lines of `not ok`.
+
+   **An archive without `privileges.txt`** (staging before 2026-12-25; production until the backup image is rebuilt, §12.10):
+   make the source listing from a local stack at the release that took the backup, and compare with that. `npm ci` runs
+   package install scripts, so start the stack in a **new terminal** that has neither `PSQL_DB_URL` nor `ARCHIVE` set, in
+   a folder outside the decrypted archive:
+
+   ```bash
+   # New terminal: no PSQL_DB_URL, no ARCHIVE.
+   REPO=<path of the repository>; RELEASE="$(mktemp -d)/release"
+   git -C "$REPO" worktree add "$RELEASE" <commit of the release>
+   cd "$RELEASE" && npm ci && npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,supavisor && npx supabase db reset --local
+   ```
+
+   ```bash
+   # Back in the restore terminal.
+   cd "$ARCHIVE/restore"
+   PSQL_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres "$REPO/ops/bin/psql-restricted.sh" -X -v ON_ERROR_STOP=1 -At -f privileges.sql -o release_privileges.txt
+   node "$REPO/ops/restore-drill/compare-privileges.mjs" --source release_privileges.txt --restored restored_privileges.txt
+   ```
+
+   (`db reset` empties the machine's local stack.) It cannot print PASS. Expect exactly these differences, and stop on any
+   other: `+ role clinicos_drift_ro …` and `+ grant … to clinicos_drift_ro` (the read-only role is made by hand on a hosted
+   project, `staging.md` §3, and is not in the migrations), and `- policy realtime.messages.today_signals_select …`, which
+   those archives lack: re-create that policy from the newest migration that defines it (without it there are no live
+   updates) and compare again. The drill does the same check for such an archive by itself: it restores and checks
+   everything else, records `privileges_equal: false` with `archive has no privileges.txt`, and ends as failed.
+
+   A new project whose `public` schema already holds a function or type (for example from a dashboard option) passes the
+   guard but shows it as `+` in the comparison: remove it before restoring, or accept that named line after a review.
 3. Objects: `aws s3 sync storage/<bucket> s3://<bucket> --endpoint-url https://<new-ref>.storage.supabase.co/storage/v1/s3`
    per bucket (buckets already exist from `storage.buckets` in `data.sql`).
 4. Re-create the schedules (04-07c, M-RESTORE): `cron.job` is not in the dump and the restored migration history
@@ -184,7 +252,7 @@ backup target, 04-07 triage); R2 has no India region. An overwritten or planted 
 a restore refuses any archive whose SHA-256 differs from the digest the green GitHub backup run recorded (04-07c,
 M-BACKUPAUTH; `ops.backup_runs` holds a copy for the record, never the authority: 04-07d, N-2), and runs the archive's
 SQL only through the guard and psql in restricted mode. The reviewer-free `staging-backup` Environment holds a `postgres` database URL
-for staging, limited to `feature/v2` and to `backup.yml` by the workflow policy, which since 04-07c also refuses the
+for staging, limited to `main` or `feature/v2` and to `backup.yml` by the workflow policy, which since 04-07c also refuses the
 review's bypasses (computed or differently spelled Environment names, computed secret names, `workflow_run` next to an
 Environment) and requires a case-sensitive ref check in every staging job. Production backups do not share these risks: they use the Google Cloud design of §12 (create-only
 writer, 30-day retention policy, India region, no GitHub runner).
@@ -316,3 +384,14 @@ Retention: 30 days (policy) + delete at 31 (lifecycle). `setup.sh lock-retention
   Storage approaches 1.5 GB (the free plan's limits are 0.5 GB + 1 GB).
 - The job's database URL is the owner role (pg_dump needs `SET ROLE postgres`, and the run writes `ops.backup_runs`);
   it lives only in Secret Manager in the backup project, readable by the job's account and the project owner.
+
+### 12.10 A new version of the backup image
+
+The image holds its own copy of `backup.sh` and `privileges.sql`, so a change to either reaches production backups only
+with a new image, and `setup.sh build` accepts only a clean checkout of a commit on `origin/main`. The order is:
+
+1. release to `main` (the change is merged there);
+2. in Cloud Shell, at that commit: `ops/backup/production/setup.sh build`;
+3. `ops/backup/production/setup.sh deploy`;
+4. `ops/backup/production/setup.sh run`, and wait for `backup.done`;
+5. then the restore drill (§12.5) on that archive. A drill on an older one ends as failed for lack of `privileges.txt`.

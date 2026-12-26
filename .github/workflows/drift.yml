@@ -1,6 +1,6 @@
 # Nightly staging drift (V2-03 plan 03-08; AUTH-02, B1, FT-01; rulings R-19, R-21, R-30). Runbook:
 # docs/runbooks/staging.md. Read-only: every job runs in the GitHub Environment `staging-readonly` (no reviewer,
-# deployment branch feature/v2, read-only credentials only: a fine-grained "Auth config: read" token and the
+# deployment branch main or feature/v2, read-only credentials only: a fine-grained "Auth config: read" token and the
 # `clinicos_drift_ro` database role).
 #
 #   auth-config  hosted Auth settings vs the `staging` column of supabase/auth-policy.json
@@ -13,7 +13,7 @@
 #
 # Same rules as staging.yml (scripts/ci/workflow-policy.mjs): no PR triggers, environment on every job, secrets only in
 # the step that needs them, `npm ci --ignore-scripts` without a cache restore, read-only token, SHA-pinned actions.
-# Schedules run only from the default branch, so the nightly fires once the default branch is feature/v2 (RL-3).
+# Schedules run only from the default branch, so the nightly follows it from feature/v2 to main (RL-3).
 name: Staging drift
 
 on:
@@ -31,14 +31,14 @@ concurrency:
 jobs:
   auth-config:
     name: auth-config
-    if: ${{ github.ref == 'refs/heads/feature/v2' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: staging-readonly
     steps:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from feature/v2 only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -64,14 +64,14 @@ jobs:
 
   schema:
     name: schema
-    if: ${{ github.ref == 'refs/heads/feature/v2' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: staging-readonly
     steps:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from feature/v2 only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -102,14 +102,14 @@ jobs:
 
   region:
     name: region
-    if: ${{ github.ref == 'refs/heads/feature/v2' }}
+    if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/v2') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: staging-readonly
     steps:
       # 04-07c (L-3): GitHub's `==` ignores case, bash `=` does not; first, before any secret (staging-exact-ref-step).
-      - name: Exact ref check (feature/v2, case-sensitive)
-        run: '[ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from feature/v2 only" >&2; exit 1; }'
+      - name: Exact ref check (main or feature/v2, case-sensitive)
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF" = "refs/heads/feature/v2" ] || { echo "wrong ref: staging jobs run from main or feature/v2 only" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

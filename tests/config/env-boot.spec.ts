@@ -159,11 +159,11 @@ describe("boot: next.config.ts (next build / start / dev)", () => {
 
   it("a staging profile on a Vercel preview deployment stops the build (03-13 M-PREVIEW)", () => {
     const staging = { ...COMPLETE_PRODUCTION, APP_ENV: "staging" };
-    expect(boot({ ...staging, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "feature/v2" }).status).toBe(0);
+    for (const ref of ["main", "feature/v2"]) expect(boot({ ...staging, VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: ref }).status, ref).toBe(0);
     const res = boot({ ...staging, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "MARKER-pushed-branch" });
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain("VERCEL_ENV: must be production when APP_ENV=staging");
-    expect(res.stderr).toContain("VERCEL_GIT_COMMIT_REF: must be feature/v2 when APP_ENV=staging");
+    expect(res.stderr).toContain("VERCEL_GIT_COMMIT_REF: must be main or feature/v2 when APP_ENV=staging");
     expect(res.stderr).not.toContain("MARKER-pushed-branch");
   });
 });

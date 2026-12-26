@@ -10,7 +10,7 @@
  * Playwright cannot show a real iOS keyboard (Safari overlays it instead of resizing); the iphone-15 run checks the same layout at the same reduced height.
  * Synthetic data only.
  */
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "../support/axe";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { testTag } from "../support/m0-data";
