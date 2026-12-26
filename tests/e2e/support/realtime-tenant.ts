@@ -57,14 +57,53 @@ function broadcastPayload(message: string | Buffer): { payload: unknown } | unde
   }
 }
 
-/** Passes every Realtime frame through, and records the broadcasts that reach the page and the clinic signals (`{domain, version}`) they carry. */
-export async function recordBroadcasts(page: Page): Promise<{ count: () => number; signals: () => readonly PageSignal[] }> {
+/** The event of a channel frame (`[join_ref, ref, topic, event, payload]`, or the object form), or undefined for anything else. */
+function channelEvent(message: string | Buffer): string | undefined {
+  if (typeof message !== "string") return undefined;
+  try {
+    const frame = JSON.parse(message) as unknown;
+    const event = Array.isArray(frame) ? (frame[3] as unknown) : (frame as { event?: unknown }).event;
+    return typeof event === "string" ? event : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the page sends to join or leave a channel, and what the server sends when it ends one. */
+const CHANNEL_CHANGES = new Set(["phx_join", "phx_leave", "phx_close", "phx_error"]);
+
+/**
+ * Passes every Realtime frame through, and records the broadcasts that reach the page, the clinic signals (`{domain, version}`) they carry, and every
+ * change of the page's own connection (`changes`): a socket opened or closed by either side, a channel joined, left or ended.
+ */
+export async function recordBroadcasts(
+  page: Page,
+): Promise<{ count: () => number; signals: () => readonly PageSignal[]; changes: () => readonly string[] }> {
   let n = 0;
+  const changes: string[] = [];
+  const noteChange = (message: string | Buffer) => {
+    const event = channelEvent(message);
+    if (event !== undefined && CHANNEL_CHANGES.has(event)) changes.push(event);
+  };
   const signals: PageSignal[] = [];
   await page.routeWebSocket(/\/realtime\//, (ws) => {
+    changes.push("socket opened");
     const server = ws.connectToServer();
-    ws.onMessage((message) => server.send(message));
+    ws.onMessage((message) => {
+      noteChange(message);
+      server.send(message);
+    });
+    // A close handler replaces Playwright's own forwarding of the close, so it is passed on here.
+    ws.onClose((code, reason) => {
+      changes.push("page closed the socket");
+      void server.close({ code, reason });
+    });
+    server.onClose((code, reason) => {
+      changes.push("server closed the socket");
+      void ws.close({ code, reason });
+    });
     server.onMessage((message) => {
+      noteChange(message);
       const broadcast = broadcastPayload(message);
       if (broadcast) {
         n += 1;
@@ -74,5 +113,5 @@ export async function recordBroadcasts(page: Page): Promise<{ count: () => numbe
       ws.send(message);
     });
   });
-  return { count: () => n, signals: () => signals };
+  return { count: () => n, signals: () => signals, changes: () => changes };
 }

@@ -8,14 +8,14 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#bg.session-status"
     },
     "full.D.consult-draft": {
-      "maxCalls": 5,
-      "maxDepth": 3,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.consult-draft"
+      "maxCalls": 4,
+      "maxDepth": 2,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.consult-draft"
     },
     "full.D.consult-sealed": {
-      "maxCalls": 22,
-      "maxDepth": 10,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.D.consult-sealed"
+      "maxCalls": 21,
+      "maxDepth": 6,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.consult-sealed"
     },
     "full.D.patient": {
       "maxCalls": 4,
@@ -23,10 +23,9 @@
       "source": ".planning/phases/11-profile-registers-settings/evidence/11-02/lane-rows-300ms.json#full.D.patient"
     },
     "full.D.today": {
-      "maxCalls": 8,
-      "maxDepth": 5,
-      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.D.today",
-      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+      "maxCalls": 7,
+      "maxDepth": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.D.today"
     },
     "full.O.settings-clinic": {
       "maxCalls": 11,
@@ -62,22 +61,19 @@
       "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#full.R.patients"
     },
     "full.R.schedule-day": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.schedule-day",
-      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.schedule-day"
     },
     "full.R.schedule-week": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.schedule-week",
-      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.schedule-week"
     },
     "full.R.today": {
-      "maxCalls": 5,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.R.today",
-      "reason": "+1 call, +1 depth: the live channel's join check (clinic_live_state, 38dc55cd, 09E-PR2 N1) re-reads the clinic's versions once the channel has joined, so a change between the page read and the join is not lost; after the first data."
+      "maxCalls": 4,
+      "maxDepth": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#full.R.today"
     },
     "full.R.visits": {
       "maxCalls": 4,
@@ -87,12 +83,16 @@
     "in-app.D.consult-draft": {
       "maxCalls": 1,
       "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.consult-draft"
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.consult-draft"
     },
     "in-app.D.consult-sealed": {
       "maxCalls": 18,
-      "maxDepth": 10,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.consult-sealed"
+      "maxDepth": 6,
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.consult-sealed"
     },
     "in-app.D.patient": {
       "maxCalls": 1,
@@ -101,8 +101,10 @@
     },
     "in-app.D.today": {
       "maxCalls": 4,
-      "maxDepth": 4,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.D.today"
+      "maxDepth": 2,
+      "maxWaitedCalls": 3,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.D.today"
     },
     "in-app.O.billing-reports": {
       "maxCalls": 1,
@@ -138,7 +140,9 @@
     "in-app.R.schedule-day": {
       "maxCalls": 1,
       "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.schedule-day"
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.R.schedule-day"
     },
     "in-app.R.schedule-week": {
       "maxCalls": 0,
@@ -148,7 +152,9 @@
     "in-app.R.today": {
       "maxCalls": 1,
       "maxDepth": 1,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#in-app.R.today"
+      "maxWaitedCalls": 1,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#in-app.R.today"
     },
     "in-app.R.visits": {
       "maxCalls": 1,
@@ -168,7 +174,9 @@
     "open.D.sign-and-bill": {
       "maxCalls": 2,
       "maxDepth": 2,
-      "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#open.D.sign-and-bill"
+      "maxWaitedCalls": 2,
+      "maxWaitedDepth": 2,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#open.D.sign-and-bill"
     },
     "save.D.add-diagnosis": {
       "maxCalls": 4,
@@ -197,13 +205,19 @@
     },
     "save.D.sign-and-bill": {
       "maxCalls": 57,
-      "maxDepth": 33,
-      "source": ".planning/phases/10-billing-collections/evidence/10-02/lane-rows-300ms.json#save.D.sign-and-bill"
+      "maxDepth": 18,
+      "maxWaitedCalls": 5,
+      "maxWaitedDepth": 4,
+      "slack": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-and-bill"
     },
     "save.D.sign-finish": {
       "maxCalls": 58,
-      "maxDepth": 34,
-      "source": ".planning/phases/09E-caching-speed/evidence/09E-12/schedule-rows-300ms.json#save.D.sign-finish"
+      "maxDepth": 18,
+      "maxWaitedCalls": 5,
+      "maxWaitedDepth": 4,
+      "slack": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-finish"
     },
     "save.D.start-consult": {
       "maxCalls": 4,
@@ -257,15 +271,17 @@
     },
     "type.R.patient-register": {
       "maxCalls": 2,
-      "maxDepth": 2,
-      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#type.R.patient-register",
-      "reason": "+1 call, +1 depth: the per-user search limit (rate_limit_hit, 73e9d8e9, V2-12A 12A-02) is counted before search_patients runs; a security control, kept in sequence so a refused caller never reads patients."
+      "maxDepth": 1,
+      "maxWaitedCalls": 2,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#type.R.patient-register"
     },
     "type.R.patient-today": {
       "maxCalls": 2,
-      "maxDepth": 2,
-      "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#type.R.patient-today",
-      "reason": "+1 call, +1 depth: the per-user search limit (rate_limit_hit, 73e9d8e9, V2-12A 12A-02) is counted before search_patients runs; a security control, kept in sequence so a refused caller never reads patients."
+      "maxDepth": 1,
+      "maxWaitedCalls": 2,
+      "maxWaitedDepth": 1,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#type.R.patient-today"
     },
     "save.R.add-item": {
       "maxCalls": 5,
@@ -343,6 +359,14 @@
       "maxDepth": 6,
       "source": ".planning/phases/09E-caching-speed/evidence/nightly-2026-12-25/lane-rows-300ms.json#full.P.share-link",
       "reason": "+1 call, +1 depth: the per-address limit on public token pages (rate_limit_hit in proxy.ts, 73e9d8e9, V2-12A 12A-02) is counted before the token is resolved; a security control."
+    },
+    "save.D.sign-and-bill-whatsapp": {
+      "maxCalls": 70,
+      "maxDepth": 22,
+      "maxWaitedCalls": 15,
+      "maxWaitedDepth": 8,
+      "slack": 3,
+      "source": ".planning/phases/09E-caching-speed/evidence/core-screen-speed/lane-rows-300ms.json#save.D.sign-and-bill-whatsapp"
     }
   }
 }

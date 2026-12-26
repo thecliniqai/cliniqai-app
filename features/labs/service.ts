@@ -5,7 +5,7 @@ import { createShareToken } from "@/features/sharing/tokens";
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import { FOREIGN_REFERENCE_MESSAGE, visitInTenant } from "@/lib/auth/tenant-refs";
-import { recordAudit } from "@/lib/audit/audit";
+import { recordAudit, recordQueuedMessageAudit } from "@/lib/audit/audit";
 import { PatientDocument } from "@/lib/db/types";
 import { uploadFile, downloadFile, getSignedUrl, getStorageProviderForDb, VIEW_LINK_TTL_SECONDS } from "@/lib/storage";
 import { isPatientStoragePath } from "@/lib/storage/tenant-path";
@@ -490,7 +490,7 @@ export async function shareLabReportViaWhatsApp(
     }
 
     // 4. Record audit log
-    await recordAudit(ctx, {
+    await recordQueuedMessageAudit(ctx, {
       action: "patient_document.share_whatsapp",
       entityType: "patient_document",
       entityId: documentId,

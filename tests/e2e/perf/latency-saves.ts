@@ -816,6 +816,26 @@ export const SAVE_ROWS: readonly SaveRowDef[] = [
       });
     },
   },
+  {
+    // Finish visit with the doctor's WhatsApp choice ticked: the only path that queues a message, so the longest wait of the flow.
+    id: "save.D.sign-and-bill-whatsapp",
+    role: "doctor",
+    prepare: async (page) => {
+      const { visitId } = await seedSignable("PerfSignWa");
+      await openConsult(page, visitId);
+      await page.getByRole("button", { name: /Finish visit/ }).first().click();
+      const dialog = page.getByRole("dialog", { name: "Complete & Sign Consultation" });
+      await expect(dialog.locator("[data-sign-bill-ready]")).toBeVisible({ timeout: 20_000 });
+      await dialog.locator("[data-finish-whatsapp]").check();
+      return { dialog };
+    },
+    act: async (page, state) => {
+      const { dialog } = state as { dialog: Locator };
+      return clickSave(page, dialog.getByRole("button", { name: /Sign & Route to Reception/ }), {
+        confirmed: { selector: 'h1, h2, h3, h4, [role="heading"]', text: "Consultation Finalized & Signed" },
+      });
+    },
+  },
 ];
 
 /** A visit the doctor can sign (a note and one prescription), as save.D.sign-finish seeds it. */

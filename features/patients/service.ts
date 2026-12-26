@@ -275,11 +275,15 @@ export type PatientSearchResult = { ok: true; patients: PatientHit[] } | { ok: f
  * the user's own client, the minimal projection {@link PatientHit}. A query that is too short or only wildcards answers an
  * empty list (the function decides). `{ ok: false }` when the database could not answer (logged by tag only).
  */
-export async function searchPatients(ctx: ServiceContext, query: string): Promise<PatientSearchResult> {
+export async function searchPatients(ctx: ServiceContext, query: string, options: { signal?: AbortSignal } = {}): Promise<PatientSearchResult> {
   assertPerm(ctx.roles, "patients:view");
   const q = typeof query === "string" ? query.trim().slice(0, PATIENT_SEARCH_MAX_QUERY) : "";
   if (!q) return { ok: true, patients: [] };
-  const { data, error } = await (ctx.db as any).rpc("search_patients", { p_query: q, p_limit: PATIENT_SEARCH_LIMIT });
+  let read = (ctx.db as any).rpc("search_patients", { p_query: q, p_limit: PATIENT_SEARCH_LIMIT });
+  if (options.signal) read = read.abortSignal(options.signal);
+  const { data, error } = await read;
+  // The caller gave the search up (the rate limit refused it): nothing to answer, not a failure.
+  if (options.signal?.aborted) return { ok: false };
   if (error || !Array.isArray(data)) {
     log.error({ event: "patients.search.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: ctx.tenantId });
     return { ok: false };

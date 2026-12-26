@@ -17,6 +17,8 @@ export interface GenerateReceiptPdfResult {
   signedUrl: string;
   storagePath: string;
   buffer: Buffer;
+  /** False when the upload failed (logged): the receipt can still be shown, its stored copy is missing. */
+  stored: boolean;
 }
 
 /**
@@ -122,6 +124,7 @@ async function renderAndArchiveReceipt(
   const storageProvider = getStorageProviderForDb(db, "prescriptions");
 
   // 4. Upload using unified storage abstraction
+  let stored = true;
   try {
     await uploadFile(
       {
@@ -134,6 +137,7 @@ async function renderAndArchiveReceipt(
       storageProvider
     );
   } catch (uploadErr) {
+    stored = false;
     log.error({ event: "billing.receipt_pdf_upload.failed", code: errorTag(uploadErr), requestId: await getRequestId() });
     // Don't throw fatal error if storage upload fails in test environments lacking storage bucket;
     // can continue to return signed URL / buffer if bucket error
@@ -160,6 +164,7 @@ async function renderAndArchiveReceipt(
     signedUrl,
     storagePath,
     buffer,
+    stored,
   };
 }
 

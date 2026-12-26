@@ -5,6 +5,7 @@ import { bytesToBase64 } from "@/features/signatures/png";
 import { verifySignaturePng } from "@/features/signatures/png-server";
 import { SIGNATURE_BUCKET } from "@/features/signatures/shared";
 import { errorTag, log } from "@/lib/log";
+import { isMissingStorageObject } from "@/lib/storage/missing-object";
 
 /**
  * CLQ-33 (CLQ-32 render): the doctor's signature image for a signed prescription whose frozen `signature_mode` is `image`. The row is the
@@ -13,11 +14,18 @@ import { errorTag, log } from "@/lib/log";
  * themself (plan: "the PDF renderer reads it server-side for the signer only"); for anyone else the read finds nothing and the stamp is
  * printed. The bytes are downloaded from the private bucket and used only when their SHA-256 equals `doctor_signatures.sha256` AND
  * `verifySignaturePng` passes; otherwise null (the stamp). No URL is ever fetched.
+ * `unavailable` says that there may be an image and it could not be read now (a failed read or download): what is drawn without it must not be archived. A
+ * row or an object that is not there, a wrong hash and an invalid image will not change by asking again: "no image", not `unavailable`.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
-export async function loadSignatureDataUri(db: Db, tenantId: string, doctorId: string, signatureId: string): Promise<string | null> {
+export async function readSignatureImage(
+  db: Db,
+  tenantId: string,
+  doctorId: string,
+  signatureId: string
+): Promise<{ dataUri: string | null; unavailable: boolean }> {
   try {
     const { data: row, error } = await db
       .from("doctor_signatures")
@@ -26,18 +34,21 @@ export async function loadSignatureDataUri(db: Db, tenantId: string, doctorId: s
       .eq("tenant_id", tenantId)
       .eq("user_id", doctorId)
       .maybeSingle();
-    if (error) log.warn({ event: "prescriptions.signature_read_failed", code: errorTag(error) });
-    if (!row || typeof row.storage_path !== "string" || typeof row.sha256 !== "string") return null;
+    if (error) {
+      log.warn({ event: "prescriptions.signature_read_failed", code: errorTag(error) });
+      return { dataUri: null, unavailable: true };
+    }
+    if (!row || typeof row.storage_path !== "string" || typeof row.sha256 !== "string") return { dataUri: null, unavailable: false };
     const { data, error: dlError } = await db.storage.from(SIGNATURE_BUCKET).download(row.storage_path);
     if (!data) {
       log.warn({ event: "prescriptions.signature_download_failed", code: errorTag(dlError) });
-      return null;
+      return { dataUri: null, unavailable: !isMissingStorageObject(dlError) };
     }
     const bytes = new Uint8Array(await (data as Blob).arrayBuffer());
-    return signatureDataUriIfValid(bytes, row.sha256);
+    return { dataUri: signatureDataUriIfValid(bytes, row.sha256), unavailable: false };
   } catch (err) {
     log.warn({ event: "prescriptions.signature_read_failed", code: errorTag(err) });
-    return null;
+    return { dataUri: null, unavailable: true };
   }
 }
 

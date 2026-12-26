@@ -543,9 +543,9 @@ describe("completeAndBillConsultation (service)", () => {
     it("without the doctor's choice (send_whatsapp) no message is queued, whatever the retries do; the receipt is still archived", async () => {
       const v = await messageableVisit();
       const req = input(v);
-      const first = (await completeAndBillConsultation(ctxFor(tenantA), req)) as { success: true; invoiceId: string; whatsAppSent?: boolean };
+      const first = (await completeAndBillConsultation(ctxFor(tenantA), req)) as { success: true; invoiceId: string; whatsAppQueued?: boolean };
       expect(first.success).toBe(true);
-      expect(first.whatsAppSent).toBe(false);
+      expect(first.whatsAppQueued).toBe(false);
       expect(await consolidated(v.visitId)).toHaveLength(0);
       await completeAndBillConsultation(ctxFor(tenantA), req);
       expect(await consolidated(v.visitId)).toHaveLength(0);

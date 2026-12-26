@@ -36,7 +36,7 @@ import { createAnnouncer, announcementsFor, type Announcer } from "./announcer";
 import { toCheckoutTarget } from "./checkout-target";
 import { Lane } from "./lane";
 import { NextPatientCard } from "./next-patient-card";
-import { PatientSnapshotPanel, type SnapshotPanelData } from "./patient-snapshot-panel";
+import { PatientSnapshotPanel, type SnapshotPanelSource } from "./patient-snapshot-panel";
 import { OpenAmendments } from "./open-amendments";
 import type { OpenAmendment } from "@/features/today/queries";
 import { TodayHead } from "./today-head";
@@ -104,7 +104,7 @@ export interface TodayBoardViewProps {
   /** CLQ-19: the member's role set (the mode switch remembers only a mode these roles may open). */
   roles: readonly UserRole[];
   /** Doctor mode (V2-09b 09B-04a): the snapshot of the patient the server saw as Next (`assist.snapshot`), shown beside the Next card at 768 px and up. */
-  snapshotPanel?: SnapshotPanelData | null;
+  snapshotPanel?: SnapshotPanelSource | null;
   /** Doctor mode: the doctor's own signed visits that are reopened and not finalized. */
   openAmendments?: readonly OpenAmendment[];
   /** 09E-04 (R-18): the clinic versions the page read BEFORE it read the board (a lower bound of what the board holds); absent when that read failed. */
@@ -334,9 +334,9 @@ function TodayBoardLoaded({ board, tenantId, canRegister, canWalkIn, canConsult,
 
       {next &&
         (snapshotPanel && snapshotPanel.patientId === next.patientId ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+          <div className="grid grid-cols-1 gap-3 md:has-[aside]:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
             <NextPatientCard row={next} {...handlers} />
-            <PatientSnapshotPanel name={next.name} data={snapshotPanel} />
+            <PatientSnapshotPanel name={next.name} source={snapshotPanel.data} />
           </div>
         ) : (
           <NextPatientCard row={next} {...handlers} />

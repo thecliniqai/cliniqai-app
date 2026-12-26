@@ -1,5 +1,6 @@
 import "server-only";
 
+import { runAfterResponse } from "@/lib/after-response";
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
 import {
@@ -8,7 +9,8 @@ import {
   ChiefComplaintItem,
   type SaveDraftCommandInput,
 } from "./schema";
-import { archivePrescriptionPdf, isArchivable, isVisitSigner } from "../prescriptions/pdf/generator";
+import { archivePrescriptionPdf, isArchivable, isReadyToArchive, isVisitSigner } from "../prescriptions/pdf/generator";
+import { PrescriptionIncompleteError } from "../prescriptions/pdf/incomplete";
 import { loadPrescriptionPdfSource } from "../prescriptions/pdf/payload";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -495,8 +497,8 @@ export async function completeAndSignConsultation(
   if (!outcome.ok) return commandFailure(outcome.error);
 
   // After the commit (R-4). A replay means the first call's response may have been lost after the commit, so the archive is made then too when it is
-  // missing (V2-07 07-04a F-7); the archive is idempotent (V2-09a R-12), so a first call and a replay take the same step.
-  await archiveSealedPrescriptionPdf(ctx, visitId);
+  // missing (V2-07 07-04a F-7); the archive is idempotent (V2-09a R-12), so a first call and a replay take the same step. The doctor does not wait for it.
+  await runAfterResponse("consultation.archive_rx", async () => archiveTaskResult(await archiveSealedPrescriptionPdf(ctx, visitId)));
 
   return { success: true, visitId, replayed: outcome.value.replayed };
 }
@@ -512,14 +514,28 @@ export async function archiveSealedPrescriptionPdf(
   ctx: ServiceContext,
   visitId: string,
   options: { version?: number } = {}
-): Promise<void> {
+): Promise<ArchiveOutcome> {
   try {
-    const source = await loadPrescriptionPdfSource(ctx, visitId, { version: options.version });
-    if (!source?.header || source.header.pdf_sha256 || !isArchivable(ctx, source) || !isVisitSigner(ctx, source)) return;
+    const source = await loadPrescriptionPdfSource(ctx, visitId);
+    // The caller has just signed or can see this visit: no row, or a read that failed, is not "nothing to archive".
+    if (!source || (!source.header && !source.complete)) throw new PrescriptionIncompleteError();
+    if (options.version !== undefined && source.header && source.header.version !== options.version) return "not_needed";
+    if (!source.header || source.header.pdf_sha256 || !isArchivable(ctx, source) || !isVisitSigner(ctx, source)) return "not_needed";
+    if (!isReadyToArchive(source)) throw new PrescriptionIncompleteError();
     await archivePrescriptionPdf(ctx, source.payload);
+    return "archived";
   } catch (pdfErr) {
     log.warn({ event: "consultation.rx_pdf_archive.failed", code: errorTag(pdfErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
+    return "failed";
   }
+}
+
+/** `archived`: the PDF is stored and recorded; `not_needed`: there is nothing (or nothing more, or nothing of this caller's) to archive; `failed`: it is still missing. */
+export type ArchiveOutcome = "archived" | "not_needed" | "failed";
+
+/** What {@link runAfterResponse} logs for an archive. */
+export function archiveTaskResult(outcome: ArchiveOutcome): "done" | "failed" {
+  return outcome === "failed" ? "failed" : "done";
 }
 
 export type ReopenVisitForAmendmentResult =
@@ -612,7 +628,8 @@ export async function finalizeVisitAmendment(
   const { version, replayed } = outcome.value;
   // Archive the amended version (v2, v3), after the commit; the header holds no PDF pair until then (finalize cleared it). A replay may mean the first call's
   // response was lost after the commit: the archive is idempotent, so the same step covers it (F-7). The reason printed on the PDF is the header's own.
-  await archiveSealedPrescriptionPdf(ctx, visitId, { version });
+  // After the answer: until it exists every reader but the signer gets the regenerated copy, and a patient's link says it is being prepared.
+  await runAfterResponse("consultation.archive_rx", async () => archiveTaskResult(await archiveSealedPrescriptionPdf(ctx, visitId, { version })));
 
   return { success: true, visitId, version, replayed };
 }

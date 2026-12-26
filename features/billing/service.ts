@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { assertPerm, hasPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
-import { recordAudit } from "@/lib/audit/audit";
+import { recordAudit, recordQueuedMessageAudit } from "@/lib/audit/audit";
 import { visitInTenant } from "@/lib/auth/tenant-refs";
 import { Invoice, InvoiceItem, Payment } from "@/lib/db/types";
 import {
@@ -37,7 +37,8 @@ import {
   type PaymentMethod,
   type SignAndBillContext,
 } from "./schema";
-import { archiveSealedPrescriptionPdf } from "@/features/consultation/service";
+import { archiveSealedPrescriptionPdf, archiveTaskResult } from "@/features/consultation/service";
+import { runAfterResponse } from "@/lib/after-response";
 import { createShareToken } from "@/features/sharing/tokens";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
 import { messageBlockCopy } from "@/lib/messaging/block-reasons";
@@ -1139,9 +1140,9 @@ export type CompleteAndBillResult =
       success: true;
       visitId: string;
       invoiceId: string;
-      pdfStoragePath: string | null;
       paymentRecorded: boolean;
-      whatsAppSent?: boolean;
+      /** The message is in the queue (the job runner sends it): never "sent". */
+      whatsAppQueued?: boolean;
       whatsAppError?: string | null;
       rxShareUrl?: string;
       invoiceShareUrl?: string;
@@ -1204,9 +1205,9 @@ const completeAndBillRpcResultSchema = z.object({
  * Solo Doctor Workflow: signs the consultation and bills the visit as ONE atomic command (`public.complete_and_bill`,
  * V2-07 07-03, R-7): the sign-off (or the resume of a visit this user signed that has no invoice yet, IR2-L1), the
  * invoice and, when `payment_collected`, the payment commit together or not at all. Nothing is signed when the invoice or
- * the payment fails, and a failure is reported as a failure (never as a success with `paymentRecorded: false`). The
- * receipt PDF, the prescription archive and the consolidated WhatsApp message run AFTER the commit (R-4), skipped on a
- * replay of the same `client_request_id`.
+ * the payment fails, and a failure is reported as a failure (never as a success with `paymentRecorded: false`). After the
+ * commit (R-4) the consolidated WhatsApp message is queued (when ticked) and the answer goes out; the prescription archive
+ * and the receipt PDF are made after the answer. A replay of the same `client_request_id` does only what is missing.
  *
  * Permissions (also checked in the command): `consultations:edit`; `billing:collect` when the payment is collected,
  * refused before anything is signed (PO-3); the invoice needs `billing:collect` or the visit's own doctor.
@@ -1224,11 +1225,8 @@ export async function completeAndBillConsultation(
     };
   }
 
-  const supabase = ctx.db;
-
   try {
     assertPerm(ctx.roles, "consultations:edit");
-    const session = ctx;
     const data = parseResult.data;
 
     // 0. PO-3: collecting at the doctor's desk needs billing:collect (the owner of a solo clinic holds it). A doctor
@@ -1275,50 +1273,46 @@ export async function completeAndBillConsultation(
     }
     const done = outcome.value;
 
-    // 2. After the commit (R-4), best-effort, and idempotent (V2-07 07-04a F-7, G-2): a replay means the first call's
-    // response may have been lost after the commit, so the steps that follow the commit must still happen once. The
-    // prescription PDF is rendered when it is not archived yet, the receipt when it is not in storage, and the one
-    // consolidated WhatsApp message carries a per-visit dedupe key, so a repeat queues nothing new.
-    // The archive is idempotent (V2-09a R-12: a header with its hash is left alone), so a first call and a replay take the same step.
-    await archiveSealedPrescriptionPdf(ctx, data.visit_id);
+    // 2. The visit is signed and billed: from here on the doctor waits only for what must not be lost. The documents are made after the answer
+    // (R-4: best-effort, idempotent, V2-07 07-04a F-7, G-2: a replay of the same request does whatever is still missing). What repairs them if the server
+    // stops first: the prescription archive is made when its signer opens or prints it, before an amendment reopens the visit, and by the signer's own
+    // session check (`archiveMissingPrescriptionPdfs`); a receipt is drawn from the database every time one is opened, printed or shared (D-12), so its
+    // stored copy is never what a person reads.
+    const documents = async (receipt: boolean) =>
+      runAfterResponse("billing.finish_documents", async () => {
+        // The prescription first: the patient's link answers "being prepared" until its archive exists.
+        const prescription = archiveTaskResult(await archiveSealedPrescriptionPdf(ctx, data.visit_id));
+        if (!receipt) return prescription;
+        try {
+          if (done.replayed && (await receiptArchived(ctx, done.invoice_id))) return prescription;
+          const made = await compileAndArchiveReceiptPdf(ctx, done.invoice_id);
+          return made?.stored ? prescription : "failed";
+        } catch (pdfErr) {
+          log.warn({ event: "billing.receipt_pdf_generate.failed", code: errorTag(pdfErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
+          return "failed";
+        }
+      });
 
     // AR3-N2: the visit already had its invoice (made at the desk before the sign-off): return it and stop (no payment,
     // receipt or WhatsApp message followed in this command, so none is made up now either).
     if (done.already_billed) {
+      await documents(false);
       return {
         success: true,
         visitId: data.visit_id,
         invoiceId: done.invoice_id,
         invoiceNumber: done.invoice_number ?? null,
-        pdfStoragePath: null,
         paymentRecorded: done.payment_recorded,
         alreadyBilled: true,
         replayed: done.replayed,
       };
     }
 
-    // 2b. Generate and archive Receipt PDF to storage immediately (a replay: only when it is missing)
-    try {
-      if (!done.replayed || !(await receiptArchived(ctx, done.invoice_id))) {
-        await compileAndArchiveReceiptPdf(ctx, done.invoice_id);
-      }
-    } catch (pdfErr) {
-      log.warn({ event: "billing.receipt_pdf_generate.failed", code: errorTag(pdfErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
-    }
-
-    // 3. Retrieve signed PDF path if generated
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: rxRows } = await (supabase.from("prescriptions") as any)
-      .select("pdf_storage_path")
-      .eq("visit_id", data.visit_id)
-      .eq("tenant_id", session.tenantId)
-      .order("created_at", { ascending: false })
-      .limit(1);
-    const rxRow = rxRows && rxRows.length > 0 ? rxRows[0] : null;
-
-    // 4. One consolidated WhatsApp message, ONLY when the doctor chose it on the finish review (V2-09c 09C-05, CTO ruling Q-8: PO-23(h) accepts WhatsApp for
+    // 3. One consolidated WhatsApp message, ONLY when the doctor chose it on the finish review (V2-09c 09C-05, CTO ruling Q-8: PO-23(h) accepts WhatsApp for
     // reminders and billing notices, so the prescription's delivery is never a default). It carries both links in a single message to avoid double message costs.
-    let whatsAppSent = false;
+    // It is QUEUED before the answer, never after it: the queue row and its job (one transaction) are what makes the message survive a server that stops, and
+    // the screen can only say "queued", or why not, once the row is written. The job runner sends it.
+    let whatsAppQueued = false;
     let whatsAppError: string | null = null;
     let rxShareUrl: string | undefined;
     let invoiceShareUrl: string | undefined;
@@ -1333,7 +1327,7 @@ export async function completeAndBillConsultation(
           // from the visit register carries no key and is never deduplicated.
           dedupeKey: `consultation_documents:${data.visit_id}`,
         });
-        whatsAppSent = waRes.success;
+        whatsAppQueued = waRes.success;
         whatsAppError = waRes.error || null;
         rxShareUrl = waRes.rxShareUrl;
         invoiceShareUrl = waRes.invoiceShareUrl;
@@ -1344,14 +1338,15 @@ export async function completeAndBillConsultation(
       }
     }
 
+    await documents(true);
+
     return {
       success: true,
       visitId: data.visit_id,
       invoiceId: done.invoice_id,
       invoiceNumber: done.invoice_number ?? null,
-      pdfStoragePath: rxRow?.pdf_storage_path || null,
       paymentRecorded: done.payment_recorded,
-      whatsAppSent,
+      whatsAppQueued,
       whatsAppError,
       rxShareUrl,
       invoiceShareUrl,
@@ -1519,7 +1514,7 @@ export async function shareReceiptViaWhatsApp(
     }
 
     // 4. Record audit log
-    await recordAudit(ctx, {
+    await recordQueuedMessageAudit(ctx, {
       action: "invoice.share_whatsapp",
       entityType: "invoice",
       entityId: invoiceId,
@@ -1548,6 +1543,9 @@ export interface SendConsolidatedConsultationWhatsAppInput {
   dedupeKey?: string;
 }
 
+/** The visit is saved whatever this says; the person can send again from the same screen. */
+export const CONSOLIDATED_WHATSAPP_INCOMPLETE_TEXT = "The WhatsApp message was not queued: the prescription and bill could not be read just now. Please send it again.";
+
 /**
  * Dispatches a single consolidated WhatsApp message containing BOTH prescription and invoice links,
  * avoiding double Meta template message charges for the clinic.
@@ -1568,137 +1566,86 @@ export async function sendConsolidatedConsultationWhatsApp(
     assertPerm(ctx.roles, "prescriptions:view");
     const session = ctx;
 
-    // 1. Fetch visit and verify tenant access
+    // 1. What the message says, read together (the doctor waits for this on Finish visit): each read is on the caller's own client in the active
+    // clinic, and nothing is minted or queued before all of them have passed the checks below.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: visit, error: visitErr } = await (
-      supabase.from("visits") as any
-    )
-      .select("id, doctor_id, patient_id")
-      .eq("id", input.visitId)
-      .eq("tenant_id", session.tenantId)
-      .single();
+    const table = (name: "visits" | "patients" | "tenants" | "memberships" | "prescriptions" | "invoices") => supabase.from(name) as any;
+    const visitRead: Promise<{ data: { id: string; doctor_id: string | null; patient_id: string | null } | null; error: unknown }> = (async () =>
+      table("visits").select("id, doctor_id, patient_id").eq("id", input.visitId).eq("tenant_id", session.tenantId).single())();
+    const readPatient = async (id: string | null | undefined) =>
+      id ? table("patients").select("id, full_name, phone").eq("id", id).eq("tenant_id", session.tenantId).maybeSingle() : { data: null, error: null };
+    const readDoctor = async (id: string | null | undefined) =>
+      id ? table("memberships").select("full_name").eq("user_id", id).eq("tenant_id", session.tenantId).maybeSingle() : { data: null };
+    let invQuery = table("invoices").select("id, invoice_number, total_amount").eq("tenant_id", session.tenantId);
+    invQuery = input.invoiceId
+      ? invQuery.eq("id", input.invoiceId)
+      : invQuery.eq("visit_id", input.visitId).order("created_at", { ascending: false }).limit(1);
 
-    if (visitErr || !visit) {
+    const [{ data: visit, error: visitErr }, patientRead, tenantRead, rxRead, invoiceRead] = await Promise.all([
+      visitRead,
+      input.patientId ? readPatient(input.patientId) : visitRead.then((v) => readPatient(v.data?.patient_id)),
+      table("tenants").select("name, phone").eq("id", session.tenantId).single(),
+      table("prescriptions")
+        .select("id")
+        .eq("visit_id", input.visitId)
+        .eq("tenant_id", session.tenantId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      invQuery.maybeSingle(),
+    ]);
+
+    const visitMissing = (visitErr as { code?: string } | null)?.code === "PGRST116"; // `.single()` found no row
+    // A read that failed is not "there is none": the message would go out without the prescription or the bill, look whole, and spend its one key. Nothing is
+    // minted or queued; a visit that really has no prescription or no bill goes on below.
+    if ((visitErr && !visitMissing) || [patientRead, tenantRead, rxRead, invoiceRead].some((read) => read.error)) {
+      log.warn({ event: "billing.consolidated_whatsapp.incomplete", requestId: await getRequestId(), tenantId: ctx.tenantId });
+      return { success: false, error: CONSOLIDATED_WHATSAPP_INCOMPLETE_TEXT };
+    }
+    if (!visit) {
       return { success: false, error: "Visit not found." };
     }
-
+    const { data: pt } = patientRead;
+    const { data: tenant } = tenantRead;
+    const { data: rx } = rxRead;
+    const { data: inv } = invoiceRead;
     const patientId = input.patientId || visit.patient_id;
-    let patientPhone = "";
-    let patientName = "Patient";
-
-    if (patientId) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: pt } = await (supabase.from("patients") as any)
-        .select("id, full_name, phone")
-        .eq("id", patientId)
-        .eq("tenant_id", session.tenantId)
-        .maybeSingle();
-
-      if (pt) {
-        patientPhone = pt.phone || "";
-        patientName = pt.full_name || "Patient";
-      }
-    }
-
+    const patientPhone: string = pt?.phone || "";
+    const patientName: string = pt?.full_name || "Patient";
     if (!patientPhone) {
       return {
         success: false,
         error: "Patient does not have a phone number registered.",
       };
     }
-
-    // 2. Fetch clinic tenant details
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: tenant } = await (supabase.from("tenants") as any)
-      .select("name, phone")
-      .eq("id", session.tenantId)
-      .single();
     const clinicName = tenant?.name || "Clinic";
-
-    // 3. Fetch doctor details
-    let doctorName = "Dr.";
-    if (visit.doctor_id) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: docMem } = await (supabase.from("memberships") as any)
-        .select("full_name")
-        .eq("user_id", visit.doctor_id)
-        .eq("tenant_id", session.tenantId)
-        .maybeSingle();
-
-      if (docMem?.full_name) {
-        doctorName = formatDoctorName(docMem.full_name);
-      }
-    }
-
-    // 4. Fetch prescription record
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: rx } = await (supabase.from("prescriptions") as any)
-      .select("id")
-      .eq("visit_id", input.visitId)
-      .eq("tenant_id", session.tenantId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    // 5. Fetch invoice record
-    let invoiceId = input.invoiceId;
-    let invoiceNumber = "";
-    let totalAmount = "0";
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let invQuery = (supabase.from("invoices") as any)
-      .select("id, invoice_number, total_amount")
-      .eq("tenant_id", session.tenantId);
-
-    if (invoiceId) {
-      invQuery = invQuery.eq("id", invoiceId);
-    } else {
-      invQuery = invQuery
-        .eq("visit_id", input.visitId)
-        .order("created_at", { ascending: false })
-        .limit(1);
-    }
-
-    const { data: inv } = await invQuery.maybeSingle();
     // Only an invoice found in the active clinic is ever linked. A caller-supplied id that is not one is refused, never
     // passed to create_share_token as given (V2-05 05-01b: that function still binds "any membership" until 05-02c,
     // so a member of two clinics could otherwise mint a link to the other clinic's receipt).
     if (input.invoiceId && !inv) {
       return { success: false, error: "Invoice not found." };
     }
-    invoiceId = inv?.id;
-    if (inv) {
-      invoiceNumber = inv.invoice_number || "";
-      totalAmount = String(inv.total_amount || 0);
-    }
+    const invoiceId: string | undefined = inv?.id;
+    const invoiceNumber: string = inv?.invoice_number || "";
+    const totalAmount = inv ? String(inv.total_amount || 0) : "0";
 
     const baseUrl = serverEnv().NEXT_PUBLIC_APP_URL;
 
-    // 6./7. Share tokens for the prescription and the receipt via create_share_token (P0-04). A refused token is
+    // 2. Share tokens for the prescription and the receipt via create_share_token (P0-04). A refused token is
     // reported, not silently linked: the message must never carry a link that does not resolve.
-    let rxShareUrl: string | undefined;
-    let rxToken: string | undefined;
-    if (rx?.id) {
-      const created = await createShareToken(supabase, "prescription", rx.id);
-      if (!created) {
-        return { success: false, error: "Failed to generate secure share links." };
-      }
-      rxToken = created.token;
-      rxShareUrl = `${baseUrl}/r/${rxToken}`;
+    const [{ data: docMem }, rxToken, invToken] = await Promise.all([
+      readDoctor(visit.doctor_id),
+      rx?.id ? createShareToken(supabase, "prescription", rx.id) : null,
+      invoiceId ? createShareToken(supabase, "invoice", invoiceId) : null,
+    ]);
+    if ((rx?.id && !rxToken) || (invoiceId && !invToken)) {
+      return { success: false, error: "Failed to generate secure share links." };
     }
+    const doctorName = docMem?.full_name ? formatDoctorName(docMem.full_name) : "Dr.";
+    const rxShareUrl = rxToken ? `${baseUrl}/r/${rxToken.token}` : undefined;
+    const invoiceShareUrl = invToken ? `${baseUrl}/r/${invToken.token}` : undefined;
 
-    let invoiceShareUrl: string | undefined;
-    let invToken: string | undefined;
-    if (invoiceId) {
-      const created = await createShareToken(supabase, "invoice", invoiceId);
-      if (!created) {
-        return { success: false, error: "Failed to generate secure share links." };
-      }
-      invToken = created.token;
-      invoiceShareUrl = `${baseUrl}/r/${invToken}`;
-    }
-
-    // 8. Build interactive buttons
+    // 3. Build interactive buttons
     const buttons: InteractiveButton[] = [];
     if (rxShareUrl) {
       buttons.push({
@@ -1715,7 +1662,7 @@ export async function sendConsolidatedConsultationWhatsApp(
       });
     }
 
-    // 9. Enqueue single consolidated WhatsApp message
+    // 4. Enqueue single consolidated WhatsApp message
     // V2-04 04-03a: queued through the enqueue RPC with the visit as its subject; the job runner sends it.
     const queueItem = await enqueueMessage(ctx, {
       patientId: patientId || null,
@@ -1743,13 +1690,13 @@ export async function sendConsolidatedConsultationWhatsApp(
       dedupeKey: input.dedupeKey ?? null,
     });
 
-    // 10. Record consolidated audit log (a deduplicated repeat queued nothing new, so it is not audited again)
+    // 5. Record consolidated audit log (a deduplicated repeat queued nothing new, so it is not audited again)
     // 12A-03 (D-3): the governance rule in SQL blocked the message (opted out, consent withdrawn, clinic locked, …).
     if (queueItem.blocked) {
       return { success: false, error: messageBlockCopy(queueItem.reason) };
     }
     if (!queueItem.deduped) {
-      await recordAudit(ctx, {
+      await recordQueuedMessageAudit(ctx, {
         action: "consultation.share_consolidated_whatsapp",
         entityType: "visit",
         entityId: input.visitId,

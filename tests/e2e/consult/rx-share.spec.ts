@@ -16,6 +16,7 @@ import { storageStatePath, type RunUser } from "../support/run-data";
 import { retireOwnDoctor, seedOwnDoctor, signInAsOwnDoctor } from "../support/own-doctor";
 import { storageDump } from "../support/storage-dump";
 import { getAdminClient } from "../../helpers/supabase-admin";
+import { psqlAsync } from "../../helpers/sql";
 
 test.use({ storageState: storageStatePath("doctor") });
 
@@ -153,4 +154,44 @@ test("closing the share sheet without choosing is not an error", async ({ page }
   await page.waitForTimeout(500);
   await expect(share).toHaveAttribute("data-share-pdf", "share");
   await expect(page.getByText("The share sheet could not open")).toHaveCount(0);
+});
+
+test("the medicines cannot be read: the tab says so in words and offers another try, never a PDF; the Share button says try again; both work once the read does", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await stubShare(page, { files: true });
+  const { visitId } = await openSigned(page, "ShareIncomplete");
+  // Not archived and not opened yet. Another session holds the lines' table, so the app's read of it ends at the database's own 8 s limit; the lock ends by itself.
+  const held = psqlAsync("begin; lock table public.prescription_items in access exclusive mode; select pg_sleep(20); rollback");
+  await expect
+    .poll(async () => (await psqlAsync("select count(*) from pg_locks where relation = 'public.prescription_items'::regclass and mode = 'AccessExclusiveLock' and granted"))[0], { timeout: 5_000 })
+    .toBe("1");
+  const tab = await context.newPage();
+  const refused = await tab.goto(`/api/visits/${visitId}/prescription-pdf`);
+  expect(refused?.status()).toBe(503);
+  await expect(tab.getByRole("heading", { name: "Prescription not opened" })).toBeVisible();
+  await expect(tab.getByText("could not be read completely")).toBeVisible();
+  const again = tab.getByRole("link", { name: "Try again" });
+  await expect(again).toBeInViewport();
+  const { header, object } = {
+    header: (await admin.from("prescriptions").select("pdf_sha256").eq("visit_id", visitId).single()).data,
+    object: (await admin.storage.from("prescriptions").download(`${run().tenantA.id}/${visitId}/rx_v1.pdf`)).data,
+  };
+  expect(header?.pdf_sha256 ?? null).toBeNull();
+  expect(object, "nothing was archived").toBeNull();
+
+  await held;
+  const answer = context.waitForEvent("response", (r) => r.url().endsWith(`/api/visits/${visitId}/prescription-pdf`));
+  await again.click();
+  const whole = await answer;
+  expect(whole.status()).toBe(200);
+  expect(whole.headers()["content-type"]).toBe("application/pdf");
+  await tab.close();
+
+  // The Share button: one refused answer, then its own "Try again".
+  await page.route(`**/api/visits/${visitId}/prescription-pdf`, (route) => route.fulfill({ status: 503, contentType: "text/plain", body: "The prescription could not be read completely" }), { times: 1 });
+  await openRecord(page, visitId);
+  const share = page.locator("[data-share-pdf]");
+  await expect(share).toHaveText("PDF unavailable. Try again", { timeout: 20_000 });
+  await share.click();
+  await expect(share).toHaveText("Share PDF", { timeout: 20_000 });
 });

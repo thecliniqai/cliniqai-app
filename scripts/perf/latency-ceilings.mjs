@@ -3,7 +3,7 @@
  * V2-09e 09E-01 (R-2): writes the blocking ceilings of the latency lane from a lane summary, so no number is typed by hand.
  *
  *   node scripts/perf/latency-ceilings.mjs <summary.json> [--write] [--allow-raise]
- *   node scripts/perf/latency-ceilings.mjs <summary.json> --only <row,row> [--reason "<why it rose>"] [--write]
+ *   node scripts/perf/latency-ceilings.mjs <summary.json> --only <row,row> [--reason "<why it rose>"] [--racing <row,row>] [--write]
  *
  * For every row of the summary (a `perf:latency` run at 300 ms): maxCalls = the largest call count of any of its samples, maxDepth = the
  * largest depth, `source` = the summary file and the row id they came from. Without --write it prints what it would change. A new ceiling
@@ -12,6 +12,10 @@
  *
  * --only changes the named rows and keeps every other one. With it a ceiling may rise, but only with --reason, which is kept beside the numbers in
  * latency-ceilings.json; the PO approves each such row in the pull request.
+ *
+ * A summary that says what the person waited for (`waited`) also sets maxWaitedCalls and maxWaitedDepth of its rows, under the same rule. --racing names rows whose
+ * work after the answer runs beside the screen's own reads (Finish visit: the server's archive and the screen's PDF), so their totals can differ a little
+ * from run to run: their totals get RACING_SLACK on top of the measured ones (never above a ceiling the row already has), the waited ceilings none.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -21,7 +25,10 @@ const args = process.argv.slice(2);
 const valueOf = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const only = valueOf("--only")?.split(",");
 const reason = valueOf("--reason");
-const summaryArg = args.find((a, i) => !a.startsWith("--") && !["--only", "--reason"].includes(args[i - 1]));
+const racing = valueOf("--racing")?.split(",") ?? [];
+/** One extra archive read chain (the header again, the object, its record). */
+const RACING_SLACK = 3;
+const summaryArg = args.find((a, i) => !a.startsWith("--") && !["--only", "--reason", "--racing"].includes(args[i - 1]));
 if (!summaryArg) {
   console.error("usage: latency-ceilings.mjs <summary.json> [--write] [--allow-raise] [--only <row,row> [--reason <text>]]");
   process.exit(2);
@@ -56,13 +63,22 @@ for (const row of summary.rows) {
   if (only && !only.includes(row.id)) continue;
   const maxCalls = Math.max(...row.samples.map((s) => s.calls));
   const maxDepth = Math.max(...row.samples.map((s) => s.depth ?? 0));
+  const waited = row.samples.map((s) => s.waited).filter(Boolean);
+  const wait = waited.length === row.samples.length && waited.length > 0
+    ? { maxWaitedCalls: Math.max(...waited.map((w) => w.calls)), maxWaitedDepth: Math.max(...waited.map((w) => w.depth)) }
+    : {};
   const before = current.rows[row.id];
-  const rises = Boolean(before) && (maxCalls > before.maxCalls || maxDepth > before.maxDepth);
-  if (rises && (only ? !reason : !allowRaise)) {
-    problems.push(`${row.id}: calls ${before.maxCalls} -> ${maxCalls}, depth ${before.maxDepth} -> ${maxDepth} (a raise)`);
+  const slack = racing.includes(row.id) ? RACING_SLACK : 0;
+  // The allowance never lifts a ceiling that already holds.
+  const allow = (key, value) => (slack > 0 && before?.[key] >= value ? Math.min(before[key], value + slack) : value + slack);
+  const totals = { maxCalls: allow("maxCalls", maxCalls), maxDepth: allow("maxDepth", maxDepth) };
+  const measured = { ...totals, ...wait };
+  const higher = Object.keys(measured).filter((k) => before?.[k] !== undefined && measured[k] > before[k]);
+  if (higher.length > 0 && (only ? !reason : !allowRaise)) {
+    problems.push(`${row.id}: ${higher.map((k) => `${k} ${before[k]} -> ${measured[k]}`).join(", ")} (a raise)`);
     continue;
   }
-  next.rows[row.id] = { maxCalls, maxDepth, source: `${source}#${row.id}`, ...(rises && reason ? { reason } : {}) };
+  next.rows[row.id] = { ...measured, ...(slack > 0 ? { slack } : {}), source: `${source}#${row.id}`, ...(higher.length > 0 && reason ? { reason } : {}) };
 }
 if (problems.length) {
   console.error(`latency-ceilings: refused, a ceiling would rise:\n  ${problems.join("\n  ")}`);

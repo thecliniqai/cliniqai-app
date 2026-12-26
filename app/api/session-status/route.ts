@@ -18,6 +18,9 @@ import { deploymentInfo } from "@/lib/env-server";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { timedRoute } from "@/lib/observability/server-timing";
+import { archiveMissingPrescriptionPdfs } from "@/features/consultation/missing-archives";
+import { runAfterResponse } from "@/lib/after-response";
+import { hasPerm } from "@/lib/permissions";
 import { rateLimitedResponse } from "@/lib/rate-limit/limit";
 
 /**
@@ -134,6 +137,15 @@ async function handleGet(request?: NextRequest) {
     if (context) response.cookies.set(context.name, context.value, context.options);
   } catch (err) {
     log.warn({ event: "pwa.session_status.context_cookie_failed", code: errorTag(err), requestId: await getRequestId() });
+  }
+  // A prescription archive a stopped server left out is made on its signer's own session, after this answer (nobody waits for it).
+  if (accessLevel === "full" && hasPerm(membership.roles, "consultations:edit")) {
+    const db = await createClient();
+    const { userId, tenantId, roles } = membership;
+    await runAfterResponse("pwa.rx_archive_repair", async () => {
+      const repair = await archiveMissingPrescriptionPdfs({ userId, tenantId, roles, actorType: "user", db });
+      return repair.failed > 0 ? "failed" : "done";
+    });
   }
   return response;
 }

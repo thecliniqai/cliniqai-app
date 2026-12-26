@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /**
- * GET /api/live/state : the clinic's four versions and its access level (V2-09e 09E-04, R-18, T-09E-05). The heartbeat of the live screens (every 12 s
- * while one is visible), the check on (re)subscribe, on a visible tab, on `online` and on resume, and the way a device whose Realtime was refused still
+ * GET /api/live/state : the clinic's four versions and its access level (V2-09e 09E-04, R-18, T-09E-05). The heartbeat of the live screens (while
+ * one is visible: every 60 s on a healthy channel, every 12 s otherwise), the check on (re)subscribe, on a visible tab, on `online` and on resume, and the way a device whose Realtime was refused still
  * converges within about 15 s.
  * - Session only: any active member of the session's clinic, whatever the role and whatever the clinic's access level (a locked clinic's device must learn
  *   it: `access` is not `full`, and the client takes the existing lock path). The clinic comes from the session, never from the request (a `tenant`

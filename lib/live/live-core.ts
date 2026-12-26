@@ -14,12 +14,19 @@ import { emptyVersions, LIVE_DOMAINS, type LiveDomain, type LiveSnapshot, type V
  * An own save whose answer was written into a query raises that query's basis by its own versions only where nothing else came between (`ownWrite`):
  * the device's own signal then costs no read, another device's write still does.
  *
- * When it asks the server (`readState`): every {@link HEARTBEAT_MS} while a live screen is registered and the tab is visible (also while the
- * channel is SUBSCRIBED: a signal Realtime refused or dropped is caught within one beat), at once when the channel is (re)subscribed (when a live
+ * When it asks the server (`readState`) while a live screen is registered and the tab is visible: every {@link HEALTHY_HEARTBEAT_MS} while the channel is
+ * healthy (the signals carry the changes; the beat is the safety net for a signal Realtime refused or dropped), every {@link HEARTBEAT_MS} otherwise.
+ * Healthy means SUBSCRIBED, not deaf and not suspected of it, the last check answered, no screen left behind by a read that failed, no deaf channel found in the last {@link DISTRUST_MS}, and past its
+ * probation: a channel that has just joined is checked every {@link HEARTBEAT_MS} until it delivers its first signal, or for {@link PROBATION_MS} (the first
+ * join after Realtime stopped is answered before its stream runs: a change committed in that moment, after the join's own check, is never sent). Also at
+ * once when the channel is (re)subscribed (when a live
  * screen or an active query with domains exists), when the tab becomes visible, on `online` and on resume. Never while the tab is hidden.
  *
+ * The worst case: a channel that says SUBSCRIBED and has begun to deliver nothing shows a change up to one healthy beat late ({@link HEALTHY_HEARTBEAT_MS}
+ * and the check's own time), once; from then on the beats are fast.
+ *
  * What the badge says: "live" while the channel is SUBSCRIBED, not found deaf, and a signal or a check confirmed the versions within
- * {@link LIVE_FRESH_MS}; otherwise "reconnecting" with the seconds since the last confirmation.
+ * {@link LIVE_FRESH_MS} ({@link UNSURE_FRESH_MS} when the last check failed); otherwise "reconnecting" with the seconds since the last confirmation.
  *
  * A deaf channel (V2-11 11-00, PO action 10-P5): Realtime can keep a channel SUBSCRIBED while it delivers nothing (the tenant restarted under it).
  * When a check finds a version the channel never told about while SUBSCRIBED, and no signal at all arrives within {@link DROP_GRACE_MS} after (a
@@ -29,8 +36,15 @@ import { emptyVersions, LIVE_DOMAINS, type LiveDomain, type LiveSnapshot, type V
  * once the gap allows. A new join, or any signal, clears deafness.
  */
 export const HEARTBEAT_MS = 12_000;
+export const HEALTHY_HEARTBEAT_MS = 60_000;
+/** How long the beats stay fast after a channel was found deaf (it joined again, but has yet to prove itself). */
+export const DISTRUST_MS = 300_000;
+export const PROBATION_MS = 60_000;
 export const COALESCE_MS = 400;
-export const LIVE_FRESH_MS = 24_000;
+/** One healthy beat and the time its answer may take. */
+export const LIVE_FRESH_MS = 75_000;
+/** Two fast beats. */
+export const UNSURE_FRESH_MS = 24_000;
 export const DROP_GRACE_MS = 2_000;
 export const REJOIN_MIN_GAP_MS = 30_000;
 export const REJOIN_MAX_GAP_MS = 300_000;
@@ -144,6 +158,12 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
   let lastConfirmed: number | null = null;
   let stopped = false;
   let beat: (() => void) | null = null;
+  let beatMs = 0;
+  let checkFailed = false;
+  /** Queries whose last read failed: one that is on screen and behind is tried again on the next beat, so that beat must be a fast one. */
+  const failedReads = new Set<string>();
+  let distrustUntil = 0;
+  let probationUntil = 0;
   let coalesce: (() => void) | null = null;
   let inFlight = false;
   /** 10-P5: the last signal's time, a pending drop suspicion (cancel), deafness, and the rejoin backoff. */
@@ -172,6 +192,8 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
       // Any signal after the check proves the channel delivers (the missed one raced the check, or was refused alone).
       if (lastSignalAt !== null && lastSignalAt >= at) return;
       deaf = true;
+      distrustUntil = deps.now() + DISTRUST_MS;
+      syncHeartbeat();
       deps.onChange();
       maybeRejoin();
     }, DROP_GRACE_MS);
@@ -192,12 +214,24 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     deps.onChange();
   };
 
+  const beatEvery = (): number => {
+    const behind = failedReads.size > 0 && deps.dependents().some((d) => d.active && failedReads.has(d.id) && staleDomains(d));
+    const healthy =
+      subscribed && !deaf && suspect === null && !checkFailed && !behind && lastConfirmed !== null && deps.now() >= Math.max(distrustUntil, probationUntil);
+    return healthy ? HEALTHY_HEARTBEAT_MS : HEARTBEAT_MS;
+  };
+
+  /** Starts, stops or re-times the beat. A beat whose period is unchanged keeps its phase. */
   const syncHeartbeat = () => {
     const wanted = !stopped && screens > 0 && deps.isVisible();
-    if (wanted && !beat) beat = deps.every(() => void check(), HEARTBEAT_MS);
-    if (!wanted && beat) {
+    const every = beatEvery();
+    if (beat && (!wanted || every !== beatMs)) {
       beat();
       beat = null;
+    }
+    if (wanted && !beat) {
+      beatMs = every;
+      beat = deps.every(() => void check(), every);
     }
   };
 
@@ -263,6 +297,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     }
     inFlight = false;
     if (stopped) return;
+    checkFailed = snapshot === null;
     if (snapshot) {
       // A version the channel should have told us about, found by the check while SUBSCRIBED: a dropped signal.
       const moved = learn(snapshot.versions);
@@ -275,6 +310,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
       // Also when nothing moved: a query whose last re-read failed is still behind and is tried again on every confirmed beat.
       evaluate();
     }
+    syncHeartbeat();
     // A channel already found deaf is asked to rejoin again on a later beat, once the backoff gap allows.
     if (deaf && !suspect) maybeRejoin();
   }
@@ -302,6 +338,8 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
         cancelSuspect();
         // A new join is presumed to deliver (a deaf one is found again by the next check that sees a missed version).
         deaf = false;
+        probationUntil = isSubscribed ? deps.now() + PROBATION_MS : 0;
+        syncHeartbeat();
       }
       deps.onChange();
       if (isSubscribed && !was) {
@@ -319,8 +357,10 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
       lastSignalAt = deps.now();
       if (deaf) deaf = false;
       rejoinGap = 0;
+      probationUntil = 0;
       learn({ [domain]: version });
       confirmLive();
+      syncHeartbeat();
       evaluate();
     },
     unknownSignal() {
@@ -344,7 +384,13 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     fetchEnded(id, ok, carried) {
       const from = started.get(id);
       started.delete(id);
-      if (!ok || !from) return;
+      if (!ok) {
+        failedReads.add(id);
+        syncHeartbeat();
+        return;
+      }
+      failedReads.delete(id);
+      if (!from) return;
       const next = { ...from };
       for (const domain of LIVE_DOMAINS) {
         const v = carried?.[domain];
@@ -356,10 +402,12 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
         learnedAt.delete(id);
         deps.record("live_reread", Math.max(0, deps.now() - at));
       }
+      syncHeartbeat();
       // The data this fetch returned is as old as its basis: when `seen` moved during the read, read again.
       evaluate();
     },
     forget(id) {
+      failedReads.delete(id);
       basis.delete(id);
       started.delete(id);
       learnedAt.delete(id);
@@ -397,7 +445,7 @@ export function createLiveCore(deps: LiveCoreDeps): LiveCore {
     channelFailed: () => channelFailed,
     badge() {
       const age = lastConfirmed === null ? null : deps.now() - lastConfirmed;
-      if (subscribed && !deaf && age !== null && age <= LIVE_FRESH_MS) return { live: true };
+      if (subscribed && !deaf && age !== null && age <= (checkFailed ? UNSURE_FRESH_MS : LIVE_FRESH_MS)) return { live: true };
       return { live: false, secondsAgo: age === null ? null : Math.floor(age / 1000) };
     },
     stop() {

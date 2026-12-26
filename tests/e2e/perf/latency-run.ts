@@ -19,8 +19,8 @@ import { ROOT } from "../support/app-env";
 import { countKongCalls } from "../support/kong-calls";
 import { accessTokenSecondsLeft } from "../support/reauth";
 import { readRunData } from "../support/run-data";
-import { callIntervals, depthOf, setSupabaseLatency, clearSupabaseLatency, resetLatencyRecords, waitForQuiet } from "../support/latency";
-import { budgetRow, ceilingOf, type BudgetRow } from "./latency-budgets";
+import { callIntervals, depthOf, setSupabaseLatency, clearSupabaseLatency, resetLatencyRecords, timerEpoch, waitForQuiet } from "../support/latency";
+import { budgetRow, ceilingOf, type BudgetRow, type CeilingSource } from "./latency-budgets";
 
 export const LATENCY_MS = Number(process.env.PERF_LATENCY_MS ?? 300);
 export const SAMPLES = Number(process.env.PERF_LATENCY_SAMPLES ?? 5);
@@ -42,6 +42,11 @@ export interface Sample {
   background: Record<string, number>;
   /** Longest chain of calls that waited for one another; null on the reference run (no delay, no intervals). */
   depth: number | null;
+  /**
+   * What the person waited for: the calls that ended before the row's main mark was on screen, and their depth. The rest of `calls` is work the server
+   * did after its answer (`after()`) or a read the answer caused. Null when nothing is delayed or the page holds no armed timer (a full load).
+   */
+  waited: { calls: number; depth: number } | null;
   recordedServer: number;
   recordedBrowser: number;
   recordedBackground: number;
@@ -71,10 +76,12 @@ export interface RowResult {
   /** From the samples, never typed. */
   calls: { median: number; max: number };
   depth: { median: number; max: number } | null;
+  /** From {@link Sample.waited}, over the samples; null when no sample has it. */
+  waited: { calls: { median: number; max: number }; depth: { median: number; max: number } } | null;
   ms: { median: number | null; max: number | null };
   targetMs: number | null;
   verdict: "within target" | "over target" | "no target";
-  ceiling: { maxCalls: number; maxDepth: number; source: string } | null;
+  ceiling: CeilingSource | null;
 }
 
 /** A server that has made no call for this long (twice the injected wait, and a margin) is done with a step. */
@@ -172,6 +179,7 @@ export async function measure(
   holds: Holds,
   body: () => Promise<Record<string, number | null>>,
   idle: "network" | "quiet" = "network",
+  main?: string,
 ): Promise<Sample> {
   let rsc = 0;
   const onRequest = (request: { headers(): Record<string, string> }) => {
@@ -183,10 +191,12 @@ export async function measure(
   let from = 0;
   const timing: { endAt?: number } = {};
   let marks: Record<string, number | null> = {};
+  let zero = 0;
   try {
     const kong = await countKongCalls(async () => {
       from = Date.now();
       marks = await body();
+      zero = await timerEpoch(page).catch(() => 0);
       if (idle === "network") await page.waitForLoadState("networkidle");
       // The server's own tail (work queued with after(), a refresh the response caused) is part of the step.
       if (LATENCY_MS > 0) await waitForQuiet(QUIET_MS);
@@ -198,6 +208,9 @@ export async function measure(
     const realtime = realtimeOf(kong.browserByPath);
     const everyInterval = LATENCY_MS > 0 ? callIntervals({ from, to }) : [];
     const intervals = everyInterval.filter((c) => !BACKGROUND_PATHS.includes(c.path));
+    // The runner, the server and the browser share one machine's clock, and an injected call lasts far longer than the marks' rounding.
+    const mainMs = main === undefined ? null : (marks[main] ?? null);
+    const before = LATENCY_MS > 0 && mainMs !== null && zero >= from ? intervals.filter((c) => c.t1 <= zero + mainMs) : null;
     const background = Object.fromEntries(Object.entries(kong.serverByPath).filter(([key]) => isBackgroundKey(key)));
     const backgroundKong = Object.values(background).reduce((n, count) => n + count, 0);
     const serverByPath = Object.fromEntries(Object.entries(kong.serverByPath).filter(([key]) => !isBackgroundKey(key)));
@@ -208,6 +221,7 @@ export async function measure(
       realtime,
       background,
       depth: LATENCY_MS > 0 ? depthOf(intervals) : null,
+      waited: before ? { calls: before.length, depth: depthOf(before) } : null,
       recordedServer: intervals.filter((c) => c.from === "server").length,
       recordedBrowser: intervals.filter((c) => c.from === "browser").length,
       recordedBackground: everyInterval.length - intervals.length,
@@ -300,7 +314,7 @@ export async function runRow<S>(run: RowRun<S>): Promise<RowResult> {
     // `ops_ingest_rum` in nightly run 51769282642) must end first, or it counts in the window.
     await run.page.waitForTimeout(LATENCY_MS + 250);
     if (LATENCY_MS > 0) await waitForQuiet(QUIET_MS);
-    const sample = await measure(run.page, run.holds, () => run.act(state), run.idle);
+    const sample = await measure(run.page, run.holds, () => run.act(state), run.idle, run.main);
     if (i < 0) continue; // the warm-up: first-hit costs (JWKS, a cold route) are not a per-step cost
     const problems = calibrationProblems(sample);
     expect(problems, `${run.id} sample ${i + 1}: the latency calibration failed`).toEqual([]);
@@ -315,6 +329,8 @@ export async function runRow<S>(run: RowRun<S>): Promise<RowResult> {
 function summarise(row: BudgetRow, main: string, samples: Sample[]): RowResult {
   const times = samples.map((s) => s.marks[main]).filter((m): m is number => typeof m === "number");
   const medianMs = times.length ? median(times) : null;
+  const waited = samples.map((s) => s.waited).filter((w): w is { calls: number; depth: number } => w !== null);
+  const over = (xs: number[]) => ({ median: median(xs), max: Math.max(...xs) });
   const ceil = ceilingOf(row.id);
   return {
     id: row.id,
@@ -327,10 +343,11 @@ function summarise(row: BudgetRow, main: string, samples: Sample[]): RowResult {
     samples,
     calls: { median: median(samples.map((s) => s.calls)), max: Math.max(...samples.map((s) => s.calls)) },
     depth: LATENCY_MS > 0 ? { median: median(samples.map((s) => s.depth ?? 0)), max: Math.max(...samples.map((s) => s.depth ?? 0)) } : null,
+    waited: waited.length ? { calls: over(waited.map((w) => w.calls)), depth: over(waited.map((w) => w.depth)) } : null,
     ms: { median: medianMs, max: times.length ? Math.max(...times) : null },
     targetMs: row.targetMs ?? null,
     verdict: row.targetMs === undefined || medianMs === null ? "no target" : medianMs <= row.targetMs ? "within target" : "over target",
-    ceiling: ceil ? { maxCalls: ceil.maxCalls, maxDepth: ceil.maxDepth, source: ceil.source } : null,
+    ceiling: ceil,
   };
 }
 
@@ -342,11 +359,13 @@ function enforce(result: RowResult): void {
     result.samples.forEach((s, i) => expect(s.rsc, `${result.id} sample ${i + 1}: RSC page requests the save caused (max ${row.maxRsc ?? 0})`).toBeLessThanOrEqual(row.maxRsc ?? 0));
   }
   if (!result.ceiling || LATENCY_MS === 0) return;
-  const { maxCalls, maxDepth, source } = result.ceiling;
+  const { maxCalls, maxDepth, maxWaitedCalls, maxWaitedDepth, source } = result.ceiling;
   result.samples.forEach((s, i) => {
     const where = `${result.id} sample ${i + 1} (ceiling from ${source})`;
     expect(s.calls, `${where}: Supabase calls ${JSON.stringify({ server: s.serverByPath, browser: s.browserByPath })}`).toBeLessThanOrEqual(maxCalls);
     expect(s.depth ?? 0, `${where}: round-trip depth${s.chain ? ` CHAIN ${JSON.stringify(s.chain)}` : ""}`).toBeLessThanOrEqual(maxDepth);
+    if (maxWaitedCalls !== undefined) expect(s.waited?.calls ?? Infinity, `${where}: calls that ended before "${result.main}" was on screen`).toBeLessThanOrEqual(maxWaitedCalls);
+    if (maxWaitedDepth !== undefined) expect(s.waited?.depth ?? Infinity, `${where}: depth of the calls that ended before "${result.main}" was on screen`).toBeLessThanOrEqual(maxWaitedDepth);
   });
 }
 
@@ -391,8 +410,8 @@ export function writeReport(): void {
   }
   const ordered = merged.sort((a, b) => a.id.localeCompare(b.id));
   const header = [
-    `| Row | Budget | Calls (median / max) | Depth (median / max) | ms (median / max) | Target ms | Verdict | Skeleton ms | RSC | Owner | Server calls by path (last sample) |`,
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    `| Row | Budget | Calls (median / max) | Depth (median / max) | Waited: calls / depth (max) | ms (median / max) | Target ms | Verdict | Skeleton ms | RSC | Owner | Server calls by path (last sample) |`,
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   const lines = ordered.map((r) => {
     const last = r.samples[r.samples.length - 1];
@@ -401,6 +420,7 @@ export function writeReport(): void {
       r.budget,
       `${r.calls.median} / ${r.calls.max}`,
       r.depth ? `${r.depth.median} / ${r.depth.max}` : "n/a",
+      r.waited ? `${r.waited.calls.max} / ${r.waited.depth.max}` : "n/a",
       `${fmt(r.ms.median)} / ${fmt(r.ms.max)}`,
       fmt(r.targetMs),
       r.verdict,

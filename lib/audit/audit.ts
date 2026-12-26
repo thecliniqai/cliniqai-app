@@ -279,3 +279,16 @@ export async function recordAudit(
   // API-key actions are audited inside the database since 12A-05 (actor_type 'api_key' + the key id, migration 000163).
   await logUserAudit(ctx.db, ctx.tenantId, params);
 }
+
+/**
+ * The audit row of a message that is already in the queue. The message will go out whatever happens here, so a failure must not reach the person as "not
+ * sent" (they would send it again): it is logged as an error and the caller goes on. The queue row itself says who queued what for whom. Only for this;
+ * everything else uses {@link recordAudit}, which refuses the action when it cannot be audited.
+ */
+export async function recordQueuedMessageAudit(ctx: Pick<ServiceContext, "tenantId" | "db">, params: RecordAuditParams): Promise<void> {
+  try {
+    await recordAudit(ctx, params);
+  } catch (err) {
+    log.error({ event: "messaging.queued_audit_missing", action: params.action, code: errorTag(err), requestId: await getRequestId(), tenantId: ctx.tenantId });
+  }
+}

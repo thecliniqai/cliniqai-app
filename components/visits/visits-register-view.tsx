@@ -125,7 +125,7 @@ export function VisitsRegisterView({ filters, pageNumber, data, error, canOpenCo
       const res = await run();
       if (res.success) {
         setSending((s) => ({ ...s, [key]: "sent" }));
-        notify.success("Sent on WhatsApp");
+        notify.success("Queued on WhatsApp");
         return;
       }
       notify.error(res.error || failure);
@@ -232,7 +232,7 @@ export function VisitsRegisterView({ filters, pageNumber, data, error, canOpenCo
             aria-label={`Send the prescription and receipt of ${v.patient.fullName} on WhatsApp`}
             startIcon={<MessageSquare aria-hidden="true" className="size-4" />}
           >
-            <span className="hidden sm:inline">{sending[bothKey] === "sent" ? "Sent" : "WhatsApp"}</span>
+            <span className="hidden sm:inline">{sending[bothKey] === "sent" ? "Queued" : "WhatsApp"}</span>
           </Button>
         ) : hasRx ? (
           <Button
@@ -243,7 +243,7 @@ export function VisitsRegisterView({ filters, pageNumber, data, error, canOpenCo
             aria-label={`Send the prescription of ${v.patient.fullName} on WhatsApp`}
             startIcon={<MessageSquare aria-hidden="true" className="size-4" />}
           >
-            <span className="hidden sm:inline">{sending[rxKey] === "sent" ? "Sent" : "Rx"}</span>
+            <span className="hidden sm:inline">{sending[rxKey] === "sent" ? "Queued" : "Rx"}</span>
           </Button>
         ) : v.invoice ? (
           <Button
@@ -254,7 +254,7 @@ export function VisitsRegisterView({ filters, pageNumber, data, error, canOpenCo
             aria-label={`Send the receipt of ${v.patient.fullName} on WhatsApp`}
             startIcon={<MessageSquare aria-hidden="true" className="size-4" />}
           >
-            <span className="hidden sm:inline">{sending[invKey] === "sent" ? "Sent" : "Receipt"}</span>
+            <span className="hidden sm:inline">{sending[invKey] === "sent" ? "Queued" : "Receipt"}</span>
           </Button>
         ) : null}
         {v.invoice && (

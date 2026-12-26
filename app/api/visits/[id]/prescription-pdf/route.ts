@@ -3,6 +3,7 @@ import { CONTEXT_FAILURE_MESSAGE, resolveServiceContext } from "@/lib/auth/conte
 import { resolvePrescriptionPdf } from "@/features/prescriptions/pdf/generator";
 import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload";
 import { rxFileName } from "@/features/prescriptions/pdf/content";
+import { PrescriptionIncompleteError, rxUnavailableResponse } from "@/features/prescriptions/pdf/incomplete";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
 import { timedRoute } from "@/lib/observability/server-timing";
@@ -76,6 +77,11 @@ async function handleGet(
       },
     });
   } catch (err: unknown) {
+    // A read failed and there is no verified archive to serve: say so and offer another try, never a PDF that may lack a medicine.
+    if (err instanceof PrescriptionIncompleteError) {
+      log.warn({ event: "prescriptions.pdf_route.incomplete", code: errorTag(err), requestId: await getRequestId() });
+      return rxUnavailableResponse(request);
+    }
     // Fixed body; only the error name is logged (IR-L2).
     log.error({ event: "prescriptions.pdf_route.failed", code: errorTag(err), requestId: await getRequestId() });
     return new NextResponse("Internal Server Error", { status: 500, headers: NO_STORE });

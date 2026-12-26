@@ -4,7 +4,7 @@ import { serverEnv } from "@/lib/env-server";
 import { createShareToken } from "@/features/sharing/tokens";
 import { assertPerm } from "@/lib/permissions";
 import type { ServiceContext } from "@/lib/auth/context";
-import { recordAudit } from "@/lib/audit/audit";
+import { recordAudit, recordQueuedMessageAudit } from "@/lib/audit/audit";
 import { PrescriptionItem } from "@/lib/db/types";
 import { enqueueMessage } from "@/lib/jobs/enqueue";
 import { MESSAGE_BLOCK_COPY, messageBlockCopy } from "@/lib/messaging/block-reasons";
@@ -561,7 +561,7 @@ export async function sharePrescriptionViaWhatsApp(
     }
 
     // 4. Record audit log (no token or phone in the audit trail)
-    await recordAudit(ctx, {
+    await recordQueuedMessageAudit(ctx, {
       action: "prescription.share_whatsapp",
       entityType: "prescription",
       entityId: prescriptionId,

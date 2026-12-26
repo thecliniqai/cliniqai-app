@@ -7,8 +7,12 @@ import { parseSignal, parseSnapshot, type LiveSnapshot, type Versions } from "@/
 import {
   COALESCE_MS,
   createLiveCore,
+  DISTRUST_MS,
+  DROP_GRACE_MS,
+  HEALTHY_HEARTBEAT_MS,
   HEARTBEAT_MS,
   LIVE_FRESH_MS,
+  PROBATION_MS,
   type Dependent,
   type LiveMetric,
 } from "@/lib/live/live-core";
@@ -101,6 +105,14 @@ async function flush() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
+/** Joins the channel and lets it deliver one signal of a domain no case here reads: past its probation, so healthy. */
+async function joinHealthy(h: ReturnType<typeof harness>) {
+  h.core.channel(true);
+  await flush();
+  h.core.signal("settings", 1);
+  await flush();
+}
+
 const board = (over: Partial<Dependent> = {}): Dependent => ({ id: "today", domains: ["queue", "schedule", "billing"], active: true, ...over });
 
 describe("heartbeat", () => {
@@ -115,14 +127,135 @@ describe("heartbeat", () => {
     expect(h.calls.state).toBe(4);
   });
 
-  it("also while the channel is SUBSCRIBED (a signal Realtime dropped is caught within one beat)", async () => {
+  it("while the channel is healthy asks every 60 s, not every 12 s; a signal does not add a call; a drop returns to 12 s at once", async () => {
     const h = harness();
+    h.core.registerScreen();
+    await joinHealthy(h);
+    const afterJoin = h.calls.state;
+    await h.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(h.calls.state).toBe(afterJoin);
+    await h.advance(1);
+    expect(h.calls.state).toBe(afterJoin + 1);
+    h.core.signal("queue", 1);
+    await h.advance(HEALTHY_HEARTBEAT_MS);
+    expect(h.calls.state).toBe(afterJoin + 2);
+
+    h.core.channel(false, true);
+    await h.advance(HEARTBEAT_MS * 3);
+    expect(h.calls.state, "not healthy: every 12 s").toBe(afterJoin + 5);
+    h.core.channel(true);
+    await flush();
+    expect(h.calls.state, "the join's own check").toBe(afterJoin + 6);
+    h.core.signal("queue", 2);
+    await h.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(h.calls.state).toBe(afterJoin + 6);
+  });
+
+  it("a change whose signal was dropped on a channel that says it is healthy is on screen within one 60 s beat, and the beats stay fast until the channel has proved itself", async () => {
+    const h = harness({ dependents: [board()] });
+    h.core.registerScreen();
+    await joinHealthy(h);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", true);
+    h.setAnswer(h.state({ queue: 1 }));
+    await h.advance(HEALTHY_HEARTBEAT_MS + COALESCE_MS);
+    expect(h.calls.reread).toEqual(["today"]);
+    await h.advance(DROP_GRACE_MS);
+    expect(h.core.badge().live, "found deaf").toBe(false);
+
+    // It joins again: healthy by its own word, but the beats stay at 12 s for five minutes.
+    h.core.channel(false);
+    h.core.channel(true);
+    await flush();
+    const rejoined = h.calls.state;
+    await h.advance(HEARTBEAT_MS * 5);
+    expect(h.calls.state).toBe(rejoined + 5);
+    await h.advance(DISTRUST_MS);
+    const trusted = h.calls.state;
+    await h.advance(HEALTHY_HEARTBEAT_MS * 2);
+    expect(h.calls.state).toBe(trusted + 2);
+  });
+
+  it("a check that failed is asked again after 12 s, not 60 s, whatever the channel says", async () => {
+    const h = harness();
+    h.core.registerScreen();
+    await joinHealthy(h);
+    h.setAnswer(null);
+    await h.advance(HEALTHY_HEARTBEAT_MS);
+    const failed = h.calls.state;
+    await h.advance(HEARTBEAT_MS);
+    expect(h.calls.state).toBe(failed + 1);
+    h.setAnswer(h.state({}));
+    await h.advance(HEARTBEAT_MS);
+    expect(h.calls.state).toBe(failed + 2);
+    await h.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(h.calls.state, "answered: the slow beat again").toBe(failed + 2);
+  });
+
+  it("a channel that has just joined is on probation: every 12 s until its first signal, or for a minute", async () => {
+    const h = harness({ dependents: [board()] });
     h.core.registerScreen();
     h.core.channel(true);
     await flush();
-    const afterJoin = h.calls.state;
-    await h.advance(HEARTBEAT_MS * 2);
-    expect(h.calls.state).toBe(afterJoin + 2);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", true);
+    // Committed just after the join's own check and before Realtime's stream ran: never sent, found by the next fast beat.
+    h.setAnswer(h.state({ queue: 1 }));
+    await h.advance(HEARTBEAT_MS + COALESCE_MS);
+    expect(h.calls.reread).toEqual(["today"]);
+
+    const quiet = harness();
+    quiet.core.registerScreen();
+    quiet.core.channel(true);
+    await flush();
+    await quiet.advance(PROBATION_MS);
+    const after = quiet.calls.state;
+    expect(after).toBe(1 + PROBATION_MS / HEARTBEAT_MS);
+    await quiet.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(quiet.calls.state, "a quiet clinic: the slow beat after a clean minute").toBe(after);
+  });
+
+  it("a board read that failed after a signal is tried again after 12 s, not 60 s, on a channel that is otherwise healthy; once it succeeds the beat is slow again", async () => {
+    const h = harness({ dependents: [board()] });
+    h.core.registerScreen();
+    await joinHealthy(h);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", true);
+    // Off the phase of the running beat, so the retry can only come from the beat the failure set.
+    await h.advance(5_000);
+    h.core.signal("queue", 1);
+    h.setAnswer(h.state({ queue: 1, settings: 1 }));
+    await h.advance(COALESCE_MS);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", false);
+    expect(h.calls.reread).toEqual(["today"]);
+    await h.advance(HEARTBEAT_MS + COALESCE_MS);
+    expect(h.calls.reread, "tried again on the next fast beat").toEqual(["today", "today"]);
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", false);
+    await h.advance(HEARTBEAT_MS);
+    expect(h.calls.reread, "and on the one after").toHaveLength(3);
+
+    h.core.fetchStarted("today");
+    h.core.fetchEnded("today", true);
+    const calls = h.calls.state;
+    await h.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(h.calls.state, "current again: the slow beat").toBe(calls);
+    await h.advance(1);
+    expect(h.calls.state).toBe(calls + 1);
+  });
+
+  it("a failed read of a query no screen shows, or of one that is not behind, does not speed the beat up", async () => {
+    const h = harness({ dependents: [board(), board({ id: "week", active: false })] });
+    h.core.registerScreen();
+    await joinHealthy(h);
+    for (const id of ["today", "week"]) {
+      h.core.fetchStarted(id);
+      h.core.fetchEnded(id, false);
+    }
+    const calls = h.calls.state;
+    await h.advance(HEALTHY_HEARTBEAT_MS - 1);
+    expect(h.calls.state).toBe(calls);
   });
 
   it("does not run with no live screen, nor while the tab is hidden, and resumes when it is visible again", async () => {
@@ -460,14 +593,14 @@ describe("the badge", () => {
     expect(h.core.badge()).toEqual({ live: true });
   });
 
-  it("says Live while subscribed and confirmed within 24 s, then Reconnecting with the seconds since", async () => {
+  it("says Live while subscribed and confirmed within 75 s (one healthy beat and its answer), then Reconnecting with the seconds since", async () => {
     const h = harness({ dependents: [board()] }); // a query with domains asks on join; no screen, so no heartbeat keeps confirming
     h.core.channel(true);
     await flush();
     await h.advance(LIVE_FRESH_MS);
     expect(h.core.badge()).toEqual({ live: true });
     await h.advance(6_000);
-    expect(h.core.badge()).toEqual({ live: false, secondsAgo: 30 });
+    expect(h.core.badge()).toEqual({ live: false, secondsAgo: 81 });
   });
 
   it("a signal confirms; a heartbeat that gets an answer confirms; a refused socket with a working heartbeat reads Reconnecting but stays current", async () => {
@@ -480,20 +613,21 @@ describe("the badge", () => {
     await h.advance(20_000);
     expect(h.core.badge()).toEqual({ live: true });
     h.core.channel(false);
-    // the beat at 36 s confirmed 4 s ago; the next beat (48 s) confirms again, 4 s before the clock stops
-    expect(h.core.badge()).toEqual({ live: false, secondsAgo: 4 });
-    await h.advance(HEARTBEAT_MS);
+    // the signal confirmed 20 s ago; with the channel gone the beats are 12 s apart
+    expect(h.core.badge()).toEqual({ live: false, secondsAgo: 20 });
+    await h.advance(HEARTBEAT_MS + 4_000);
     expect(h.core.badge()).toEqual({ live: false, secondsAgo: 4 });
   });
 
   it("a failing heartbeat does not confirm: the age grows", async () => {
     const h = harness();
     h.core.registerScreen();
-    h.core.channel(true);
-    await flush();
+    await joinHealthy(h);
     h.setAnswer(null);
-    await h.advance(HEARTBEAT_MS * 3);
-    expect(h.core.badge()).toEqual({ live: false, secondsAgo: 36 });
+    await h.advance(HEALTHY_HEARTBEAT_MS);
+    expect(h.core.badge(), "the first failed check ends Live").toEqual({ live: false, secondsAgo: 60 });
+    await h.advance(HEARTBEAT_MS);
+    expect(h.core.badge()).toEqual({ live: false, secondsAgo: 72 });
   });
 
   it("notifies the screen when anything the badge shows may have changed", async () => {

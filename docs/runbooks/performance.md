@@ -103,3 +103,36 @@ score is measured without the widget, and the summary says so.
 4. **The budget question (R-5).** The 128.8 kB Turbopack framework floor makes 150 kB very tight for shell-only routes.
    Before switching, V2-15 brings measured numbers to the PO and either keeps the §3.9 budgets (and trims routes) or
    proposes new ones. A budget change needs the PO.
+
+## 4. The core screens: targets, the lane that blocks, and real users' times
+
+Today, Schedule, the consult and Finish visit have to feel instant. Two things watch them.
+
+**Before a merge: the latency lane** (`npm run perf:latency`; CI job `e2e-latency` runs the `@budget` rows). It adds 300 ms to every database call and
+blocks on counts, which do not flake: the calls a step makes, how many wait for one another (depth), and, separately, the calls the *person waited for*
+(`maxWaitedCalls`, `maxWaitedDepth` in `tests/e2e/perf/latency-ceilings.json`). Work the server does after its answer is in the first two and not in the
+last two, so a PDF moved back in front of the answer fails the lane. To lower ceilings after a run:
+`node scripts/perf/latency-ceilings.mjs <summary.json> --only <row,row> --write`. Raising one is a PO question.
+
+**In production: real users' times** (`ops.rum_daily`: histograms per day, screen, metric and device; no user, clinic, URL or id). Run in the SQL editor:
+
+```sql
+with target(screen, metric, p75_ms, p95_ms) as (values
+  ('today',    'nav_data_ready',   750,  2000),
+  ('schedule', 'nav_data_ready',   750,  2000),
+  ('consult',  'nav_data_ready',   1000, 2000),
+  ('today',    'load_data_ready',  2000, 3000),
+  ('schedule', 'load_data_ready',  2000, 3000),
+  ('consult',  'load_data_ready',  2000, 3000),
+  ('consult',  'finish_confirmed', 1000, 2000),
+  ('today',    'search_server',    500,  1000)
+)
+select t.screen, t.metric, r.device, r.samples, r.p50, r.p75, t.p75_ms as p75_target, r.p95, t.p95_ms as p95_target,
+       case when coalesce(r.samples, 0) < 100 then 'too few samples' when r.p75 > t.p75_ms or r.p95 > t.p95_ms then 'OVER' else 'ok' end as verdict
+  from target t left join ops.rum_report(7) r on r.screen = t.screen and r.metric = t.metric and r.environment = 'production'
+ order by t.screen, t.metric, r.device;
+```
+
+`nav_data_ready` is a click on a link to the screen's data; `load_data_ready` a full page load; `finish_confirmed` the press on Sign to the success screen
+(signed, billed, message queued); `search_server` the last key to the answer. The report gives the upper edge of a bucket (… 500, 750, 1000, 1500, 2000,
+3000 …), so the targets are bucket edges. The targets are proposals until the PO approves them.

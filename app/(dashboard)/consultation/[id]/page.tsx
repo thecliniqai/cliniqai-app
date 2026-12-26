@@ -1,17 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 import { HydrationBoundary } from "@tanstack/react-query";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
 import { getActiveMembership } from "@/lib/auth/tenant";
 import { hasPerm, hasRole } from "@/lib/permissions";
 import { navForRoles } from "@/lib/nav/nav-for-role";
 import { ConsultWorkspace } from "@/components/consultation/workspace/consult-workspace";
 import { withPageAuth } from "@/lib/auth/page";
 import { recordState } from "@/features/consultation/record-state";
+import { readConsultScreen } from "@/features/consultation/screen-read";
 import { buildConsultScreen, consultQueryData } from "@/features/consultation/screen";
-import { resolveServiceContext } from "@/lib/auth/context";
-import { loadPrescriptionPdfSource } from "@/features/prescriptions/pdf/payload";
-import type { PrescriptionPdfPayload } from "@/features/prescriptions/pdf/types";
+import { readPrintPayload } from "@/features/prescriptions/pdf/print-payload";
 import { createRequestQueryClient, dehydrateRequest } from "@/lib/query/server";
 import { queryKeys } from "@/lib/query/keys";
 import { errorTag, log } from "@/lib/log";
@@ -22,24 +20,6 @@ interface ConsultationPageProps {
   params: Promise<{
     id: string;
   }>;
-}
-
-/**
- * The signed prescription as the browser prints it (V2-09c 09C-04, R-12; CTO ruling Q-2): the PDF's own payload, only for a sealed record and a role that
- * may read prescriptions. A separate read the page does not wait for (V2-09e R-9): the workspace draws the print view when it resolves. A failed or refused
- * read is "no print view": the PDF link stays.
- */
-async function readPrintPayload(visitId: string): Promise<PrescriptionPdfPayload | null> {
-  try {
-    const resolved = await resolveServiceContext("prescriptions:view");
-    if (!resolved.ok) return null;
-    const source = await loadPrescriptionPdfSource(resolved.ctx, visitId, { output: "print" });
-    // Review HIGH-1: only a sealed record has a print view (an open amendment is not signed).
-    return source?.header?.signed_at && source.payload.signature_state === "signed" && source.payload.medications.length > 0 ? source.payload : null;
-  } catch (err) {
-    log.error({ event: "consultation.print_payload.failed", code: errorTag(err), requestId: await getRequestId() });
-    return null;
-  }
 }
 
 /**
@@ -64,9 +44,7 @@ async function ConsultationPage(props: ConsultationPageProps) {
   // Not a visit id: the same answer as a visit that is not there (no call).
   if (!z.string().guid().safeParse(id).success) notFound();
 
-  const supabase = await createClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any).rpc("consult_screen", { p_tenant_id: membership.tenantId, p_visit_id: id });
+  const { data, error } = await readConsultScreen(membership.tenantId, id);
   if (error) {
     log.error({ event: "consultation.screen.failed", code: errorTag(error), requestId: await getRequestId(), tenantId: membership.tenantId });
     throw new Error("The consultation could not be loaded.");

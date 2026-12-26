@@ -1,3 +1,6 @@
+"use client";
+
+import { Suspense, use } from "react";
 import { PatientSnapshotView } from "@/components/clinical/patient-snapshot";
 import type { PatientSnapshot } from "@/features/consultation/snapshot";
 
@@ -7,15 +10,33 @@ import type { PatientSnapshot } from "@/features/consultation/snapshot";
  * drawn at all.
  */
 export interface SnapshotPanelData {
-  patientId: string;
   snapshot: PatientSnapshot;
   /** `assist.vitals`: range flags on the latest vitals. */
   flags: boolean;
 }
 
-export function PatientSnapshotPanel({ name, data }: { name: string; data: SnapshotPanelData }) {
+/** The patient the server saw as Next, and their snapshot as a separate read the page did not wait for (null: none, or it could not be read). */
+export interface SnapshotPanelSource {
+  patientId: string;
+  data: Promise<SnapshotPanelData | null>;
+}
+
+const PANEL = "hidden rounded-lg border border-border bg-surface px-4 py-3.5 md:block";
+
+/** Holds its place beside the Next card while the snapshot is read; with none it is not drawn, and the card takes the row. */
+export function PatientSnapshotPanel({ name, source }: { name: string; source: Promise<SnapshotPanelData | null> }) {
   return (
-    <aside aria-label="Patient snapshot" data-snapshot-panel="" className="hidden rounded-lg border border-border bg-surface px-4 py-3.5 md:block">
+    <Suspense fallback={<aside aria-label="Patient snapshot" aria-busy="true" className={PANEL} />}>
+      <LoadedSnapshot name={name} source={source} />
+    </Suspense>
+  );
+}
+
+function LoadedSnapshot({ name, source }: { name: string; source: Promise<SnapshotPanelData | null> }) {
+  const data = use(source);
+  if (!data) return null;
+  return (
+    <aside aria-label="Patient snapshot" data-snapshot-panel="" className={PANEL}>
       <p className="mb-2 text-caption font-semibold tracking-caps text-fg-muted uppercase">Snapshot · {name}</p>
       <PatientSnapshotView snapshot={data.snapshot} flags={data.flags} />
     </aside>

@@ -186,6 +186,50 @@ describe("self-heal on open", () => {
 
   // 09A-06a (R-A): adoption needs the object to be the signer's own upload (here: the doctor who signed); an object anyone else stored is never adopted
   // (tests/prescriptions/rx-archive-signer.spec.ts).
+  it("an archive that finished while the signer was opening the same Rx is the one served: no regenerated copy, one object, one audit row", async () => {
+    const visit = await seedVisit();
+    await signVisitAs(doctor, visit.visitId);
+    const other = ctxFor(doctor);
+    const reader = ctxFor(doctor);
+    // The archive after the sign-off stores AND records its PDF after the reader read the header (no hash) and before the reader's upload.
+    let raced = 0;
+    const db = new Proxy(reader.db, {
+      get(target, key) {
+        if (key !== "storage") {
+          const value = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return {
+          from: (bucket: string) => {
+            const files = target.storage.from(bucket);
+            return new Proxy(files, {
+              get(inner, name) {
+                const value = Reflect.get(inner, name, inner);
+                if (name !== "upload") return typeof value === "function" ? value.bind(inner) : value;
+                return async (...args: Parameters<typeof files.upload>) => {
+                  raced += 1;
+                  expect(await archiveSealedPrescriptionPdf(other, visit.visitId)).toBe("archived");
+                  return inner.upload(...args);
+                };
+              },
+            });
+          },
+        };
+      },
+    });
+    const source = await loadPrescriptionPdfSource(reader, visit.visitId);
+    const served = await resolvePrescriptionPdf({ ...reader, db }, source!);
+
+    expect(raced).toBe(1);
+    const h = await header(visit.visitId);
+    expect(served).toMatchObject({ regenerated: false, verified: true, storagePath: keyOf(visit.visitId) });
+    expect(sha(served.buffer)).toBe(h.pdf_sha256);
+    expect(sha((await object(keyOf(visit.visitId)))!)).toBe(h.pdf_sha256);
+    expect(await pdfText(served.buffer)).not.toContain(REGENERATED_COPY_NOTICE);
+    const { data: audit } = await admin.from("audit_logs").select("id").eq("entity_id", h.id).eq("action", "prescription.generate_pdf");
+    expect(audit).toHaveLength(1);
+  }, 60_000);
+
   it("an object the signer stored with no recorded hash (an archive that stopped after the upload) is adopted: the stored bytes are hashed and recorded, never replaced", async () => {
     const visit = await seedVisit();
     await signVisitAs(doctor, visit.visitId);

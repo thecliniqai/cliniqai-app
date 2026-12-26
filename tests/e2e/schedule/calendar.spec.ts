@@ -113,7 +113,7 @@ function rangeReads(page: Page): string[] {
  * Proves the Realtime path delivers to the open month before AC-5 measures it. "Live" means the channel is SUBSCRIBED and a check confirmed the versions, not that the
  * database's broadcasts reach it: the local Realtime tenant is terminated ("rebalancing") ten minutes after each start, and a channel joined before that stays SUBSCRIBED
  * and receives nothing until a new join (09C-NOTES; tests/realtime/today-signals.spec.ts `joined`). CI 46192757178: no frame reached the page in the 5 s after the
- * booking. The product then converges by its 12 s heartbeat, which is not what AC-5 measures. So a probe (a visit's length: `schedule` moves, no count changes) must
+ * booking. The product then converges by its heartbeat (60 s on a channel that says it is healthy), which is not what AC-5 measures. So a probe (a visit's length: `schedule` moves, no count changes) must
  * re-read the month by its signal, with no state check in between; otherwise the page is reloaded (a new join restarts the tenant) and probed again.
  */
 async function monthDelivers(page: Page, visitId: string, month: string): Promise<void> {

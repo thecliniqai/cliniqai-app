@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { CONTEXT_FAILURE_MESSAGE, resolveServiceContext } from "@/lib/auth/context";
 import { searchPatients } from "@/features/patients/service";
 import { timedRoute } from "@/lib/observability/server-timing";
-import { enforce, rateLimitedResponse } from "@/lib/rate-limit/limit";
+import { readAlongsideLimit } from "@/lib/rate-limit/alongside";
+import { rateLimitedResponse } from "@/lib/rate-limit/limit";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -39,11 +40,11 @@ async function handleGet(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE });
   }
 
-  const limit = await enforce(resolved.ctx.db, "search.patients");
-  if (!limit.ok) return rateLimitedResponse(limit.retryAfterSeconds);
-
   const query = request.nextUrl.searchParams.get("q") ?? "";
-  const result = await searchPatients(resolved.ctx, query);
+  // The hit and the search run together; a refused request gets the 429 and none of the search's answer.
+  const answer = await readAlongsideLimit(resolved.ctx.db, "search.patients", resolved.ctx.userId, (signal) => searchPatients(resolved.ctx, query, { signal }));
+  if (!answer.ok) return rateLimitedResponse(answer.retryAfterSeconds);
+  const result = answer.value;
   if (!result.ok) {
     return NextResponse.json({ error: "Could not search patients." }, { status: 500, headers: NO_STORE });
   }

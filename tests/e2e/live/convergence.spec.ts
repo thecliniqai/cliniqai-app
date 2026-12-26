@@ -4,7 +4,7 @@
  * Two screens of one clinic (a receptionist and the owner, signed in through the login UI) on a clinic of the test's own:
  * - delivered: B checks in; A shows it within 2 s with one board read and no state read (the signal carries its version);
  * - dropped: the broadcast frames to A are dropped by `page.routeWebSocket` while the channel stays joined (the badge says Live); the page clock is
- *   installed before load; A is unchanged until its clock passes 12 s, then shows the row after one state read and one board read;
+ *   installed before load; A is unchanged until its clock passes 12 s (the beat of a channel that has delivered nothing yet), then shows the row after one state read and one board read;
  * - refused socket: the badge says "Reconnecting" and, once a beat has confirmed, "Updated N s ago"; the heartbeat keeps A current; when the socket
  *   is allowed again the badge returns to Live and one check runs;
  * - hidden tab: no state call while the clock advances 60 s; one at once when the tab is visible again;
@@ -19,7 +19,7 @@ import { ownClinic, visitStatusOf } from "../support/today-data";
 import { countBoardRequests, countStateRequests, dropBroadcastFrames, openToday, rowInLane, rowOf, showLane } from "../support/today-page";
 import { seededUserPassword } from "../../helpers/tenants";
 import { getAdminClient } from "../../helpers/supabase-admin";
-import { joinOnce } from "../support/realtime-tenant";
+import { joinOnce, recordBroadcasts } from "../support/realtime-tenant";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -68,59 +68,109 @@ async function pair(page: Page, browser: import("@playwright/test").Browser, pre
   };
 }
 
+/**
+ * The measured part of "delivered", once: A has the row in Booked and the channel delivers (a probe proves it), B checks in, A shows the row within 2 s with
+ * one board read and no state read.
+ *
+ * `stopped` is the one answer that is not about the product: Realtime itself stopped between the probe and the check-in. CI run 51805391117 (pixel-7): A's
+ * socket got the probe's frame, sent nothing and received nothing after it, and A read no board for the 2.4 s until the end: the signal was lost, not late,
+ * and no read was slow. The CLI's Realtime ends its tenant 600 s after it started (`support/realtime-tenant.ts`), and the check-in came 600 s after the shard's
+ * first join. It is told from a lost signal by asking the same open channel: a stopped tenant delivers NO later change either, until somebody joins; a
+ * channel that lost one signal delivers the next. And A's own connection must have stayed as it was from the probe until the signals are back: had A's socket
+ * or channel dropped and joined again, the silence and its end would be A's, not Realtime's. So a single lost signal, a late one, a dropped channel, or a slow
+ * read all fail the case.
+ */
+async function delivered(p: Pair, frames: Awaited<ReturnType<typeof recordBroadcasts>>): Promise<"shown" | "stopped"> {
+  const admin = getAdminClient();
+  let minutes = 20;
+  const touch = async () => {
+    minutes = minutes === 20 ? 25 : 20;
+    await admin.from("visits").update({ estimated_duration_minutes: minutes }).eq("id", p.visitId).throwOnError();
+  };
+  await expect(badge(p.a)).toHaveAttribute("data-live-status", "live", { timeout: 20_000 });
+  await showLane(p.a, "Booked");
+  await expect(rowInLane(p.a, "booked", p.name)).toBeVisible();
+  // A phone shows one lane at a time: A watches Waiting, where the row will arrive.
+  await showLane(p.a, "Waiting");
+  // 09E-14a (flake F6): the first join after the stack was recycled (or after Realtime's idle shutdown) restarts the replication of realtime.messages, and a
+  // change committed in the first moments after the join is never broadcast (tests/realtime/today-signals.spec.ts `joined`); the heartbeat finds it within 12 s,
+  // which is not what this case measures. So first prove the path delivers: a harmless change to the visit (its length) must reach A as a board read, tried again
+  // every 3 s until it does. Only then is the measured change made.
+  const probe = countBoardRequests(p.a);
+  let lastProbe = 0;
+  await expect
+    .poll(
+      async () => {
+        if (probe.count() === 0 && Date.now() - lastProbe > 3_000) {
+          lastProbe = Date.now();
+          await touch();
+        }
+        return probe.count();
+      },
+      { timeout: 24_000, intervals: [250], message: "a probe change reached A through Realtime" },
+    )
+    .toBeGreaterThan(0);
+  const connection = frames.changes().length;
+  // The heartbeat is a legitimate state read, and on a loaded machine the steps above can take most of 12 s: restart it. Hiding and showing the tab stops the
+  // interval and starts a new one (and makes one check, which is made here, before the counting starts), so the whole measured part is within a few seconds of its start.
+  const checks = countStateRequests(p.a);
+  await p.a.evaluate(() => {
+    for (const value of ["hidden", "visible"]) {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+  await expect.poll(() => checks.count(), { intervals: [100], message: "the check made when the tab is visible again" }).toBeGreaterThan(0);
+  await p.a.waitForTimeout(400);
+  // Everything A does from here is counted: the signal's board read, and any state read (there must be none).
+  const boardReads = countBoardRequests(p.a);
+  const stateReads = countStateRequests(p.a);
+  const heard = frames.signals().length;
+  await p.checkInOnB();
+  // B has done its part and leaves: its own live core would find a stopped Realtime too and join again, which starts it for A as well (seen: 2 s after the
+  // check-in), and the silence below would then look like one lost signal.
+  const left = p.b.goto("about:blank").catch(() => undefined);
+  try {
+    await expect(rowInLane(p.a, "waiting", p.name)).toBeVisible({ timeout: 2_000 });
+  } catch (late) {
+    if (frames.signals().length > heard) throw late; // the signal came: the screen was slow
+    await touch();
+    await p.a.waitForTimeout(2_000);
+    if (frames.signals().length > heard) throw late; // the channel is alive: one signal was lost or late
+    await joinOnce(admin);
+    await expect
+      .poll(async () => (await touch(), await p.a.waitForTimeout(500), frames.signals().length), { timeout: 10_000, message: "a join brings the same channel's signals back: Realtime had stopped" })
+      .toBeGreaterThan(heard);
+    expect(frames.changes().slice(connection), "A's own socket and channel never changed: only Realtime was silent (else the signal was lost by A's connection)").toEqual([]);
+    return "stopped";
+  }
+  expect(boardReads.count(), "one board read").toBe(1);
+  expect(stateReads.count(), "no state read: the signal carries the version").toBe(0);
+  await left;
+  return "shown";
+}
+
 test("@golden delivered: B checks in and A shows it within 2 s with one board read (B-11)", async ({ page, browser }) => {
   // Two UI sign-ins and two Realtime joins (about 6 s each on emulated WebKit, measured in a trace of the lane) take most of the default 30 s before the case measures anything.
-  test.setTimeout(90_000);
-  const p = await pair(page, browser);
-  try {
-    await expect(badge(p.a)).toHaveAttribute("data-live-status", "live", { timeout: 20_000 });
-    await showLane(p.a, "Booked");
-    await expect(rowInLane(p.a, "booked", p.name)).toBeVisible();
-    // A phone shows one lane at a time: A watches Waiting, where the row will arrive.
-    await showLane(p.a, "Waiting");
-    // 09E-14a (flake F6, the one unexplained iphone-15 failure of 09E-04): the first join after the stack was recycled (or after Realtime's idle shutdown) restarts the
-    // replication of realtime.messages, and a change committed in the first moments after the join is never broadcast (tests/realtime/today-signals.spec.ts `joined`);
-    // the heartbeat would find it within 12 s, which is not what this case measures. So first prove the path delivers: a harmless change to the visit (its length)
-    // must reach A as a board read, tried again every 3 s until it does. Only then is the measured change made.
-    const probe = countBoardRequests(p.a);
-    const admin = getAdminClient();
-    let minutes = 20;
-    let lastProbe = 0;
-    await expect
-      .poll(
-        async () => {
-          if (probe.count() === 0 && Date.now() - lastProbe > 3_000) {
-            lastProbe = Date.now();
-            minutes = minutes === 20 ? 25 : 20;
-            await admin.from("visits").update({ estimated_duration_minutes: minutes }).eq("id", p.visitId);
-          }
-          return probe.count();
-        },
-        { timeout: 24_000, intervals: [250], message: "a probe change reached A through Realtime" },
-      )
-      .toBeGreaterThan(0);
-    // The 12 s heartbeat is a legitimate state read, and on a loaded machine the steps above can take most of 12 s: restart it. Hiding and showing the tab stops the
-    // interval and starts a new one (and makes one check, which is made here, before the counting starts), so the whole measured part is within a few seconds of its start.
-    const checks = countStateRequests(p.a);
-    await p.a.evaluate(() => {
-      for (const value of ["hidden", "visible"]) {
-        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
-        document.dispatchEvent(new Event("visibilitychange"));
-      }
+  test.setTimeout(150_000);
+  const run = async (a: Page): Promise<"shown" | "stopped"> => {
+    let frames!: Awaited<ReturnType<typeof recordBroadcasts>>;
+    const p = await pair(a, browser, async (prepared) => {
+      frames = await recordBroadcasts(prepared);
     });
-    await expect.poll(() => checks.count(), { intervals: [100], message: "the check made when the tab is visible again" }).toBeGreaterThan(0);
-    await p.a.waitForTimeout(400);
-    // Everything A does from here is counted: the signal's board read, and any state read (there must be none).
-    const boardReads = countBoardRequests(p.a);
-    const stateReads = countStateRequests(p.a);
-    await p.checkInOnB();
-    await expect(rowInLane(p.a, "waiting", p.name)).toBeVisible({ timeout: 2_000 });
-    expect(boardReads.count(), "one board read").toBe(1);
-    expect(stateReads.count(), "no state read: the signal carries the version").toBe(0);
-  } finally {
-    await p.close();
-  }
-  expect(p.blocked).toEqual([]);
+    try {
+      return await delivered(p, frames);
+    } finally {
+      await p.close();
+      expect(p.blocked).toEqual([]);
+    }
+  };
+  if ((await run(page)) === "shown") return;
+  test.info().annotations.push({ type: "realtime-stopped", description: "the local Realtime's 10-minute stop fell on the check-in; measured again on a fresh tenant" });
+  // The tenant has just started again: its next stop is 10 minutes away, so this answer is final.
+  await page.context().clearCookies();
+  await page.goto("about:blank");
+  expect(await run(page)).toBe("shown");
 });
 
 test("@golden dropped: the broadcast never reaches A (the channel stays joined); A converges when its clock passes 12 s, after one state read and one board read, and rejoins the deaf channel (B-12, 10-P5)", async ({ page, browser }) => {

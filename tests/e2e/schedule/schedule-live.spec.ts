@@ -23,7 +23,8 @@ import { countKongCalls } from "../support/kong-calls";
 import { istDate, istInstant, seedPatient, testTag } from "../support/m0-data";
 import { uiSignIn } from "../support/password-journeys";
 import { bookingSheet, chooseExistingPatient, conflictDialog, goToDate, isPhone, scheduleHydrated, slotsLoaded } from "../support/schedule-page";
-import { countRscRequests, dropBroadcastFrames } from "../support/today-page";
+import { joinOnce } from "../support/realtime-tenant";
+import { countRscRequests, countStateRequests, dropBroadcastFrames } from "../support/today-page";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -97,6 +98,24 @@ function rangeReads(page: Page): string[] {
     if (url.pathname === "/api/schedule/range") reads.push(`${url.searchParams.get("from")}..${url.searchParams.get("to")}`);
   });
   return reads;
+}
+
+/**
+ * Proves that Realtime delivers to the open Schedule before a case measures a signal (as `monthDelivers` in calendar.spec.ts, but without a reload, so an open
+ * sheet stays): a change to the length of `visitId` must re-read the range by its signal, with no state check in between. The local Realtime stops 10 minutes
+ * after each start (`support/realtime-tenant.ts`); a join from the runner starts it again for every open channel. A page whose own signals are broken stays
+ * silent whatever the runner joins, and fails here.
+ */
+async function scheduleDelivers(page: Page, visitId: string): Promise<void> {
+  const checks = countStateRequests(page);
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    checks.reset();
+    const reread = page.waitForResponse((r) => r.url().includes("/api/schedule/range") && r.ok(), { timeout: 3_000 }).then(() => true, () => false);
+    await getAdminClient().from("visits").update({ estimated_duration_minutes: 15 + 5 * attempt }).eq("id", visitId).throwOnError();
+    if ((await reread) && checks.count() === 0) return;
+    await joinOnce(getAdminClient());
+  }
+  throw new Error("Realtime delivered no probe to the open Schedule in four tries");
 }
 
 const column = (page: Page, doctorId: string) => page.locator(`[data-doctor-column="${doctorId}"]`);
@@ -306,9 +325,11 @@ test("I-3: a booking sheet opened away from the Schedule never offers a slot fro
 });
 
 test("I-3: the picker of a booking sheet open on the Schedule follows a booking made elsewhere while it is open", async ({ page, ux }) => {
+  test.setTimeout(60_000);
   const clinic = await ownClinic();
   const date = weekday(3);
   const patientName = `E2E Synthetic Follow ${testTag()}`;
+  const probe = await bookElsewhere(clinic, date, "15:00", "Probe");
   await seedPatient(clinic.tenantId, clinic.userId, patientName);
   await signIn(page, clinic);
   await openDay(page, date);
@@ -320,8 +341,9 @@ test("I-3: the picker of a booking sheet open on the Schedule follows a booking 
   await slotsLoaded(sheet);
   await expect(chip(sheet, "10:30 am")).toBeVisible();
 
+  await scheduleDelivers(page, probe.visitId);
   await bookElsewhere(clinic, date, "10:30", "WhileOpen");
-  // The signal moves the range within about 2 s; the 12 s heartbeat of the Schedule bounds a lost frame.
-  await expect(chip(sheet, "10:30 am"), "the open picker drops the slot booked elsewhere").toHaveCount(0, { timeout: 15_000 });
+  // By the signal, which the probe has just proved: about 2 s and one read. Far under any heartbeat, so a signal that does not come fails the case.
+  await expect(chip(sheet, "10:30 am"), "the open picker drops the slot booked elsewhere").toHaveCount(0, { timeout: 5_000 });
   await expect(chip(sheet, "10:45 am")).toBeVisible();
 });

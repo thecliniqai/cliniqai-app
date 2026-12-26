@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { verifySignaturePng } from "@/features/signatures/png-server";
 import { bytesToBase64 } from "@/features/signatures/png";
 import { errorTag, log } from "@/lib/log";
+import { isMissingStorageObject } from "@/lib/storage/missing-object";
 import { CLINIC_LOGO_BUCKET, inspectLogo, isLogoPathOf, LOGO_PNG_LIMITS, type LogoCheck } from "./logo";
 
 /**
@@ -35,26 +36,40 @@ interface StorageReader {
 
 /** The checked logo as a `data:` URI, or null. */
 export async function loadClinicLogoDataUri(db: StorageReader, tenantId: string, path: unknown, sha256: unknown): Promise<string | null> {
-  if (!isLogoPathOf(tenantId, path) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) return null;
+  return (await readClinicLogo(db, tenantId, path, sha256)).dataUri;
+}
+
+/**
+ * The same, with `unavailable`: there may be a logo and it could not be downloaded now, so what is drawn without it must not be archived. An object that is
+ * not there, a wrong hash and an invalid image are "no logo", not `unavailable`: asking again would not change them.
+ */
+export async function readClinicLogo(
+  db: StorageReader,
+  tenantId: string,
+  path: unknown,
+  sha256: unknown
+): Promise<{ dataUri: string | null; unavailable: boolean }> {
+  const none = { dataUri: null, unavailable: false };
+  if (!isLogoPathOf(tenantId, path) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) return none;
   try {
     const { data, error } = await db.storage.from(CLINIC_LOGO_BUCKET).download(path);
     if (!data) {
       log.warn({ event: "clinics.logo_read_failed", code: errorTag(error) });
-      return null;
+      return { dataUri: null, unavailable: !isMissingStorageObject(error) };
     }
     const bytes = new Uint8Array(await data.arrayBuffer());
     if (sha256Hex(bytes) !== sha256) {
       log.warn({ event: "clinics.logo_hash_mismatch", reason: "hash_mismatch" });
-      return null;
+      return none;
     }
     const check = verifyLogoBytes(bytes);
     if (!check.ok) {
       log.warn({ event: "clinics.logo_invalid", reason: check.reason });
-      return null;
+      return none;
     }
-    return `data:image/${check.kind};base64,${bytesToBase64(bytes)}`;
+    return { dataUri: `data:image/${check.kind};base64,${bytesToBase64(bytes)}`, unavailable: false };
   } catch (err) {
     log.warn({ event: "clinics.logo_read_failed", code: errorTag(err) });
-    return null;
+    return { dataUri: null, unavailable: true };
   }
 }

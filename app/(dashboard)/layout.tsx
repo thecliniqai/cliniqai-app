@@ -30,6 +30,7 @@ import { clinicLabel } from "@/features/session/view";
 import { readSessionBootstrap } from "@/features/session/queries";
 import { BootstrapLiveBasis, SessionBootstrapScope } from "@/lib/session/use-bootstrap";
 import { ResumeRefresh } from "@/components/shell/resume-refresh";
+import { LiveUnread } from "@/components/notifications/live-unread";
 import { LiveProvider } from "@/lib/live/provider";
 import { ReferenceSync } from "@/components/shell/reference-sync";
 import { CATALOGUE_PERMISSION, DEVICE_CATALOGUES } from "@/features/reference/catalogues";
@@ -163,6 +164,7 @@ export default async function DashboardLayout({
               <LiveProvider tenantId={membership.tenantId}>
                 <BootstrapLiveBasis settings={bootstrap?.versions.settings ?? null} />
                 <ResumeRefresh />
+                <LiveUnread />
                 <ReferenceSync catalogues={DEVICE_CATALOGUES.filter((c) => hasPerm(membership.roles, CATALOGUE_PERMISSION[c]))} />
                 {children}
                 <FrontDeskSheets

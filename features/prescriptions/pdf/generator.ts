@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { recordAudit } from "@/lib/audit/audit";
 import type { ServiceContext } from "@/lib/auth/context";
 import { downloadFile, getStorageProviderForDb, uploadFile } from "@/lib/storage";
+import { isMissingStorageObject } from "@/lib/storage/missing-object";
+import { PrescriptionIncompleteError } from "./incomplete";
 import { recordState } from "@/features/consultation/record-state";
 import { errorTag, log } from "@/lib/log";
 import { getRequestId } from "@/lib/log/request-id";
@@ -89,11 +91,7 @@ function storageCause(err: unknown): { statusCode?: unknown; status?: unknown; e
 
 /** A download whose object does not exist (404, or the 400 "not found" some Storage versions answer), as opposed to a transient failure. */
 export function isMissingObjectError(err: unknown): boolean {
-  const cause = storageCause(err);
-  if (!cause) return false;
-  const status = String(cause.statusCode ?? cause.status ?? cause.originalError?.status ?? "");
-  if (status === "404") return true;
-  return /not[ _]?found/i.test(`${String(cause.error ?? "")} ${String(cause.message ?? "")}`) || (status === "400" && !cause.message);
+  return isMissingStorageObject(storageCause(err));
 }
 
 /** The Storage API's "object already exists" (409), through the provider's fixed-message wrapper (the original error is on `cause`). */
@@ -164,6 +162,12 @@ export async function archivePrescriptionPdf(
     await uploadFile({ path: storagePath, buffer: bytes, contentType: "application/pdf", bucket: RX_BUCKET, upsert: false }, provider);
   } catch (uploadErr) {
     if (!isDuplicateObjectError(uploadErr)) {
+      // A concurrent archiver may have stored AND recorded the PDF since the header was read (the archive after the sign-off beside the doctor opening
+      // it): the storage policy admits an object only while the header has no hash, so ours is refused as a policy error, not as a duplicate. Theirs is the archive.
+      const current = await readHeader(ctx, header.id);
+      if (current?.pdf_sha256) {
+        return { status: "already_archived", storagePath: current.pdf_storage_path ?? storagePath, sha256: current.pdf_sha256 };
+      }
       log.error({ event: "prescriptions.pdf_upload.failed", code: errorTag(uploadErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
       // Fixed text: the storage error names the object key (03-13d M-ERRMSG); the cause stays server-side.
       throw new Error("Failed to upload prescription PDF to storage.", { cause: uploadErr });
@@ -295,6 +299,11 @@ export function isArchivable(ctx: ServiceContext, source: PrescriptionPdfSource)
   return !header.pdf_storage_path || header.pdf_storage_path === prescriptionPdfPath(ctx.tenantId, payload.visit_id, header.version);
 }
 
+/** Everything the archive must hold was read: the content, and the images it is printed with. */
+export function isReadyToArchive(source: PrescriptionPdfSource): boolean {
+  return source.complete && source.imagesRead;
+}
+
 export interface ServedPrescriptionPdf {
   buffer: Buffer;
   /** The archived object's key when the bytes come from (or were just written to) the archive and matched its hash; else null (rendered on demand). */
@@ -312,12 +321,20 @@ export interface ServedPrescriptionPdf {
  * S-3); anyone else, a legacy path with no hash, an archive that fails its check and an archive that cannot be written get a regenerated copy (S-8),
  * never stored. A draft, an open amendment, a print variant and a header with no signature are rendered on demand from the current rows (no notice:
  * they are not in place of an archive) and never stored.
+ *
+ * Nothing is ever drawn from a source whose content was not read completely ({@link PrescriptionIncompleteError}, answered 503): a sheet that lacks a medicine
+ * looks like a whole one. A verified archive is served whatever else failed. An image that could not be downloaded does not stop a reader: the copy has no
+ * logo, or the electronic signature's text instead of the picture (what every reader but the signer gets), and it is not archived.
  */
 export async function resolvePrescriptionPdf(ctx: ServiceContext, source: PrescriptionPdfSource): Promise<ServedPrescriptionPdf> {
   const { payload, header } = source;
   const version = payload.version;
-  const renderNow = () => renderPrescriptionPdf(payload);
-  const renderRegenerated = () => renderPrescriptionPdf({ ...payload, regenerated_notice: REGENERATED_COPY_NOTICE });
+  const render = (what: PrescriptionPdfPayload): Promise<Buffer> => {
+    if (!source.complete) throw new PrescriptionIncompleteError();
+    return renderPrescriptionPdf(what);
+  };
+  const renderNow = async () => render(payload);
+  const renderRegenerated = async () => render({ ...payload, regenerated_notice: REGENERATED_COPY_NOTICE });
   const onDemand = async (): Promise<ServedPrescriptionPdf> => ({ buffer: await renderNow(), storagePath: null, verified: null, regenerated: false, version });
   const regenerated = async (verified: boolean | null): Promise<ServedPrescriptionPdf> => ({
     buffer: await renderRegenerated(),
@@ -341,7 +358,7 @@ export async function resolvePrescriptionPdf(ctx: ServiceContext, source: Prescr
     if (read.verified) {
       return { buffer: read.buffer, storagePath: header.pdf_storage_path, verified: true, regenerated: false, version };
     }
-    if (read.failure !== "OBJECT_MISSING" || !signer) {
+    if (read.failure !== "OBJECT_MISSING" || !signer || !isReadyToArchive(source)) {
       return { buffer: read.buffer, storagePath: null, verified: false, regenerated: true, version };
     }
     // S-3: the signer's archive is gone. The signer (and only the signer, the database checks it and that the object is missing) clears the broken pair,
@@ -354,8 +371,9 @@ export async function resolvePrescriptionPdf(ctx: ServiceContext, source: Prescr
     return regenerated(null);
   }
 
-  if (!signer) {
-    // R-A: only the signer archives; everyone else gets a regenerated copy until the signer opens the record.
+  if (!signer || !isReadyToArchive(source)) {
+    // R-A: only the signer archives; everyone else gets a regenerated copy until the signer opens the record. So does the signer when an image could not be
+    // downloaded: a sheet without it is never written once and for all.
     return regenerated(null);
   }
   try {
