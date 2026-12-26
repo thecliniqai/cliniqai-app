@@ -162,6 +162,12 @@ export async function archivePrescriptionPdf(
     await uploadFile({ path: storagePath, buffer: bytes, contentType: "application/pdf", bucket: RX_BUCKET, upsert: false }, provider);
   } catch (uploadErr) {
     if (!isDuplicateObjectError(uploadErr)) {
+      // A concurrent archiver may have stored AND recorded the PDF since the header was read (the archive after the sign-off beside the doctor opening
+      // it): the storage policy admits an object only while the header has no hash, so ours is refused as a policy error, not as a duplicate. Theirs is the archive.
+      const current = await readHeader(ctx, header.id);
+      if (current?.pdf_sha256) {
+        return { status: "already_archived", storagePath: current.pdf_storage_path ?? storagePath, sha256: current.pdf_sha256 };
+      }
       log.error({ event: "prescriptions.pdf_upload.failed", code: errorTag(uploadErr), requestId: await getRequestId(), tenantId: ctx.tenantId });
       // Fixed text: the storage error names the object key (03-13d M-ERRMSG); the cause stays server-side.
       throw new Error("Failed to upload prescription PDF to storage.", { cause: uploadErr });
